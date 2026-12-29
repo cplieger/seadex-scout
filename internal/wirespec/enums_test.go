@@ -113,6 +113,7 @@ var wantEnums = map[string][]string{
 	"SeenFilter":    {"new", "changed", "resolved", "verdict", "cleared", "added", "hidden", "kept"},
 	"Flag":          {"1", "0"},
 	"Only":          {"1"},
+	"Switch":        {"true", "false"},
 	"LibrarySort": {
 		"title", "-title", "arr", "-arr", "verdict", "-verdict", "action", "-action", "size", "-size",
 		"change", "-change", "special", "-special",

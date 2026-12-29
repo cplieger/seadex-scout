@@ -78,7 +78,7 @@ func (f *releaseFilter) line(c *wire.ReleaseCopy, unreadable bool) bool {
 			return false
 		}
 	case "unmonitored":
-		if c.ID == "" || c.Monitored {
+		if c.Monitored == nil || *c.Monitored {
 			return false
 		}
 	}

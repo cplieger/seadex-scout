@@ -55,7 +55,7 @@ var (
 		ID: "154587:sonarr", Arr: wire.ArrSonarr, ALID: 154587, Item: 501, Year: 2023, Title: "Frieren",
 		Shape: wire.ShapeJudged, LastChange: wire.LastChangeFound, StateSince: at1, StateSeq: 90100, Version: 3,
 		Verdict: wire.VerdictHaveAlt, Action: wire.ActionBetterRelease, MatchedBy: wire.MatchedByMapping,
-		Numbering: wire.NumberingSame, ReleaseKey: "rk-1", Monitored: true, AltTitles: []string{"Sousou no Frieren"},
+		Numbering: wire.NumberingSame, ReleaseKey: "rk-1", Monitored: new(true), AltTitles: []string{"Sousou no Frieren"},
 		Scope: wire.CopyScope{Kind: wire.ScopeSeason, Season: 1},
 		Holds: wire.Holds{Bytes: &gib, Episodes: &eps, Groups: []string{"SubsPlease"}},
 		SeaDex: []wire.SeaDexRelease{
@@ -140,6 +140,7 @@ var goldens = map[string]any{
 			Arr:       map[wire.Arr]wire.Count{"sonarr": 30, "radarr": 11},
 			Seen:      map[wire.SeenFilter]wire.Count{"new": 4, "changed": 6},
 			Special:   map[wire.Flag]wire.Count{"1": 2, "0": 39},
+			Monitored: map[wire.Switch]wire.Count{wire.SwitchOn: 1, wire.SwitchOff: 0},
 			Ignored:   map[wire.Only]wire.Count{"1": 0},
 			Dismissed: map[wire.Only]wire.Count{"1": 1},
 			Hidden:    map[wire.Only]wire.Count{"1": 14},
@@ -172,7 +173,7 @@ var goldens = map[string]any{
 			{
 				FirstSeen: at2, Key: "nyaa:1902345", Title: "[SubsPlease] Frieren S01 (1080p)", Tracker: "nyaa", Seadex: "best",
 				Bytes: 1 << 30, ALID: 154587,
-				Copies: []wire.ReleaseCopy{{Grab: &downloading, ID: "154587:sonarr", Arr: wire.ArrSonarr, Title: "Frieren", Monitored: true}},
+				Copies: []wire.ReleaseCopy{{Grab: &downloading, ID: "154587:sonarr", Arr: wire.ArrSonarr, Title: "Frieren", Monitored: new(true)}},
 			},
 			{
 				FirstSeen: at1, Key: "ab:88231", Title: "[Arid] Look Back (BD 1080p)", Tracker: "ab", Seadex: "alt", ALID: 2,

@@ -45,6 +45,7 @@ func rowsGen() *rapid.Generator[[]Row] {
 				SizeKnown:  rapid.Bool().Draw(t, "sizeKnown"),
 				Baseline:   rapid.Bool().Draw(t, "baseline"),
 				Special:    rapid.Bool().Draw(t, "special"),
+				Monitored:  Tri(rapid.IntRange(0, 2).Draw(t, "monitored")),
 				Dismissed:  rapid.Bool().Draw(t, "dismissed"),
 				Ignored:    rapid.Bool().Draw(t, "ignored"),
 			}
@@ -79,6 +80,7 @@ func queryGen() *rapid.Generator[Query] {
 			Q:         rapid.SampledFrom(append(slices.Repeat([]string{""}, 8), needles...)).Draw(t, "q"),
 			Mark:      rapid.Uint64Range(0, 20).Draw(t, "mark"),
 			Special:   Tri(rapid.IntRange(0, 2).Draw(t, "special")),
+			Monitored: Tri(rapid.IntRange(0, 2).Draw(t, "monitored")),
 			Alt:       rapid.Bool().Draw(t, "alt"),
 			Ignored:   rapid.Float64Range(0, 1).Draw(t, "ignored") < 0.2,
 			Dismissed: rapid.Float64Range(0, 1).Draw(t, "dismissed") < 0.2,
@@ -186,12 +188,12 @@ func TestHeldCopiesLeaveEveryNeedGroup(t *testing.T) {
 var facetValues = map[string][]string{
 	FacetNeed: NeedGroups, FacetVerdict: verdicts, FacetAction: actions, FacetArr: arrCodes,
 	FacetSeen:    append([]string{SeenNew, SeenChanged}, SinceGroups...),
-	FacetSpecial: {"1", "0"},
+	FacetSpecial: {"1", "0"}, FacetMonitored: {"true", "false"},
 	FacetIgnored: {"1"}, FacetDismissed: {"1"}, FacetHidden: {"1"},
 }
 
 func tri(v string) Tri {
-	if v == "1" {
+	if v == "1" || v == "true" {
 		return Yes
 	}
 	return No
@@ -214,6 +216,8 @@ func withFacet(q Query, group, v string) Query {
 		}
 	case FacetSpecial:
 		q.Special = tri(v)
+	case FacetMonitored:
+		q.Monitored = tri(v)
 	case FacetIgnored:
 		q.Ignored = true
 	case FacetDismissed:

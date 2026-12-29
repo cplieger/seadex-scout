@@ -74,13 +74,15 @@ const (
 	FacetArr       = "arr"
 	FacetSeen      = "seen"
 	FacetSpecial   = "special"
+	FacetMonitored = "monitored"
 	FacetIgnored   = "ignored"
 	FacetDismissed = "dismissed"
 	FacetHidden    = "hidden"
 )
 
 // Row is one copy as the rule reads it. Verdict and Action are empty on a
-// hidden copy; Dismissed and Ignored are the caller's joins.
+// hidden copy; Dismissed and Ignored are the caller's joins; Monitored is Any
+// where it is not known.
 type Row struct {
 	Arr        string
 	Title      string
@@ -93,6 +95,7 @@ type Row struct {
 	ALID       int
 	StateSeq   uint64
 	SizeDelta  int64
+	Monitored  Tri
 	SizeKnown  bool
 	Baseline   bool
 	Special    bool
@@ -100,7 +103,7 @@ type Row struct {
 	Ignored    bool
 }
 
-// Tri is a 1-or-0 filter that absent leaves open.
+// Tri is a two-valued filter that absent leaves open.
 type Tri int8
 
 // The Tri values.
@@ -141,6 +144,7 @@ type Query struct {
 	Mark       uint64
 	Changes    uint64
 	Special    Tri
+	Monitored  Tri
 	Alt        bool
 	Ignored    bool
 	Dismissed  bool
@@ -247,8 +251,9 @@ type facet struct {
 	values []string
 }
 
-func triOf(v string) Tri {
-	if v == "1" {
+// TriOf is the filter value v, 1 or 0 or true or false, as a Tri.
+func TriOf(v string) Tri {
+	if v == "1" || v == "true" {
 		return Yes
 	}
 	return No
@@ -265,7 +270,8 @@ var facets = []facet{
 			q.Seen, q.SeenGroups = SeenGroups, []string{v}
 		}
 	}},
-	{group: FacetSpecial, values: []string{"1", "0"}, set: func(q *Query, v string) { q.Special = triOf(v) }},
+	{group: FacetSpecial, values: []string{"1", "0"}, set: func(q *Query, v string) { q.Special = TriOf(v) }},
+	{group: FacetMonitored, values: []string{"true", "false"}, set: func(q *Query, v string) { q.Monitored = TriOf(v) }},
 	{group: FacetIgnored, values: []string{"1"}, set: func(q *Query, _ string) { q.Ignored = true }},
 	{group: FacetDismissed, values: []string{"1"}, set: func(q *Query, _ string) { q.Dismissed = true }},
 	{group: FacetHidden, values: []string{"1"}, set: func(q *Query, _ string) { q.Hidden = true }},
@@ -319,7 +325,8 @@ func keepsCodes(r *Row, q *Query) bool {
 			return false
 		}
 	}
-	return inSet(q.Arr, r.Arr) && inSet(q.Verdict, r.Verdict) && inSet(q.Action, r.Action) && q.Special.holds(r.Special)
+	return inSet(q.Arr, r.Arr) && inSet(q.Verdict, r.Verdict) && inSet(q.Action, r.Action) && q.Special.holds(r.Special) &&
+		(q.Monitored == Any || q.Monitored == r.Monitored)
 }
 
 func keepsState(r *Row, q *Query) bool {

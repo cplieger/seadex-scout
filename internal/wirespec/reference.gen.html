@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="wire-version" content="b1f341466aba16c2">
+<meta name="wire-version" content="2117b3059a883ba3">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -61,7 +61,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <h1>seadex-scout 0</h1>
 <dl>
 <dt>Wire version</dt>
-<dd><code>b1f341466aba16c2</code></dd>
+<dd><code>2117b3059a883ba3</code></dd>
 </dl>
 </header>
 <nav aria-label="Contents">
@@ -380,6 +380,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeSkippedArr">Shape <code>SkippedArr</code></a></li>
 <li><a href="#shapeStartKind">Shape <code>StartKind</code></a></li>
 <li><a href="#shapeStoreVerify">Shape <code>StoreVerify</code></a></li>
+<li><a href="#shapeSwitch">Shape <code>Switch</code></a></li>
 <li><a href="#shapeTag">Shape <code>Tag</code></a></li>
 <li><a href="#shapeTagState">Shape <code>TagState</code></a></li>
 <li><a href="#shapeTags">Shape <code>Tags</code></a></li>
@@ -1881,6 +1882,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>q</code></td><td>query</td><td>no</td><td>string</td><td>at most <code>200</code> bytes</td><td></td></tr>
 <tr><td><code>alt</code></td><td>query</td><td>no</td><td><a href="#shapeFlag"><code>Flag</code></a></td><td></td><td></td></tr>
 <tr><td><code>special</code></td><td>query</td><td>no</td><td><a href="#shapeFlag"><code>Flag</code></a></td><td></td><td></td></tr>
+<tr><td><code>monitored</code></td><td>query</td><td>no</td><td><a href="#shapeSwitch"><code>Switch</code></a></td><td></td><td></td></tr>
 <tr><td><code>ignored</code></td><td>query</td><td>no</td><td><a href="#shapeOnly"><code>Only</code></a></td><td></td><td></td></tr>
 <tr><td><code>dismissed</code></td><td>query</td><td>no</td><td><a href="#shapeOnly"><code>Only</code></a></td><td></td><td></td></tr>
 <tr><td><code>hidden</code></td><td>query</td><td>no</td><td><a href="#shapeOnly"><code>Only</code></a></td><td></td><td></td></tr>
@@ -1950,6 +1952,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>q</code></td><td>query</td><td>no</td><td>string</td><td>at most <code>200</code> bytes</td><td></td></tr>
 <tr><td><code>alt</code></td><td>query</td><td>no</td><td><a href="#shapeFlag"><code>Flag</code></a></td><td></td><td></td></tr>
 <tr><td><code>special</code></td><td>query</td><td>no</td><td><a href="#shapeFlag"><code>Flag</code></a></td><td></td><td></td></tr>
+<tr><td><code>monitored</code></td><td>query</td><td>no</td><td><a href="#shapeSwitch"><code>Switch</code></a></td><td></td><td></td></tr>
 <tr><td><code>ignored</code></td><td>query</td><td>no</td><td><a href="#shapeOnly"><code>Only</code></a></td><td></td><td></td></tr>
 <tr><td><code>dismissed</code></td><td>query</td><td>no</td><td><a href="#shapeOnly"><code>Only</code></a></td><td></td><td></td></tr>
 <tr><td><code>hidden</code></td><td>query</td><td>no</td><td><a href="#shapeOnly"><code>Only</code></a></td><td></td><td></td></tr>
@@ -2018,6 +2021,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>q</code></td><td>query</td><td>no</td><td>string</td><td>at most <code>200</code> bytes</td><td></td></tr>
 <tr><td><code>alt</code></td><td>query</td><td>no</td><td><a href="#shapeFlag"><code>Flag</code></a></td><td></td><td></td></tr>
 <tr><td><code>special</code></td><td>query</td><td>no</td><td><a href="#shapeFlag"><code>Flag</code></a></td><td></td><td></td></tr>
+<tr><td><code>monitored</code></td><td>query</td><td>no</td><td><a href="#shapeSwitch"><code>Switch</code></a></td><td></td><td></td></tr>
 <tr><td><code>ignored</code></td><td>query</td><td>no</td><td><a href="#shapeOnly"><code>Only</code></a></td><td></td><td></td></tr>
 <tr><td><code>dismissed</code></td><td>query</td><td>no</td><td><a href="#shapeOnly"><code>Only</code></a></td><td></td><td></td></tr>
 <tr><td><code>hidden</code></td><td>query</td><td>no</td><td><a href="#shapeOnly"><code>Only</code></a></td><td></td><td></td></tr>
@@ -3567,7 +3571,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>kept_reason</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>last_change</code></td><td><a href="#shapeLastChange"><code>LastChange</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>matched_by</code></td><td><a href="#shapeMatchedBy"><code>MatchedBy</code></a></td><td>no</td><td></td></tr>
-<tr><td><code>monitored</code></td><td>boolean</td><td>yes</td><td></td></tr>
+<tr><td><code>monitored</code></td><td>boolean</td><td>no</td><td></td></tr>
 <tr><td><code>numbering</code></td><td><a href="#shapeNumbering"><code>Numbering</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>offers</code></td><td><a href="#shapeCopyOffers"><code>CopyOffers</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>order_name</code></td><td>string</td><td>no</td><td></td></tr>
@@ -4343,7 +4347,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>kept_reason</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>last_change</code></td><td><a href="#shapeLastChange"><code>LastChange</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>matched_by</code></td><td><a href="#shapeMatchedBy"><code>MatchedBy</code></a></td><td>no</td><td></td></tr>
-<tr><td><code>monitored</code></td><td>boolean</td><td>yes</td><td></td></tr>
+<tr><td><code>monitored</code></td><td>boolean</td><td>no</td><td></td></tr>
 <tr><td><code>new</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>numbering</code></td><td><a href="#shapeNumbering"><code>Numbering</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>offers</code></td><td><a href="#shapeCopyOffers"><code>CopyOffers</code></a></td><td>yes</td><td></td></tr>
@@ -4396,6 +4400,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>dismissed</code></td><td>map of string to integer or null</td><td>yes</td><td></td></tr>
 <tr><td><code>hidden</code></td><td>map of string to integer or null</td><td>yes</td><td></td></tr>
 <tr><td><code>ignored</code></td><td>map of string to integer or null</td><td>yes</td><td></td></tr>
+<tr><td><code>monitored</code></td><td>map of string to integer or null</td><td>yes</td><td></td></tr>
 <tr><td><code>need</code></td><td>map of string to integer or null</td><td>yes</td><td></td></tr>
 <tr><td><code>seen</code></td><td>map of string to integer or null</td><td>yes</td><td></td></tr>
 <tr><td><code>special</code></td><td>map of string to integer or null</td><td>yes</td><td></td></tr>
@@ -4725,7 +4730,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>arr</code></td><td><a href="#shapeArr"><code>Arr</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>grab</code></td><td><a href="#shapeGrabRecord"><code>GrabRecord</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>id</code></td><td>string</td><td>no</td><td></td></tr>
-<tr><td><code>monitored</code></td><td>boolean</td><td>yes</td><td></td></tr>
+<tr><td><code>monitored</code></td><td>boolean</td><td>no</td><td></td></tr>
 <tr><td><code>title</code></td><td>string</td><td>no</td><td></td></tr>
 </tbody>
 </table>
@@ -5011,6 +5016,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>faults</code></td><td>array of string or null</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
+<h3 id="shapeSwitch">Shape <code>Switch</code></h3>
+<p>Type: one of <code>&#34;true&#34;</code>, <code>&#34;false&#34;</code></p>
 <h3 id="shapeTag">Shape <code>Tag</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -5089,7 +5096,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </section>
 </main>
 <footer>
-<p>Generated by wiregen from the OpenAPI document; wire version <code>b1f341466aba16c2</code>.</p>
+<p>Generated by wiregen from the OpenAPI document; wire version <code>2117b3059a883ba3</code>.</p>
 </footer>
 </body>
 </html>

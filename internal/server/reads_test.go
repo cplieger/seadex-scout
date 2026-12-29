@@ -91,7 +91,7 @@ func frierenCopy() *view.Copy {
 		Shape: view.ShapeJudged, Title: "Frieren\u202e", Item: 501, Year: 2023,
 		Judged: view.Judged{
 			Verdict: "have_alt", Action: "better_release", ReleaseKey: "rk-best", MatchedBy: "mapping",
-			Numbering: "same", Monitored: true,
+			Numbering: "same", Monitored: new(true),
 			Scope: view.Scope{Kind: "season", Season: 1},
 			Holds: view.Holds{Groups: []string{"SubsPlease"}, Bytes: 1 << 30, BytesKnown: true, Episodes: 28, EpisodesKnown: true},
 			Offers: []view.Offer{
@@ -206,7 +206,7 @@ func TestLibraryRead(t *testing.T) {
 		if judged.ID != "154587:sonarr" || judged.Verdict != wire.VerdictHaveAlt || judged.Action != wire.ActionBetterRelease {
 			t.Errorf("copy = %s %s %s", judged.ID, judged.Verdict, judged.Action)
 		}
-		if judged.ReleaseKey != "rk-best" || !judged.Monitored || judged.Scope.Kind != wire.ScopeSeason || judged.Scope.Season != 1 {
+		if judged.ReleaseKey != "rk-best" || judged.Monitored == nil || !*judged.Monitored || judged.Scope.Kind != wire.ScopeSeason || judged.Scope.Season != 1 {
 			t.Errorf("release_key %q monitored %v scope %+v", judged.ReleaseKey, judged.Monitored, judged.Scope)
 		}
 		if judged.Offers != (wire.CopyOffers{}) {

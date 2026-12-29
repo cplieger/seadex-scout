@@ -106,6 +106,8 @@ export type SinceMark = "mark";
 
 export type StartKind = "tick" | "reconcile" | "reevaluate";
 
+export type Switch = "true" | "false";
+
 export type TagState = "in_use" | "not_in_seadex";
 
 export type TrackerFilter = "nyaa" | "ab";
@@ -168,6 +170,7 @@ export const ENUM_VALUES = {
   SeenFilter: ["new", "changed", "resolved", "verdict", "cleared", "added", "hidden", "kept"],
   SinceMark: ["mark"],
   StartKind: ["tick", "reconcile", "reevaluate"],
+  Switch: ["true", "false"],
   TagState: ["in_use", "not_in_seadex"],
   TrackerFilter: ["nyaa", "ab"],
   UnreachableCause: ["dns", "refused", "reset", "tls", "unknown"],
@@ -488,12 +491,15 @@ export interface ConnectionsSettings {
  * judgement read a stored SeaDex catalogue older than the pass. Grab is the
  * copy's current grab. BySize says that the exact sizes of the files told which
  * release the copy holds, so its group can be the one SeaDex recommends.
+ * Monitored says that the arr monitors the title and something of what the copy
+ * covers, absent when that was not read.
  */
 export interface Copy {
   state_since: string;
   kept_from?: string;
   stale_inputs?: string;
   grab?: GrabRecord;
+  monitored?: boolean;
   withheld?: string;
   order_name?: string;
   title: string;
@@ -523,7 +529,6 @@ export interface Copy {
   item: number;
   year?: number;
   offers: CopyOffers;
-  monitored: boolean;
   baseline: boolean;
   by_size: boolean;
 }
@@ -1083,6 +1088,7 @@ export interface LibraryCopy {
   kept_from?: string;
   stale_inputs?: string;
   grab?: GrabRecord;
+  monitored?: boolean;
   withheld?: string;
   order_name?: string;
   title: string;
@@ -1112,7 +1118,6 @@ export interface LibraryCopy {
   item: number;
   year?: number;
   offers: CopyOffers;
-  monitored: boolean;
   baseline: boolean;
   by_size: boolean;
   new: boolean;
@@ -1140,6 +1145,7 @@ export interface LibraryCountsQuery {
   q?: string;
   alt?: Flag;
   special?: Flag;
+  monitored?: Switch;
   ignored?: Only;
   dismissed?: Only;
   hidden?: Only;
@@ -1162,6 +1168,7 @@ export interface LibraryExportQuery {
   q?: string;
   alt?: Flag;
   special?: Flag;
+  monitored?: Switch;
   ignored?: Only;
   dismissed?: Only;
   hidden?: Only;
@@ -1184,6 +1191,7 @@ export interface LibraryFacets {
   arr: { [key: string]: number };
   seen: { [key: string]: number };
   special: { [key: string]: number };
+  monitored: { [key: string]: number };
   ignored: { [key: string]: number };
   dismissed: { [key: string]: number };
   hidden: { [key: string]: number };
@@ -1198,6 +1206,7 @@ export interface LibraryQuery {
   q?: string;
   alt?: Flag;
   special?: Flag;
+  monitored?: Switch;
   ignored?: Only;
   dismissed?: Only;
   hidden?: Only;
@@ -1436,10 +1445,10 @@ export interface QueuedPass {
  */
 export interface ReleaseCopy {
   grab?: GrabRecord;
+  monitored?: boolean;
   id?: string;
   arr: Arr;
   title?: string;
-  monitored: boolean;
 }
 
 /** ReleaseItem is one feed item with each copy it is for. */

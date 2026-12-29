@@ -282,7 +282,7 @@ func TestJudgeTranslatesANonAiredOrder(t *testing.T) {
 			if want.PlaceCause != "" && !reflect.DeepEqual(got.Holds, view.Holds{}) {
 				t.Errorf("holds of a copy not placed = %+v, want none: it was judged on no episodes", got.Holds)
 			}
-			got.Holds, got.Offers, got.Releases, got.MatchedBy, got.Tier, got.Finding = view.Holds{}, nil, nil, "", "", ""
+			got.Holds, got.Offers, got.Releases, got.MatchedBy, got.Tier, got.Finding, got.Monitored = view.Holds{}, nil, nil, "", "", "", nil
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("copy row\n got %+v\nwant %+v", got, want)
 			}

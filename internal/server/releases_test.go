@@ -93,7 +93,7 @@ func seedReleases(t *testing.T, f *readsFixture) {
 			monitored bool
 		}{{view.Key{Arr: "sonarr", AniListID: 1}, "Frieren\u202e", true}, {view.Key{Arr: "radarr", AniListID: 2}, "Look Back", false}}
 		for _, h := range held {
-			c := &view.Copy{Shape: view.ShapeJudged, Title: h.title, Item: h.k.AniListID, Judged: view.Judged{Verdict: "have_best", Monitored: h.monitored}}
+			c := &view.Copy{Shape: view.ShapeJudged, Title: h.title, Item: h.k.AniListID, Judged: view.Judged{Verdict: "have_best", Monitored: &h.monitored}}
 			if _, err := f.rd.View.Put(tx, h.k, c, view.PutOptions{Now: readsT0}); err != nil {
 				return err
 			}
@@ -169,10 +169,10 @@ func TestReleasesRead(t *testing.T) {
 	})
 	t.Run("copy lines", func(t *testing.T) {
 		if c := byKey["nyaa:1"].Copies; len(c) != 1 || c[0].Arr != wire.ArrSonarr || c[0].ID != "1:sonarr" || c[0].Title != "Frieren " ||
-			!c[0].Monitored || c[0].Grab == nil || c[0].Grab.State != wire.GrabState(grablog.Imported) {
+			c[0].Monitored == nil || !*c[0].Monitored || c[0].Grab == nil || c[0].Grab.State != wire.GrabState(grablog.Imported) {
 			t.Errorf("Frieren lines = %+v", c)
 		}
-		if c := byKey["nyaa:2"].Copies; len(c) != 1 || c[0].Arr != wire.ArrRadarr || c[0].ID != "2:radarr" || c[0].Monitored ||
+		if c := byKey["nyaa:2"].Copies; len(c) != 1 || c[0].Arr != wire.ArrRadarr || c[0].ID != "2:radarr" || c[0].Monitored == nil || *c[0].Monitored ||
 			c[0].Grab == nil || c[0].Grab.State != wire.GrabState(grablog.Grabbed) {
 			t.Errorf("Look Back lines = %+v", c)
 		}
@@ -344,7 +344,7 @@ func TestReleasesTwinLines(t *testing.T) {
 	p.publish(t, readsT0.Add(-time.Hour), []seadex.Entry{seedRelease, twin})
 	k := view.Key{Arr: "radarr", AniListID: 5}
 	f.write(t, func(tx *store.Tx) error {
-		c := &view.Copy{Shape: view.ShapeJudged, Title: "Kizumonogatari", Item: 5, Judged: view.Judged{Verdict: "have_best", Monitored: true}}
+		c := &view.Copy{Shape: view.ShapeJudged, Title: "Kizumonogatari", Item: 5, Judged: view.Judged{Verdict: "have_best", Monitored: new(true)}}
 		_, err := f.rd.View.Put(tx, k, c, view.PutOptions{Now: readsT0})
 		return err
 	})

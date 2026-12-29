@@ -56,8 +56,11 @@ type Item struct {
 	// Order is the series' episode order when Sonarr numbers it in another
 	// order than TheTVDB's aired one, and nil otherwise.
 	Order *Order `json:"order,omitempty"`
-	Arr   string `json:"arr"`
-	Title string `json:"title"`
+	// Monitored are the arr's monitored switches, nil in an item stored before
+	// they were read.
+	Monitored *Monitored `json:"monitored,omitempty"`
+	Arr       string     `json:"arr"`
+	Title     string     `json:"title"`
 	// ArrURL is the arr web-UI deep link with no configured-URL credential
 	// (reverse-proxy Basic Auth, a query token): arrwalk builds it through
 	// SafeLogURL (TestWalkStripsBaseURLCredentialsFromItemArrURL).
@@ -88,6 +91,15 @@ type Item struct {
 type Order struct {
 	Type string `json:"type"`
 	Name string `json:"name,omitempty"`
+}
+
+// Monitored is what an arr watches of a title: the title itself, and the
+// seasons and episodes of a series switched on, ascending. Episodes is empty
+// too when the episode list was not read.
+type Monitored struct {
+	Episodes map[int][]int `json:"episodes,omitempty"`
+	Seasons  []int         `json:"seasons,omitempty"`
+	Title    bool          `json:"title"`
 }
 
 // ListedEpisode is one episode Sonarr lists for a series: whether a file sits

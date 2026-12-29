@@ -31,11 +31,14 @@ type Entry struct {
 // judgement read a stored SeaDex catalogue older than the pass. Grab is the
 // copy's current grab. BySize says that the exact sizes of the files told which
 // release the copy holds, so its group can be the one SeaDex recommends.
+// Monitored says that the arr monitors the title and something of what the copy
+// covers, absent when that was not read.
 type Copy struct {
 	StateSince   time.Time       `json:"state_since"`
 	KeptFrom     *time.Time      `json:"kept_from,omitempty"`
 	StaleInputs  *time.Time      `json:"stale_inputs,omitempty"`
 	Grab         *GrabRecord     `json:"grab,omitempty"`
+	Monitored    *bool           `json:"monitored,omitempty"`
 	Withheld     string          `json:"withheld,omitzero"`
 	OrderName    string          `json:"order_name,omitzero"`
 	Title        string          `json:"title"`
@@ -65,7 +68,6 @@ type Copy struct {
 	Item         SafeInt         `json:"item"`
 	Year         SafeInt         `json:"year,omitzero"`
 	Offers       CopyOffers      `json:"offers"`
-	Monitored    bool            `json:"monitored"`
 	Baseline     bool            `json:"baseline"`
 	BySize       bool            `json:"by_size"`
 }

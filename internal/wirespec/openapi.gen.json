@@ -1089,7 +1089,6 @@
           "version",
           "item",
           "offers",
-          "monitored",
           "baseline",
           "by_size"
         ],
@@ -2941,7 +2940,6 @@
           "version",
           "item",
           "offers",
-          "monitored",
           "baseline",
           "by_size",
           "new"
@@ -3056,6 +3054,17 @@
               "null"
             ]
           },
+          "monitored": {
+            "additionalProperties": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
           "need": {
             "additionalProperties": {
               "maximum": 9007199254740991,
@@ -3108,6 +3117,7 @@
           "arr",
           "seen",
           "special",
+          "monitored",
           "ignored",
           "dismissed",
           "hidden"
@@ -3809,8 +3819,7 @@
           }
         },
         "required": [
-          "arr",
-          "monitored"
+          "arr"
         ],
         "type": "object"
       },
@@ -4538,6 +4547,13 @@
           "faults"
         ],
         "type": "object"
+      },
+      "Switch": {
+        "enum": [
+          "true",
+          "false"
+        ],
+        "type": "string"
       },
       "Tag": {
         "additionalProperties": true,
@@ -15614,6 +15630,14 @@
           },
           {
             "in": "query",
+            "name": "monitored",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Switch"
+            }
+          },
+          {
+            "in": "query",
             "name": "ignored",
             "required": false,
             "schema": {
@@ -16523,6 +16547,14 @@
           },
           {
             "in": "query",
+            "name": "monitored",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Switch"
+            }
+          },
+          {
+            "in": "query",
             "name": "ignored",
             "required": false,
             "schema": {
@@ -17418,6 +17450,14 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/Flag"
+            }
+          },
+          {
+            "in": "query",
+            "name": "monitored",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Switch"
             }
           },
           {

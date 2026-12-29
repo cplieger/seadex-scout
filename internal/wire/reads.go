@@ -267,10 +267,10 @@ type ReleaseItem struct {
 // record for the item. A copy the library does not hold has no ID.
 type ReleaseCopy struct {
 	Grab      *GrabRecord `json:"grab,omitempty"`
+	Monitored *bool       `json:"monitored,omitempty"`
 	ID        string      `json:"id,omitzero"`
 	Arr       Arr         `json:"arr"`
 	Title     string      `json:"title,omitzero"`
-	Monitored bool        `json:"monitored"`
 }
 
 // Feed is GET /api/feed's answer: what the Torznab feed serves now, per

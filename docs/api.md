@@ -78,7 +78,7 @@ The activity log's `kind` takes `pass` or `grab`, one `kind=` per kind, in any o
 
 ## The library
 
-`GET /api/library` answers the copies a query matches, one page at a time, in the same page shape as the lists above. Each row is a copy with its judgement, its offers, its grab record, its dismissal while one is in force, and `new`, whether it changed since your last-visit mark. The query takes these parameters, each optional; a list-valued one takes one parameter per value, in any order:
+`GET /api/library` answers the copies a query matches, one page at a time, in the same page shape as the lists above. Each row is a copy with its judgement, its offers, its grab record, its dismissal while one is in force, and `new`, whether it changed since your last-visit mark. Its `monitored` is `true` when Sonarr or Radarr monitors the title and something of what the copy covers: the movie, its season or an episode of it, one of its own episodes or specials, or for a whole series one of its seasons. It is `false` when the title or all of that is not monitored, and absent when no check has read it, as on a hidden copy. It never changes a verdict or a finding. The query takes these parameters, each optional; a list-valued one takes one parameter per value, in any order:
 
 | Parameter | Values | Absent means |
 | --- | --- | --- |
@@ -88,6 +88,7 @@ The activity log's `kind` takes `pass` or `grab`, one `kind=` per kind, in any o
 | `q` | text matched against titles, alt titles and release groups, or an exact AniList id | no text filter |
 | `arr`, `verdict`, `action` | one code per parameter | any |
 | `special` | `1` or `0` | any |
+| `monitored` | `true` or `false`; neither lists a copy whose `monitored` is absent | any |
 | `ignored`, `dismissed` | `1`: only the copies of ignored entries, or only the copies with a dismissal in force | listed, and left out of every `need` group and of `seen=new` |
 | `hidden` | `1`: only the copies the matcher hides | left out |
 | `changes` | a `seq` a settings or override save answered: the copies that save changed and no later write changed again | no such filter |

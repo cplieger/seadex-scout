@@ -129,6 +129,9 @@ type Headline struct {
 
 // Judged is the body of a judged copy, and the body a kept copy keeps.
 type Judged struct {
+	// Monitored says whether the arr watches the title and something of what
+	// the copy covers, nil when that was not read. No judgement reads it.
+	Monitored    *bool         `json:"monitored,omitempty"`
 	Verdict      string        `json:"verdict"`
 	Qualifier    string        `json:"qualifier,omitempty"`
 	Withheld     string        `json:"withheld,omitempty"`
@@ -153,8 +156,7 @@ type Judged struct {
 	Holds       Holds          `json:"holds,omitzero"`
 	StaleInputs store.Millis   `json:"stale_inputs,omitempty"`
 	// BySize marks a verdict the exact file sizes gave, not the groups' names.
-	BySize    bool `json:"by_size,omitempty"`
-	Monitored bool `json:"monitored,omitempty"`
+	BySize bool `json:"by_size,omitempty"`
 }
 
 // Copy is one copy as the view holds it. Put sets StateSince, StateSeq,

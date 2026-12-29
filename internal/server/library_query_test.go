@@ -117,18 +117,18 @@ func TestLibraryGetRefusals(t *testing.T) {
 	seedCopies(t, f, []libCopy{upgrade(1, "Alpha")})
 	for _, query := range []string{
 		"foo=1", "need=nope", "verdict=bogus", "arr=lidarr", "seen=later", "sort=size:sideways", "special=2",
-		"batch=1", "page=2", "limit=0", "limit=201", "monitored=1", "need=upgrade,manual",
+		"batch=1", "page=2", "limit=0", "limit=201", "monitored=1", "monitored=yes", "monitored=true&monitored=false", "need=upgrade,manual",
 		"format=csv", "with_hidden=1", "need=any&need=upgrade", "seen=new&seen=resolved", "seen=new&seen=changed",
 	} {
 		t.Run("library.get "+query, func(t *testing.T) { refusedAs(t, f, "/api/library?"+query, "bad_query") })
 	}
 	for _, query := range []string{
 		"", "format=xml", "format=csv&limit=10", "format=csv&cursor=abc", "with_hidden=1", "format=csv&with_hidden=2",
-		"format=csv&foo=1", "format=csv&need=nope",
+		"format=csv&foo=1", "format=csv&need=nope", "format=csv&monitored=1",
 	} {
 		t.Run("library.export "+query, func(t *testing.T) { refusedAs(t, f, "/api/library/export?"+query, "bad_query") })
 	}
-	for _, query := range []string{"foo=1", "limit=10", "cursor=abc", "sort=title", "format=csv", "need=nope"} {
+	for _, query := range []string{"foo=1", "limit=10", "cursor=abc", "sort=title", "format=csv", "need=nope", "monitored=1"} {
 		t.Run("library.counts "+query, func(t *testing.T) { refusedAs(t, f, "/api/library/counts?"+query, "bad_query") })
 	}
 	refusedAs(t, f, "/api/library?cursor=garbage", "cursor_invalid")
@@ -411,7 +411,7 @@ func TestLibraryExport(t *testing.T) {
 			"| AniList id | Arr | Title | Verdict | Action | Hidden | Monitored | Special | Change |",
 			"| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
 			"| 7 | Sonarr | Older | Older revision of the best | Newer revision |  | yes | no | Added |",
-			"| 8 | Sonarr | Gone |  |  | hidden: specials off | no | yes | Added |",
+			"| 8 | Sonarr | Gone |  |  | hidden: specials off |  | yes | Added |",
 		}
 		if got := strings.Split(strings.TrimSuffix(string(body), "\n"), "\n"); !slices.Equal(got, want) {
 			t.Errorf("md =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -442,7 +442,7 @@ func TestLibraryExport(t *testing.T) {
 			t.Errorf("format=json keys %v, rows %v", doc, rows)
 		}
 		_, rows = keysOf("format=json&with_hidden=1")
-		hidden := []string{"al_id", "arr", "hidden", "hidden_reason", "last_change", "monitored", "special", "title"}
+		hidden := []string{"al_id", "arr", "hidden", "hidden_reason", "last_change", "special", "title"}
 		if len(rows) != 2 || !slices.Equal(rows[0], slices.Sorted(slices.Values(append(slices.Clone(judged), "hidden")))) || !slices.Equal(rows[1], hidden) {
 			t.Errorf("with_hidden=1 row keys %v, want %v then %v", rows, append(slices.Clone(judged), "hidden"), hidden)
 		}
@@ -461,7 +461,7 @@ func TestLibraryExport(t *testing.T) {
 // in a URL, reaches the query exportQueryOf answers.
 func TestExportQueryOfReadsEveryField(t *testing.T) {
 	values := map[string]string{
-		"q": "show", "alt": "1", "special": "0", "ignored": "1", "dismissed": "1", "hidden": "1",
+		"q": "show", "alt": "1", "special": "0", "monitored": "false", "ignored": "1", "dismissed": "1", "hidden": "1",
 		"changes": "7", "need": "upgrade", "seen": "resolved", "arr": "radarr", "verdict": "have_alt",
 		"action": "better_release", "sort": "-title", "with_hidden": "1", "format": "csv",
 	}

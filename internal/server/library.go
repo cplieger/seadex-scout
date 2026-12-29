@@ -111,6 +111,9 @@ func rowOf(k view.Key, c *view.Copy) copyquery.Row {
 	if c.Shape != view.ShapeHidden {
 		row.Verdict, row.Action = j.Verdict, j.Action
 	}
+	if j.Monitored != nil {
+		row.Monitored = copyquery.TriOf(strconv.FormatBool(*j.Monitored))
+	}
 	row.SizeDelta, row.SizeKnown = sizeChange(j)
 	return row
 }
@@ -147,10 +150,10 @@ func queryOf(f *wire.LibraryFilters, sort *wire.LibrarySort) (copyquery.Query, e
 		q.Alt = *f.Alt == wire.FlagOn
 	}
 	if f.Special != nil {
-		q.Special = copyquery.No
-		if *f.Special == wire.FlagOn {
-			q.Special = copyquery.Yes
-		}
+		q.Special = copyquery.TriOf(string(*f.Special))
+	}
+	if f.Monitored != nil {
+		q.Monitored = copyquery.TriOf(string(*f.Monitored))
 	}
 	if f.Changes != nil {
 		q.Changes, q.HasChanges = wire.ToStore(*f.Changes), true
@@ -287,7 +290,8 @@ func (rd *Reads) libraryCounts(ctx context.Context, c httpwire.Call[none, wire.L
 			Need: facet[wire.NeedFilter](n, copyquery.FacetNeed), Verdict: facet[wire.Verdict](n, copyquery.FacetVerdict),
 			Action: facet[wire.Action](n, copyquery.FacetAction), Arr: facet[wire.Arr](n, copyquery.FacetArr),
 			Seen: facet[wire.SeenFilter](n, copyquery.FacetSeen), Special: facet[wire.Flag](n, copyquery.FacetSpecial),
-			Ignored: facet[wire.Only](n, copyquery.FacetIgnored), Dismissed: facet[wire.Only](n, copyquery.FacetDismissed),
+			Monitored: facet[wire.Switch](n, copyquery.FacetMonitored),
+			Ignored:   facet[wire.Only](n, copyquery.FacetIgnored), Dismissed: facet[wire.Only](n, copyquery.FacetDismissed),
 			Hidden: facet[wire.Only](n, copyquery.FacetHidden),
 		}
 		return nil
@@ -311,13 +315,13 @@ const exportSchemaVersion = 1
 type exportRow struct {
 	HiddenReason *string `json:"hidden_reason,omitempty"`
 	Hidden       *bool   `json:"hidden,omitempty"`
+	Monitored    *bool   `json:"monitored,omitempty"`
 	Arr          string  `json:"arr"`
 	Title        string  `json:"title"`
 	Verdict      string  `json:"verdict,omitempty"`
 	Action       string  `json:"action,omitempty"`
 	LastChange   string  `json:"last_change"`
 	ALID         int     `json:"al_id"`
-	Monitored    bool    `json:"monitored"`
 	Special      bool    `json:"special"`
 }
 
@@ -389,6 +393,7 @@ func exportQueryOf(v url.Values) (wire.LibraryExportQuery, error) {
 	}
 	f := &q.LibraryFilters
 	f.Q, f.Alt, f.Special = typed[wire.SearchText](one("q")), typed[wire.Flag](one("alt")), typed[wire.Flag](one("special"))
+	f.Monitored = typed[wire.Switch](one("monitored"))
 	f.Ignored, f.Dismissed, f.Hidden = typed[wire.Only](one("ignored")), typed[wire.Only](one("dismissed")), typed[wire.Only](one("hidden"))
 	if s := one("changes"); s != nil {
 		n, err := strconv.ParseInt(*s, 10, 64)
@@ -451,6 +456,14 @@ func yesNo(b bool) string {
 	return "no"
 }
 
+// yesNoOf is yesNo of b, empty where it is not known.
+func yesNoOf(b *bool) string {
+	if b == nil {
+		return ""
+	}
+	return yesNo(*b)
+}
+
 func hiddenReasonOf(r *exportRow) string {
 	if r.HiddenReason == nil {
 		return ""
@@ -464,7 +477,7 @@ func exportCells(r *exportRow, withHidden bool) []string {
 	if withHidden {
 		cells = append(cells, hiddenReasonOf(r))
 	}
-	return append(cells, yesNo(r.Monitored), yesNo(r.Special), r.LastChange)
+	return append(cells, yesNoOf(r.Monitored), yesNo(r.Special), r.LastChange)
 }
 
 func exportHeader(withHidden bool) []string {
@@ -485,7 +498,7 @@ func markdownCells(r *exportRow, withHidden bool) []string {
 	if withHidden {
 		cells = append(cells, wire.HiddenReason(hiddenReasonOf(r)).Label())
 	}
-	return append(cells, yesNo(r.Monitored), yesNo(r.Special), wire.LastChange(r.LastChange).Label())
+	return append(cells, yesNoOf(r.Monitored), yesNo(r.Special), wire.LastChange(r.LastChange).Label())
 }
 
 func markdownHeader(withHidden bool) []string {

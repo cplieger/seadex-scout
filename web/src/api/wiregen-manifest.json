@@ -6995,6 +6995,46 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "Switch"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbSwitch"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "Switch"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Switch"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "SwitchOff"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Switch"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "SwitchOn"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Switch"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "Tag"
       },
       "ts": {

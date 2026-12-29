@@ -25,10 +25,10 @@
             "item": 501,
             "in_progress": true
           },
+          "monitored": true,
           "id": "154587:sonarr",
           "arr": "sonarr",
-          "title": "Frieren",
-          "monitored": true
+          "title": "Frieren"
         }
       ],
       "bytes": 1073741824,
@@ -42,8 +42,7 @@
       "seadex": "alt",
       "copies": [
         {
-          "arr": "radarr",
-          "monitored": false
+          "arr": "radarr"
         }
       ],
       "al_id": 2

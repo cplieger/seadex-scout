@@ -132,14 +132,18 @@ type fakeSeries struct {
 	Episodes []fakeEpisode
 	// AniListIDs are served by Sonarr 5 only.
 	AniListIDs []int
+	// OffSeasons are the seasons switched to not monitored, their episodes too.
+	OffSeasons []int
 	ID         int
 	TVDBID     int
 	Year       int
+	Off        bool
 }
 
 // fakeEpisode is one Sonarr episode; FileID 0 is an episode with no file.
 type fakeEpisode struct {
 	ID, Season, Number, TVDBID, FileID int
+	Off                                bool
 }
 
 // fakeMovie is one Radarr movie, with its file when File is set.
@@ -149,6 +153,7 @@ type fakeMovie struct {
 	ID     int
 	TMDBID int
 	Year   int
+	Off    bool
 }
 
 // arrReads are an arr's queue and history, as the arr watch reads them; its
@@ -758,7 +763,8 @@ type (
 		Size         int64      `json:"size"`
 	}
 	arrSeason struct {
-		SeasonNumber int `json:"seasonNumber"`
+		SeasonNumber int  `json:"seasonNumber"`
+		Monitored    bool `json:"monitored"`
 	}
 	arrSeasonType struct {
 		Name string `json:"name"`
@@ -775,9 +781,10 @@ type (
 		Statistics  struct {
 			EpisodeFileCount int `json:"episodeFileCount"`
 		} `json:"statistics"`
-		ID     int `json:"id"`
-		TVDBID int `json:"tvdbId"`
-		Year   int `json:"year,omitempty"`
+		ID        int  `json:"id"`
+		TVDBID    int  `json:"tvdbId"`
+		Year      int  `json:"year,omitempty"`
+		Monitored bool `json:"monitored"`
 	}
 	arrEpisode struct {
 		ID            int  `json:"id"`
@@ -787,6 +794,7 @@ type (
 		SeasonNumber  int  `json:"seasonNumber"`
 		EpisodeNumber int  `json:"episodeNumber"`
 		HasFile       bool `json:"hasFile"`
+		Monitored     bool `json:"monitored"`
 	}
 	arrMovie struct {
 		MovieFile *arrFile `json:"movieFile,omitempty"`
@@ -796,6 +804,7 @@ type (
 		TMDBID    int      `json:"tmdbId"`
 		Year      int      `json:"year,omitempty"`
 		HasFile   bool     `json:"hasFile"`
+		Monitored bool     `json:"monitored"`
 	}
 )
 
@@ -827,7 +836,7 @@ func (f *fakeFile) wire(id int) arrFile {
 // seasons are the season numbers s's episodes name, in order.
 func (s *fakeSeries) seasons() []arrSeason {
 	if s.Episodes == nil {
-		return []arrSeason{{SeasonNumber: 1}}
+		return []arrSeason{{SeasonNumber: 1, Monitored: !slices.Contains(s.OffSeasons, 1)}}
 	}
 	var nums []int
 	for _, e := range s.Episodes {
@@ -838,7 +847,7 @@ func (s *fakeSeries) seasons() []arrSeason {
 	slices.Sort(nums)
 	out := make([]arrSeason, len(nums))
 	for i, n := range nums {
-		out[i] = arrSeason{SeasonNumber: n}
+		out[i] = arrSeason{SeasonNumber: n, Monitored: !slices.Contains(s.OffSeasons, n)}
 	}
 	return out
 }
@@ -868,6 +877,7 @@ func (s *fakeSeries) episodes() []arrEpisode {
 			out = append(out, arrEpisode{
 				ID: e.ID, SeriesID: s.ID, TVDBID: e.TVDBID, EpisodeFileID: e.FileID,
 				SeasonNumber: e.Season, EpisodeNumber: e.Number, HasFile: e.FileID != 0,
+				Monitored: !e.Off && !slices.Contains(s.OffSeasons, e.Season),
 			})
 		}
 		return out
@@ -878,6 +888,7 @@ func (s *fakeSeries) episodes() []arrEpisode {
 			out = append(out, arrEpisode{
 				ID: s.ID*10000 + f.Season*1000 + ep, SeriesID: s.ID, EpisodeFileID: f.id(s.ID, i),
 				SeasonNumber: f.Season, EpisodeNumber: ep, HasFile: true,
+				Monitored: !slices.Contains(s.OffSeasons, f.Season),
 			})
 		}
 	}
@@ -979,7 +990,7 @@ func (u *upstreamFakes) serveSonarr(w http.ResponseWriter, r *http.Request) {
 }
 
 func (u *upstreamFakes) seriesWire(s *fakeSeries) arrSeries {
-	ws := arrSeries{Title: s.Title, TitleSlug: strconv.Itoa(s.ID), Seasons: s.seasons(), Tags: []int{}, ID: s.ID, TVDBID: s.TVDBID, Year: s.Year}
+	ws := arrSeries{Title: s.Title, TitleSlug: strconv.Itoa(s.ID), Seasons: s.seasons(), Tags: []int{}, ID: s.ID, TVDBID: s.TVDBID, Year: s.Year, Monitored: !s.Off}
 	ws.Statistics.EpisodeFileCount = s.episodeFileCount()
 	if u.sonarrV5 {
 		ws.SeasonType, ws.SeasonTypes = "official", []arrSeasonType{{Name: "Aired Order", Type: "official"}}
@@ -1163,7 +1174,7 @@ func (u *upstreamFakes) historyBody(arr string, since time.Time) []map[string]an
 }
 
 func movieWire(m *fakeMovie) arrMovie {
-	wm := arrMovie{Title: m.Title, Tags: []int{}, ID: m.ID, TMDBID: m.TMDBID, Year: m.Year}
+	wm := arrMovie{Title: m.Title, Tags: []int{}, ID: m.ID, TMDBID: m.TMDBID, Year: m.Year, Monitored: !m.Off}
 	if m.File != nil {
 		f := m.File.wire(m.File.id(m.ID, 0))
 		wm.MovieFile, wm.HasFile = &f, true

@@ -265,7 +265,6 @@ export const decodeCopy: Decoder<Copy> = (v) => {
     version: checkRange(reqNum(o, "version", "$.copy"), 0, 9007199254740991, "$.copy.version"),
     item: checkRange(reqNum(o, "item", "$.copy"), -9007199254740991, 9007199254740991, "$.copy.item"),
     offers: decodeCopyOffers(reqRaw(o, "offers", "$.copy")),
-    monitored: reqBool(o, "monitored", "$.copy"),
     baseline: reqBool(o, "baseline", "$.copy"),
     by_size: reqBool(o, "by_size", "$.copy"),
   };
@@ -280,6 +279,10 @@ export const decodeCopy: Decoder<Copy> = (v) => {
   {
     const $v = own(o, "grab");
     if ($v !== undefined && $v !== null) out.grab = decodeGrabRecord(own(o, "grab"));
+  }
+  {
+    const $v = own(o, "monitored");
+    if ($v !== undefined && $v !== null) out.monitored = reqBool(o, "monitored", "$.copy");
   }
   {
     const $v = own(o, "withheld");
@@ -995,7 +998,6 @@ export const decodeLibraryCopy: Decoder<LibraryCopy> = (v) => {
     version: checkRange(reqNum(o, "version", "$.library_copy"), 0, 9007199254740991, "$.library_copy.version"),
     item: checkRange(reqNum(o, "item", "$.library_copy"), -9007199254740991, 9007199254740991, "$.library_copy.item"),
     offers: decodeCopyOffers(reqRaw(o, "offers", "$.library_copy")),
-    monitored: reqBool(o, "monitored", "$.library_copy"),
     baseline: reqBool(o, "baseline", "$.library_copy"),
     by_size: reqBool(o, "by_size", "$.library_copy"),
     new: reqBool(o, "new", "$.library_copy"),
@@ -1015,6 +1017,10 @@ export const decodeLibraryCopy: Decoder<LibraryCopy> = (v) => {
   {
     const $v = own(o, "grab");
     if ($v !== undefined && $v !== null) out.grab = decodeGrabRecord(own(o, "grab"));
+  }
+  {
+    const $v = own(o, "monitored");
+    if ($v !== undefined && $v !== null) out.monitored = reqBool(o, "monitored", "$.library_copy");
   }
   {
     const $v = own(o, "withheld");
@@ -1099,6 +1105,7 @@ export const decodeLibraryFacets: Decoder<LibraryFacets> = (v) => {
     arr: own(o, "arr") === null ? {} : decodeRecord(own(o, "arr"), (v) => checkRange(((v) => { if (typeof v !== "number" || !globalThis.Number.isFinite(v)) throw new globalThis.TypeError("expected number"); return v as number; })(v), 0, 9007199254740991, "$.library_facets.arr"), "$.library_facets.arr"),
     seen: own(o, "seen") === null ? {} : decodeRecord(own(o, "seen"), (v) => checkRange(((v) => { if (typeof v !== "number" || !globalThis.Number.isFinite(v)) throw new globalThis.TypeError("expected number"); return v as number; })(v), 0, 9007199254740991, "$.library_facets.seen"), "$.library_facets.seen"),
     special: own(o, "special") === null ? {} : decodeRecord(own(o, "special"), (v) => checkRange(((v) => { if (typeof v !== "number" || !globalThis.Number.isFinite(v)) throw new globalThis.TypeError("expected number"); return v as number; })(v), 0, 9007199254740991, "$.library_facets.special"), "$.library_facets.special"),
+    monitored: own(o, "monitored") === null ? {} : decodeRecord(own(o, "monitored"), (v) => checkRange(((v) => { if (typeof v !== "number" || !globalThis.Number.isFinite(v)) throw new globalThis.TypeError("expected number"); return v as number; })(v), 0, 9007199254740991, "$.library_facets.monitored"), "$.library_facets.monitored"),
     ignored: own(o, "ignored") === null ? {} : decodeRecord(own(o, "ignored"), (v) => checkRange(((v) => { if (typeof v !== "number" || !globalThis.Number.isFinite(v)) throw new globalThis.TypeError("expected number"); return v as number; })(v), 0, 9007199254740991, "$.library_facets.ignored"), "$.library_facets.ignored"),
     dismissed: own(o, "dismissed") === null ? {} : decodeRecord(own(o, "dismissed"), (v) => checkRange(((v) => { if (typeof v !== "number" || !globalThis.Number.isFinite(v)) throw new globalThis.TypeError("expected number"); return v as number; })(v), 0, 9007199254740991, "$.library_facets.dismissed"), "$.library_facets.dismissed"),
     hidden: own(o, "hidden") === null ? {} : decodeRecord(own(o, "hidden"), (v) => checkRange(((v) => { if (typeof v !== "number" || !globalThis.Number.isFinite(v)) throw new globalThis.TypeError("expected number"); return v as number; })(v), 0, 9007199254740991, "$.library_facets.hidden"), "$.library_facets.hidden"),
@@ -1312,11 +1319,14 @@ export const decodeReleaseCopy: Decoder<ReleaseCopy> = (v) => {
   const o = asObject(v, "$.release_copy");
   const out: ReleaseCopy = {
     arr: reqOneOf(o, "arr", ARRS, "$.release_copy"),
-    monitored: reqBool(o, "monitored", "$.release_copy"),
   };
   {
     const $v = own(o, "grab");
     if ($v !== undefined && $v !== null) out.grab = decodeGrabRecord(own(o, "grab"));
+  }
+  {
+    const $v = own(o, "monitored");
+    if ($v !== undefined && $v !== null) out.monitored = reqBool(o, "monitored", "$.release_copy");
   }
   {
     const $v = own(o, "id");

@@ -27,6 +27,7 @@
         "item": 501,
         "in_progress": true
       },
+      "monitored": true,
       "title": "Frieren",
       "shape": "judged",
       "last_change": "found",
@@ -84,7 +85,6 @@
         "grab": false,
         "search": false
       },
-      "monitored": true,
       "baseline": false,
       "by_size": false,
       "new": true
@@ -112,7 +112,6 @@
         "grab": false,
         "search": false
       },
-      "monitored": false,
       "baseline": false,
       "by_size": false,
       "new": false

@@ -104,9 +104,11 @@ type CopyVerdict struct {
 	// Translated is the copy's translation onto a series Sonarr numbers in
 	// another order (align.Decision.Translated), nil in aired order.
 	Translated *align.Translation
-	Verdict    Verdict
-	Qualifier  Qualifier
-	Groups     []string
+	// Monitored is what align.Monitored answers for the copy.
+	Monitored *bool
+	Verdict   Verdict
+	Qualifier Qualifier
+	Groups    []string
 	// Pairs is an episodes scope's placed episodes by season
 	// (align.Decision.Pairs).
 	Pairs []align.Pair
@@ -137,6 +139,7 @@ func (a *Auditor) Verdicts(matches []match.Match, snap *library.Snapshot, idx *m
 		held, groups := align.ItemHeld(it)
 		out = append(out, CopyVerdict{
 			Item: it, Verdict: VerdictNotOnSeaDex, Scope: align.ItemKind(it), Groups: groups, Held: held,
+			Monitored: align.Monitored(it, &align.Entry{}, &align.Decision{Kind: align.ItemKind(it)}),
 		})
 	}
 	return out
@@ -203,6 +206,7 @@ func (a *Auditor) assess(m *match.Match) CopyVerdict {
 		Qualifier: rowQualifier(&m.Entry, &d, a.announceableBest(&m.Entry)),
 		Groups:    d.Groups, Pairs: d.Pairs,
 		Held: d.Held, Withheld: d.Withheld, Scope: d.Kind, Season: d.Season, BySize: d.BySize,
+		Monitored: align.Monitored(m.Item, m.AlignEntry(), &d),
 	}
 }
 

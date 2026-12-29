@@ -5,7 +5,7 @@ import type { ClientResult, EndpointSpec } from "@cplieger/reactive/fetch";
 import { ifMatchHeader } from "@cplieger/httpwire";
 import { checkCount, checkUnique } from "./validators.gen.js";
 import { decodeActivity, decodeArrTags, decodeBootstrap, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeHealth, decodeHealthDetail, decodeIgnoreSaved, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeOverridePreview, decodeOverrideRemoved, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeSettings, decodeSettingsSaved, decodeStoreVerify, decodeTags } from "./decoders.gen.js";
-import type { Action, Activity, ActivityFilter, Arr, ArrTags, Bootstrap, ConnectionCheck, ConnectionTest, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, DisplaySettingsInput, Entry, EntryChecked, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Flag, Health, HealthDetail, IgnoreSaved, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, LogLevelSet, NeedFilter, Only, OverrideBody, OverridePreview, OverrideRemoved, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, SeaDexFilter, SeenFilter, Settings, SettingsSave, SettingsSaved, SinceMark, StoreVerify, Tags, TrackerFilter, Verdict } from "./types.gen.js";
+import type { Action, Activity, ActivityFilter, Arr, ArrTags, Bootstrap, ConnectionCheck, ConnectionTest, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, DisplaySettingsInput, Entry, EntryChecked, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Flag, Health, HealthDetail, IgnoreSaved, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, LogLevelSet, NeedFilter, Only, OverrideBody, OverridePreview, OverrideRemoved, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, SeaDexFilter, SeenFilter, Settings, SettingsSave, SettingsSaved, SinceMark, StoreVerify, Switch, Tags, TrackerFilter, Verdict } from "./types.gen.js";
 
 /** Options of every generated client function, which it hands the transport unchanged: key is a Keyed row's Idempotency-Key, expect the Account-Expect value. */
 export interface ClientOpts {
@@ -1261,6 +1261,7 @@ export interface LibraryCountsArgs {
   readonly q?: string;
   readonly alt?: Flag;
   readonly special?: Flag;
+  readonly monitored?: Switch;
   readonly ignored?: Only;
   readonly dismissed?: Only;
   readonly hidden?: Only;
@@ -1290,29 +1291,29 @@ export const libraryCountsEndpoint = {
   codes: libraryCountsCodes,
   statuses: [200],
   request(args: LibraryCountsArgs): EndpointSpec<200, "GET"> | undefined {
-    const qry7 = globalThis.Object.hasOwn(args, "need") ? args.need : undefined;
-    if (qry7 !== undefined && qry7.length > 0 && unsendable(() => checkUnique(checkCount(qry7, 1, 5, "$"), "$"))) {
+    const qry8 = globalThis.Object.hasOwn(args, "need") ? args.need : undefined;
+    if (qry8 !== undefined && qry8.length > 0 && unsendable(() => checkUnique(checkCount(qry8, 1, 5, "$"), "$"))) {
       return undefined;
     }
-    const qry8 = globalThis.Object.hasOwn(args, "seen") ? args.seen : undefined;
-    if (qry8 !== undefined && qry8.length > 0 && unsendable(() => checkUnique(checkCount(qry8, 1, 6, "$"), "$"))) {
+    const qry9 = globalThis.Object.hasOwn(args, "seen") ? args.seen : undefined;
+    if (qry9 !== undefined && qry9.length > 0 && unsendable(() => checkUnique(checkCount(qry9, 1, 6, "$"), "$"))) {
       return undefined;
     }
-    const qry9 = globalThis.Object.hasOwn(args, "arr") ? args.arr : undefined;
-    if (qry9 !== undefined && qry9.length > 0 && unsendable(() => checkUnique(checkCount(qry9, 1, 2, "$"), "$"))) {
+    const qry10 = globalThis.Object.hasOwn(args, "arr") ? args.arr : undefined;
+    if (qry10 !== undefined && qry10.length > 0 && unsendable(() => checkUnique(checkCount(qry10, 1, 2, "$"), "$"))) {
       return undefined;
     }
-    const qry10 = globalThis.Object.hasOwn(args, "verdict") ? args.verdict : undefined;
-    if (qry10 !== undefined && qry10.length > 0 && unsendable(() => checkUnique(checkCount(qry10, 1, 9, "$"), "$"))) {
+    const qry11 = globalThis.Object.hasOwn(args, "verdict") ? args.verdict : undefined;
+    if (qry11 !== undefined && qry11.length > 0 && unsendable(() => checkUnique(checkCount(qry11, 1, 9, "$"), "$"))) {
       return undefined;
     }
-    const qry11 = globalThis.Object.hasOwn(args, "action") ? args.action : undefined;
-    if (qry11 !== undefined && qry11.length > 0 && unsendable(() => checkUnique(checkCount(qry11, 1, 10, "$"), "$"))) {
+    const qry12 = globalThis.Object.hasOwn(args, "action") ? args.action : undefined;
+    if (qry12 !== undefined && qry12.length > 0 && unsendable(() => checkUnique(checkCount(qry12, 1, 10, "$"), "$"))) {
       return undefined;
     }
     return {
       method: "GET",
-      path: "/api/library/counts" + qs([["q", globalThis.Object.hasOwn(args, "q") ? args.q : undefined], ["alt", globalThis.Object.hasOwn(args, "alt") ? args.alt : undefined], ["special", globalThis.Object.hasOwn(args, "special") ? args.special : undefined], ["ignored", globalThis.Object.hasOwn(args, "ignored") ? args.ignored : undefined], ["dismissed", globalThis.Object.hasOwn(args, "dismissed") ? args.dismissed : undefined], ["hidden", globalThis.Object.hasOwn(args, "hidden") ? args.hidden : undefined], ["changes", globalThis.Object.hasOwn(args, "changes") ? args.changes : undefined], ["need", qry7], ["seen", qry8], ["arr", qry9], ["verdict", qry10], ["action", qry11]]),
+      path: "/api/library/counts" + qs([["q", globalThis.Object.hasOwn(args, "q") ? args.q : undefined], ["alt", globalThis.Object.hasOwn(args, "alt") ? args.alt : undefined], ["special", globalThis.Object.hasOwn(args, "special") ? args.special : undefined], ["monitored", globalThis.Object.hasOwn(args, "monitored") ? args.monitored : undefined], ["ignored", globalThis.Object.hasOwn(args, "ignored") ? args.ignored : undefined], ["dismissed", globalThis.Object.hasOwn(args, "dismissed") ? args.dismissed : undefined], ["hidden", globalThis.Object.hasOwn(args, "hidden") ? args.hidden : undefined], ["changes", globalThis.Object.hasOwn(args, "changes") ? args.changes : undefined], ["need", qry8], ["seen", qry9], ["arr", qry10], ["verdict", qry11], ["action", qry12]]),
       operation: "library.counts",
       route: "GET /api/library/counts",
       wire: WIRE_VERSION,
@@ -1346,6 +1347,7 @@ export interface LibraryExportArgs {
   readonly q?: string;
   readonly alt?: Flag;
   readonly special?: Flag;
+  readonly monitored?: Switch;
   readonly ignored?: Only;
   readonly dismissed?: Only;
   readonly hidden?: Only;
@@ -1375,29 +1377,29 @@ export const libraryExportEndpoint = {
   codes: libraryExportCodes,
   statuses: [200],
   request(args: LibraryExportArgs): EndpointSpec<200, "GET"> | undefined {
-    const qry10 = globalThis.Object.hasOwn(args, "need") ? args.need : undefined;
-    if (qry10 !== undefined && qry10.length > 0 && unsendable(() => checkUnique(checkCount(qry10, 1, 5, "$"), "$"))) {
+    const qry11 = globalThis.Object.hasOwn(args, "need") ? args.need : undefined;
+    if (qry11 !== undefined && qry11.length > 0 && unsendable(() => checkUnique(checkCount(qry11, 1, 5, "$"), "$"))) {
       return undefined;
     }
-    const qry11 = globalThis.Object.hasOwn(args, "seen") ? args.seen : undefined;
-    if (qry11 !== undefined && qry11.length > 0 && unsendable(() => checkUnique(checkCount(qry11, 1, 6, "$"), "$"))) {
+    const qry12 = globalThis.Object.hasOwn(args, "seen") ? args.seen : undefined;
+    if (qry12 !== undefined && qry12.length > 0 && unsendable(() => checkUnique(checkCount(qry12, 1, 6, "$"), "$"))) {
       return undefined;
     }
-    const qry12 = globalThis.Object.hasOwn(args, "arr") ? args.arr : undefined;
-    if (qry12 !== undefined && qry12.length > 0 && unsendable(() => checkUnique(checkCount(qry12, 1, 2, "$"), "$"))) {
+    const qry13 = globalThis.Object.hasOwn(args, "arr") ? args.arr : undefined;
+    if (qry13 !== undefined && qry13.length > 0 && unsendable(() => checkUnique(checkCount(qry13, 1, 2, "$"), "$"))) {
       return undefined;
     }
-    const qry13 = globalThis.Object.hasOwn(args, "verdict") ? args.verdict : undefined;
-    if (qry13 !== undefined && qry13.length > 0 && unsendable(() => checkUnique(checkCount(qry13, 1, 9, "$"), "$"))) {
+    const qry14 = globalThis.Object.hasOwn(args, "verdict") ? args.verdict : undefined;
+    if (qry14 !== undefined && qry14.length > 0 && unsendable(() => checkUnique(checkCount(qry14, 1, 9, "$"), "$"))) {
       return undefined;
     }
-    const qry14 = globalThis.Object.hasOwn(args, "action") ? args.action : undefined;
-    if (qry14 !== undefined && qry14.length > 0 && unsendable(() => checkUnique(checkCount(qry14, 1, 10, "$"), "$"))) {
+    const qry15 = globalThis.Object.hasOwn(args, "action") ? args.action : undefined;
+    if (qry15 !== undefined && qry15.length > 0 && unsendable(() => checkUnique(checkCount(qry15, 1, 10, "$"), "$"))) {
       return undefined;
     }
     return {
       method: "GET",
-      path: "/api/library/export" + qs([["sort", globalThis.Object.hasOwn(args, "sort") ? args.sort : undefined], ["with_hidden", globalThis.Object.hasOwn(args, "with_hidden") ? args.with_hidden : undefined], ["format", args.format], ["q", globalThis.Object.hasOwn(args, "q") ? args.q : undefined], ["alt", globalThis.Object.hasOwn(args, "alt") ? args.alt : undefined], ["special", globalThis.Object.hasOwn(args, "special") ? args.special : undefined], ["ignored", globalThis.Object.hasOwn(args, "ignored") ? args.ignored : undefined], ["dismissed", globalThis.Object.hasOwn(args, "dismissed") ? args.dismissed : undefined], ["hidden", globalThis.Object.hasOwn(args, "hidden") ? args.hidden : undefined], ["changes", globalThis.Object.hasOwn(args, "changes") ? args.changes : undefined], ["need", qry10], ["seen", qry11], ["arr", qry12], ["verdict", qry13], ["action", qry14]]),
+      path: "/api/library/export" + qs([["sort", globalThis.Object.hasOwn(args, "sort") ? args.sort : undefined], ["with_hidden", globalThis.Object.hasOwn(args, "with_hidden") ? args.with_hidden : undefined], ["format", args.format], ["q", globalThis.Object.hasOwn(args, "q") ? args.q : undefined], ["alt", globalThis.Object.hasOwn(args, "alt") ? args.alt : undefined], ["special", globalThis.Object.hasOwn(args, "special") ? args.special : undefined], ["monitored", globalThis.Object.hasOwn(args, "monitored") ? args.monitored : undefined], ["ignored", globalThis.Object.hasOwn(args, "ignored") ? args.ignored : undefined], ["dismissed", globalThis.Object.hasOwn(args, "dismissed") ? args.dismissed : undefined], ["hidden", globalThis.Object.hasOwn(args, "hidden") ? args.hidden : undefined], ["changes", globalThis.Object.hasOwn(args, "changes") ? args.changes : undefined], ["need", qry11], ["seen", qry12], ["arr", qry13], ["verdict", qry14], ["action", qry15]]),
       operation: "library.export",
       route: "GET /api/library/export",
       wire: WIRE_VERSION,
@@ -1429,6 +1431,7 @@ export interface LibraryGetArgs {
   readonly q?: string;
   readonly alt?: Flag;
   readonly special?: Flag;
+  readonly monitored?: Switch;
   readonly ignored?: Only;
   readonly dismissed?: Only;
   readonly hidden?: Only;
@@ -1460,29 +1463,29 @@ export const libraryGetEndpoint = {
   codes: libraryGetCodes,
   statuses: [200],
   request(args: LibraryGetArgs): EndpointSpec<200, "GET"> | undefined {
-    const qry8 = globalThis.Object.hasOwn(args, "need") ? args.need : undefined;
-    if (qry8 !== undefined && qry8.length > 0 && unsendable(() => checkUnique(checkCount(qry8, 1, 5, "$"), "$"))) {
+    const qry9 = globalThis.Object.hasOwn(args, "need") ? args.need : undefined;
+    if (qry9 !== undefined && qry9.length > 0 && unsendable(() => checkUnique(checkCount(qry9, 1, 5, "$"), "$"))) {
       return undefined;
     }
-    const qry9 = globalThis.Object.hasOwn(args, "seen") ? args.seen : undefined;
-    if (qry9 !== undefined && qry9.length > 0 && unsendable(() => checkUnique(checkCount(qry9, 1, 6, "$"), "$"))) {
+    const qry10 = globalThis.Object.hasOwn(args, "seen") ? args.seen : undefined;
+    if (qry10 !== undefined && qry10.length > 0 && unsendable(() => checkUnique(checkCount(qry10, 1, 6, "$"), "$"))) {
       return undefined;
     }
-    const qry10 = globalThis.Object.hasOwn(args, "arr") ? args.arr : undefined;
-    if (qry10 !== undefined && qry10.length > 0 && unsendable(() => checkUnique(checkCount(qry10, 1, 2, "$"), "$"))) {
+    const qry11 = globalThis.Object.hasOwn(args, "arr") ? args.arr : undefined;
+    if (qry11 !== undefined && qry11.length > 0 && unsendable(() => checkUnique(checkCount(qry11, 1, 2, "$"), "$"))) {
       return undefined;
     }
-    const qry11 = globalThis.Object.hasOwn(args, "verdict") ? args.verdict : undefined;
-    if (qry11 !== undefined && qry11.length > 0 && unsendable(() => checkUnique(checkCount(qry11, 1, 9, "$"), "$"))) {
+    const qry12 = globalThis.Object.hasOwn(args, "verdict") ? args.verdict : undefined;
+    if (qry12 !== undefined && qry12.length > 0 && unsendable(() => checkUnique(checkCount(qry12, 1, 9, "$"), "$"))) {
       return undefined;
     }
-    const qry12 = globalThis.Object.hasOwn(args, "action") ? args.action : undefined;
-    if (qry12 !== undefined && qry12.length > 0 && unsendable(() => checkUnique(checkCount(qry12, 1, 10, "$"), "$"))) {
+    const qry13 = globalThis.Object.hasOwn(args, "action") ? args.action : undefined;
+    if (qry13 !== undefined && qry13.length > 0 && unsendable(() => checkUnique(checkCount(qry13, 1, 10, "$"), "$"))) {
       return undefined;
     }
     return {
       method: "GET",
-      path: "/api/library" + qs([["sort", globalThis.Object.hasOwn(args, "sort") ? args.sort : undefined], ["q", globalThis.Object.hasOwn(args, "q") ? args.q : undefined], ["alt", globalThis.Object.hasOwn(args, "alt") ? args.alt : undefined], ["special", globalThis.Object.hasOwn(args, "special") ? args.special : undefined], ["ignored", globalThis.Object.hasOwn(args, "ignored") ? args.ignored : undefined], ["dismissed", globalThis.Object.hasOwn(args, "dismissed") ? args.dismissed : undefined], ["hidden", globalThis.Object.hasOwn(args, "hidden") ? args.hidden : undefined], ["changes", globalThis.Object.hasOwn(args, "changes") ? args.changes : undefined], ["need", qry8], ["seen", qry9], ["arr", qry10], ["verdict", qry11], ["action", qry12], ["cursor", globalThis.Object.hasOwn(args, "cursor") ? args.cursor : undefined], ["limit", globalThis.Object.hasOwn(args, "limit") ? args.limit : undefined]]),
+      path: "/api/library" + qs([["sort", globalThis.Object.hasOwn(args, "sort") ? args.sort : undefined], ["q", globalThis.Object.hasOwn(args, "q") ? args.q : undefined], ["alt", globalThis.Object.hasOwn(args, "alt") ? args.alt : undefined], ["special", globalThis.Object.hasOwn(args, "special") ? args.special : undefined], ["monitored", globalThis.Object.hasOwn(args, "monitored") ? args.monitored : undefined], ["ignored", globalThis.Object.hasOwn(args, "ignored") ? args.ignored : undefined], ["dismissed", globalThis.Object.hasOwn(args, "dismissed") ? args.dismissed : undefined], ["hidden", globalThis.Object.hasOwn(args, "hidden") ? args.hidden : undefined], ["changes", globalThis.Object.hasOwn(args, "changes") ? args.changes : undefined], ["need", qry9], ["seen", qry10], ["arr", qry11], ["verdict", qry12], ["action", qry13], ["cursor", globalThis.Object.hasOwn(args, "cursor") ? args.cursor : undefined], ["limit", globalThis.Object.hasOwn(args, "limit") ? args.limit : undefined]]),
       operation: "library.get",
       route: "GET /api/library",
       wire: WIRE_VERSION,
@@ -2580,4 +2583,4 @@ export const LOGGED_SOURCES = [] as const;
 export const CHANGES = {} as const;
 
 /** The wire version of this client's document, which the transport compares with each answer's Wire-Version. */
-export const WIRE_VERSION = "b1f341466aba16c2";
+export const WIRE_VERSION = "2117b3059a883ba3";

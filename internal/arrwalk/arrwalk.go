@@ -535,6 +535,7 @@ func hasSpecialsFile(files []sonarr.EpisodeFile) bool {
 // joinEpisodes joins the episode list of s to files, its file list, on item.
 func (w *Walker) joinEpisodes(s *sonarr.Series, files []sonarr.EpisodeFile, episodes []sonarr.Episode, item *library.Item) {
 	item.EpisodeTVDB = episodeTVDB(episodes)
+	item.Monitored.Episodes = monitoredEpisodes(episodes)
 	byID := filesByID(files)
 	seasonEpisodes, placed := episodeFiles(episodes, byID)
 	if !placed {
@@ -566,6 +567,30 @@ func episodeTVDB(eps []sonarr.Episode) map[int]map[int]int {
 	}
 	if len(out) == 0 {
 		return nil
+	}
+	return out
+}
+
+func monitoredSeasons(seasons []sonarr.Season) []int {
+	var out []int
+	for _, s := range seasons {
+		if s.Monitored {
+			out = append(out, s.Number)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func monitoredEpisodes(eps []sonarr.Episode) map[int][]int {
+	out := make(map[int][]int)
+	for i := range eps {
+		if ep := &eps[i]; ep.Monitored {
+			out[ep.Season] = append(out[ep.Season], ep.Number)
+		}
+	}
+	for _, numbers := range out {
+		slices.Sort(numbers)
 	}
 	return out
 }
@@ -894,6 +919,7 @@ func (w *Walker) seriesItem(s *sonarr.Series, epFiles []sonarr.EpisodeFile) libr
 		Groups:          sortedKeys(groupCounts),
 		AltTitles:       altTitles(s.AlternateTitles),
 		AniListIDs:      s.IDs.AniList,
+		Monitored:       &library.Monitored{Title: s.Monitored, Seasons: monitoredSeasons(s.Seasons)},
 		Arr:             library.ArrSonarr,
 		Title:           s.Title,
 		ArrURL:          library.SafeLogURL(s.WebURL(w.sonarrURL)),
@@ -922,6 +948,7 @@ func (w *Walker) seriesItem(s *sonarr.Series, epFiles []sonarr.EpisodeFile) libr
 func (w *Walker) movieItem(m *radarr.Movie) library.Item {
 	item := library.Item{
 		AltTitles: altTitles(m.AlternateTitles),
+		Monitored: &library.Monitored{Title: m.Monitored},
 		Arr:       library.ArrRadarr,
 		Title:     m.Title,
 		ArrURL:    library.SafeLogURL(m.WebURL(w.radarrURL)),

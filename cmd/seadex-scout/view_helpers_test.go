@@ -110,11 +110,17 @@ const specialID = 6
 // specialDocument is doc with specialID routed, as its own AniDB anime, to
 // series 2's S00E01.
 func specialDocument(doc *mapread.Document) *mapread.Document {
+	return placedDocument(doc, specialID, 0)
+}
+
+// placedDocument is doc with entry id routed, as its own AniDB anime, to the
+// first episode of season of series 2.
+func placedDocument(doc *mapread.Document, id, season int) *mapread.Document {
 	doc.Anime = append(doc.Anime, mapread.Anime{
-		AniDBID: specialID, TVDBID: 200, Last: mapread.Last{Regular: 1},
-		Episodes: []mapread.Run{{Kind: mapread.Regular, Start: 1, End: 1, TVDB: &[]mapread.Target{{Season: 0, Episode: 1}}}},
+		AniDBID: id, TVDBID: 200, Last: mapread.Last{Regular: 1},
+		Episodes: []mapread.Run{{Kind: mapread.Regular, Start: 1, End: 1, TVDB: &[]mapread.Target{{Season: season, Episode: 1}}}},
 	})
-	doc.Entries = append(doc.Entries, mapread.Entry{AniListID: specialID, Parts: []mapread.Part{{AniDBID: specialID, Kind: mapread.Regular}}})
+	doc.Entries = append(doc.Entries, mapread.Entry{AniListID: id, Parts: []mapread.Part{{AniDBID: id, Kind: mapread.Regular}}})
 	slices.SortFunc(doc.Anime, func(a, b mapread.Anime) int { return a.AniDBID - b.AniDBID })
 	slices.SortFunc(doc.Entries, func(a, b mapread.Entry) int { return a.AniListID - b.AniListID })
 	return doc

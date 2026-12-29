@@ -71,6 +71,7 @@ func Enums() []reflect.Type {
 		reflect.TypeFor[wire.SeenFilter](),
 		reflect.TypeFor[wire.Flag](),
 		reflect.TypeFor[wire.Only](),
+		reflect.TypeFor[wire.Switch](),
 		reflect.TypeFor[wire.LibrarySort](),
 		reflect.TypeFor[wire.ExportFormat](),
 		reflect.TypeFor[wire.ConnectionOutcome](),
