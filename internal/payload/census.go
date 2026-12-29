@@ -254,7 +254,7 @@ func (e *Episodes) count(f *FileEpisode, index map[string]int, named map[alikeNa
 	}
 	e.ids[at].local = e.ids[at].local || f.Absolute && f.Contexted
 	name := alikeName{f.alike, at}
-	if _, known := named[name]; known {
+	if _, counted := named[name]; counted {
 		return
 	}
 	named[name] = struct{}{}
