@@ -148,7 +148,8 @@ type Reader struct {
 func NewReader(film bool) *Reader { return &Reader{film: film, have: map[string]reading{}} }
 
 // path is what the file or folder at name states itself, and for what it leaves
-// out, the folder it is in. A revision is never a folder's.
+// out, the folder it is in: a remux only where it names no other source. A
+// revision is never a folder's.
 func (r *Reader) path(name string) reading {
 	if have, ok := r.have[name]; ok {
 		return have
@@ -161,8 +162,9 @@ func (r *Reader) path(name string) reading {
 			Service: cmp.Or(got.words.Service, in.words.Service), Video: cmp.Or(got.words.Video, in.words.Video),
 			Depth: cmp.Or(got.words.Depth, in.words.Depth), Audio: cmp.Or(got.words.Audio, in.words.Audio),
 		}
+		got.remux = got.remux || in.remux && (got.source == "" || got.source == in.source)
 		got.source, got.resolution = cmp.Or(got.source, in.source), cmp.Or(got.resolution, in.resolution)
-		got.encoder, got.remux = cmp.Or(got.encoder, in.encoder), got.remux || in.remux
+		got.encoder = cmp.Or(got.encoder, in.encoder)
 	}
 	r.have[name] = got
 	return got

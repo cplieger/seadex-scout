@@ -118,6 +118,18 @@ func TestClassifyReadsTheFoldersForWhatAFileLeavesOut(t *testing.T) {
 }
 
 // TestAFilmIsReadAsRadarrReadsIt: Sonarr alone reads a version after a height.
+func TestAFolderOfAnotherSourceMakesNoRemux(t *testing.T) {
+	for name, want := range map[string]Kind{
+		"Show [BD Remux 1080p]/Show S01E01 [WEB-DL x265 1080p].mkv": KindEncode,
+		"Show [BD Remux 1080p]/Show S01E01 [BD 1080p AVC].mkv":      KindRemux,
+		"Show [BD Remux 1080p]/Show S01E01.mkv":                     KindRemux,
+	} {
+		if got := NewReader(false).Classify(&Input{Names: []string{name}}); got.Kind != want {
+			t.Errorf("Classify(%q) = %+v, want kind %v", name, got, want)
+		}
+	}
+}
+
 func TestAFilmIsReadAsRadarrReadsIt(t *testing.T) {
 	const name = "Show - Title [Bluray-1080p v2][x265]-Grp.mkv"
 	if got := ParseRevision(name, false); got.Version != 2 {
