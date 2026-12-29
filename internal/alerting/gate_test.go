@@ -42,17 +42,18 @@ func (f *ledgerFixture) fullCheck(t *testing.T, now time.Time, listed []string, 
 	})
 }
 
-func (f *ledgerFixture) rows(t *testing.T) map[Key]row {
+func (f *ledgerFixture) rows(t *testing.T) map[string]row {
 	t.Helper()
-	out := map[Key]row{}
+	out := map[string]row{}
 	storetest.Read(t, f.st, func(r *store.ReadTx) error {
 		return store.Each(r, func(scan store.Scan) error {
-			var k Key
+			var id string
 			var w row
-			err := scan(&k.AniListID, &k.Arr, &k.Finding, store.JSON(&w.Labels), store.JSON(&w.Releases), &w.AnnouncedAt, &w.ResolvedAt, &w.GoneAt, &w.Forfeited)
-			out[k] = w
+			err := scan(&id, store.JSON(&w.Facts), store.JSON(&w.Releases), &w.AnnouncedAt, &w.ResolvedAt, &w.GoneAt, &w.Forfeited)
+			w.Labels = w.Facts.Labels(id)
+			out[id] = w
 			return err
-		}, "select al_id, arr, finding, labels, releases, announced_at, resolved_at, gone_at, forfeited from alerts")
+		}, "select finding, facts, releases, announced_at, resolved_at, gone_at, forfeited from alerts")
 	})
 	return out
 }
@@ -86,17 +87,17 @@ func goneListing(listed ...string) inputs.Gone {
 func firing(identity string, rels ...string) judged {
 	r := release(21, "sonarr", identity)
 	r.Releases = rels
-	tags := r.SeadexTags
-	return judged{Release: r, Action: string(wire.ActionBetterRelease), tags: func() (string, error) { return tags, nil }}
+	tags := r.Tags
+	return judged{Release: r, tags: func() ([]string, error) { return tags, nil }}
 }
 
 func quiet(c judged) judged {
-	c.Action = string(wire.ActionNoneAtBest)
+	c.Release.Action = string(wire.ActionNoneAtBest)
 	return c
 }
 
 func deleted(c judged) judged {
-	c.Action = ""
+	c.Release.Action = ""
 	return c
 }
 
@@ -110,7 +111,7 @@ func ignored(c judged) judged {
 	return c
 }
 
-func one(t *testing.T, f *ledgerFixture) (Key, row) {
+func one(t *testing.T, f *ledgerFixture) (string, row) {
 	t.Helper()
 	rows := f.rows(t)
 	if len(rows) != 1 {
@@ -128,7 +129,7 @@ func TestAlertLedger(t *testing.T) {
 		c := baseline(firing("f1", "r1"))
 		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
 		k, r := one(t, f)
-		if k != c.Release.Key() || !r.Forfeited || r.AnnouncedAt != 0 {
+		if k != c.Release.Finding() || !r.Forfeited || r.AnnouncedAt != 0 {
 			t.Errorf("row %+v under %v, want forfeited under the finding's key", r, k)
 		}
 		if got := f.exported(t, t0); len(got) != 0 {
@@ -136,15 +137,14 @@ func TestAlertLedger(t *testing.T) {
 		}
 	})
 
-	t.Run("a newly firing finding writes its frozen labels and exports 1", func(t *testing.T) {
+	t.Run("a newly firing finding writes its facts and exports 1", func(t *testing.T) {
 		f := newLedger(t)
 		c := firing("f1", "r1")
 		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
 		_, r := one(t, f)
 		want := c.Release
-		want.Class = BetterRelease
-		if r.Labels != want.Labels() || r.AnnouncedAt != store.MillisOf(t0) || r.Forfeited || r.ResolvedAt != 0 {
-			t.Errorf("row %+v, want announced at %v with %+v", r, t0, want.Labels())
+		if r.Labels != want.Labels(want.Finding()) || r.AnnouncedAt != store.MillisOf(t0) || r.Forfeited || r.ResolvedAt != 0 {
+			t.Errorf("row %+v, want announced at %v with %+v", r, t0, want.Labels(want.Finding()))
 		}
 		if got := f.exported(t, t0); !slices.Equal(got, []float64{1}) {
 			t.Errorf("exported %v, want [1]", got)
@@ -160,7 +160,7 @@ func TestAlertLedger(t *testing.T) {
 		} {
 			f := newLedger(t)
 			c := firing("f1", "r1")
-			c.Action = string(action)
+			c.Release.Action = string(action)
 			c.Release.ReleaseKey = "rk"
 			f.gate(t, judgement{Now: t0, Copies: []judged{c}})
 			if _, r := one(t, f); r.Labels.Class != string(class) {
@@ -170,7 +170,7 @@ func TestAlertLedger(t *testing.T) {
 		for _, action := range []wire.Action{wire.ActionNoneAtBest, wire.ActionIncomplete, wire.ActionTheoreticalBest, wire.ActionNoneFiltered} {
 			f := newLedger(t)
 			c := firing("f1", "r1")
-			c.Action = string(action)
+			c.Release.Action = string(action)
 			f.gate(t, judgement{Now: t0, Copies: []judged{c}})
 			if rows := f.rows(t); len(rows) != 0 {
 				t.Errorf("action %s wrote %d rows, want none", action, len(rows))
@@ -301,13 +301,29 @@ func TestAlertLedger(t *testing.T) {
 		}
 	})
 
+	t.Run("two copies with one recommendation have a finding each", func(t *testing.T) {
+		f := newLedger(t)
+		a, b := firing("", "r1"), firing("", "r1")
+		for _, c := range []*judged{&a, &b} {
+			c.Release.Action, c.Release.ReleaseKey = string(wire.ActionUnverifiable), "rk"
+		}
+		b.Release.AniListID = 22
+		f.gate(t, judgement{Now: t0, Copies: []judged{a, b}})
+		if rows := f.rows(t); len(rows) != 2 {
+			t.Errorf("ledger holds %+v, want one row per copy", rows)
+		}
+		if got := f.exported(t, t0); !slices.Equal(got, []float64{1, 1}) {
+			t.Errorf("exported %v, want both at 1", got)
+		}
+	})
+
 	t.Run("a copy's call leaves another copy's keys alone", func(t *testing.T) {
 		f := newLedger(t)
 		other := firing("f9", "r9")
 		other.Release.Arr = "radarr"
 		f.gate(t, judgement{Now: t0, Copies: []judged{firing("f1", "r1"), other}})
 		f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{quiet(firing("f1", "r1"))}})
-		if r := f.rows(t)[other.Release.Key()]; r.ResolvedAt != 0 {
+		if r := f.rows(t)[other.Release.Finding()]; r.ResolvedAt != 0 {
 			t.Errorf("radarr copy's key resolved by a sonarr call: %+v", r)
 		}
 	})
@@ -452,8 +468,8 @@ func TestReleaseFindingLines(t *testing.T) {
 		attrs map[string]any
 	}{
 		{"release findings baselined", map[string]any{"forfeited": float64(2)}},
-		{"release finding exported", map[string]any{"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": findingLabel("f1")}},
-		{"release finding resolved", map[string]any{"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": findingLabel("f1")}},
+		{"release finding exported", map[string]any{"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": keyOf(21, "sonarr", "f1")}},
+		{"release finding resolved", map[string]any{"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": keyOf(21, "sonarr", "f1")}},
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("logged %d lines %v, want %d", len(lines), lines, len(want))

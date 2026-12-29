@@ -59,6 +59,7 @@ export const arbRoute: fc.Arbitrary<Route> = fc.oneof(
       arr: fc.option(fc.constantFrom(...ARRS), { nil: null }),
     })
     .map<Route>((r) => ({ name: "entry", ...r })),
+  fc.stringMatching(/^[0-9a-f]{12}$/u).map<Route>((finding) => ({ name: "finding", finding })),
   fc.constant<Route>({ name: "activity" }),
   fc.constant<Route>({ name: "releases" }),
   fc.constantFrom(...SETTINGS_PARTS).map<Route>((part) => ({ name: "settings", part })),

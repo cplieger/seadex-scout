@@ -23,155 +23,157 @@ groups:
             may be down and every other rule here is blind. Check the
             container, port 8119 and the scrape config.
 
-      # One series per failing component and condition. The app applies its
-      # own thresholds before it sets a series to 1.
+      # One series per trouble (code) and the one thing it names (id). The app
+      # applies its own thresholds before it sets a series to 1.
       - alert: SeadexScoutFault
-        expr: seadex_scout_problem_active{class="fault"} == 1
+        expr: >-
+          seadex_scout_condition{code=~"pass_failed|walk_failed|no_feed_key|secret_rejected|store_corrupt|backup_failed|backup_late|backup_folder_gone|backup_old_stay"} == 1
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: >-
-            {{ if eq $labels.condition "pass_failed" -}}
+            {{ if eq $labels.code "pass_failed" -}}
             seadex-scout's last check failed
-            {{- else if eq $labels.condition "walk_failed" -}}
-            seadex-scout could not read the {{ $labels.arr }} library
-            {{- else if eq $labels.condition "no_feed_key" -}}
+            {{- else if eq $labels.code "walk_failed" -}}
+            seadex-scout could not read the {{ $labels.id }} library
+            {{- else if eq $labels.code "no_feed_key" -}}
             seadex-scout's Torznab feed has no key, so it refuses every read
-            {{- else if eq $labels.condition "secret_rejected" -}}
-            An upstream rejected seadex-scout's {{ $labels.secret }}
-            {{- else if eq $labels.condition "store_corrupt" -}}
+            {{- else if eq $labels.code "secret_rejected" -}}
+            An upstream rejected seadex-scout's {{ $labels.id }}
+            {{- else if eq $labels.code "store_corrupt" -}}
             seadex-scout's store is damaged
-            {{- else if eq $labels.condition "backup_failed" -}}
+            {{- else if eq $labels.code "backup_failed" -}}
             seadex-scout could not back up its store
-            {{- else if eq $labels.condition "backup_late" -}}
+            {{- else if eq $labels.code "backup_late" -}}
             seadex-scout's nightly backup is over 2 hours late
-            {{- else if eq $labels.condition "backup_folder_gone" -}}
+            {{- else if eq $labels.code "backup_folder_gone" -}}
             seadex-scout cannot find the folder for its backups
             {{- else -}}
-            seadex-scout reports a fault: {{ $labels.condition }}
+            seadex-scout reports a fault: {{ $labels.code }}
             {{- end }}
           description: >-
-            {{ if eq $labels.condition "pass_failed" -}}
+            {{ if eq $labels.code "pass_failed" -}}
             The last check failed, so findings and the Torznab feed stay as
             the previous check left them. The Checks status block in the web
             UI names the cause. It resolves when a check succeeds.
-            {{- else if eq $labels.condition "walk_failed" -}}
-            The last full check could not read the {{ $labels.arr }} list, so
-            it kept that library as last read. The {{ $labels.arr }} status
+            {{- else if eq $labels.code "walk_failed" -}}
+            The last full check could not read the {{ $labels.id }} list, so
+            it kept that library as last read. The {{ $labels.id }} status
             block in the web UI's Connections settings names the failure.
-            {{- else if eq $labels.condition "no_feed_key" -}}
+            {{- else if eq $labels.code "no_feed_key" -}}
             A Prowlarr Torznab URL is set but no feed key exists, so the feed
             answers every request with an "API Disabled" error. Create a feed
             key in the web UI's Indexer settings and give it to the indexer
             that reads the feed.
-            {{- else if eq $labels.condition "secret_rejected" -}}
-            The last use of the {{ $labels.secret }} setting was rejected, so
+            {{- else if eq $labels.code "secret_rejected" -}}
+            The last use of the {{ $labels.id }} setting was rejected, so
             the calls that need it fail. Replace its value. The Credentials
             status block in the web UI's Security settings names the upstream.
-            {{- else if eq $labels.condition "store_corrupt" -}}
+            {{- else if eq $labels.code "store_corrupt" -}}
             A read met damage in the store. Stop the container and take a
             backup back with `docker compose run --rm seadex-scout store
             restore <backup>`. The same command with `store backups` lists
             them.
-            {{- else if eq $labels.condition "backup_failed" -}}
+            {{- else if eq $labels.code "backup_failed" -}}
             The last backup failed, most often because /config is full or
             cannot be written. seadex-scout tries again every hour, and the
             alert resolves with the next good backup.
-            {{- else if eq $labels.condition "backup_late" -}}
+            {{- else if eq $labels.code "backup_late" -}}
             No backup was made since the hour of the last nightly one. Restart
             the container, because seadex-scout makes a missed backup right
             after a start.
-            {{- else if eq $labels.condition "backup_folder_gone" -}}
+            {{- else if eq $labels.code "backup_folder_gone" -}}
             The folder chosen for the backups was not there at the last try,
             so nothing was written. Check that its share is mounted.
             seadex-scout tries again every hour.
             {{- else -}}
-            seadex-scout reports the fault {{ $labels.condition }}. The
+            seadex-scout reports the fault {{ $labels.code }}. The
             status indicator in the web UI names the component and its cause.
             {{- end }}
 
       # The app raises a condition only after its own escalation threshold,
       # so the rule adds only `for:`.
       - alert: SeadexScoutUpstreamUnavailable
-        expr: seadex_scout_problem_active{class="upstream"} == 1
+        expr: >-
+          seadex_scout_condition{code=~"seadex-unreachable|seadex-catalogue-fetch-failing|seadex-window-oversize|anilist-lookups-failing|mapping-stale"} == 1
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: >-
-            {{ if eq $labels.condition "seadex-unreachable" -}}
+            {{ if eq $labels.code "seadex-unreachable" -}}
             SeaDex is not answering, so seadex-scout cannot see new releases
-            {{- else if eq $labels.condition "seadex-catalogue-fetch-failing" -}}
+            {{- else if eq $labels.code "seadex-catalogue-fetch-failing" -}}
             seadex-scout cannot download the full SeaDex catalogue
-            {{- else if eq $labels.condition "seadex-window-oversize" -}}
+            {{- else if eq $labels.code "seadex-window-oversize" -}}
             SeaDex changed too much at once for the quick check
-            {{- else if eq $labels.condition "anilist-lookups-failing" -}}
+            {{- else if eq $labels.code "anilist-lookups-failing" -}}
             AniList is not answering title lookups
-            {{- else if eq $labels.condition "mapping-stale" -}}
+            {{- else if eq $labels.code "mapping-stale" -}}
             The animap map has not updated for over 8 checks
             {{- else -}}
-            seadex-scout reports a lasting upstream problem: {{ $labels.condition }}
+            seadex-scout reports a lasting upstream problem: {{ $labels.code }}
             {{- end }}
           description: >-
-            {{ if eq $labels.condition "seadex-unreachable" -}}
+            {{ if eq $labels.code "seadex-unreachable" -}}
             seadex-scout has not reached SeaDex at seadex.moe for about 2
             hours, usually an outage at SeaDex itself. Findings and the Torznab
             feed are kept, and the alert resolves on its own. If other websites
             fail too, check this host's network.
-            {{- else if eq $labels.condition "seadex-catalogue-fetch-failing" -}}
+            {{- else if eq $labels.code "seadex-catalogue-fetch-failing" -}}
             The last 2 full SeaDex catalogue downloads failed, so releases
             removed or edited on SeaDex are missed. Findings are kept. The
             SeaDex status block in the web UI names the failure. It clears
             after the next full check.
-            {{- else if eq $labels.condition "seadex-window-oversize" -}}
+            {{- else if eq $labels.code "seadex-window-oversize" -}}
             SeaDex reported more changes than the quick check downloads at
             once, so new releases can take a day to appear. Findings are kept.
             It usually clears on its own. If it lasts over a day, check the
             container's clock.
-            {{- else if eq $labels.condition "anilist-lookups-failing" -}}
+            {{- else if eq $labels.code "anilist-lookups-failing" -}}
             Title lookups at AniList failed on the last 2 full checks. Anime
             that need a lookup are not compared and keep their findings.
             AniList is usually down or rate limiting. If other websites fail
             too, check this host's network.
-            {{- else if eq $labels.condition "mapping-stale" -}}
+            {{- else if eq $labels.code "mapping-stale" -}}
             seadex-scout could not load a new animap release for over 8
             checks, because the download failed or animap's checks refused it.
             It keeps using the map it has. The mapping status block in the web
             UI's Sources settings shows since when, the release it could not
             load and why.
             {{- else -}}
-            seadex-scout reports the lasting condition {{ $labels.condition }}.
+            seadex-scout reports the lasting condition {{ $labels.code }}.
             The status indicator in the web UI names the component.
             {{- end }}
 
       - alert: SeadexScoutLibraryDegraded
-        expr: seadex_scout_problem_active{class="library"} == 1
+        expr: seadex_scout_condition{code=~"library-walk-partial|library-walk-empty"} == 1
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: >-
-            {{ if eq $labels.condition "library-walk-partial" -}}
-            {{ $labels.arr }} could not return the episodes of some series
-            {{- else if eq $labels.condition "library-walk-empty" -}}
-            {{ $labels.arr }} listed no item on the last 2 full checks
+            {{ if eq $labels.code "library-walk-partial" -}}
+            {{ $labels.id }} could not return the episodes of some series
+            {{- else if eq $labels.code "library-walk-empty" -}}
+            {{ $labels.id }} listed no item on the last 2 full checks
             {{- else -}}
-            seadex-scout reports a lasting library problem: {{ $labels.condition }}
+            seadex-scout reports a lasting library problem: {{ $labels.code }}
             {{- end }}
           description: >-
-            {{ if eq $labels.condition "library-walk-partial" -}}
-            On the last 2 full checks, {{ $labels.arr }} failed to return the
+            {{ if eq $labels.code "library-walk-partial" -}}
+            On the last 2 full checks, {{ $labels.id }} failed to return the
             episode list for some series. Those series are not compared and
-            keep their findings. The {{ $labels.arr }} status block in the web
+            keep their findings. The {{ $labels.id }} status block in the web
             UI's Connections settings lists them.
-            {{- else if eq $labels.condition "library-walk-empty" -}}
-            On the last 2 full checks, {{ $labels.arr }} answered its series or
+            {{- else if eq $labels.code "library-walk-empty" -}}
+            On the last 2 full checks, {{ $labels.id }} answered its series or
             movie list with no item, so seadex-scout kept that library as last
-            read. Check the library in {{ $labels.arr }} and its tag filters.
+            read. Check the library in {{ $labels.id }} and its tag filters.
             {{- else -}}
-            seadex-scout reports the lasting condition {{ $labels.condition }}
-            for {{ $labels.arr }}. Its status block in the web UI's Connections
+            seadex-scout reports the lasting condition {{ $labels.code }}
+            for {{ $labels.id }}. Its status block in the web UI's Connections
             settings names the cause.
             {{- end }}
 
@@ -264,8 +266,15 @@ groups:
       # The release rules read the last value of the past 12h. A restart or
       # a dead app keeps an open finding firing; the app exports 0 for 12h
       # after a real resolution, which resolves at the next evaluation.
+      # Each joins the web UI's public address on as the label app_url, for the
+      # link that opens the finding, since public_url is a tracker's link. It
+      # takes the newest address of the past 12h, so a restart keeps the link.
       - alert: SeadexScoutBetterReleaseFound
-        expr: last_over_time(seadex_scout_release_finding{class="better_release"}[12h]) == 1
+        expr: >-
+          (last_over_time(seadex_scout_release_finding{class="better_release"}[12h]) == 1)
+          * on (job, instance) group_left (app_url)
+          label_replace(topk by (job, instance) (1, max_over_time(timestamp(seadex_scout_info)[12h:1m])) > bool 0,
+          "app_url", "$1", "public_url", "(.*)")
         for: 0m
         labels:
           severity: info
@@ -281,9 +290,14 @@ groups:
             {{- if $labels.public_url }} [{{ $labels.public_tracker }}]({{ $labels.public_url }}){{ end }}
             {{- if $labels.ab_url }} [{{ $labels.ab_tracker }}]({{ $labels.ab_url }}){{ end }}
             {{- if $labels.entry_url }} [Open]({{ $labels.entry_url }}){{ end }}
+            {{- if $labels.app_url }} [Finding]({{ $labels.app_url }}/findings/{{ $labels.finding }}){{ end }}
 
       - alert: SeadexScoutMixedGroupManual
-        expr: last_over_time(seadex_scout_release_finding{class="mixed_group"}[12h]) == 1
+        expr: >-
+          (last_over_time(seadex_scout_release_finding{class="mixed_group"}[12h]) == 1)
+          * on (job, instance) group_left (app_url)
+          label_replace(topk by (job, instance) (1, max_over_time(timestamp(seadex_scout_info)[12h:1m])) > bool 0,
+          "app_url", "$1", "public_url", "(.*)")
         for: 0m
         labels:
           severity: info
@@ -298,11 +312,16 @@ groups:
             Your files span several release groups, so check by hand which one
             you have.
             {{- if $labels.entry_url }} [Open]({{ $labels.entry_url }}){{ end }}
+            {{- if $labels.app_url }} [Finding]({{ $labels.app_url }}/findings/{{ $labels.finding }}){{ end }}
 
       # cause and order are frozen with the other labels, so a later Sonarr
       # refresh that changes the cause neither resolves nor refires it.
       - alert: SeadexScoutReleaseUnverifiable
-        expr: last_over_time(seadex_scout_release_finding{class="unverifiable"}[12h]) == 1
+        expr: >-
+          (last_over_time(seadex_scout_release_finding{class="unverifiable"}[12h]) == 1)
+          * on (job, instance) group_left (app_url)
+          label_replace(topk by (job, instance) (1, max_over_time(timestamp(seadex_scout_info)[12h:1m])) > bool 0,
+          "app_url", "$1", "public_url", "(.*)")
         for: 0m
         labels:
           severity: info
@@ -317,3 +336,4 @@ groups:
             SeaDex's episodes ({{ $labels.cause }}). Check by hand which release
             you have.
             {{- if $labels.entry_url }} [Open]({{ $labels.entry_url }}){{ end }}
+            {{- if $labels.app_url }} [Finding]({{ $labels.app_url }}/findings/{{ $labels.finding }}){{ end }}

@@ -14,53 +14,52 @@ import (
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/measure/v3"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
-	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // Metrics is one registry and the series the app sets on it. Every method is
 // safe for concurrent use.
 type Metrics struct {
-	reg       *measure.Registry
-	deadline  *measure.Gauge
-	fullCheck *measure.Gauge
-	problemsD *measure.Desc
-	requests  *measure.LabeledCounter
-	latency   *measure.LabeledHistogram
-	source    atomic.Pointer[problemSource]
-	hold      bool
+	reg        *measure.Registry
+	deadline   *measure.Gauge
+	fullCheck  *measure.Gauge
+	conditions *measure.Desc
+	info       *measure.Desc
+	requests   *measure.LabeledCounter
+	latency    *measure.LabeledHistogram
+	source     atomic.Pointer[conditionSource]
+	hold       bool
 }
 
-type problemSource struct {
+type conditionSource struct {
 	st     *store.Store
 	tables *Tables
 }
 
-// Problem is one labelled combination of the problem_active family. Secret
-// is a setting's name, never its value.
-type Problem struct {
-	Class     string
-	Condition string
-	Arr       string
-	Secret    string
-}
+// Condition is one series of the condition family: the trouble's code, and the
+// one thing it names, an arr or a secret setting's name (never its value), ""
+// for a trouble that names nothing.
+type Condition struct{ Code, ID string }
 
-// classLabel is the label name of problem_active's problem class.
+// classLabel is the label the feed families name an arr's items by.
 const classLabel = "class"
 
-// New returns the registry of an opened store, whose store_open is 1.
-func New() *Metrics {
+// New returns the registry of an opened store, whose store_open is 1, in the
+// build version names.
+func New(version string) *Metrics {
 	m := &Metrics{
 		reg: measure.NewRegistry(""),
 		deadline: measure.NewGauge("seadex_scout_scan_deadline_timestamp_seconds",
 			"Unix time by which the next guaranteed pass must have finished; 0 until set.", measure.UnitSeconds),
 		fullCheck: measure.NewGauge("seadex_scout_last_full_check_timestamp_seconds",
 			"Unix time the last full check completed; 0 before the first.", measure.UnitSeconds),
-		problemsD: measure.NewGaugeDesc("seadex_scout_problem_active",
-			"1 while the app reports this problem, else 0.", measure.UnitNone,
-			[]string{classLabel, "condition", "arr", "secret"},
-			measure.WithValues(classLabel, classFault, classUpstream, classLibrary),
-			measure.WithValues("secret", append([]string{""}, names(settings.SecretNames())...)...)),
+		conditions: measure.NewGaugeDesc("seadex_scout_condition",
+			"1 while the app reports this trouble, else 0; id is the arr or the setting it names.", measure.UnitNone,
+			[]string{"code", "id"},
+			measure.WithValues("code", slices.Concat(plainCodes(), arrCodes, []string{codeSecretRejected})...),
+			measure.WithValues("id", ids()...)),
+		info: measure.NewGaugeDesc("seadex_scout_info",
+			"Always 1, labelled with the public URL in Settings, empty while none is set.", measure.UnitNone, []string{"public_url"}),
 		requests: measure.NewLabeledCounter("seadex_scout_http_requests_total",
 			"Requests the web UI port answered outside the Torznab feed and the event stream, by route, status and gate refusal.", measure.UnitCount,
 			[]string{"method", "route", "code", "refusal"}),
@@ -68,26 +67,24 @@ func New() *Metrics {
 			"How long the web UI port took to answer a request outside the Torznab feed and the event stream, by route.", measure.UnitSeconds,
 			[]string{"method", "route"}),
 	}
-	m.reg.MustRegister(storeOpen(1), m.deadline, m.fullCheck,
-		m.requests, m.latency, measure.NewCollector(m.collectProblems, m.problemsD))
+	m.reg.MustRegister(storeOpen(1), buildInfo(version), m.deadline, m.fullCheck,
+		m.requests, m.latency, measure.NewCollector(m.collect, m.conditions, m.info))
 	return m
-}
-
-func names[S ~string](vals []S) []string {
-	out := make([]string, len(vals))
-	for i, v := range vals {
-		out[i] = string(v)
-	}
-	return out
 }
 
 // NewHold returns the registry of the hold state, which has no store: it
-// serves store_open at 0 and the Go and process families only, and every
-// setter and Register do nothing.
-func NewHold() *Metrics {
+// serves store_open at 0, build_info and the Go and process families only, and
+// every setter and Register do nothing.
+func NewHold(version string) *Metrics {
 	m := &Metrics{reg: measure.NewRegistry(""), hold: true}
-	m.reg.MustRegister(storeOpen(0))
+	m.reg.MustRegister(storeOpen(0), buildInfo(version))
 	return m
+}
+
+func buildInfo(version string) *measure.Info {
+	i := measure.NewInfo("seadex_scout_build_info", "Always 1, labelled with the running version.", []string{"version"})
+	i.Set(version)
+	return i
 }
 
 func storeOpen(v float64) *measure.Gauge {
@@ -121,17 +118,17 @@ func (m *Metrics) SetLastFullCheck(t time.Time) {
 	}
 }
 
-// WatchProblems sets where problem_active is read from at each scrape: st's
-// write health and, in one read transaction, t's tables.
-func (m *Metrics) WatchProblems(st *store.Store, t *Tables) {
+// WatchConditions sets where condition and info are read from at each scrape:
+// st's write health and, in one read transaction, t's tables.
+func (m *Metrics) WatchConditions(st *store.Store, t *Tables) {
 	if !m.hold {
-		m.source.Store(&problemSource{st: st, tables: t})
+		m.source.Store(&conditionSource{st: st, tables: t})
 	}
 }
 
-// collectProblems emits nothing before WatchProblems, and on a failed read
-// serves its last run: a 0 would store a false resolved value.
-func (m *Metrics) collectProblems(ctx context.Context, e *measure.Emitter) error {
+// collect emits nothing before WatchConditions, and on a failed read serves
+// its last run: a 0 would store a false resolved value.
+func (m *Metrics) collect(ctx context.Context, e *measure.Emitter) error {
 	src := m.source.Load()
 	if src == nil {
 		return nil
@@ -145,14 +142,15 @@ func (m *Metrics) collectProblems(ctx context.Context, e *measure.Emitter) error
 		return err
 	}
 	in.Store = healthstate.StoreFactsOf(src.st)
-	known, active := Problems(in)
-	for _, p := range known {
+	known, active := Conditions(in)
+	for _, c := range known {
 		v := 0.0
-		if slices.Contains(active, p) {
+		if slices.Contains(active, c) {
 			v = 1
 		}
-		e.Emit(m.problemsD, v, p.Class, p.Condition, p.Arr, p.Secret)
+		e.Emit(m.conditions, v, c.Code, c.ID)
 	}
+	e.Emit(m.info, 1, in.PublicURL)
 	return nil
 }
 

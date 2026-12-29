@@ -4,8 +4,8 @@ import { clientRequest } from "@cplieger/reactive/fetch";
 import type { ClientResult, EndpointSpec } from "@cplieger/reactive/fetch";
 import { ifMatchHeader } from "@cplieger/httpwire";
 import { checkCount, checkUnique } from "./validators.gen.js";
-import { decodeActivity, decodeArrTags, decodeBootstrap, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeHealth, decodeHealthDetail, decodeIgnoreSaved, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeOverridePreview, decodeOverrideRemoved, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeSettings, decodeSettingsSaved, decodeStoreVerify, decodeTags } from "./decoders.gen.js";
-import type { Action, Activity, ActivityFilter, Arr, ArrTags, Bootstrap, ConnectionCheck, ConnectionTest, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, DisplaySettingsInput, Entry, EntryChecked, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Flag, Health, HealthDetail, IgnoreSaved, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, LogLevelSet, NeedFilter, Only, OverrideBody, OverridePreview, OverrideRemoved, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, SeaDexFilter, SeenFilter, Settings, SettingsSave, SettingsSaved, SinceMark, StoreVerify, Tags, TrackerFilter, Verdict } from "./types.gen.js";
+import { decodeActivity, decodeArrTags, decodeBootstrap, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeFinding, decodeHealth, decodeHealthDetail, decodeIgnoreSaved, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeOverridePreview, decodeOverrideRemoved, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeSettings, decodeSettingsSaved, decodeStoreVerify, decodeTags } from "./decoders.gen.js";
+import type { Action, Activity, ActivityFilter, Arr, ArrTags, Bootstrap, ConnectionCheck, ConnectionTest, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, DisplaySettingsInput, Entry, EntryChecked, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Finding, Flag, Health, HealthDetail, IgnoreSaved, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, LogLevelSet, NeedFilter, Only, OverrideBody, OverridePreview, OverrideRemoved, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, SeaDexFilter, SeenFilter, Settings, SettingsSave, SettingsSaved, SinceMark, StoreVerify, Tags, TrackerFilter, Verdict } from "./types.gen.js";
 
 /** Options of every generated client function, which it hands the transport unchanged: key is a Keyed row's Idempotency-Key, expect the Account-Expect value. */
 export interface ClientOpts {
@@ -945,6 +945,61 @@ export const feedKeysRevokeEndpoint = {
  */
 export function feedKeysRevoke(args: FeedKeysRevokeArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<FeedKey, FeedKeysRevokeError, 200>> {
   return noDetail(clientRequest<FeedKey, FeedKeysRevokeError, 200>(buildSpec(() => feedKeysRevokeEndpoint.request(args)), feedKeysRevokeEndpoint.decode, opts));
+}
+
+export interface FindingsGetArgs {
+  readonly finding: string;
+}
+
+const findingsGetCodes = ["not_found", "outcome_unknown", "store_unavailable", "store_corrupt", "invalid_path", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_bad_request", "auth_https_required", "auth_unavailable", "auth_scope_required", "host_not_allowed", "internal_error", "internal_not_run", "method_not_allowed", "account_mismatch"] as const;
+
+export type FindingsGetError = (typeof findingsGetCodes)[number];
+
+export type FindingsGetFieldCode = FindingsGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * One finding an alert told of
+ *
+ * The finding whose id the alert and its series carry as the label finding: what SeaDex recommends, why, the links, and when the alert started, as they were then, with resolved_at once it has ended. 404 not_found for an unknown id and for a finding that was there at the first check, which no alert tells of.
+ */
+export const findingsGetEndpoint = {
+  name: "findings.get",
+  method: "GET",
+  path: "/api/findings/{finding}",
+  codes: findingsGetCodes,
+  statuses: [200],
+  request(args: FindingsGetArgs): EndpointSpec<200, "GET"> | undefined {
+    const seg0 = args.finding;
+    if (unsafeSegment(seg0)) {
+      return undefined;
+    }
+    return {
+      method: "GET",
+      path: `/api/findings/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
+      operation: "findings.get",
+      route: "GET /api/findings/{finding}",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: findingsGetCodes,
+      noEffect: ["not_found", "store_unavailable", "store_corrupt", "invalid_path", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_bad_request", "auth_https_required", "auth_unavailable", "auth_scope_required", "host_not_allowed", "internal_not_run", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_bad_request", "auth_https_required", "auth_unavailable", "auth_scope_required", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Finding => {
+    if (status !== 200) {
+      throw new globalThis.TypeError(`$: expected status 200, got ${status}`);
+    }
+    return decodeFinding(v);
+  },
+} as const;
+
+/**
+ * One finding an alert told of
+ *
+ * The finding whose id the alert and its series carry as the label finding: what SeaDex recommends, why, the links, and when the alert started, as they were then, with resolved_at once it has ended. 404 not_found for an unknown id and for a finding that was there at the first check, which no alert tells of.
+ */
+export function findingsGet(args: FindingsGetArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Finding, FindingsGetError, 200>> {
+  return noDetail(clientRequest<Finding, FindingsGetError, 200>(buildSpec(() => findingsGetEndpoint.request(args)), findingsGetEndpoint.decode, opts));
 }
 
 export interface HealthGetArgs {
@@ -2486,6 +2541,7 @@ export const ENDPOINTS = {
   "feed_keys.list": feedKeysListEndpoint,
   "feed_keys.rename": feedKeysRenameEndpoint,
   "feed_keys.revoke": feedKeysRevokeEndpoint,
+  "findings.get": findingsGetEndpoint,
   "health.get": healthGetEndpoint,
   "health.list": healthListEndpoint,
   "ignore.clear": ignoreClearEndpoint,
@@ -2583,4 +2639,4 @@ export const LOGGED_SOURCES = [] as const;
 export const CHANGES = {} as const;
 
 /** The wire version of this client's document, which the transport compares with each answer's Wire-Version. */
-export const WIRE_VERSION = "0680fc890431e260";
+export const WIRE_VERSION = "3db6694fc8f1836c";

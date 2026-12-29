@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"slices"
@@ -12,17 +13,16 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-// problemLabels are the labels of one seadex_scout_problem_active series
-// that name what it reports.
-type problemLabels struct{ class, condition, arr, secret string }
+// conditionLabels are the labels of one seadex_scout_condition series.
+type conditionLabels struct{ code, id string }
 
-// failingSeries are the problem_active series a Failing component holds at
+// failingSeries are the condition series a Failing component holds at
 // 1, none for the components another series reports: the scout's clocks,
 // and a Prowlarr scope's key turned off, which its secret's series reports.
 // The credentials component holds one secret_rejected series per key turned
-// off, a lasting condition an upstream or library series named by its
-// condition code, and every other Failing reason a fault series named by that reason.
-func (p *passHarness) failingSeries(t *testing.T, owner credential, c *wire.Component) []problemLabels {
+// off, a lasting condition the series of its code, and every other Failing
+// reason the series of that reason, each naming its arr.
+func (p *passHarness) failingSeries(t *testing.T, owner credential, c *wire.Component) []conditionLabels {
 	t.Helper()
 	switch {
 	case c.Kind == wire.ComponentScout && c.Reason != "pass_failed",
@@ -31,34 +31,30 @@ func (p *passHarness) failingSeries(t *testing.T, owner credential, c *wire.Comp
 	case c.Kind == wire.ComponentCredentials:
 		var d wire.HealthDetail
 		p.readAPI(t, owner, "/api/health/credentials", &d)
-		var out []problemLabels
+		var out []conditionLabels
 		for i := range d.Credentials.Secrets {
 			if s := &d.Credentials.Secrets[i]; s.Verdict == wire.KeyCredentialDisabled {
-				out = append(out, problemLabels{class: "fault", condition: "secret_rejected", secret: string(secretNamed(s))})
+				out = append(out, conditionLabels{code: "secret_rejected", id: string(secretNamed(s))})
 			}
 		}
 		return out
-	case c.Condition != "" && c.Kind == wire.ComponentArr:
-		return []problemLabels{{class: "library", condition: c.Condition, arr: string(c.Arr)}}
-	case c.Condition != "":
-		return []problemLabels{{class: "upstream", condition: c.Condition}}
 	}
-	return []problemLabels{{class: "fault", condition: c.Reason, arr: string(c.Arr)}}
+	return []conditionLabels{{code: cmp.Or(c.Condition, c.Reason), id: string(c.Arr)}}
 }
 
-// activeProblems are the page's problem_active series at 1.
-func (pg metricsPage) activeProblems() []problemLabels {
-	var out []problemLabels
+// activeConditions are the page's condition series at 1.
+func (pg metricsPage) activeConditions() []conditionLabels {
+	var out []conditionLabels
 	for _, s := range pg {
-		if s.name == seriesProblem && s.value == 1 {
-			out = append(out, problemLabels{class: s.labels["class"], condition: s.labels["condition"], arr: s.labels["arr"], secret: s.labels["secret"]})
+		if s.name == seriesCondition && s.value == 1 {
+			out = append(out, conditionLabels{code: s.labels["code"], id: s.labels["id"]})
 		}
 	}
 	return out
 }
 
 // wantAgreement fails t unless the UI's reads and /metrics agree both ways:
-// each Failing component's series is at 1 and each problem series at 1 has
+// each Failing component's series is at 1 and each condition series at 1 has
 // its Failing component, and each copy the UI shows with an alerted action
 // exports its finding at 1 (none when the baseline forfeited it) and no
 // finding is at 1 that no shown copy holds.
@@ -70,8 +66,8 @@ func (p *passHarness) wantAgreement(t *testing.T, owner credential, what string)
 	ignored := p.filters(t, owner).Filters.Ignore
 	pg := p.scrape(t)
 
-	active := pg.activeProblems()
-	var failing []problemLabels
+	active := pg.activeConditions()
+	var failing []conditionLabels
 	for i := range h.Components {
 		c := &h.Components[i]
 		if c.State != wire.HealthFailing {
@@ -80,13 +76,13 @@ func (p *passHarness) wantAgreement(t *testing.T, owner credential, what string)
 		for _, want := range p.failingSeries(t, owner, c) {
 			failing = append(failing, want)
 			if !slices.Contains(active, want) {
-				t.Errorf("%s: %s is Failing (%s %s) but no problem series %+v is at 1", what, c.ID, c.Reason, c.Condition, want)
+				t.Errorf("%s: %s is Failing (%s %s) but no condition series %+v is at 1", what, c.ID, c.Reason, c.Condition, want)
 			}
 		}
 	}
 	for _, s := range active {
 		if !slices.Contains(failing, s) {
-			t.Errorf("%s: problem series %+v is at 1 but no component the UI shows Failing reports it", what, s)
+			t.Errorf("%s: condition series %+v is at 1 but no component the UI shows Failing reports it", what, s)
 		}
 	}
 

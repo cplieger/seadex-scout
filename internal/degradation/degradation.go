@@ -15,9 +15,9 @@ const TickEscalationThreshold = 8
 // cadence, for the streaks that advance only on a full pass.
 const ReconcileEscalationThreshold = 2
 
-// Condition names a lasting degraded condition. Its values are the condition
-// label of seadex_scout_problem_active, so renaming one changes a series that
-// shipped alert rules match.
+// Condition names a lasting degraded condition. Its values are codes of
+// seadex_scout_condition, so renaming one changes a series that shipped alert
+// rules match.
 type Condition string
 
 // AttrCondition is the slog attribute key a Condition is logged under.
@@ -35,7 +35,7 @@ const (
 )
 
 // ArrWatchFailing is the arr watch's lasting condition. It only ever turns
-// its component Degraded, so it sets no problem_active series.
+// its component Degraded, so it sets no condition series.
 const ArrWatchFailing Condition = "arr-watch-failing"
 
 // Advance advances a persisted degradation streak in place on a degraded

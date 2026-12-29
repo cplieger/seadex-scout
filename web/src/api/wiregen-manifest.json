@@ -2625,6 +2625,86 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "Finding"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbFinding"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "Finding"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeFinding"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "Finding"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Finding"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "FindingLink"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbFindingLink"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "FindingLink"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeFindingLink"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "FindingLink"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "FindingLink"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "FindingParams"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbFindingParams"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "FindingParams"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "FindingParams"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "Flag"
       },
       "ts": {

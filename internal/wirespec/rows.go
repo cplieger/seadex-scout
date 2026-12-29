@@ -489,6 +489,11 @@ func reads() []httpwire.Endpoint {
 			"The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override "+
 				"and each copy's grabs of the last week. 404 not_found when nothing the store holds names the id."),
 			reflect.TypeFor[wire.EntryParams]()),
+		byPath(get("findings.get", "/findings/{finding}", read, reflect.TypeFor[wire.Finding](), "One finding an alert told of",
+			"The finding whose id the alert and its series carry as the label finding: what SeaDex recommends, why, "+
+				"the links, and when the alert started, as they were then, with resolved_at once it has ended. 404 not_found for an "+
+				"unknown id and for a finding that was there at the first check, which no alert tells of."),
+			reflect.TypeFor[wire.FindingParams]()),
 		activityList,
 		get("feed.get", "/feed", read, reflect.TypeFor[wire.Feed](), "The feed snapshot",
 			"What the Torznab feed serves now: each scope's setup and served item count, and the publish that built it."),

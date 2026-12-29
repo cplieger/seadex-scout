@@ -33,8 +33,9 @@ func newLedger(t *testing.T) *ledgerFixture {
 	return &ledgerFixture{st: storetest.Open(t), t: New(src), src: src}
 }
 
-// row is one alerts row beside its key.
+// row is one alerts row beside its id, and the labels its facts give.
 type row struct {
+	Facts       Release
 	Labels      Labels
 	Releases    []string
 	AnnouncedAt store.Millis
@@ -43,12 +44,12 @@ type row struct {
 	Forfeited   bool
 }
 
-func (f *ledgerFixture) put(t *testing.T, k Key, r *row) {
+func (f *ledgerFixture) put(t *testing.T, id string, r *row) {
 	t.Helper()
 	f.write(t, func(tx *store.Tx) error {
-		_, err := tx.Exec(`insert into alerts (al_id, arr, finding, labels, announced_at, resolved_at, gone_at, forfeited)
+		_, err := tx.Exec(`insert into alerts (al_id, arr, finding, facts, announced_at, resolved_at, gone_at, forfeited)
 			values (?, ?, ?, ?, ?, ?, ?, ?) on conflict do update set resolved_at = excluded.resolved_at`,
-			k.AniListID, k.Arr, k.Finding, store.JSON(&r.Labels), r.AnnouncedAt, r.ResolvedAt, r.GoneAt, r.Forfeited)
+			r.Facts.AniListID, r.Facts.Arr, id, store.JSON(&r.Facts), r.AnnouncedAt, r.ResolvedAt, r.GoneAt, r.Forfeited)
 		return err
 	})
 }
@@ -96,13 +97,13 @@ func release(alID int, arr, identity string) Release {
 	return r
 }
 
-func keyOf(alID int, arr, identity string) Key {
+func keyOf(alID int, arr, identity string) string {
 	r := release(alID, arr, identity)
-	return r.Key()
+	return r.Finding()
 }
 
 func openRow(r *Release) *row {
-	return &row{Labels: r.Labels(), AnnouncedAt: store.MillisOf(scrapeAt.Add(-48 * time.Hour))}
+	return &row{Facts: *r, AnnouncedAt: store.MillisOf(scrapeAt.Add(-48 * time.Hour))}
 }
 
 func sampleValues(s *measure.Sample) []string {
@@ -135,7 +136,7 @@ func TestCollector(t *testing.T) {
 			rel := release(100+i, "sonarr", tc.name)
 			r := openRow(&rel)
 			tc.mutate(r)
-			f.put(t, rel.Key(), r)
+			f.put(t, rel.Finding(), r)
 		}
 		samples := f.scrape(t, f.st, scrapeAt)
 		byAlID := map[string][]float64{}
@@ -150,12 +151,12 @@ func TestCollector(t *testing.T) {
 		}
 	})
 
-	t.Run("a series carries its row's 18 frozen labels, empty ones as empty", func(t *testing.T) {
+	t.Run("a series carries its row's 18 labels, empty ones as empty", func(t *testing.T) {
 		f := newLedger(t)
 		rel := release(21, "sonarr", "id")
 		rel.NyaaURL, rel.EntryURL, rel.Season = "", "", 0
-		frozen := rel.Labels()
-		f.put(t, rel.Key(), &row{Labels: frozen, AnnouncedAt: store.MillisOf(scrapeAt)})
+		frozen := rel.Labels(rel.Finding())
+		f.put(t, rel.Finding(), &row{Facts: rel, AnnouncedAt: store.MillisOf(scrapeAt)})
 		samples := f.scrape(t, f.st, scrapeAt)
 		if len(samples) != 1 {
 			t.Fatalf("%d series, want 1", len(samples))
@@ -172,11 +173,11 @@ func TestCollector(t *testing.T) {
 		}
 	})
 
-	t.Run("the stored labels are served, not rebuilt", func(t *testing.T) {
+	t.Run("the stored facts are served, not the copy's of now", func(t *testing.T) {
 		f := newLedger(t)
 		rel := release(21, "sonarr", "id")
-		frozen := rel.Labels()
-		f.put(t, rel.Key(), &row{Labels: frozen, AnnouncedAt: store.MillisOf(scrapeAt)})
+		frozen := rel.Labels(rel.Finding())
+		f.put(t, rel.Finding(), &row{Facts: rel, AnnouncedAt: store.MillisOf(scrapeAt)})
 		rel.Title, rel.ArrURL, rel.EntryURL = "Edited Title", "http://new.example/", "https://new.example/e/21"
 		samples := f.scrape(t, f.st, scrapeAt)
 		if got := sampleValues(&samples[0]); !slices.Equal(got, frozen.Values()) {
@@ -188,7 +189,7 @@ func TestCollector(t *testing.T) {
 		f := newLedger(t)
 		for i := range 5 {
 			rel := release(200+i, "sonarr", "x")
-			f.put(t, rel.Key(), openRow(&rel))
+			f.put(t, rel.Finding(), openRow(&rel))
 		}
 		v := &countingViewer{v: f.st}
 		if got := len(f.scrape(t, v, scrapeAt)); got != 5 {
@@ -227,12 +228,12 @@ func TestCollector(t *testing.T) {
 		}
 		rel := release(21, "sonarr", "x")
 		r := openRow(&rel)
-		f.put(t, rel.Key(), r)
+		f.put(t, rel.Finding(), r)
 		if got := values(); !slices.Equal(got, []float64{1}) {
 			t.Errorf("after an open row's commit: %v, want [1]", got)
 		}
 		r.ResolvedAt = store.MillisOf(scrapeAt.Add(-time.Hour))
-		f.put(t, rel.Key(), r)
+		f.put(t, rel.Finding(), r)
 		if got := values(); !slices.Equal(got, []float64{0}) {
 			t.Errorf("after its resolve's commit: %v, want [0]", got)
 		}
@@ -241,7 +242,7 @@ func TestCollector(t *testing.T) {
 	t.Run("a failed read serves the last run's samples", func(t *testing.T) {
 		f := newLedger(t)
 		rel := release(21, "sonarr", "x")
-		f.put(t, rel.Key(), openRow(&rel))
+		f.put(t, rel.Finding(), openRow(&rel))
 		v := &countingViewer{v: f.st}
 		reg := measure.NewRegistry("")
 		if err := reg.Register(f.t.Collector(v, func() time.Time { return scrapeAt })); err != nil {
@@ -275,7 +276,7 @@ func TestCollector(t *testing.T) {
 	t.Run("a failed read before any run serves nothing", func(t *testing.T) {
 		f := newLedger(t)
 		rel := release(21, "sonarr", "x")
-		f.put(t, rel.Key(), openRow(&rel))
+		f.put(t, rel.Finding(), openRow(&rel))
 		if got := f.scrape(t, &countingViewer{v: f.st, err: errors.New("closed")}, scrapeAt); len(got) != 0 {
 			t.Errorf("exported %+v from a failed first read, want nothing", got)
 		}
@@ -284,18 +285,18 @@ func TestCollector(t *testing.T) {
 	t.Run("a row whose class or cause is outside its list is dropped and reported", func(t *testing.T) {
 		for _, tc := range []struct {
 			name   string
-			mutate func(*Labels)
+			mutate func(*Release)
 		}{
-			{"class", func(l *Labels) { l.Class = "worse_release" }},
-			{"cause", func(l *Labels) { l.Class, l.Cause = string(Unverifiable), "order_unknown" }},
+			{"class", func(r *Release) { r.Class = "worse_release" }},
+			{"cause", func(r *Release) { r.Class, r.Cause = Unverifiable, "order_unknown" }},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				f := newLedger(t)
 				good, stray := release(21, "sonarr", "good"), release(22, "sonarr", "stray")
-				f.put(t, good.Key(), openRow(&good))
+				f.put(t, good.Finding(), openRow(&good))
 				r := openRow(&stray)
-				tc.mutate(&r.Labels)
-				f.put(t, stray.Key(), r)
+				tc.mutate(&r.Facts)
+				f.put(t, stray.Finding(), r)
 				reg := measure.NewRegistry("")
 				if err := reg.Register(f.t.Collector(f.st, func() time.Time { return scrapeAt })); err != nil {
 					t.Fatal(err)
@@ -318,4 +319,37 @@ func TestCollector(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestGet(t *testing.T) {
+	f := newLedger(t)
+	open, resolved, forfeited := release(21, "sonarr", "open"), release(22, "radarr", "resolved"), release(23, "sonarr", "forfeited")
+	f.put(t, open.Finding(), openRow(&open))
+	done := openRow(&resolved)
+	done.ResolvedAt = store.MillisOf(scrapeAt.Add(-240 * time.Hour))
+	f.put(t, resolved.Finding(), done)
+	f.put(t, forfeited.Finding(), &row{Facts: forfeited, Forfeited: true})
+	for name, tc := range map[string]struct {
+		id         string
+		alID       int
+		resolvedAt time.Time
+	}{
+		"an open one":                      {id: open.Finding(), alID: 21},
+		"one resolved long ago":            {id: resolved.Finding(), alID: 22, resolvedAt: scrapeAt.Add(-240 * time.Hour)},
+		"one there at the first check":     {id: forfeited.Finding()},
+		"one the ledger never heard about": {id: "000000000000"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			storetest.Read(t, f.st, func(r *store.ReadTx) error {
+				got, found, err := f.t.Get(r, tc.id)
+				if found != (tc.alID != 0) || got.AniListID != tc.alID || !got.ResolvedAt.Equal(tc.resolvedAt) {
+					t.Errorf("Get = %+v (found %t), want AniList id %d resolved at %v", got, found, tc.alID, tc.resolvedAt)
+				}
+				if found && (got.ID != tc.id || !got.AnnouncedAt.Equal(scrapeAt.Add(-48*time.Hour))) {
+					t.Errorf("Get = id %s told at %v, want %s at %v", got.ID, got.AnnouncedAt, tc.id, scrapeAt.Add(-48*time.Hour))
+				}
+				return err
+			})
+		})
+	}
 }

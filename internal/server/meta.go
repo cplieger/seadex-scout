@@ -88,6 +88,7 @@ func bindings(d *Deps, rows map[string]*httpwire.Endpoint, person func(context.C
 		bindJSON(b, "library.counts", rd.libraryCounts),
 		bindRaw(b, "library.export", rd.libraryExport),
 		bindJSON(b, "entries.get", rd.entry),
+		bindJSON(b, "findings.get", rd.finding),
 		bindJSON(b, "feed.get", rd.feed),
 		bindJSON(b, "releases.list", rd.releases),
 		bindJSON(b, "activity.list", rd.activity),

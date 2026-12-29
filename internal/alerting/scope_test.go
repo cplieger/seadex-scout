@@ -91,13 +91,13 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 			RecommendedGroup: "Group", NyaaURL: "https://nyaa.si/view/1",
 			ABTracker: "AB", ABURL: "https://animebytes.tv/torrent/2/group",
 			SeadexURL: "https://seadex.moe/21/", ArrURL: "http://sonarr:8989/series/one-piece",
-			EntryURL: "https://scout.example/entry/21#sonarr", SeadexTags: "best", FindingIdentity: "f1",
+			EntryURL: "https://scout.example/entry/21#sonarr", Action: "better_release", FindingIdentity: "f1",
 		}
-		if r.Labels != want.Labels() {
-			t.Errorf("labels\n%+v\nwant\n%+v", r.Labels, want.Labels())
+		if r.Labels != want.Labels(want.Finding()) {
+			t.Errorf("labels\n%+v\nwant\n%+v", r.Labels, want.Labels(want.Finding()))
 		}
-		if k != want.Key() {
-			t.Errorf("key %v, want the finding identity's %v", k, want.Key())
+		if k != want.Finding() {
+			t.Errorf("key %v, want the finding identity's %v", k, want.Finding())
 		}
 		if len(r.Releases) != 2 || r.Releases[0] != "r1" || r.Releases[1] != "r2" {
 			t.Errorf("releases %v, want the best releases [r1 r2]", r.Releases)
@@ -167,8 +167,8 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 		f.gateKeys(t, t0, sonarr21)
 		k, r := one(t, f)
 		want := Release{Class: Unverifiable, AniListID: 21, Arr: "sonarr", ReleaseKey: "rk1"}
-		if k != want.Key() {
-			t.Errorf("key %v, want the release key's %v", k, want.Key())
+		if k != want.Finding() {
+			t.Errorf("key %v, want the release key's %v", k, want.Finding())
 		}
 		if r.Labels.Cause != "order_not_in_order" || r.Labels.Order != "Absolute" {
 			t.Errorf("cause %q order %q, want order_not_in_order and Absolute", r.Labels.Cause, r.Labels.Order)
@@ -285,7 +285,7 @@ func TestFrozenLabelSources(t *testing.T) {
 		{"al_id", "the copy's key", "21"},
 		{"arr", "the copy's key", "sonarr"},
 		{"season", "the copy's scope", "2"},
-		{"finding", "the copy's finding", findingLabel("f1")},
+		{"finding", "the copy and its finding", keyOf(21, "sonarr", "f1")},
 		{"title", "the copy", "One Piece"},
 		{"recommended_group", "the headline row", "Head"},
 		{"public_tracker", "the headline row, which holds the public slot", ""},

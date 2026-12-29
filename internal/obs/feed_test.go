@@ -15,7 +15,7 @@ import (
 // a series per class whose app is on.
 func TestFeedSeries(t *testing.T) {
 	const last, enabled = "seadex_scout_feed_last_read_timestamp_seconds", "seadex_scout_feed_class_enabled"
-	p, m := newProblemStore(t), obs.New()
+	p, m := newConditionStore(t), obs.New("v3.0.0-test")
 	at := time.Unix(1_800_000_000, 0)
 	var reads map[string]time.Time
 	if err := m.WatchFeed(p.st, p.tables, func() map[string]time.Time { return reads }); err != nil {

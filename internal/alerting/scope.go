@@ -72,8 +72,8 @@ func (t *Tables) judge(r *store.ReadTx, s Scope) (judgement, error) {
 		_, ignored := s.Ignore[k.AniListID]
 		j.Copies = append(j.Copies, judged{
 			Release: releaseOf(k, &c, arrURL, sec.PublicURL),
-			Action:  c.Judged.Action, Ignored: ignored, Baseline: c.Baseline,
-			tags: func() (string, error) { return t.tagLine(r, k, &c.Judged) },
+			Ignored: ignored, Baseline: c.Baseline,
+			tags: func() ([]string, error) { return t.tags(r, k, &c.Judged) },
 		})
 	}
 	return j, nil
@@ -99,7 +99,7 @@ func releaseOf(k view.Key, c *view.Copy, arrURL, publicURL string) Release {
 	r := Release{
 		AniListID: k.AniListID, Arr: k.Arr, Title: c.Title, Season: jd.Scope.Season,
 		SeadexURL: seadex.EntryURL(k.AniListID), ArrURL: arrURL,
-		FindingIdentity: jd.Finding, ReleaseKey: jd.ReleaseKey,
+		Action: jd.Action, HeldGroups: jd.Holds.Groups, FindingIdentity: jd.Finding, ReleaseKey: jd.ReleaseKey,
 		Cause: jd.PlaceCause, Order: jd.OrderName, RecommendedGroup: jd.RecommendedGroup(),
 	}
 	if publicURL != "" {
@@ -197,28 +197,26 @@ func cmpOr(have, o *view.Offer) *view.Offer {
 	return o
 }
 
-// tagLine is the compact tag line of jd's finding on the copy k, joined by " · ": its
-// status word, the headline's revision for a newer revision, then the
-// kind, resolution and dual audio of the headline's catalogue torrent. With
-// no headline, or that torrent gone from the catalogue, the line is the
-// status word alone.
-func (t *Tables) tagLine(r *store.ReadTx, k view.Key, jd *view.Judged) (string, error) {
-	status := statusWord(jd.Action)
+// tags are what jd's finding on the copy k recommends: the headline's revision
+// for a newer revision, then the kind, resolution and dual audio of its
+// catalogue torrent. With no headline, or that torrent gone from the
+// catalogue, there are none.
+func (t *Tables) tags(r *store.ReadTx, k view.Key, jd *view.Judged) ([]string, error) {
 	h := &jd.Headline
 	if h.Release == "" {
-		return status, nil
+		return nil, nil
 	}
 	e, found, err := t.src.Inputs.CatalogueEntry(r, k.AniListID)
 	if err != nil || !found {
-		return status, err
+		return nil, err
 	}
 	i := slices.IndexFunc(e.Torrents, func(tr seadex.Torrent) bool {
 		return tr.URL == h.URL && finding.ReleaseIdentity(tr.InfoHash, tr.URL) == h.Release
 	})
 	if i < 0 {
-		return status, nil
+		return nil, nil
 	}
-	tags := []string{status}
+	var tags []string
 	if wire.Action(jd.Action) == wire.ActionNewerRevision && h.Revision != "" {
 		tags = append(tags, h.Revision)
 	}
@@ -232,10 +230,10 @@ func (t *Tables) tagLine(r *store.ReadTx, k view.Key, jd *view.Judged) (string, 
 	if rel.DualAudio {
 		tags = append(tags, "dual-audio")
 	}
-	return strings.Join(tags, " · "), nil
+	return tags, nil
 }
 
-// statusWord is the first word of an alerted action's tag line.
+// statusWord is the first word of the seadex_tags label.
 func statusWord(action string) string {
 	switch wire.Action(action) {
 	case wire.ActionBetterRelease:

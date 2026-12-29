@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sealed"
 	"github.com/cplieger/seadex-scout/internal/activity"
+	"github.com/cplieger/seadex-scout/internal/alerting"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/grablog"
@@ -57,6 +58,7 @@ func newReadsFixture(t *testing.T) *readsFixture {
 		Runs: passes.New(now, same), Grabs: grablog.New(same, now),
 	}
 	rd.Triage = triage.New(rd.View)
+	rd.Alerts = alerting.New(alerting.Sources{View: rd.View, Settings: rd.Settings, Inputs: rd.Inputs})
 	rd.Health = healthstate.New(func(r *store.ReadTx) (bool, error) {
 		sec, err := rd.Settings.Security(r)
 		return sec.SecondFactorOff, err
@@ -84,6 +86,13 @@ func (f *readsFixture) server(t *testing.T, cfg *Config) *Server {
 func (f *readsFixture) write(t *testing.T, fn func(tx *store.Tx) error) {
 	t.Helper()
 	storetest.Write(t, f.st, fn)
+}
+
+// gate runs the alert ledger over the stored copies keys, as a publish at now
+// does.
+func (f *readsFixture) gate(t *testing.T, now time.Time, keys ...view.Key) {
+	t.Helper()
+	f.write(t, func(tx *store.Tx) error { return f.rd.Alerts.Gate(tx, alerting.Scope{Now: now, Copies: keys}) })
 }
 
 // decodeStrict decodes body, one JSON value, into out, refusing a field

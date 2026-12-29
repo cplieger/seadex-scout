@@ -116,12 +116,12 @@ func TestFirstBootBaseline(t *testing.T) {
 		for k, rows := range p.alertRows(t) {
 			for _, r := range rows {
 				switch {
-				case r.Forfeited && r.AnnouncedAt == 0 && len(r.Labels) == 0:
+				case r.Forfeited && r.AnnouncedAt == 0:
 					forfeited[findingKey(k)] = true
 				case findingKey(k) == "sonarr/1" && !r.Forfeited:
 					announced = append(announced, r.AnnouncedAt)
 				default:
-					t.Errorf("alert ledger row %+v, want a forfeit with no announcement or labels, or series 1's new finding", r)
+					t.Errorf("alert ledger row %+v, want a forfeit with no announcement, or series 1's new finding", r)
 				}
 			}
 		}

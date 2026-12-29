@@ -148,7 +148,9 @@ func (p *passHarness) scrape(t harnessT) metricsPage {
 }
 
 const (
-	seriesProblem   = "seadex_scout_problem_active"
+	seriesCondition = "seadex_scout_condition"
+	seriesInfo      = "seadex_scout_info"
+	seriesBuild     = "seadex_scout_build_info"
 	seriesDeadline  = "seadex_scout_scan_deadline_timestamp_seconds"
 	seriesFullCheck = "seadex_scout_last_full_check_timestamp_seconds"
 	seriesStoreOpen = "seadex_scout_store_open"
@@ -172,19 +174,21 @@ func TestMetricsOnTheOpsListener(t *testing.T) {
 			t.Errorf("/metrics serves %s; the store's one series is %s", s.name, seriesStoreOpen)
 		}
 	}
-	pg.want(t, "before the first scrape", seriesProblem, map[string]string{"class": "fault", "condition": "store_corrupt"}, 0)
-	pg.want(t, "before the first scrape", seriesProblem, map[string]string{"class": "fault", "condition": "walk_failed", "arr": "sonarr"}, 0)
-	pg.want(t, "before the first scrape", seriesProblem, map[string]string{"class": "library", "condition": "library-walk-empty", "arr": "radarr"}, 0)
+	pg.want(t, "before the first scrape", seriesCondition, map[string]string{"code": "store_corrupt"}, 0)
+	pg.want(t, "before the first scrape", seriesCondition, map[string]string{"code": "walk_failed", "id": "sonarr"}, 0)
+	pg.want(t, "before the first scrape", seriesCondition, map[string]string{"code": "library-walk-empty", "id": "radarr"}, 0)
 	for _, n := range settings.SecretNames() {
-		pg.want(t, "before the first scrape", seriesProblem, map[string]string{"class": "fault", "condition": "secret_rejected", "secret": string(n)}, 0)
+		pg.want(t, "before the first scrape", seriesCondition, map[string]string{"code": "secret_rejected", "id": string(n)}, 0)
 	}
 	for _, s := range pg {
 		for _, v := range []string{harnessKeys.sonarrKey, harnessKeys.radarrKey} {
-			if s.name == seriesProblem && s.labels["secret"] == v {
-				t.Errorf("a problem series carries a secret's value: %+v", s)
+			if s.name == seriesCondition && s.labels["id"] == v {
+				t.Errorf("a condition series carries a secret's value: %+v", s)
 			}
 		}
 	}
+	pg.want(t, "a new store", seriesInfo, map[string]string{"public_url": ""}, 1)
+	pg.want(t, "a new store", seriesBuild, map[string]string{"version": p.deps.open.Build}, 1)
 	pg.want(t, "a new store", seriesFullCheck, nil, 0)
 	if v, ok := pg.value(seriesDeadline, nil); !ok || v != unixSeconds(p.c.ex.Deadline(p.c.cadence)) {
 		t.Errorf("%s = %v (present %t), want the executor's deadline %v", seriesDeadline, v, ok, p.c.ex.Deadline(p.c.cadence))
@@ -210,20 +214,20 @@ func TestMetricsFollowThePasses(t *testing.T) {
 	pg := p.scrape(t)
 	pg.want(t, "after a full check", seriesFullCheck, nil, unixSeconds(l.CompletedFull))
 	pg.want(t, "after a full check", seriesDeadline, nil, unixSeconds(p.c.ex.DeadlineAt(&l, cadence)))
-	walk := map[string]string{"class": "fault", "condition": "walk_failed", "arr": "sonarr"}
-	pg.want(t, "after a good walk", seriesProblem, walk, 0)
+	walk := map[string]string{"code": "walk_failed", "id": "sonarr"}
+	pg.want(t, "after a good walk", seriesCondition, walk, 0)
 
 	up.failLists(0, http.StatusServiceUnavailable, 0)
 	p.clock.advance(time.Hour)
 	p.runExecutedOn(t, cadence, passes.KindFull)
 	pg = p.scrape(t)
-	pg.want(t, "after a failed walk", seriesProblem, walk, 1)
-	pg.want(t, "while sonarr fails", seriesProblem, map[string]string{"class": "fault", "condition": "walk_failed", "arr": "radarr"}, 0)
+	pg.want(t, "after a failed walk", seriesCondition, walk, 1)
+	pg.want(t, "while sonarr fails", seriesCondition, map[string]string{"code": "walk_failed", "id": "radarr"}, 0)
 
 	up.failLists(0, 0, 0)
 	p.clock.advance(time.Hour)
 	p.runExecutedOn(t, cadence, passes.KindFull)
-	p.scrape(t).want(t, "after a good walk again", seriesProblem, walk, 0)
+	p.scrape(t).want(t, "after a good walk again", seriesCondition, walk, 0)
 }
 
 // TestMetricsFollowTheWatchKey: an attributed 401 at an arr watch tick turns
@@ -236,7 +240,7 @@ func TestMetricsFollowTheWatchKey(t *testing.T) {
 	p := newPassHarness(t, up, harnessOptions{})
 	up.setReads(fakeSonarr, nil)
 	up.setReads(fakeRadarr, nil)
-	rejected := map[string]string{"class": "fault", "condition": "secret_rejected", "secret": string(settings.SecretSonarrAPIKey)}
+	rejected := map[string]string{"code": "secret_rejected", "id": string(settings.SecretSonarrAPIKey)}
 	tick := func(t *testing.T) {
 		t.Helper()
 		p.clock.advance(arrwatch.Interval)
@@ -244,24 +248,24 @@ func TestMetricsFollowTheWatchKey(t *testing.T) {
 	}
 
 	tick(t)
-	p.scrape(t).want(t, "after a tick Sonarr answered", seriesProblem, rejected, 0)
+	p.scrape(t).want(t, "after a tick Sonarr answered", seriesCondition, rejected, 0)
 
 	up.rotateSonarrKey("test-key-2")
 	tick(t)
-	p.scrape(t).want(t, "after a tick Sonarr refused with a 401", seriesProblem, rejected, 1)
+	p.scrape(t).want(t, "after a tick Sonarr refused with a 401", seriesCondition, rejected, 1)
 
 	up.rotateSonarrKey("")
 	before := up.fakeCalls(fakeSonarr)
 	tick(t)
 	tick(t)
-	p.scrape(t).want(t, "after the ticks that sent nothing", seriesProblem, rejected, 1)
+	p.scrape(t).want(t, "after the ticks that sent nothing", seriesCondition, rejected, 1)
 	if got := up.fakeCalls(fakeSonarr) - before; got != 0 {
 		t.Errorf("the ticks after the key was turned off sent %d requests to Sonarr, want 0", got)
 	}
 
 	before = up.fakeCalls(fakeSonarr)
 	p.reopen(t, harnessOptions{})
-	p.scrape(t).want(t, "after a restart with the same key, before any tick", seriesProblem, rejected, 1)
+	p.scrape(t).want(t, "after a restart with the same key, before any tick", seriesCondition, rejected, 1)
 	p.failingIn(t, p.ownerSession(t, time.Now()), "credentials", "credential_disabled")
 	if got := up.fakeCalls(fakeSonarr) - before; got != 0 {
 		t.Errorf("the restart with the key turned off sent %d requests to Sonarr, want 0", got)
@@ -272,7 +276,7 @@ func TestMetricsFollowTheWatchKey(t *testing.T) {
 	up.rotateSonarrKey("test-key-2")
 	p.reopen(t, harnessOptions{keys: &keys})
 	tick(t)
-	p.scrape(t).want(t, "after a restart with a new key", seriesProblem, rejected, 0)
+	p.scrape(t).want(t, "after a restart with a new key", seriesCondition, rejected, 0)
 }
 
 // TestHealthReadsTheGates: a 429 at a watch tick holds Sonarr's gate, and
@@ -348,8 +352,8 @@ func TestHoldStateMetrics(t *testing.T) {
 		names[s.name] = true
 	}
 	for name := range maps.Keys(names) {
-		if strings.HasPrefix(name, "seadex_scout_") && name != seriesStoreOpen {
-			t.Errorf("the hold state serves %s, want only %s", name, seriesStoreOpen)
+		if strings.HasPrefix(name, "seadex_scout_") && name != seriesStoreOpen && name != seriesBuild {
+			t.Errorf("the hold state serves %s, want only %s and %s", name, seriesStoreOpen, seriesBuild)
 		}
 	}
 	if !names["process_start_time_seconds"] {

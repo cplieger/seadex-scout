@@ -1,14 +1,13 @@
 CREATE TABLE alerts (
+  finding text not null primary key,
   al_id integer not null check (al_id > 0),
   arr text not null,
-  finding text not null,
-  labels text not null default '{}',
+  facts text not null default '{}',
   releases text not null default '[]',
   announced_at integer not null default 0,
   resolved_at integer not null default 0,
   gone_at integer not null default 0,
-  forfeited integer not null default 0,
-  primary key (al_id, arr, finding)
+  forfeited integer not null default 0
 ) strict, without rowid;
 CREATE TABLE anilist_memo (
   al_id integer primary key check (al_id > 0),
@@ -193,6 +192,7 @@ CREATE TABLE view_inputs (
   id integer primary key check (id = 1),
   body text not null
 ) strict;
+CREATE INDEX alerts_copy on alerts (al_id, arr);
 CREATE INDEX copies_by_item on copies (arr, item) where item > 0;
 CREATE INDEX copy_items_by_copy on copy_items (al_id, arr);
 CREATE INDEX feed_items_by_time on feed_items (first_seen_at, item);

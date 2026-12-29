@@ -16,6 +16,7 @@ var Pages = []httpserver.Page{
 	{Name: "overview", Pattern: "/{$}"},
 	{Name: "library", Pattern: "/library"},
 	{Name: "entry", Pattern: "/entry/{id}"},
+	{Name: "finding", Pattern: "/findings/{finding}"},
 	{Name: "activity", Pattern: "/activity"},
 	{Name: "releases", Pattern: "/releases"},
 	{Name: "settings", Pattern: "/settings"},

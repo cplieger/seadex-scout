@@ -1,5 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { createFakeServer } from "@cplieger/httpwire/testing";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import told from "../../internal/wire/testdata/finding.json";
+import { ENDPOINTS, ERROR_CODES, WIRE_VERSION } from "./api/client.gen.js";
 import { bus } from "./bus.js";
 import { buildPath, defaultLibraryQuery, type Route } from "./route-path.js";
 import { startRouter } from "./router.js";
@@ -70,5 +73,87 @@ describe("startRouter", () => {
 
     expect(spy.pushState).not.toHaveBeenCalled();
     expect(seen).toHaveLength(1);
+  });
+});
+
+describe("a finding's address", () => {
+  const finding = "0123456789ab";
+  const answer = ENDPOINTS["findings.get"].decode(told, 200);
+
+  function serve() {
+    const fake = createFakeServer({
+      endpoints: ENDPOINTS,
+      wireVersion: WIRE_VERSION,
+      errorCodes: ERROR_CODES,
+    });
+    vi.stubGlobal("fetch", fake.fetch);
+    return fake;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("opens the entry of the finding, on its arr", async () => {
+    const spy = spyHistory();
+    serve().answer(ENDPOINTS["findings.get"], answer);
+    const seen: Route[] = [];
+    const stop = startRouter((r) => seen.push(r));
+    bus.emit("nav:route", { route: { name: "finding", finding } });
+    await vi.waitFor(() => {
+      expect(seen).toHaveLength(2);
+    });
+    stop();
+
+    expect(seen.at(-1)).toEqual({ name: "entry", alId: 21519, tab: "copies", arr: "radarr" });
+    expect(spy.replaceState).toHaveBeenLastCalledWith(null, "", "/entry/21519#radarr");
+  });
+
+  it("opens the Overview for one no alert told of", async () => {
+    const spy = spyHistory();
+    serve().refuse(ENDPOINTS["findings.get"], "not_found");
+    const seen: Route[] = [];
+    const stop = startRouter((r) => seen.push(r));
+    bus.emit("nav:route", { route: { name: "finding", finding } });
+    await vi.waitFor(() => {
+      expect(seen).toHaveLength(2);
+    });
+    stop();
+
+    expect(seen.at(-1)).toEqual({ name: "overview" });
+    expect(spy.replaceState).toHaveBeenLastCalledWith(null, "", "/");
+  });
+
+  it("keeps the address while the finding could not be read, so a reload asks again", async () => {
+    const spy = spyHistory();
+    serve().refuse(ENDPOINTS["findings.get"], "store_unavailable");
+    const seen: Route[] = [];
+    const stop = startRouter((r) => seen.push(r));
+    spy.replaceState.mockClear();
+    bus.emit("nav:route", { route: { name: "finding", finding } });
+    await vi.waitFor(() => {
+      expect(seen).toHaveLength(2);
+    });
+    stop();
+
+    expect(seen.at(-1)).toEqual({ name: "overview" });
+    expect(spy.replaceState).not.toHaveBeenCalled();
+  });
+
+  it("gives way to a route asked for while it is read", async () => {
+    spyHistory();
+    const fake = serve();
+    fake.answer(ENDPOINTS["findings.get"], answer);
+    const seen: Route[] = [];
+    const stop = startRouter((r) => seen.push(r));
+    bus.emit("nav:route", { route: { name: "finding", finding } });
+    bus.emit("nav:route", { route: library });
+    await vi.waitFor(() => {
+      expect(fake.calls).toHaveLength(1);
+    });
+    await new Promise((done) => setTimeout(done, 0));
+    stop();
+
+    expect(seen).toEqual([{ name: "overview" }, library]);
   });
 });

@@ -162,6 +162,13 @@ var goldens = map[string]any{
 		Grabs:     []wire.CopyGrabs{{Arr: wire.ArrSonarr, Records: []wire.GrabRecord{downloading, imported}}},
 		ReportURL: "https://github.com/cplieger/animap/issues/new?anime=https%3A%2F%2Fanilist.co%2Fanime%2F154587&template=mapping.yml",
 	},
+	"finding": wire.Finding{
+		Envelope:    wire.NewEnvelope(wire.Position{Epoch: epoch, Rev: 4812, Seq: 90311}, "v3.0.0-dev.3"),
+		AnnouncedAt: at1, ResolvedAt: &at2, Finding: "0123456789ab", ALID: 21519, Arr: wire.ArrRadarr, Title: "Your Name",
+		Action: wire.ActionBetterRelease, RecommendedGroup: "Kametsu", HeldGroups: []string{"Old"}, Tags: []string{"remux", "1080p"},
+		SeaDexURL: "https://seadex.moe/21519/", ArrURL: "https://radarr.example/movie/your-name",
+		Links: []wire.FindingLink{{Tracker: "Nyaa", URL: "https://nyaa.si/view/9"}},
+	},
 	"feed": wire.Feed{
 		Envelope:   wire.NewEnvelope(wire.Position{Epoch: epoch, Rev: 4812, Seq: 90311}, "v3.0.0-dev.3"),
 		Scopes:     []wire.FeedScope{{Scope: "nyaa", Configured: true, Served: 186}, {Scope: "ab"}},

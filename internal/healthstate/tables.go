@@ -184,7 +184,7 @@ func problemLine(tx *store.Tx, msg, id string, j *judged) {
 }
 
 // problemArgs names a component's trouble: its lasting condition by the
-// problem_active label's code, any other reason as its fault, and an arr
+// condition family's code, any other reason as its fault, and an arr
 // failure by its class attributes, so an unsupported arr API reads as class
 // arr_unsupported with its reason.
 func problemArgs(id string, j *judged) []any {

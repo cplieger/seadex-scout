@@ -23,6 +23,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/scout"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
@@ -128,6 +129,7 @@ func contractAPI(t *testing.T) (f *readsFixture, api *httpwire.API, dropped uint
 		_, err := f.rd.View.Put(tx, view.Key{Arr: "radarr", AniListID: frieren}, c, view.PutOptions{Now: readsT0})
 		return err
 	})
+	f.gate(t, readsT0, frierenKey)
 	ex := passes.NewExecutor(func(context.Context, passes.Request) passes.Outcome { return passes.Outcome{} }, f.st, f.rd.Runs)
 	queued, err := ex.Start(passes.Request{Kind: passes.KindReevaluate, Source: passes.SourceUI})
 	if err != nil {
@@ -149,6 +151,17 @@ func contractAPI(t *testing.T) (f *readsFixture, api *httpwire.API, dropped uint
 // codeKeyUnsupported is httpwire's refusal of an Idempotency-Key on a row
 // that takes none.
 const codeKeyUnsupported errcode.Code = "idempotency_key_unsupported"
+
+// findingOf is the id of the finding f's ledger holds.
+func findingOf(t *testing.T, f *readsFixture) string {
+	t.Helper()
+	var id string
+	storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
+		id, err = store.Value[string](r, "select finding from alerts")
+		return err
+	})
+	return id
+}
 
 // productCase is one request of the product contract and the answer it
 // is built to get: a success when want is empty, else the refusal code.
@@ -213,6 +226,10 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 	}
 	get("entries.get", "", owner, "/api/entries/"+al)
 	get("entries.get", wire.CodeNotFound, owner, "/api/entries/9")
+	get("findings.get", "", readKey, "/api/findings/"+findingOf(t, f))
+	get("findings.get", wire.CodeAuthRequired, nil, "/api/findings/"+findingOf(t, f))
+	get("findings.get", wire.CodeNotFound, owner, "/api/findings/000000000000")
+	get("findings.get", codeInvalidPath, owner, "/api/findings/00000000000G")
 	get("activity.list", "", owner, "/api/activity")
 	get("activity.list", wire.CodeBadQuery, owner, "/api/activity?kind=nope")
 	get("library.counts", "", readKey, "/api/library/counts")

@@ -1,6 +1,6 @@
 # seadex-scout 0
 
-Wire version\: `0680fc890431e260`
+Wire version\: `3db6694fc8f1836c`
 
 - [Overview](#overview)
 - [Shared concepts](#shared-concepts)
@@ -40,6 +40,8 @@ Wire version\: `0680fc890431e260`
   - [`GET /api/feed/keys` feed\_keys.list](#get-apifeedkeys-feed_keyslist)
   - [`PATCH /api/feed/keys/{id}` feed\_keys.rename](#patch-apifeedkeysid-feed_keysrename)
   - [`DELETE /api/feed/keys/{id}` feed\_keys.revoke](#delete-apifeedkeysid-feed_keysrevoke)
+- [Area `findings`](#area-findings)
+  - [`GET /api/findings/{finding}` findings.get](#get-apifindingsfinding-findingsget)
 - [Area `health`](#area-health)
   - [`GET /api/health/{component}` health.get](#get-apihealthcomponent-healthget)
   - [`GET /api/health` health.list](#get-apihealth-healthlist)
@@ -162,6 +164,8 @@ Wire version\: `0680fc890431e260`
   - [Shape `FeedWithheld`](#shape-feedwithheld)
   - [Shape `FiltersSettings`](#shape-filterssettings)
   - [Shape `FiltersSettingsInput`](#shape-filterssettingsinput)
+  - [Shape `Finding`](#shape-finding)
+  - [Shape `FindingLink`](#shape-findinglink)
   - [Shape `Flag`](#shape-flag)
   - [Shape `GateCode`](#shape-gatecode)
   - [Shape `GateHealth`](#shape-gatehealth)
@@ -1290,6 +1294,57 @@ Errors of feed\_keys.revoke
 | 409 | `account_mismatch` | yes | yes | | [the error envelope](#the-error-envelope) | Another account is signed in on this server now; reload, then act again as that account or sign in again. |
 | 409 | `feed_key_name_taken` | yes | no | | [the error envelope](#the-error-envelope) | Pick a name no other usable feed key has, ignoring case. |
 | 409 | `wire_mismatch` | yes | yes | | [the error envelope](#the-error-envelope) | Reload the client\: the server's API changed since it loaded. |
+| 429 | `rate_limited` | yes | yes | | [the error envelope](#the-error-envelope) | Wait for the Retry-After delay, then retry. |
+| 500 | `internal_error` | no | no | | [the error envelope](#the-error-envelope) | The request may have run\: check its result before sending it again; if it fails again, report its request id. |
+| 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
+| 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
+| 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
+| 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
+
+## Area `findings`
+
+One finding an alert told of, by the id the alert carries.
+
+### `GET /api/findings/{finding}` findings.get
+
+One finding an alert told of
+
+The finding whose id the alert and its series carry as the label finding\: what SeaDex recommends, why, the links, and when the alert started, as they were then, with resolved\_at once it has ended. 404 not\_found for an unknown id and for a finding that was there at the first check, which no alert tells of.
+
+Access\: an API key with scope `read`
+
+Credentials\: `session` (cookie `__Host-ssc_session`) with scope `read` or `api_key` (HTTP bearer) with scope `read`
+
+Parameters of findings.get
+
+| Name | In | Required | Type | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| `finding` | path | yes | string | exactly `12` bytes | |
+
+Answers of findings.get
+
+| Status | Answer |
+| --- | --- |
+| 200 OK | JSON [`Finding`](#shape-finding) |
+
+Errors of findings.get
+
+| Status | Code | No effect | Before lookup | Adapter | Body | Remediation |
+| --- | --- | --- | --- | --- | --- | --- |
+| 400 | `auth_bad_request` | yes | yes | | [the error envelope](#the-error-envelope) | Fix the request part reason names and resend. |
+| 400 | `idempotency_key_unsupported` | yes | yes | | [the error envelope](#the-error-envelope) | Resend without the Idempotency-Key header; this endpoint does not take one. |
+| 401 | `auth_invalid_credentials` | yes | yes | | [the error envelope](#the-error-envelope) | Check the username and password, or the passkey, and try again. |
+| 401 | `auth_key_invalid` | yes | yes | | [the error envelope](#the-error-envelope) | Mint a new API key\: this one is unknown, revoked or expired. |
+| 401 | `auth_required` | yes | yes | | [the error envelope](#the-error-envelope) | Sign in, or send Authorization\: Bearer \<key\>. |
+| 401 | `auth_session_expired` | yes | yes | | [the error envelope](#the-error-envelope) | Sign in again. |
+| 403 | `auth_https_required` | yes | yes | | [the error envelope](#the-error-envelope) | Open the app at its HTTPS address\: setup, sign-in, step-up and every credential change need it. |
+| 403 | `auth_scope_required` | yes | yes | | [the error envelope](#the-error-envelope) | Use a key with the scope this endpoint lists. |
+| 403 | `host_not_allowed` | yes | no | | [the error envelope](#the-error-envelope) | Add this request's host name to SEADEX\_SCOUT\_ALLOWED\_HOSTS or the public URL in Settings, or use a host name they list. |
+| 404 | `invalid_path` | yes | no | | [the error envelope](#the-error-envelope) | Check the path's values; nothing is served at them. |
+| 404 | `not_found` | yes | no | | [the error envelope](#the-error-envelope) | Check the path; nothing is served at it. |
+| 405 | `method_not_allowed` | no | no | | [the error envelope](#the-error-envelope) | Resend with a method the Allow header lists. |
+| 409 | `account_mismatch` | yes | yes | | [the error envelope](#the-error-envelope) | Another account is signed in on this server now; reload, then act again as that account or sign in again. |
 | 429 | `rate_limited` | yes | yes | | [the error envelope](#the-error-envelope) | Wait for the Retry-After delay, then retry. |
 | 500 | `internal_error` | no | no | | [the error envelope](#the-error-envelope) | The request may have run\: check its result before sending it again; if it fails again, report its request id. |
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
@@ -3678,6 +3733,47 @@ Members of FiltersSettingsInput
 | `ignore` | array of integer or null | yes | |
 | `require_dual_audio` | boolean | yes | |
 
+### Shape `Finding`
+
+An answer may carry members not listed here; a client ignores them.
+
+Members of Finding
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `action` | [`Action`](#shape-action) | yes | |
+| `al_id` | integer | yes | `1` to `2147483647` |
+| `announced_at` | string | yes | format `"date-time"` |
+| `arr` | [`Arr`](#shape-arr) | yes | |
+| `arr_url` | string | no | |
+| `build` | string | yes | |
+| `finding` | string | yes | exactly `12` bytes |
+| `held_groups` | array of string or null | yes | |
+| `links` | array of [`FindingLink`](#shape-findinglink) or null | yes | |
+| `order_name` | string | no | |
+| `place_cause` | [`PlaceCause`](#shape-placecause) | no | |
+| `recommended_group` | string | yes | |
+| `resolved_at` | string | no | format `"date-time"` |
+| `rev` | integer | yes | `0` to `9007199254740991` |
+| `seadex_url` | string | yes | |
+| `season` | integer | no | `-9007199254740991` to `9007199254740991` |
+| `seq` | integer | yes | `0` to `9007199254740991` |
+| `store_epoch` | string | yes | |
+| `tags` | array of string or null | yes | |
+| `title` | string | yes | |
+| `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
+
+### Shape `FindingLink`
+
+An answer may carry members not listed here; a client ignores them.
+
+Members of FindingLink
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `tracker` | string | yes | |
+| `url` | string | yes | |
+
 ### Shape `Flag`
 
 Type\: one of `"1"`, `"0"`
@@ -4692,4 +4788,4 @@ Members of Work
 | `queued` | array of [`QueuedPass`](#shape-queuedpass) or null | yes | |
 | `running` | [`RunningPass`](#shape-runningpass) | no | |
 
-Generated by wiregen from the OpenAPI document; wire version `0680fc890431e260`.
+Generated by wiregen from the OpenAPI document; wire version `3db6694fc8f1836c`.

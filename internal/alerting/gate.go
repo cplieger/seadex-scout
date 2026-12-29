@@ -11,12 +11,11 @@ import (
 )
 
 // judged is one copy of a Gate call as the store holds it after the write.
-// Release carries the facts its labels are built from; its Class is
-// ignored, since apply decides it from Action, and its SeadexTags is built
-// by tags at first export. Action is "" for a copy the write deleted.
+// Release carries its finding's facts; its Class is ignored, since apply
+// decides it from the action, and its Tags are read by tags when it is first
+// told. The action is "" for a copy the write deleted.
 type judged struct {
-	tags     func() (string, error)
-	Action   string
+	tags     func() ([]string, error)
 	Release  Release
 	Ignored  bool
 	Baseline bool
@@ -45,7 +44,7 @@ func classOf(action string) (Class, bool) {
 }
 
 // apply writes j's firing set to the ledger: a newly firing finding is
-// written with its frozen labels (forfeited for a baseline copy), an open one
+// written with its facts (forfeited for a baseline copy), an open one
 // that left the firing set is resolved, and one already resolved or forfeited
 // is never written again. With j.FullCheck it also deletes each finding
 // MarkGone marked gone once it is forfeited or resolved for 12 hours.
@@ -77,49 +76,47 @@ func (t *Tables) apply(tx *store.Tx, s judgement) error {
 // one of c. It reports whether it forfeited a new one.
 func (t *Tables) gateCopy(tx *store.Tx, c *judged, now store.Millis) (forfeit bool, err error) {
 	firing := ""
-	if class, ok := classOf(c.Action); ok && !c.Ignored {
+	if class, ok := classOf(c.Release.Action); ok && !c.Ignored {
 		rel := c.Release
 		rel.Class = class
-		k := rel.Key()
-		firing = k.Finding
-		wrote, aerr := t.announce(tx, k, &rel, c, now)
+		firing = rel.Finding()
+		wrote, aerr := t.announce(tx, firing, &rel, c, now)
 		if aerr != nil {
 			return false, aerr
 		}
 		forfeit = wrote && c.Baseline
 	}
-	resolved, err := store.All(tx.Read(), store.Body[Labels], `update alerts set resolved_at = ?
-		where al_id = ? and arr = ? and finding <> ? and resolved_at = 0 and not forfeited returning labels`,
+	resolved, err := store.All(tx.Read(), scanTold, `update alerts set resolved_at = ?
+		where al_id = ? and arr = ? and finding <> ? and resolved_at = 0 and not forfeited
+		returning finding, facts, announced_at, resolved_at`,
 		now, c.Release.AniListID, c.Release.Arr, firing)
 	for i := range resolved {
-		tx.Line(slog.LevelInfo, "release finding resolved", resolved[i].lineArgs()...)
+		tx.Line(slog.LevelInfo, "release finding resolved", resolved[i].lineArgs(resolved[i].ID)...)
 	}
 	return forfeit, err
 }
 
-// announce writes k's finding when the ledger has none, and reports whether
-// it wrote.
-func (*Tables) announce(tx *store.Tx, k Key, rel *Release, c *judged, now store.Millis) (bool, error) {
-	known, err := store.Value[bool](tx.Read(), "select exists (select 1 from alerts where al_id = ? and arr = ? and finding = ?)",
-		k.AniListID, k.Arr, k.Finding)
+// announce writes rel, whose id is finding, when the ledger does not have it,
+// and reports whether it wrote.
+func (*Tables) announce(tx *store.Tx, finding string, rel *Release, c *judged, now store.Millis) (bool, error) {
+	known, err := store.Value[bool](tx.Read(), "select exists (select 1 from alerts where finding = ?)", finding)
 	if err != nil || known {
 		return false, err
 	}
 	releases := slices.Compact(slices.Sorted(slices.Values(rel.Releases)))
 	if c.Baseline {
-		_, err = tx.Exec("insert into alerts (al_id, arr, finding, releases, forfeited) values (?, ?, ?, ?, 1)",
-			k.AniListID, k.Arr, k.Finding, store.JSON(releases))
+		_, err = tx.Exec("insert into alerts (finding, al_id, arr, releases, forfeited) values (?, ?, ?, ?, 1)",
+			finding, rel.AniListID, rel.Arr, store.JSON(releases))
 		return true, err
 	}
-	if rel.SeadexTags, err = c.tags(); err != nil {
+	if rel.Tags, err = c.tags(); err != nil {
 		return false, err
 	}
-	labels := rel.Labels()
-	if _, err := tx.Exec("insert into alerts (al_id, arr, finding, releases, labels, announced_at) values (?, ?, ?, ?, ?, ?)",
-		k.AniListID, k.Arr, k.Finding, store.JSON(releases), store.JSON(&labels), now); err != nil {
+	if _, err := tx.Exec("insert into alerts (finding, al_id, arr, releases, facts, announced_at) values (?, ?, ?, ?, ?, ?)",
+		finding, rel.AniListID, rel.Arr, store.JSON(releases), store.JSON(rel), now); err != nil {
 		return false, err
 	}
-	tx.Line(slog.LevelInfo, "release finding exported", labels.lineArgs()...)
+	tx.Line(slog.LevelInfo, "release finding exported", rel.lineArgs(finding)...)
 	return true, nil
 }
 
@@ -129,22 +126,22 @@ func (*Tables) announce(tx *store.Tx, k Key, rel *Release, c *judged, now store.
 // Gate.
 func (*Tables) MarkGone(tx *store.Tx, gone inputs.Gone, now time.Time) error {
 	type marked struct {
-		k    Key
-		gone bool
+		finding string
+		gone    bool
 	}
 	var changed []marked
 	err := store.Each(tx.Read(), func(scan store.Scan) error {
 		var m marked
 		var releases []string
 		var was bool
-		if err := scan(&m.k.AniListID, &m.k.Arr, &m.k.Finding, store.JSON(&releases), &was); err != nil {
+		if err := scan(&m.finding, store.JSON(&releases), &was); err != nil {
 			return err
 		}
 		if m.gone = allGone(gone, releases); m.gone != was {
 			changed = append(changed, m)
 		}
 		return nil
-	}, "select al_id, arr, finding, releases, gone_at > 0 from alerts")
+	}, "select finding, releases, gone_at > 0 from alerts")
 	if err != nil {
 		return err
 	}
@@ -153,7 +150,7 @@ func (*Tables) MarkGone(tx *store.Tx, gone inputs.Gone, now time.Time) error {
 		if m.gone {
 			at = store.MillisOf(now)
 		}
-		if _, err := tx.Exec("update alerts set gone_at = ? where al_id = ? and arr = ? and finding = ?", at, m.k.AniListID, m.k.Arr, m.k.Finding); err != nil {
+		if _, err := tx.Exec("update alerts set gone_at = ? where finding = ?", at, m.finding); err != nil {
 			return err
 		}
 	}
@@ -166,6 +163,7 @@ func allGone(gone inputs.Gone, releases []string) bool {
 }
 
 // lineArgs is a finding line's attributes: the labels that name its series.
-func (l *Labels) lineArgs() []any {
+func (r *Release) lineArgs(finding string) []any {
+	l := r.Labels(finding)
 	return []any{"class", l.Class, "al_id", l.AniListID, "arr", l.Arr, "season", l.Season, "finding", l.Finding}
 }

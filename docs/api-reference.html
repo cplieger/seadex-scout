@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="wire-version" content="0680fc890431e260">
+<meta name="wire-version" content="3db6694fc8f1836c">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -61,7 +61,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <h1>seadex-scout 0</h1>
 <dl>
 <dt>Wire version</dt>
-<dd><code>0680fc890431e260</code></dd>
+<dd><code>3db6694fc8f1836c</code></dd>
 </dl>
 </header>
 <nav aria-label="Contents">
@@ -132,6 +132,11 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#opFeedKeysList"><code>GET /api/feed/keys</code> feed_keys.list</a></li>
 <li><a href="#opFeedKeysRename"><code>PATCH /api/feed/keys/{id}</code> feed_keys.rename</a></li>
 <li><a href="#opFeedKeysRevoke"><code>DELETE /api/feed/keys/{id}</code> feed_keys.revoke</a></li>
+</ul>
+</li>
+<li><a href="#areaFindings">Area <code>findings</code></a>
+<ul>
+<li><a href="#opFindingsGet"><code>GET /api/findings/{finding}</code> findings.get</a></li>
 </ul>
 </li>
 <li><a href="#areaHealth">Area <code>health</code></a>
@@ -290,6 +295,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeFeedWithheld">Shape <code>FeedWithheld</code></a></li>
 <li><a href="#shapeFiltersSettings">Shape <code>FiltersSettings</code></a></li>
 <li><a href="#shapeFiltersSettingsInput">Shape <code>FiltersSettingsInput</code></a></li>
+<li><a href="#shapeFinding">Shape <code>Finding</code></a></li>
+<li><a href="#shapeFindingLink">Shape <code>FindingLink</code></a></li>
 <li><a href="#shapeFlag">Shape <code>Flag</code></a></li>
 <li><a href="#shapeGateCode">Shape <code>GateCode</code></a></li>
 <li><a href="#shapeGateHealth">Shape <code>GateHealth</code></a></li>
@@ -1489,6 +1496,65 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>409</td><td><code>account_mismatch</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Another account is signed in on this server now; reload, then act again as that account or sign in again.</td></tr>
 <tr><td>409</td><td><code>feed_key_name_taken</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Pick a name no other usable feed key has, ignoring case.</td></tr>
 <tr><td>409</td><td><code>wire_mismatch</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Reload the client: the server&#39;s API changed since it loaded.</td></tr>
+<tr><td>429</td><td><code>rate_limited</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the Retry-After delay, then retry.</td></tr>
+<tr><td>500</td><td><code>internal_error</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The request may have run: check its result before sending it again; if it fails again, report its request id.</td></tr>
+<tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
+<tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
+<tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
+<tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
+</tbody>
+</table>
+</section>
+<section aria-labelledby="areaFindings">
+<h2 id="areaFindings">Area <code>findings</code></h2>
+<p>One finding an alert told of, by the id the alert carries.</p>
+<h3 id="opFindingsGet"><code>GET /api/findings/{finding}</code> findings.get</h3>
+<p>One finding an alert told of</p>
+<p>The finding whose id the alert and its series carry as the label finding: what SeaDex recommends, why, the links, and when the alert started, as they were then, with resolved_at once it has ended. 404 not_found for an unknown id and for a finding that was there at the first check, which no alert tells of.</p>
+<dl>
+<dt>Access</dt>
+<dd>an API key with scope <code>read</code></dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-ssc_session</code>) with scope <code>read</code> or <code>api_key</code> (HTTP bearer) with scope <code>read</code></dd>
+</dl>
+<table>
+<caption>Parameters of findings.get</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>finding</code></td><td>path</td><td>yes</td><td>string</td><td>exactly <code>12</code> bytes</td><td></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Answers of findings.get</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeFinding"><code>Finding</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of findings.get</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Code</th><th scope="col">No effect</th><th scope="col">Before lookup</th><th scope="col">Adapter</th><th scope="col">Body</th><th scope="col">Remediation</th></tr>
+</thead>
+<tbody>
+<tr><td>400</td><td><code>auth_bad_request</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Fix the request part reason names and resend.</td></tr>
+<tr><td>400</td><td><code>idempotency_key_unsupported</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Resend without the Idempotency-Key header; this endpoint does not take one.</td></tr>
+<tr><td>401</td><td><code>auth_invalid_credentials</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Check the username and password, or the passkey, and try again.</td></tr>
+<tr><td>401</td><td><code>auth_key_invalid</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Mint a new API key: this one is unknown, revoked or expired.</td></tr>
+<tr><td>401</td><td><code>auth_required</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Sign in, or send Authorization: Bearer &lt;key&gt;.</td></tr>
+<tr><td>401</td><td><code>auth_session_expired</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Sign in again.</td></tr>
+<tr><td>403</td><td><code>auth_https_required</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Open the app at its HTTPS address: setup, sign-in, step-up and every credential change need it.</td></tr>
+<tr><td>403</td><td><code>auth_scope_required</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Use a key with the scope this endpoint lists.</td></tr>
+<tr><td>403</td><td><code>host_not_allowed</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Add this request&#39;s host name to SEADEX_SCOUT_ALLOWED_HOSTS or the public URL in Settings, or use a host name they list.</td></tr>
+<tr><td>404</td><td><code>invalid_path</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Check the path&#39;s values; nothing is served at them.</td></tr>
+<tr><td>404</td><td><code>not_found</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Check the path; nothing is served at it.</td></tr>
+<tr><td>405</td><td><code>method_not_allowed</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Resend with a method the Allow header lists.</td></tr>
+<tr><td>409</td><td><code>account_mismatch</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Another account is signed in on this server now; reload, then act again as that account or sign in again.</td></tr>
 <tr><td>429</td><td><code>rate_limited</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the Retry-After delay, then retry.</td></tr>
 <tr><td>500</td><td><code>internal_error</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The request may have run: check its result before sending it again; if it fails again, report its request id.</td></tr>
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
@@ -4100,6 +4166,49 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>require_dual_audio</code></td><td>boolean</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
+<h3 id="shapeFinding">Shape <code>Finding</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of Finding</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>action</code></td><td><a href="#shapeAction"><code>Action</code></a></td><td>yes</td><td></td></tr>
+<tr><td><code>al_id</code></td><td>integer</td><td>yes</td><td><code>1</code> to <code>2147483647</code></td></tr>
+<tr><td><code>announced_at</code></td><td>string</td><td>yes</td><td>format <code>&#34;date-time&#34;</code></td></tr>
+<tr><td><code>arr</code></td><td><a href="#shapeArr"><code>Arr</code></a></td><td>yes</td><td></td></tr>
+<tr><td><code>arr_url</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>build</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>finding</code></td><td>string</td><td>yes</td><td>exactly <code>12</code> bytes</td></tr>
+<tr><td><code>held_groups</code></td><td>array of string or null</td><td>yes</td><td></td></tr>
+<tr><td><code>links</code></td><td>array of <a href="#shapeFindingLink"><code>FindingLink</code></a> or null</td><td>yes</td><td></td></tr>
+<tr><td><code>order_name</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>place_cause</code></td><td><a href="#shapePlaceCause"><code>PlaceCause</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>recommended_group</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>resolved_at</code></td><td>string</td><td>no</td><td>format <code>&#34;date-time&#34;</code></td></tr>
+<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>seadex_url</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>season</code></td><td>integer</td><td>no</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>tags</code></td><td>array of string or null</td><td>yes</td><td></td></tr>
+<tr><td><code>title</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
+</tbody>
+</table>
+<h3 id="shapeFindingLink">Shape <code>FindingLink</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of FindingLink</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>tracker</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>url</code></td><td>string</td><td>yes</td><td></td></tr>
+</tbody>
+</table>
 <h3 id="shapeFlag">Shape <code>Flag</code></h3>
 <p>Type: one of <code>&#34;1&#34;</code>, <code>&#34;0&#34;</code></p>
 <h3 id="shapeGateCode">Shape <code>GateCode</code></h3>
@@ -5093,7 +5202,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </section>
 </main>
 <footer>
-<p>Generated by wiregen from the OpenAPI document; wire version <code>0680fc890431e260</code>.</p>
+<p>Generated by wiregen from the OpenAPI document; wire version <code>3db6694fc8f1836c</code>.</p>
 </footer>
 </body>
 </html>

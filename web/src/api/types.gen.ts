@@ -908,6 +908,50 @@ export interface FiltersSettingsInput {
 }
 
 /**
+ * Finding is GET /api/findings/{finding}'s answer: one finding the alerts told
+ * of, with the facts as they were at AnnouncedAt. ResolvedAt is absent while it
+ * is open. Action says what was better, PlaceCause and OrderName why an
+ * unverifiable copy could not be told. HeldGroups are the groups the copy
+ * held, RecommendedGroup the one SeaDex recommends, and Tags what its release
+ * is: a newer revision's name, its kind, its resolution and dual-audio. Season
+ * is absent for a film, and Links are the releases' tracker pages.
+ */
+export interface Finding {
+  announced_at: string;
+  resolved_at?: string;
+  finding: string;
+  arr: Arr;
+  title: string;
+  action: Action;
+  place_cause?: PlaceCause;
+  order_name?: string;
+  recommended_group: string;
+  seadex_url: string;
+  arr_url?: string;
+  held_groups: string[];
+  tags: string[];
+  links: FindingLink[];
+  store_epoch: string;
+  build: string;
+  rev: number;
+  seq: number;
+  wire: number;
+  al_id: number;
+  season?: number;
+}
+
+/** FindingLink is a tracker's page of a release the finding recommends. */
+export interface FindingLink {
+  tracker: string;
+  url: string;
+}
+
+/** FindingParams is GET /api/findings/{finding}'s path. */
+export interface FindingParams {
+  finding: string;
+}
+
+/**
  * GatePool is the figures an upstream last reported for its rate limit:
  * the calls Remaining of Limit until Reset. Reported is false before its
  * first answer, and the figures are then unknown.

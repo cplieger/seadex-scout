@@ -4,6 +4,7 @@ export const PAGES = {
   overview: "/{$}",
   library: "/library",
   entry: "/entry/{id}",
+  finding: "/findings/{finding}",
   activity: "/activity",
   releases: "/releases",
   settings: "/settings",

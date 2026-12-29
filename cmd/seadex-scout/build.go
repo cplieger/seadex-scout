@@ -530,7 +530,7 @@ func newLive(db *store.Store, recheck live.Rechecker) (*live.Live, error) {
 // releases the upstream clients, then closes db, then closeKeyFile(keyFile)
 // last.
 func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, error) {
-	metrics := obs.New()
+	metrics := obs.New(d.open.Build)
 	lh := &liveHooks{}
 	hooked := *d
 	hooked.open = storeOptions(d, lh)
@@ -674,7 +674,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 
 func watchMetrics(m *obs.Metrics, s *storeSchema, db *store.Store, facts *indexer.Facts, keysOff func() []string, now func() time.Time) error {
 	t := &obs.Tables{Health: s.health, Settings: s.settings, KeysOff: keysOff, Now: now}
-	m.WatchProblems(db, t)
+	m.WatchConditions(db, t)
 	if err := m.WatchFeed(db, t, func() map[string]time.Time { return feedReads(facts) }); err != nil {
 		return err
 	}
@@ -1135,7 +1135,7 @@ type readSources struct {
 func newReads(s *storeSchema, db *store.Store, src *readSources) *server.Reads {
 	return &server.Reads{
 		Store: db, Inputs: s.inputs, View: s.view, Triage: s.triage, Grabs: s.grabs, Runs: s.runs,
-		Settings: s.settings, Overrides: s.overrides, Health: s.health,
+		Settings: s.settings, Overrides: s.overrides, Health: s.health, Alerts: s.alerts,
 		FeedKeys: s.feedKeys, Requests: src.requests, Feed: src.feed,
 		Activity: activity.New(s.runs, s.grabs),
 		Held:     src.held.held,
@@ -1741,7 +1741,7 @@ func holdServer(d *composeDeps, oerr *store.OpenError) (*server.Server, error) {
 	cfg := listenerConfig(d)
 	cfg.Hold = oerr.Reason
 	cfg.Hosts = server.NewHosts(server.HostsConfig{Log: slog.Default(), Allowed: d.listen.hosts, Hold: true})
-	cfg.Deps.Metrics = obs.NewHold().Handler()
+	cfg.Deps.Metrics = obs.NewHold(d.open.Build).Handler()
 	return server.New(&cfg)
 }
 

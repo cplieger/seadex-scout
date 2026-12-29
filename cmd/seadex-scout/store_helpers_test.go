@@ -122,7 +122,6 @@ func (p *passHarness) breakPart(t harnessT, part settings.PartName) {
 
 // alertRow is one row of the alerts table.
 type alertRow struct {
-	Labels      map[string]string
 	Arr         string
 	AniListID   int
 	AnnouncedAt int64
@@ -139,9 +138,9 @@ func (p *passHarness) alertRows(t harnessT) map[view.Key][]alertRow {
 	out := map[view.Key][]alertRow{}
 	p.read(t, func(r *store.ReadTx) error {
 		rows, err := store.All(r, func(scan store.Scan) (a alertRow, err error) {
-			err = scan(&a.AniListID, &a.Arr, store.JSON(&a.Labels), &a.AnnouncedAt, &a.ResolvedAt, &a.GoneAt, &a.Forfeited)
+			err = scan(&a.AniListID, &a.Arr, &a.AnnouncedAt, &a.ResolvedAt, &a.GoneAt, &a.Forfeited)
 			return a, err
-		}, "select al_id, arr, labels, announced_at, resolved_at, gone_at, forfeited from alerts order by al_id, arr, finding")
+		}, "select al_id, arr, announced_at, resolved_at, gone_at, forfeited from alerts order by al_id, arr, finding")
 		clear(out)
 		for _, a := range rows {
 			out[a.key()] = append(out[a.key()], a)

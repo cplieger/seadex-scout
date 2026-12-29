@@ -217,21 +217,22 @@ create table runs (
 create index runs_by_finish on runs (finished_at);
 create index runs_by_kind on runs (kind, finished_at);
 
--- alerts: each finding once told as a metric, by the hash of what it is.
+-- alerts: each finding once told as a metric, by the id its finding label
+-- carries, a hash of its class, copy and identity; facts is it as first told.
 -- resolved_at is 0 while it is open. A forfeited one was there at the first
 -- check and is never told. gone_at is when SeaDex stopped listing it.
 create table alerts (
+  finding text not null primary key,
   al_id integer not null check (al_id > 0),
   arr text not null,
-  finding text not null,
-  labels text not null default '{}',
+  facts text not null default '{}',
   releases text not null default '[]',
   announced_at integer not null default 0,
   resolved_at integer not null default 0,
   gone_at integer not null default 0,
-  forfeited integer not null default 0,
-  primary key (al_id, arr, finding)
+  forfeited integer not null default 0
 ) strict, without rowid;
+create index alerts_copy on alerts (al_id, arr);
 
 -- feed_state is one row: the number of the served feed, which grows with each
 -- change of it, and where the title search goes on.

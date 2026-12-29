@@ -67,7 +67,7 @@ func TestNightlyBackup(t *testing.T) {
 				if code == reason {
 					active = 1
 				}
-				page.want(t, what, seriesProblem, map[string]string{"class": "fault", "condition": code}, active)
+				page.want(t, what, seriesCondition, map[string]string{"code": code}, active)
 			}
 			if state != wire.HealthOK {
 				return

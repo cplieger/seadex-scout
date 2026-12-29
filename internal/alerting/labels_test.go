@@ -1,22 +1,14 @@
 package alerting
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// findingLabel is the spec's finding label: 12 hex digits of SHA-256 over
-// the finding identity.
-func findingLabel(identity string) string {
-	sum := sha256.Sum256([]byte(identity))
-	return hex.EncodeToString(sum[:])[:12]
-}
-
 func values(r *Release) []string {
-	l := r.Labels()
+	l := r.Labels(r.Finding())
 	return l.Values()
 }
 
@@ -36,7 +28,8 @@ func fullRelease() Release {
 		PublicURL:        "https://animetosho.org/view/1",
 		ABURL:            "https://animebytes.tv/torrents.php?id=1",
 		EntryURL:         "https://scout.example/entries/21",
-		SeadexTags:       "best · bd · 1080p",
+		Action:           "better_release",
+		Tags:             []string{"remux", "1080p"},
 		FindingIdentity:  "21|sonarr|better",
 		ReleaseKey:       "0123456789abcdef0123456789abcdef",
 	}
@@ -56,13 +49,13 @@ func TestLabelNames(t *testing.T) {
 func TestReleaseLabels(t *testing.T) {
 	t.Run("every label of a full better_release finding", func(t *testing.T) {
 		r := fullRelease()
-		l := r.Labels()
+		l := r.Labels(r.Finding())
 		want := []string{
-			"better_release", "21", "sonarr", "2", findingLabel("21|sonarr|better"), "One Piece", "Group",
+			"better_release", "21", "sonarr", "2", r.Finding(), "One Piece", "Group",
 			"AnimeTosho", "AB", "https://releases.moe/21/", "http://sonarr.example/series/one-piece",
 			"https://nyaa.si/view/1", "https://animetosho.org/view/1",
 			"https://animebytes.tv/torrents.php?id=1", "https://scout.example/entries/21",
-			"best · bd · 1080p", "", "",
+			"best · remux · 1080p", "", "",
 		}
 		if got := l.Values(); !slices.Equal(got, want) {
 			t.Errorf("values\n got %q\nwant %q", got, want)
@@ -72,7 +65,7 @@ func TestReleaseLabels(t *testing.T) {
 	t.Run("an absent value is the empty string", func(t *testing.T) {
 		r := fullRelease()
 		r.Season, r.NyaaURL, r.ABURL, r.ABTracker, r.EntryURL = 0, "", "", "", ""
-		l := r.Labels()
+		l := r.Labels(r.Finding())
 		got := map[string]string{}
 		for i, n := range LabelNames() {
 			got[n] = l.Values()[i]
@@ -102,32 +95,39 @@ func TestReleaseLabels(t *testing.T) {
 	})
 }
 
-func TestReleaseUnverifiableIdentity(t *testing.T) {
-	a, b := fullRelease(), fullRelease()
-	a.Class, b.Class = Unverifiable, Unverifiable
-	b.FindingIdentity = "21|sonarr|other-status"
-	if a.Key() != b.Key() {
-		t.Errorf("unverifiable keys %v and %v differ on the finding identity, want one key per release_key", a.Key(), b.Key())
-	}
-	if got, want := values(&a)[4], findingLabel(a.ReleaseKey); got != want {
-		t.Errorf("unverifiable finding = %q, want %q from release_key", got, want)
-	}
-	b.ReleaseKey = "fedcba9876543210fedcba9876543210"
-	if a.Key() == b.Key() {
-		t.Error("a new release_key kept the key, want a new key per recommendation")
-	}
-
-	c, d := fullRelease(), fullRelease()
-	d.ReleaseKey = "fedcba9876543210fedcba9876543210"
-	if c.Key() != d.Key() {
-		t.Error("better_release key moved with release_key, want the finding identity alone")
-	}
-	d.FindingIdentity = "21|sonarr|other"
-	if c.Key() == d.Key() {
-		t.Error("better_release keys equal across finding identities")
-	}
-	if k := c.Key(); k.AniListID != 21 || k.Arr != "sonarr" {
-		t.Errorf("key = %+v, want AniList id 21 and arr sonarr", k)
+// TestFinding holds what a finding's id is made of: its class, its copy and its
+// identity, so the id opens that one finding.
+func TestFinding(t *testing.T) {
+	unverifiable := func(r *Release) { r.Class = Unverifiable }
+	for name, tc := range map[string]struct {
+		base, change func(*Release)
+		same         bool
+	}{
+		"a better release's identity":            {change: func(r *Release) { r.FindingIdentity = "other" }},
+		"its AniList entry":                      {change: func(r *Release) { r.AniListID = 22 }},
+		"its arr":                                {change: func(r *Release) { r.Arr = "radarr" }},
+		"its class":                              {change: func(r *Release) { r.Class = MixedGroup }},
+		"its release key":                        {change: func(r *Release) { r.ReleaseKey = "other" }, same: true},
+		"its title":                              {change: func(r *Release) { r.Title = "other" }, same: true},
+		"an unverifiable one's release key":      {base: unverifiable, change: func(r *Release) { r.ReleaseKey = "other" }},
+		"an unverifiable one's AniList entry":    {base: unverifiable, change: func(r *Release) { r.AniListID = 22 }},
+		"an unverifiable one's finding identity": {base: unverifiable, change: func(r *Release) { r.FindingIdentity = "other" }, same: true},
+		"an unverifiable one's cause":            {base: unverifiable, change: func(r *Release) { r.Cause = "not_placed" }, same: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := fullRelease()
+			if tc.base != nil {
+				tc.base(&r)
+			}
+			before := r.Finding()
+			tc.change(&r)
+			if after := r.Finding(); (after == before) != tc.same {
+				t.Errorf("id %s after the change of %s, was %s; want the same: %t", after, name, before, tc.same)
+			}
+			if !regexp.MustCompile(`^[0-9a-f]{12}$`).MatchString(before) {
+				t.Errorf("id %q, want 12 hex digits", before)
+			}
+		})
 	}
 }
 

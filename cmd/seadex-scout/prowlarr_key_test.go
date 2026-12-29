@@ -32,7 +32,7 @@ func TestPassJudgesTheProwlarrKey(t *testing.T) {
 	owner := p.ownerSession(t, time.Now())
 	serveFactsLibrary(t, up, p.clock.now(), false)
 	keyName := string(settings.SecretProwlarrKey)
-	keySeries := map[string]string{"class": "fault", "condition": "secret_rejected", "secret": keyName}
+	keySeries := map[string]string{"code": "secret_rejected", "id": keyName}
 	full := func(t *testing.T) {
 		t.Helper()
 		p.clock.advance(time.Hour)
@@ -75,10 +75,10 @@ func TestPassJudgesTheProwlarrKey(t *testing.T) {
 
 	t.Run("a waiting key pages nothing", func(t *testing.T) {
 		pg := p.scrape(t)
-		pg.want(t, "after the refused check", seriesProblem, keySeries, 0)
+		pg.want(t, "after the refused check", seriesCondition, keySeries, 0)
 		for _, s := range pg {
-			if s.name == seriesProblem && s.value == 1 {
-				t.Errorf("problem series %v is at 1: a key that waits is no fault", s.labels)
+			if s.name == seriesCondition && s.value == 1 {
+				t.Errorf("condition series %v is at 1: a key that waits is no fault", s.labels)
 			}
 		}
 	})

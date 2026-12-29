@@ -74,6 +74,8 @@ export type Route =
   | { name: "overview" }
   | { name: "library"; query: LibraryQuery }
   | { name: "entry"; alId: number; tab: EntryTab; arr: Arr | null }
+  /** The address an alert links to; the router opens the finding's entry. */
+  | { name: "finding"; finding: string }
   | { name: "activity" }
   | { name: "releases" }
   | { name: "settings"; part: SettingsPart }
@@ -207,6 +209,10 @@ export function parseRoute(location: string): Route {
         arr: pick(ARRS, url.hash.slice(1)),
       };
     }
+    case "findings":
+      return sub !== undefined && /^[0-9a-f]{12}$/u.test(sub)
+        ? { name: "finding", finding: sub }
+        : OVERVIEW;
     case "activity":
     case "releases":
       return sub === undefined ? { name: head } : OVERVIEW;
@@ -300,6 +306,8 @@ export function buildPath(route: Route): string {
         (route.tab === "copies" ? "" : `?tab=${route.tab}`) +
         (route.arr === null ? "" : `#${route.arr}`)
       );
+    case "finding":
+      return `/findings/${route.finding}`;
     case "activity":
     case "releases":
       return `/${route.name}`;

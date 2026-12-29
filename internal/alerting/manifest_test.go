@@ -64,8 +64,9 @@ func TestManifestCoversEveryDeployedRule(t *testing.T) {
 			}
 			for name, text := range r.Annotations {
 				for _, m := range labelRef.FindAllStringSubmatch(text, -1) {
-					if !slices.Contains(LabelNames(), m[1]) {
-						t.Errorf("annotation %s reads $labels.%s, which the release family does not export", name, m[1])
+					joined := strings.Contains(r.Expr, "group_left ("+m[1]+")")
+					if !slices.Contains(LabelNames(), m[1]) && !joined {
+						t.Errorf("annotation %s reads $labels.%s, which the release family does not export and the expr does not join", name, m[1])
 					}
 				}
 			}

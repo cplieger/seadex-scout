@@ -109,6 +109,11 @@ func TestAlertGating(t *testing.T) {
 			t.Errorf("finding %q, entry_url %q; want 12 hex digits and no entry link with no public URL", s.labels["finding"], s.labels["entry_url"])
 		}
 		labels1 = s.labels
+		var told wire.Finding
+		p.readAPI(t, owner, "/api/findings/"+s.labels["finding"], &told)
+		if told.ALID != 1 || told.Arr != wire.ArrSonarr || told.RecommendedGroup != "Newer" || told.ResolvedAt != nil || !told.AnnouncedAt.Equal(p.clock.now().Truncate(time.Millisecond)) {
+			t.Errorf("the finding of the series' id = %+v, want series 1's, open since now", told)
+		}
 	})
 
 	t.Run("a title, arr URL or public URL change keeps the labels", func(t *testing.T) {
@@ -141,6 +146,12 @@ func TestAlertGating(t *testing.T) {
 		if s, ok := series(t, s1); !ok || s.value != 0 || !maps.Equal(s.labels, labels1) {
 			t.Errorf("at the resolve: %+v (present %t), want 0 with its labels", s, ok)
 		}
+		var told wire.Finding
+		p.readAPI(t, owner, "/api/findings/"+labels1["finding"], &told)
+		if told.ResolvedAt == nil || !told.ResolvedAt.Equal(p.clock.now().Truncate(time.Millisecond)) {
+			t.Errorf("the finding resolved at %v, want now", told.ResolvedAt)
+		}
+		p.scrape(t).want(t, "after a public URL was saved", seriesInfo, map[string]string{"public_url": "https://seadex.example.com"}, 1)
 		p.clock.advance(12*time.Hour - time.Minute)
 		if s, ok := series(t, s1); !ok || s.value != 0 {
 			t.Errorf("a minute before 12 hours: %+v (present %t), want 0", s, ok)

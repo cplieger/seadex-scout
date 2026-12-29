@@ -67,6 +67,8 @@ const arbPathname = fc.oneof(
     "/entry/0",
     "/entry/abc",
     "/entry/99999999999",
+    "/findings/0123456789ab",
+    "/findings/0123456789AB",
     "/activity",
     "/releases",
     "/settings",

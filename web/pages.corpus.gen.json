@@ -131,6 +131,70 @@
     "name": "entry"
   },
   {
+    "params": {
+      "finding": "a"
+    },
+    "path": "/findings/a",
+    "name": "finding"
+  },
+  {
+    "path": "/findings/a/"
+  },
+  {
+    "path": "/./findings/a",
+    "redirect": "/findings/a",
+    "serverOnly": true
+  },
+  {
+    "path": "/x/../findings/a",
+    "redirect": "/findings/a",
+    "serverOnly": true
+  },
+  {
+    "params": {
+      "finding": ".."
+    },
+    "path": "/findings/%2e%2e",
+    "name": "finding",
+    "serverOnly": true
+  },
+  {
+    "path": "//findings/a",
+    "redirect": "/findings/a"
+  },
+  {
+    "params": {
+      "finding": "a"
+    },
+    "path": "/findings/a?q=1",
+    "name": "finding"
+  },
+  {
+    "path": "//findings/a?q=1",
+    "redirect": "/findings/a?q=1"
+  },
+  {
+    "params": {
+      "finding": "a/b"
+    },
+    "path": "/findings/a%2Fb",
+    "name": "finding"
+  },
+  {
+    "params": {
+      "finding": "é"
+    },
+    "path": "/findings/%C3%A9",
+    "name": "finding"
+  },
+  {
+    "params": {
+      "finding": "a b"
+    },
+    "path": "/findings/a%20b",
+    "name": "finding"
+  },
+  {
     "params": {},
     "path": "/activity",
     "name": "activity"

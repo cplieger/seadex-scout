@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/cplieger/go/keyenc"
 	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 )
@@ -30,48 +31,13 @@ func LabelNames() []string {
 	}
 }
 
-// Labels is one finding's 18 label values, frozen in its alerts row at
-// first export. An absent value is "".
+// Labels is one finding's 18 label values. An absent value is "".
 type Labels struct {
-	Class            string `json:"class,omitempty"`
-	AniListID        string `json:"al_id,omitempty"`
-	Arr              string `json:"arr,omitempty"`
-	Season           string `json:"season,omitempty"`
-	Finding          string `json:"finding,omitempty"`
-	Title            string `json:"title,omitempty"`
-	RecommendedGroup string `json:"recommended_group,omitempty"`
-	PublicTracker    string `json:"public_tracker,omitempty"`
-	ABTracker        string `json:"ab_tracker,omitempty"`
-	SeadexURL        string `json:"seadex_url,omitempty"`
-	ArrURL           string `json:"arr_url,omitempty"`
-	NyaaURL          string `json:"nyaa_url,omitempty"`
-	PublicURL        string `json:"public_url,omitempty"`
-	ABURL            string `json:"ab_url,omitempty"`
-	EntryURL         string `json:"entry_url,omitempty"`
-	SeadexTags       string `json:"seadex_tags,omitempty"`
-	Cause            string `json:"cause,omitempty"`
-	Order            string `json:"order,omitempty"`
-}
-
-// Values returns l's values in LabelNames order.
-func (l *Labels) Values() []string {
-	return []string{
-		l.Class, l.AniListID, l.Arr, l.Season, l.Finding, l.Title, l.RecommendedGroup,
-		l.PublicTracker, l.ABTracker, l.SeadexURL, l.ArrURL, l.NyaaURL, l.PublicURL,
-		l.ABURL, l.EntryURL, l.SeadexTags, l.Cause, l.Order,
-	}
-}
-
-// Release is the facts of one release finding as the caller judged them.
-// Title, RecommendedGroup and the tracker names are untrusted upstream text,
-// and every URL is untrusted; Labels makes each safe. EntryURL is set only
-// when the public URL is. FindingIdentity is finding.Identity's value;
-// ReleaseKey is the copy's release_key, the identity of an Unverifiable
-// finding. Cause and Order are read for Unverifiable only. Releases is the
-// release identities the finding names, in the form inputs.Gone decides on.
-type Release struct {
-	Class            Class
+	Class            string
+	AniListID        string
 	Arr              string
+	Season           string
+	Finding          string
 	Title            string
 	RecommendedGroup string
 	PublicTracker    string
@@ -83,40 +49,77 @@ type Release struct {
 	ABURL            string
 	EntryURL         string
 	SeadexTags       string
-	FindingIdentity  string
-	ReleaseKey       string
 	Cause            string
 	Order            string
-	Releases         []string
-	AniListID        int
-	Season           int
 }
 
-// identity is what the finding's key and its finding label name: an
-// Unverifiable finding is one per recommendation, whatever its cause.
-func (r *Release) identity() string {
-	if r.Class == Unverifiable {
-		return r.ReleaseKey
+// Values returns l's values in LabelNames order.
+func (l *Labels) Values() []string {
+	return []string{
+		l.Class, l.AniListID, l.Arr, l.Season, l.Finding, l.Title, l.RecommendedGroup,
+		l.PublicTracker, l.ABTracker, l.SeadexURL, l.ArrURL, l.NyaaURL, l.PublicURL,
+		l.ABURL, l.EntryURL, l.SeadexTags, l.Cause, l.Order,
 	}
-	return r.FindingIdentity
 }
 
-// Key returns the finding's key in the ledger.
-func (r *Release) Key() Key {
-	sum := sha256.Sum256([]byte(r.identity()))
-	return Key{AniListID: r.AniListID, Arr: r.Arr, Finding: hex.EncodeToString(sum[:])}
+// Release is the facts of one release finding as the caller judged them, frozen
+// in its alerts row when it is first told. Title, RecommendedGroup and the
+// tracker names are untrusted upstream text, and every URL is untrusted; Labels
+// makes each safe. EntryURL is set only when the public URL is. Tags are what
+// the recommended release is: a newer revision's name, its kind, its
+// resolution and dual-audio. Cause and Order are read for Unverifiable only.
+type Release struct {
+	Class            Class  `json:"class,omitempty"`
+	Action           string `json:"action,omitempty"`
+	Arr              string `json:"arr,omitempty"`
+	Title            string `json:"title,omitempty"`
+	RecommendedGroup string `json:"recommended_group,omitempty"`
+	PublicTracker    string `json:"public_tracker,omitempty"`
+	ABTracker        string `json:"ab_tracker,omitempty"`
+	SeadexURL        string `json:"seadex_url,omitempty"`
+	ArrURL           string `json:"arr_url,omitempty"`
+	NyaaURL          string `json:"nyaa_url,omitempty"`
+	PublicURL        string `json:"public_url,omitempty"`
+	ABURL            string `json:"ab_url,omitempty"`
+	EntryURL         string `json:"entry_url,omitempty"`
+	Cause            string `json:"cause,omitempty"`
+	Order            string `json:"order,omitempty"`
+	// FindingIdentity is finding.Identity's value; ReleaseKey is the copy's
+	// release_key, the identity of an Unverifiable finding.
+	FindingIdentity string   `json:"-"`
+	ReleaseKey      string   `json:"-"`
+	Tags            []string `json:"tags,omitempty"`
+	// HeldGroups are the groups of the files the copy held.
+	HeldGroups []string `json:"held_groups,omitempty"`
+	// Releases are the release identities the finding names, in the form
+	// inputs.Gone decides on.
+	Releases  []string `json:"-"`
+	AniListID int      `json:"al_id,omitempty"`
+	Season    int      `json:"season,omitempty"`
 }
 
-// Labels returns the finding's 18 label values: community text through
-// alertText, URLs through alertURL, and "" for a season of 0 and for cause and
-// order outside Unverifiable.
-func (r *Release) Labels() Labels {
-	sum := sha256.Sum256([]byte(r.identity()))
+// Finding is the finding's id, which its series carries as finding: 12 hex
+// digits over its class, its copy and its identity, so two copies with one
+// recommendation have two. An Unverifiable finding is one per recommendation,
+// whatever its cause.
+func (r *Release) Finding() string {
+	identity := r.FindingIdentity
+	if r.Class == Unverifiable {
+		identity = r.ReleaseKey
+	}
+	sum := sha256.Sum256([]byte(keyenc.Join(string(r.Class), strconv.Itoa(r.AniListID), r.Arr, identity)))
+	return hex.EncodeToString(sum[:6])
+}
+
+// Labels returns the label values of r, whose id is finding: community text
+// through alertText, URLs through alertURL, and "" for a season of 0 and for
+// cause and order outside Unverifiable.
+func (r *Release) Labels(finding string) Labels {
 	l := Labels{
 		Class:            string(r.Class),
 		AniListID:        strconv.Itoa(r.AniListID),
 		Arr:              logattr.Cap(r.Arr),
-		Finding:          hex.EncodeToString(sum[:6]),
+		Finding:          finding,
 		Title:            alertText(r.Title),
 		RecommendedGroup: alertText(r.RecommendedGroup),
 		PublicTracker:    alertText(r.PublicTracker),
@@ -127,7 +130,7 @@ func (r *Release) Labels() Labels {
 		PublicURL:        alertURL(r.PublicURL),
 		ABURL:            alertURL(r.ABURL),
 		EntryURL:         alertURL(r.EntryURL),
-		SeadexTags:       logattr.Cap(r.SeadexTags),
+		SeadexTags:       logattr.Cap(strings.Join(append([]string{statusWord(r.Action)}, r.Tags...), " · ")),
 	}
 	if r.Season != 0 {
 		l.Season = strconv.Itoa(r.Season)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/activity"
+	"github.com/cplieger/seadex-scout/internal/alerting"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
@@ -50,6 +51,7 @@ type Reads struct {
 	Overrides *overrides.Tables
 	Health    *healthstate.Tables
 	FeedKeys  *feedkeys.Tables
+	Alerts    *alerting.Tables
 	// Requests are what the Torznab feed's requests told since the start.
 	Requests FeedRequests
 	// Feed is the served Torznab snapshot; nil while the indexer is not set

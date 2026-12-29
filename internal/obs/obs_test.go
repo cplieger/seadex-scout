@@ -67,13 +67,15 @@ const (
 	storeOpen = "seadex_scout_store_open"
 	deadline  = "seadex_scout_scan_deadline_timestamp_seconds"
 	fullCheck = "seadex_scout_last_full_check_timestamp_seconds"
-	problem   = "seadex_scout_problem_active"
+	condition = "seadex_scout_condition"
+	info      = "seadex_scout_info"
+	build     = "seadex_scout_build_info"
 )
 
 // TestStoreSeries: an opened store's registry serves store_open at 1 and no
 // write series, since an unknown commit ends the process.
 func TestStoreSeries(t *testing.T) {
-	fams := gather(t, obs.New())
+	fams := gather(t, obs.New("v3.0.0-test"))
 	if v := mustValue(t, fams, storeOpen, nil); v != 1 {
 		t.Errorf("%s = %v, want 1", storeOpen, v)
 	}
@@ -85,7 +87,7 @@ func TestStoreSeries(t *testing.T) {
 }
 
 func TestClocks(t *testing.T) {
-	m := obs.New()
+	m := obs.New("v3.0.0-test")
 	fams := gather(t, m)
 	for _, name := range []string{deadline, fullCheck} {
 		if v := mustValue(t, fams, name, nil); v != 0 {
@@ -107,16 +109,16 @@ func TestClocks(t *testing.T) {
 	}
 }
 
-func problemLabels(p obs.Problem) map[string]string {
-	return map[string]string{"class": p.Class, "condition": p.Condition, "arr": p.Arr, "secret": p.Secret}
+func conditionLabels(c obs.Condition) map[string]string {
+	return map[string]string{"code": c.Code, "id": c.ID}
 }
 
 // TestSeriesTable pins each family obs serves: its name, type, label names in
 // order, and that it is on the page before any write.
 func TestSeriesTable(t *testing.T) {
-	m := obs.New()
-	p := newProblemStore(t)
-	m.WatchProblems(p.st, p.tables)
+	m := obs.New("v3.0.0-test")
+	p := newConditionStore(t)
+	m.WatchConditions(p.st, p.tables)
 	fams := gather(t, m)
 	for _, tc := range []struct {
 		name   string
@@ -126,7 +128,9 @@ func TestSeriesTable(t *testing.T) {
 		{storeOpen, measure.TypeGauge, nil},
 		{deadline, measure.TypeGauge, nil},
 		{fullCheck, measure.TypeGauge, nil},
-		{problem, measure.TypeGauge, []string{"class", "condition", "arr", "secret"}},
+		{condition, measure.TypeGauge, []string{"code", "id"}},
+		{info, measure.TypeGauge, []string{"public_url"}},
+		{build, measure.TypeGauge, []string{"version"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, ok := fams[tc.name]
@@ -153,16 +157,19 @@ func TestSeriesTable(t *testing.T) {
 }
 
 func TestHoldRegistry(t *testing.T) {
-	m := obs.NewHold()
-	m.WatchProblems(nil, nil)
+	m := obs.NewHold("v3.0.0-test")
+	m.WatchConditions(nil, nil)
 	fams := gather(t, m)
 	if v := mustValue(t, fams, storeOpen, nil); v != 0 {
 		t.Errorf("%s = %v in the hold state, want 0", storeOpen, v)
 	}
 	for name := range fams {
-		if strings.HasPrefix(name, "seadex_scout_") && name != storeOpen {
-			t.Errorf("the hold state serves %s, want only %s", name, storeOpen)
+		if strings.HasPrefix(name, "seadex_scout_") && name != storeOpen && name != build {
+			t.Errorf("the hold state serves %s, want only %s and %s", name, storeOpen, build)
 		}
+	}
+	if v := mustValue(t, fams, build, map[string]string{"version": "v3.0.0-test"}); v != 1 {
+		t.Errorf("%s = %v, want 1", build, v)
 	}
 	if _, ok := fams["process_start_time_seconds"]; !ok {
 		t.Error("the hold state has no process families")
@@ -170,7 +177,7 @@ func TestHoldRegistry(t *testing.T) {
 }
 
 func TestGoAndProcessFamilies(t *testing.T) {
-	fams := gather(t, obs.New())
+	fams := gather(t, obs.New("v3.0.0-test"))
 	for _, name := range []string{"go_goroutines", "go_info", "process_start_time_seconds", "process_resident_memory_bytes"} {
 		if _, ok := fams[name]; !ok {
 			t.Errorf("no %s family", name)
@@ -179,7 +186,7 @@ func TestGoAndProcessFamilies(t *testing.T) {
 }
 
 func TestHandlerServesThePage(t *testing.T) {
-	m := obs.New()
+	m := obs.New("v3.0.0-test")
 	rec := httptest.NewRecorder()
 	m.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	body, _ := io.ReadAll(rec.Body)
@@ -189,7 +196,7 @@ func TestHandlerServesThePage(t *testing.T) {
 }
 
 func TestRegisterCollector(t *testing.T) {
-	m := obs.New()
+	m := obs.New("v3.0.0-test")
 	d := measure.NewGaugeDesc("seadex_scout_test_family", "A test family.", measure.UnitNone, []string{"a"})
 	c := measure.NewCollector(func(_ context.Context, e *measure.Emitter) error { e.Emit(d, 1, "x"); return nil }, d)
 	if err := m.Register(c); err != nil {
