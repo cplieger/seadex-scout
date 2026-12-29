@@ -50,7 +50,7 @@ func TestFailedSaveIsNotReady(t *testing.T) {
 // judged, never of the whole item, and nothing where the walk read nothing.
 func TestHoldsCoverTheJudgedUnit(t *testing.T) {
 	const gib = int64(1) << 30
-	rev := func(v int) release.Revision { return release.ParseRevision("[v" + strconv.Itoa(v) + "]") }
+	rev := func(v int) release.Revision { return release.ParseRevision("[v"+strconv.Itoa(v)+"]", false) }
 	ep := func(file int) library.Episode { return library.Episode{File: file} }
 	onFile := func(group string, r release.Revision) library.ListedEpisode {
 		return library.ListedEpisode{Group: group, Revision: r, HasFile: true}

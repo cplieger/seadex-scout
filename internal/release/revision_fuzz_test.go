@@ -23,7 +23,7 @@ func FuzzParseRevision(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, name string) {
-		got := ParseRevision(name)
+		got := ParseRevision(name, false)
 		base := name[strings.LastIndexAny(name, `/\`)+1:]
 		blank := strings.TrimSpace(strings.ReplaceAll(base, "_", " ")) == ""
 		if got.Known() == blank {
@@ -39,7 +39,7 @@ func FuzzParseRevision(f *testing.F) {
 		if got.Marker == revisionNone && got.Version != 1 {
 			t.Fatalf("ParseRevision(%q) = %+v: an original release must read Version 1", name, got)
 		}
-		if again := ParseRevision(base); again != got {
+		if again := ParseRevision(base, false); again != got {
 			t.Fatalf("ParseRevision(%q) = %+v but its base name %q reads %+v", name, got, base, again)
 		}
 	})

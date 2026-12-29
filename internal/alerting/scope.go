@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/finding"
 	"github.com/cplieger/seadex-scout/internal/inputs"
+	"github.com/cplieger/seadex-scout/internal/library"
 	parse "github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -72,7 +73,7 @@ func (t *Tables) judge(r *store.ReadTx, s Scope) (judgement, error) {
 		j.Copies = append(j.Copies, judged{
 			Release: releaseOf(k, &c, arrURL, sec.PublicURL),
 			Action:  c.Judged.Action, Ignored: ignored, Baseline: c.Baseline,
-			tags: func() (string, error) { return t.tagLine(r, k.AniListID, &c.Judged) },
+			tags: func() (string, error) { return t.tagLine(r, k, &c.Judged) },
 		})
 	}
 	return j, nil
@@ -196,18 +197,18 @@ func cmpOr(have, o *view.Offer) *view.Offer {
 	return o
 }
 
-// tagLine is the compact tag line of jd's finding, joined by " · ": its
+// tagLine is the compact tag line of jd's finding on the copy k, joined by " · ": its
 // status word, the headline's revision for a newer revision, then the
 // kind, resolution and dual audio of the headline's catalogue torrent. With
 // no headline, or that torrent gone from the catalogue, the line is the
 // status word alone.
-func (t *Tables) tagLine(r *store.ReadTx, aniListID int, jd *view.Judged) (string, error) {
+func (t *Tables) tagLine(r *store.ReadTx, k view.Key, jd *view.Judged) (string, error) {
 	status := statusWord(jd.Action)
 	h := &jd.Headline
 	if h.Release == "" {
 		return status, nil
 	}
-	e, found, err := t.src.Inputs.CatalogueEntry(r, aniListID)
+	e, found, err := t.src.Inputs.CatalogueEntry(r, k.AniListID)
 	if err != nil || !found {
 		return status, err
 	}
@@ -221,7 +222,7 @@ func (t *Tables) tagLine(r *store.ReadTx, aniListID int, jd *view.Judged) (strin
 	if wire.Action(jd.Action) == wire.ActionNewerRevision && h.Revision != "" {
 		tags = append(tags, h.Revision)
 	}
-	rel := classify.Torrent(&e, &e.Torrents[i])
+	rel := classify.Torrent(&e, &e.Torrents[i], k.Arr == library.ArrRadarr)
 	if rel.Kind != "" && rel.Kind != parse.KindUnknown {
 		tags = append(tags, string(rel.Kind))
 	}

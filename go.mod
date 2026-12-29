@@ -31,6 +31,7 @@ require (
 	github.com/cplieger/go/webbundle v1.0.0-dev.56
 	github.com/cplieger/go/wiregen/v3 v3.0.0-dev.49
 	github.com/cplieger/go/xmlx v1.1.0
+	github.com/cplieger/releasename v1.0.0-dev.6
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/mod v0.44.0
 	golang.org/x/net v0.65.0
@@ -46,7 +47,6 @@ require (
 	github.com/cplieger/go/sse/v3 v3.0.0-dev.21 // indirect
 	github.com/cplieger/go/ssrf v1.1.0 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.9 // indirect
-	github.com/cplieger/releasename v1.0.0-dev.5 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/evanw/esbuild v0.28.2 // indirect
 	github.com/google/uuid v1.6.0 // indirect

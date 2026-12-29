@@ -296,7 +296,7 @@ func TestTheUpgradeNamesTheReleasesThatHaveIt(t *testing.T) {
 // older revision is already reported, so its season is not judged by its other files.
 func TestAnOlderRevisionBesideAnotherGroupStaysTheRevisions(t *testing.T) {
 	item, listing := seriesOf(1, other("g", 777, 1), other("x", 303, 2)), bestOfFour()
-	item.SeasonRevisions = map[int]map[string]release.Revision{1: {"g": release.ParseRevision("Show - S01E01 [G].mkv")}}
+	item.SeasonRevisions = map[int]map[string]release.Revision{1: {"g": release.ParseRevision("Show - S01E01 [G].mkv", false)}}
 	listing.BestRevisions = map[string]release.Revision{"g": release.ArrRevision(2, false)}
 	if d := Decide(item, &Entry{Record: &seasonOne}, listing); d.Standing != StandingBestSuperseded || d.Kind != ScopeSeason || d.PartlyBest {
 		t.Errorf("standing %v, %v, partly best %v, want the season's older revision", d.Standing, d.Kind, d.PartlyBest)

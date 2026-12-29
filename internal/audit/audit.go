@@ -184,8 +184,14 @@ func (a *Auditor) assess(m *match.Match) CopyVerdict {
 	for i := range bests {
 		downloads[i] = classify.EpisodeSpans(&bests[i])
 	}
+	var rels []release.Release
+	for i := range m.Entry.Torrents {
+		if t := &m.Entry.Torrents[i]; t.IsBest {
+			rels = append(rels, classify.Files(t, m.Arr == library.ArrRadarr))
+		}
+	}
 	listing := align.Listing{
-		Best: best, Alt: alt, BestRevisions: classify.BestRevisions(m.Entry.Torrents),
+		Best: best, Alt: alt, BestRevisions: classify.NewestRevisions(rels),
 		BestSizes: classify.FileSizes(bests), Sizes: classify.FileSizes(slices.Concat(bests, alts)),
 		Downloads: downloads,
 	}

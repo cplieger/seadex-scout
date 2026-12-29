@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/cplieger/seadex-scout/internal/nametoken"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -139,26 +138,20 @@ func isMediaFile(name string) bool {
 // may carry absolute-looking numbers and quality markers but must never
 // identify the release.
 func IsCreditlessExtra(name string) bool {
-	return nametoken.Mentions(name, creditlessWords...) && creditlessExtra.MatchString(name)
+	return creditlessExtra.MatchString(name)
 }
-
-var creditlessWords = []string{"ncop", "nced", "creditless"}
 
 // creditlessExtra matches bonus OP/ED files that may carry absolute-looking
 // numbers ("NCED01v2") which must not read as episodes or classification
 // evidence.
-var creditlessExtra = regexp.MustCompile(
-	`(?:^|` + nametoken.NonWordEdge + `)(?:` +
-		nametoken.Alternation(creditlessWords) +
-		`)\d*(?:` + nametoken.Literal("v") + `\d+)?(?:$|` + nametoken.NonWordEdge + `)`,
-)
+var creditlessExtra = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:ncop|nced|creditless)\d*(?:v\d+)?(?:$|[^a-z0-9])`)
 
 // isSampleExtra reports whether name marks a sample clip, which nothing but
 // its name tells from a real episode: a folder or a file named sample, or the
 // word anywhere after the file name's episode (ReadName). Before the
 // token it is a title's ("Shomin Sample - 01.mkv").
 func isSampleExtra(name string) bool {
-	if !nametoken.Mentions(name, "sample") {
+	if !sampleWord.MatchString(name) {
 		return false
 	}
 	dir, base := path.Split(name)
@@ -174,8 +167,8 @@ func isSampleExtra(name string) bool {
 }
 
 var (
-	sampleName = regexp.MustCompile(`^` + nametoken.Literal("sample") + `\d*$`)
-	sampleWord = regexp.MustCompile(`(?:^|` + nametoken.NonWordEdge + `)` + nametoken.Literal("sample") + `\d*(?:$|` + nametoken.NonWordEdge + `)`)
+	sampleName = regexp.MustCompile(`(?i)^sample\d*$`)
+	sampleWord = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])sample\d*(?:$|[^a-z0-9])`)
 )
 
 // mediaExts are the video container extensions used to tell an episode/movie

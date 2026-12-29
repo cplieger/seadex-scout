@@ -168,61 +168,62 @@ func synthesizeTitle(t *seadex.Torrent, meta *EntryInfo, mayPlace bool) string {
 	case title == "":
 		return derivedTitle(t, meta, mayPlace)
 	case meta.Kind == KindMovie && meta.Year > 0:
-		return joinWithRevision([]string{fmt.Sprintf("%s (%d)", title, meta.Year)}, t)
+		return joinWithRevision([]string{fmt.Sprintf("%s (%d)", title, meta.Year)}, t, true)
 	case meta.Kind == KindMovie:
-		return joinWithRevision([]string{title}, t)
+		return joinWithRevision([]string{title}, t, true)
 	}
 	if w, ok := wantedPlacement(t, meta); ok && mayPlace {
-		return headedTitle(title, w, t)
+		return headedTitle(title, w, t, false)
 	}
 	if w, ok := ownPlacement(t, meta); ok {
-		return headedTitle(title, w, t)
+		return headedTitle(title, w, t, false)
 	}
-	return joinWithRevision([]string{title}, t)
+	return joinWithRevision([]string{title}, t, false)
 }
 
 // headedTitle is the series title show, renderToken(w) and t's flags, with
 // the payload's revision token where joinWithRevision puts it. The token
 // starts at byte len(show)+1.
-func headedTitle(show string, w wanted, t *seadex.Torrent) string {
-	return joinWithRevision([]string{show, renderToken(w)}, t)
+func headedTitle(show string, w wanted, t *seadex.Torrent, film bool) string {
+	return joinWithRevision([]string{show, renderToken(w)}, t, film)
 }
 
 // joinWithRevision joins a synthesized title's head (the show and its season or
 // episode marker) to the release flags, with the payload's revision token
-// (classify.PayloadRevision) between the two when the title would otherwise
-// read an older one: without it Sonarr reads Version 1 off a pack whose
-// reissued episode is v2 and never sees the upgrade. The token is added only
-// before a non-empty flag list, because Sonarr reads a trailing bracketed
-// token as the release group, and only when the tokened title reads exactly
-// the payload's version.
-func joinWithRevision(head []string, t *seadex.Torrent) string {
-	flags := releaseFlags(t)
+// (classify.Files) between the two when the title would otherwise read an
+// older one: without it Sonarr reads Version 1 off a pack whose reissued
+// episode is v2 and never sees the upgrade. The token is added only before a
+// non-empty flag list, because Sonarr reads a trailing bracketed token as the
+// release group, and only when the tokened title reads exactly the payload's
+// version. film says that the entry is one.
+func joinWithRevision(head []string, t *seadex.Torrent, film bool) string {
+	rel := classify.Files(t, film)
+	flags := releaseFlags(&rel, t)
 	plain := strings.Join(slices.Concat(head, flags), " ")
-	payloadRev := classify.PayloadRevision(t.Files)
-	token := payloadRev.Token()
-	if len(flags) == 0 || token == "" || release.ParseTitleRevision(plain).Version >= payloadRev.Version {
+	token := rel.Revision.Token()
+	if len(flags) == 0 || token == "" || release.ParseTitleRevision(plain, film).Version >= rel.Revision.Version {
 		return plain
 	}
 	tokened := strings.Join(slices.Concat(head, []string{token}, flags), " ")
-	if release.ParseTitleRevision(tokened).Version != payloadRev.Version {
+	if release.ParseTitleRevision(tokened, film).Version != rel.Revision.Version {
 		return plain
 	}
 	return tokened
 }
 
-// withRevision is title with rev's token inserted at byte at, right after
-// its placement token, when title reads an older revision and more text
-// follows (joinWithRevision's trailing-token rule); title unchanged when the
-// result would not read rev exactly.
-func withRevision(title string, at int, rev release.Revision) string {
+// withRevision is title with the revision token of t's payload inserted at byte
+// at, right after its placement token, when title reads an older revision and
+// more text follows (joinWithRevision's trailing-token rule); title unchanged
+// when the result would not read that revision exactly.
+func withRevision(title string, at int, t *seadex.Torrent, film bool) string {
+	rev := classify.Files(t, film).Revision
 	token := rev.Token()
-	if token == "" || release.ParseTitleRevision(title).Version >= rev.Version ||
+	if token == "" || release.ParseTitleRevision(title, film).Version >= rev.Version ||
 		!strings.HasPrefix(title[at:], " ") || strings.TrimSpace(title[at:]) == "" {
 		return title
 	}
 	revised := title[:at] + " " + token + title[at:]
-	if release.ParseTitleRevision(revised).Version != rev.Version {
+	if release.ParseTitleRevision(revised, film).Version != rev.Version {
 		return title
 	}
 	return revised
@@ -333,36 +334,36 @@ func rangeSeason(n int, ranges []SeasonRange) (season, hits int) {
 
 // releaseFlags returns the real, verifiable release flags in an arr-parseable
 // suffix shape: the resolution, source and Remux the torrent's own file names
-// state, "Dual Audio" from SeaDex's structured flag, and the bracketed release
-// group. A flag this app does not hold is omitted, never guessed. SeaDex's tags
-// name no source or Remux, so the file names are the only evidence for them.
-func releaseFlags(t *seadex.Torrent) []string {
+// state (rel), "Dual Audio" from SeaDex's structured flag, and the bracketed
+// release group. A flag this app does not hold is omitted, never guessed.
+// SeaDex's tags name no source or Remux, so the file names are the only evidence
+// for them.
+func releaseFlags(rel *release.Release, t *seadex.Torrent) []string {
 	var flags []string
-	// payload.Names owns which files vote, shared with the daemon.
-	q := classify.FileQuality(t.Files)
-	if q.Resolution != "" {
-		flags = append(flags, q.Resolution)
+	remux := rel.Kind == release.KindRemux
+	if rel.Resolution != "" {
+		flags = append(flags, rel.Resolution)
 	}
 	// Sonarr picks a resolution for a source it reads without one (QualityParser.cs
 	// L129-L283 at 5c6c271) and reads DVD at any resolution (L285-L289), so any
 	// other source with no resolution is left out.
-	if q.Resolution != "" || q.Source == release.SourceDVD {
-		if web := q.Source == release.SourceWebDL || q.Source == release.SourceWebRip; web && q.Words.Service != "" {
-			flags = append(flags, q.Words.Service)
+	if rel.Resolution != "" || rel.Source == release.SourceDVD {
+		if web := rel.Source == release.SourceWebDL || rel.Source == release.SourceWebRip; web && rel.Words.Service != "" {
+			flags = append(flags, rel.Words.Service)
 		}
-		if tok := sonarrSourceTokens[q.Source]; tok != "" {
-			flags = append(flags, tok)
-		}
-		if q.Remux {
+		// The flags follow the title head because Sonarr keeps the LAST source
+		// match (L114-L115), and a show name can hold a source word.
+		flags = append(flags, string(rel.Source))
+		if remux {
 			flags = append(flags, "Remux")
 		}
 	}
 	// A remux keeps the disc's own video, which these words, an encoder's, do
 	// not name.
-	if !q.Remux {
-		flags = append(flags, q.Words.Video, q.Words.Depth)
+	if !remux {
+		flags = append(flags, rel.Words.Video, rel.Words.Depth)
 	}
-	flags = append(flags, q.Words.Audio)
+	flags = append(flags, rel.Words.Audio)
 	if t.DualAudio {
 		flags = append(flags, "Dual Audio")
 	}
@@ -377,8 +378,8 @@ var placeToken = regexp.MustCompile(`[\s._(](S\d{2,}(?:E\d{2,}(?:-E\d{2,})?)?|- 
 
 // completeTitle reports whether a title states a quality Sonarr and Radarr read
 // as it is: a resolution and a source, or a DVD.
-func completeTitle(title string) bool {
-	q := classify.TitleQuality(title)
+func completeTitle(title string, film bool) bool {
+	q := release.Title(title, film)
 	return q.Source == release.SourceDVD || q.Resolution != "" && q.Source != ""
 }
 
@@ -387,8 +388,8 @@ func completeTitle(title string) bool {
 // before its release group; unchanged where the two state different resolutions.
 // Nothing else of a tracker's title is used: its season and episode are its
 // uploader's.
-func completed(title, tracker string) string {
-	own, theirs := classify.TitleQuality(title), classify.TitleQuality(tracker)
+func completed(title, tracker string, film bool) string {
+	own, theirs := release.Title(title, film), release.Title(tracker, film)
 	var add []string
 	switch {
 	case own.Resolution == "":
@@ -397,10 +398,10 @@ func completed(title, tracker string) string {
 		return title
 	}
 	if own.Source == "" && (own.Resolution+theirs.Resolution != "" || theirs.Source == release.SourceDVD) {
-		add = append(add, sonarrSourceTokens[theirs.Source])
+		add = append(add, string(theirs.Source))
 		own.Source = theirs.Source
 	}
-	if theirs.Remux && !own.Remux && own.Source != "" && own.Source == theirs.Source {
+	if theirs.Kind == release.KindRemux && own.Kind != release.KindRemux && own.Source != "" && own.Source == theirs.Source {
 		add = append(add, "Remux")
 	}
 	words := strings.Join(slices.DeleteFunc(add, func(w string) bool { return w == "" }), " ")
@@ -419,19 +420,6 @@ func completed(title, tracker string) string {
 // fitsOr is title, or short when title is over the persisted field cap.
 func fitsOr(title, short string) string {
 	return cmp.Or(fitsRow(title), short)
-}
-
-// sonarrSourceTokens spells each source as Sonarr's SourceRegex reads it
-// (https://github.com/Sonarr/Sonarr/blob/5c6c271fdabaf3f6dda17511672f1f2ad7596ec5/src/NzbDrone.Core/Parser/QualityParser.cs#L17-L30).
-// The flags follow the title head because Sonarr keeps the LAST source match
-// (L114-L115), and a show name can hold a source word; " Remux" satisfies
-// RemuxRegex's leading delimiter (L66).
-var sonarrSourceTokens = map[release.Source]string{
-	release.SourceBluray: "BluRay",
-	release.SourceWebDL:  "WEB-DL",
-	release.SourceWebRip: "WEBRip",
-	release.SourceTV:     "HDTV",
-	release.SourceDVD:    "DVD",
 }
 
 // multiSpace collapses runs of whitespace left after removing a token.
@@ -563,7 +551,7 @@ func relabel(base string, n *payload.NameReading, label string, t *seadex.Torren
 		tail = " " + strings.TrimLeft(multiSpace.ReplaceAllString(tail, " "), " _")
 	}
 	title := strings.TrimRightFunc(head+label+tail, unicode.IsSpace)
-	return withRevision(title, len(head)+len(label), classify.PayloadRevision(t.Files))
+	return withRevision(title, len(head)+len(label), t, false)
 }
 
 // filmFileTitle is the title of a film with no title: its representative
@@ -591,7 +579,7 @@ func filmFileTitle(t *seadex.Torrent) string {
 	if at < 0 {
 		return title
 	}
-	return withRevision(title, at, classify.PayloadRevision(t.Files))
+	return withRevision(title, at, t, true)
 }
 
 // filmParts reports whether a film's files number two or more parts: distinct

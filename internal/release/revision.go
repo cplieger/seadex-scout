@@ -3,11 +3,11 @@ package release
 import (
 	"encoding"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
-	"github.com/cplieger/seadex-scout/internal/nametoken"
+	"github.com/cplieger/releasename"
+	"github.com/cplieger/releasename/upstream"
 )
 
 type revisionMarker uint8
@@ -138,78 +138,39 @@ func (r Revision) Token() string {
 	}
 }
 
-// The revision grammar is Sonarr and Radarr's QualityParser.ParseQualityModifiers
-// (VersionRegex, ProperRegex, RepackRegex), restricted to the arms both arrs
-// share: Sonarr's extra "1080p v2" arm is absent from Radarr. Reading a shape
-// the arrs do not would make a library file that came from the very torrent
-// SeaDex lists look older than it.
-// https://github.com/Sonarr/Sonarr/blob/develop/src/NzbDrone.Core/Parser/QualityParser.cs
-const (
-	// arrWordEdge is one rune that is not a .NET regex word character, which is
-	// what the arrs' \b asserts against (Unicode letters, digits, nonspacing
-	// marks, connector punctuation, and ZWNJ/ZWJ).
-	arrWordEdge = `[^\p{L}\p{Mn}\p{Nd}\p{Pc}\x{200C}\x{200D}]`
-	revDelim    = `[-._ ]`
-)
-
-var (
-	// arrRerip spells "rerip" without U+0130: .NET folds it onto "i" only under
-	// a Turkic culture, where nametoken.Literal follows strings.ToLower.
-	arrRerip  = nametoken.Literal("rer") + `[iI]` + nametoken.Literal("p")
-	arrRepack = nametoken.Literal("repack")
-	arrV      = nametoken.Literal("v")
-	reVersion = regexp.MustCompile(`\p{Nd}` + revDelim + `?` + arrV + `([0-9])` + revDelim + `|\[` + arrV + `([0-9])\]|` + arrRepack + `([0-9])|` + arrRerip + `([0-9])`)
-	reProper  = regexp.MustCompile(`(?:^|` + arrWordEdge + `)` + nametoken.Literal("proper") + `(?:$|` + arrWordEdge + `)`)
-	reRepack  = regexp.MustCompile(`(?:^|` + arrWordEdge + `)(?:` + arrRepack + `|` + arrRerip + `)\p{Nd}?(?:$|` + arrWordEdge + `)`)
-)
-
-// ParseRevision reads the revision of one release or file name exactly as the
-// arrs do: the first version token sets the version, a PROPER word then sets
-// it to one more (or 2), and a repack word likewise and marks it a repack, so
+// ParseRevision reads the revision of one file name as the arr that holds it
+// does: the first version token sets the version, a PROPER word then sets it to
+// one more (or 2), and a repack word likewise and marks it a repack, so
 // "REPACK2" is Version 3. Only the base name after the last '/' or '\' is read.
 // A blank base name is an unknown reading; any other name with no token is an
 // original release, Version 1.
-func ParseRevision(name string) Revision {
-	return ParseTitleRevision(name[strings.LastIndexAny(name, `/\`)+1:])
+func ParseRevision(name string, film bool) Revision {
+	return ParseTitleRevision(name[strings.LastIndexAny(name, `/\`)+1:], film)
 }
 
 // ParseTitleRevision is ParseRevision over a whole release title: the arrs read
 // a title as one string, so a '/' inside it ("Fate/Zero") is not a path
 // separator there.
-func ParseTitleRevision(title string) Revision {
-	normalized := strings.TrimSpace(strings.ReplaceAll(title, "_", " "))
-	if normalized == "" {
-		return Revision{}
-	}
-	rev := Revision{Version: 1, Marker: revisionNone}
-	tokenVersion, hasToken := versionToken(normalized)
-	bumped := 2
-	if hasToken {
-		rev = Revision{Version: tokenVersion, Marker: revisionVersion}
-		bumped = tokenVersion + 1
-	}
-	if nametoken.Mentions(normalized, "proper") && reProper.MatchString(normalized) {
-		rev = Revision{Version: bumped, Marker: revisionProper}
-	}
-	if nametoken.Mentions(normalized, "repack", "rerip") && reRepack.MatchString(normalized) {
-		rev = Revision{Version: bumped, Marker: revisionRepack}
-	}
-	return rev
+func ParseTitleRevision(title string, film bool) Revision {
+	return revisionOf(title, upstream.Parse(title, grammar(film)).Revision)
 }
 
-// versionToken returns the digit of the leftmost version token, from whichever
-// alternation arm matched.
-func versionToken(name string) (int, bool) {
-	match := reVersion.FindStringSubmatch(name)
-	if match == nil {
-		return 0, false
+// revisionOf is the reading of the revision tokens t that name states.
+func revisionOf(name string, t releasename.Revision) Revision {
+	if strings.TrimSpace(strings.ReplaceAll(name, "_", " ")) == "" {
+		return Revision{}
 	}
-	for _, digit := range match[1:] {
-		if digit != "" {
-			return int(digit[0] - '0'), true
-		}
+	rev, bumped := Revision{Version: 1, Marker: revisionNone}, 2
+	if t.HasVersion {
+		rev, bumped = Revision{Version: int(t.Version), Marker: revisionVersion}, int(t.Version)+1
 	}
-	return 0, false
+	switch {
+	case t.Repack:
+		rev = Revision{Version: bumped, Marker: revisionRepack}
+	case t.Proper:
+		rev = Revision{Version: bumped, Marker: revisionProper}
+	}
+	return rev
 }
 
 // ArrRevision converts the revision an arr recorded for a file (Sonarr and
@@ -232,10 +193,10 @@ func ArrRevision(version int, isRepack bool) Revision {
 // unknown reading when none carries a token. It is the fallback for a library
 // file whose arr recorded no revision: a renamed file loses its token, so a
 // name without one is missing evidence there, not proof of an original.
-func ExplicitRevision(names ...string) Revision {
+func ExplicitRevision(film bool, names ...string) Revision {
 	var newest Revision
 	for _, name := range names {
-		if rev := ParseRevision(name); rev.Explicit() && (!newest.Known() || newer(rev, newest)) {
+		if rev := ParseRevision(name, film); rev.Explicit() && (!newest.Known() || newer(rev, newest)) {
 			newest = rev
 		}
 	}

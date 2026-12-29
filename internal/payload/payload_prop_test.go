@@ -185,16 +185,12 @@ func TestNamesProperty(t *testing.T) {
 
 // TestTypeGateASCIICaseInsensitiveProperty pins the type gate's case contract:
 // swapping the ASCII case of every letter changes none of the four predicates.
-// A global (?i) is unusable, since Go regexp's SimpleFold diverges from
-// strings.ToLower on U+0130 and U+017F, so the markers render through
-// nametoken.Literal's case classes and a hand-typed [N] where the class renders
-// [nN] would leave a lowercase "nced" extra voting as content evidence. Only
-// ASCII letters swap: a non-ASCII fold can legitimately move the extraMarkerEdge
-// boundary (U+212A lowercases onto ASCII 'k' but is not ASCII-alphanumeric).
+// A hand-typed [N] where [nN] was meant would leave a lowercase "nced" extra
+// voting as content evidence.
 func TestTypeGateASCIICaseInsensitiveProperty(t *testing.T) {
 	tokenGen := rapid.SampledFrom([]string{
 		"ncop", "NCOP", "NcOp", "nced", "NCED", "creditless", "CREDITLESS",
-		"CRED\u0130TLESS", "sample", "SAMPLE", "SaMpLe", "01", "v2", "V2",
+		"sample", "SAMPLE", "SaMpLe", "01", "v2", "V2",
 		"Show", "1080p", "x265",
 		"[", "]", "_", "-", " ", ".", ".mkv", ".MKV", ".ass", ".WEBM",
 	})

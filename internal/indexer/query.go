@@ -659,7 +659,7 @@ func (r *searchResult) servedTitle() string {
 	if r.agreed == "" {
 		return r.Title
 	}
-	return completed(r.agreed, r.Title)
+	return completed(r.agreed, r.Title, false)
 }
 
 // mark keeps a copy of the raw result r when the curation holds it
@@ -694,7 +694,7 @@ func (m *marking) mark(r *item) {
 		})
 	}
 	if twin {
-		m.out = append(m.out, searchResult{item: twinItem(&it, completed(verdict.sonarrTitle, it.Title)), identity: verdict.identity, special: verdict.special})
+		m.out = append(m.out, searchResult{item: twinItem(&it, completed(verdict.sonarrTitle, it.Title, false)), identity: verdict.identity, special: verdict.special})
 	}
 }
 

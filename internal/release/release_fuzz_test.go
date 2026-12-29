@@ -1,16 +1,12 @@
 package release
 
 import (
-	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/cplieger/releasename"
 	"github.com/cplieger/seadex-scout/internal/tracker"
 )
-
-// reFrameOnly is a name with 1920x1080 and no other digit pair a resolution
-// could be read from.
-var reFrameOnly = regexp.MustCompile(`^[^0-9]*[0-9]{0,2}[^0-9]* \(BDRip 1920x1080 [^0-9]*[0-9]{0,2}[^0-9]*\)$`)
 
 // FuzzClassify fuzzes the pure classifier over untrusted SeaDex/arr strings (release
 // names, entry notes, group, tracker, MediaInfo codec) and asserts the bounded-output and
@@ -34,7 +30,7 @@ func FuzzClassify(f *testing.F) {
 	f.Add("Show - 01 (BDRip 1920x1080 Hi10 FLAC)", "", "Arid", "Nyaa", "")
 	f.Add("Show - 01 [Source 720x480 1920x1080]", "1280x720", "Grp", "Nyaa", "")
 	f.Fuzz(func(t *testing.T, name, notes, group, trackerName, codec string) {
-		rel := Classify(&Input{Names: []string{name}, Notes: notes, Group: group, Tracker: trackerName, VideoCodec: codec})
+		rel := classify(&Input{Names: []string{name}, Notes: notes, Group: group, Tracker: trackerName, VideoCodec: codec})
 
 		switch rel.Kind {
 		case KindRemux, KindEncode, KindUnknown:
@@ -46,26 +42,11 @@ func FuzzClassify(f *testing.F) {
 		default:
 			t.Errorf("TrackerType = %q outside the enum", rel.TrackerType)
 		}
-		if rel.Codec != "" && rel.Codec != "x265" && rel.Codec != "x264" {
-			t.Errorf("Codec = %q, want one of \"\", x265, x264", rel.Codec)
-		}
-		switch rel.Resolution {
-		case "", "2160p", "1440p", "1080p", "720p", "480p":
-		default:
-			t.Errorf("Resolution = %q outside the parsed set", rel.Resolution)
+		if rel.Codec != "" && rel.Codec != "AV1" && rel.Codec != "x265" && rel.Codec != "x264" {
+			t.Errorf("Codec = %q, want one of \"\", AV1, x265, x264", rel.Codec)
 		}
 		if rel.Resolution != "" && ResolutionRank(rel.Resolution) <= 0 {
 			t.Errorf("ResolutionRank(%q) = %d, want > 0 for a parsed resolution", rel.Resolution, ResolutionRank(rel.Resolution))
-		}
-		// A lone frame size gives its resolution, and a stated one wins over it.
-		if reFrameOnly.MatchString(name) {
-			if rel.Resolution != "1080p" {
-				t.Errorf("Resolution = %q for the frame size alone in %q, want 1080p", rel.Resolution, name)
-			}
-			stated := Classify(&Input{Names: []string{name, "[720p]"}, Notes: notes})
-			if stated.Resolution != "720p" {
-				t.Errorf("Resolution = %q for %q beside a stated 720p, want 720p", stated.Resolution, name)
-			}
 		}
 		if rel.Group == "" {
 			t.Errorf("Group is empty for raw group %q; the NOGRP fallback must always apply", group)
@@ -88,11 +69,9 @@ func FuzzClassify(f *testing.F) {
 			t.Errorf("classified group %q against its own raw group %q = %v, want OverlapKnown", rel.Group, group, overlap)
 		}
 
-		// Contract: per-file name evidence wins for the file, so a
-		// delimiter-bounded remux token in the NAME must always classify remux
-		// (a space-bounded token is a conservative sufficient condition that
-		// does not reimplement the production tokenizer).
-		if strings.Contains(" "+strings.ToLower(name)+" ", " remux ") && rel.Kind != KindRemux {
+		// The file's own remux word wins over everything else said of it. The
+		// shared reader reads no more than MaxNameLen bytes of a name.
+		if len(name) <= releasename.MaxNameLen && strings.Contains(name, " Remux ") && !strings.ContainsAny(name, `/\`) && rel.Kind != KindRemux {
 			t.Errorf("bounded remux marker in name but Kind = %q", rel.Kind)
 		}
 	})

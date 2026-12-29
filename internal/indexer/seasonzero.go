@@ -207,7 +207,7 @@ func canonicalTwin(holders []curatedRef, series string, run wanted) string {
 		if c := holderOrder(a, b); c != 0 {
 			return c
 		}
-		return cmp.Compare(headedTitle(series, run, a.torrent), headedTitle(series, run, b.torrent))
+		return cmp.Compare(headedTitle(series, run, a.torrent, false), headedTitle(series, run, b.torrent, false))
 	}).torrent
 	for _, ref := range holders {
 		t.DualAudio = t.DualAudio && ref.torrent.DualAudio
@@ -215,7 +215,7 @@ func canonicalTwin(holders []curatedRef, series string, run wanted) string {
 			t.ReleaseGroup = ""
 		}
 	}
-	return fitsRow(headedTitle(series, run, &t))
+	return fitsRow(headedTitle(series, run, &t, false))
 }
 
 // holderOrder orders an identity's holders by catalogue facts alone, so the

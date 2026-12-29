@@ -71,7 +71,7 @@ func listingTwin(t *seadex.Torrent, info *EntryInfo) string {
 	if info.TwinSeason == 0 || !ok || series == "" || !placeable(info) {
 		return ""
 	}
-	return fitsRow(headedTitle(series, wanted{kind: wantEpisodes, season: info.TwinSeason, first: first, last: last}, t))
+	return fitsRow(headedTitle(series, wanted{kind: wantEpisodes, season: info.TwinSeason, first: first, last: last}, t, info.Kind == KindMovie))
 }
 
 // twinRun is the run of TwinSeason episodes torrent t may be labeled as, ok false

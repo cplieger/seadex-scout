@@ -128,7 +128,7 @@ func FuzzABToggleNeverPublishesAnimeBytes(f *testing.F) {
 		}
 		// The daemon direction (fail closed): an obtainable release with the
 		// toggle off must never resolve to an AnimeBytes link.
-		rel := release.Classify(&release.Input{Tracker: trackerName})
+		rel := release.Labelled("", trackerName)
 		if Obtainable(&rel, rawURL, published, false) {
 			t.Errorf("Obtainable(%q, %q, toggle off) = true but publishes AnimeBytes link %q", trackerName, rawURL, published)
 		}

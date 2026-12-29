@@ -274,7 +274,7 @@ func swapTitle(t *seadex.Torrent, meta *EntryInfo) string {
 	if show == "" || meta.Kind == KindMovie || !placed {
 		return ""
 	}
-	return fitsRow(headedTitle(show, w, t))
+	return fitsRow(headedTitle(show, w, t, false))
 }
 
 // fitsRow is title, "" when it is over the persisted field cap.

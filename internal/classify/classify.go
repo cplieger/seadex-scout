@@ -58,16 +58,26 @@ func ABEvidence(t *seadex.Torrent) tracker.ABEvidence {
 
 // Torrent classifies one SeaDex torrent, in the context of its entry (for the
 // shared notes), into a normalized release.Release over payload.Names, so
-// compare and audit classify the same release identically.
-func Torrent(entry *seadex.Entry, t *seadex.Torrent) release.Release {
-	rel := release.Classify(&release.Input{
+// compare and audit classify the same release identically. film says that
+// Radarr holds the copy or that the entry is a film.
+func Torrent(entry *seadex.Entry, t *seadex.Torrent, film bool) release.Release {
+	return classified(t, entry.Notes, film)
+}
+
+// Files is [Torrent] by the torrent's own file names alone: the entry's notes
+// routinely describe sibling releases.
+func Files(t *seadex.Torrent, film bool) release.Release { return classified(t, "", film) }
+
+func classified(t *seadex.Torrent, notes string, film bool) release.Release {
+	names := release.NewReader(film)
+	rel := names.Classify(&release.Input{
 		Names:     payload.Names(t.Files),
-		Notes:     entry.Notes,
+		Notes:     notes,
 		Group:     t.ReleaseGroup,
 		Tracker:   t.Tracker,
 		DualAudio: t.DualAudio,
 	})
-	rel.Revision = PayloadRevision(t.Files)
+	rel.Revision = payloadRevision(names, t.Files)
 	return rel
 }
 
@@ -75,7 +85,7 @@ func Torrent(entry *seadex.Entry, t *seadex.Torrent) release.Release {
 // tracker, for the many places that ask for no more.
 func Labels(t *seadex.Torrent) release.Release { return release.Labelled(t.ReleaseGroup, t.Tracker) }
 
-// PayloadRevision is the NEWEST revision among a torrent's episode files, or
+// payloadRevision is the NEWEST revision among a torrent's episode files, or
 // unknown when it lists none or any of them reads unknown. When the census
 // files own two or more episodes (payload.Episodes.Owned), the episode files
 // are the ones that own a token, so an unnumbered bonus beside a pack never
@@ -83,36 +93,31 @@ func Labels(t *seadex.Torrent) release.Release { return release.Labelled(t.Relea
 // since one numbered file beside an unnumbered one may be a film's extra.
 // Newest, because a group reissuing one fixed episode re-posts the whole pack
 // with only that file renamed vN.
-func PayloadRevision(files []seadex.File) release.Revision {
+func payloadRevision(names *release.Reader, files []seadex.File) release.Revision {
 	episodes := payload.EpisodesOf(files)
 	var revs []release.Revision
 	if episodes.Owned() >= 2 {
 		for _, f := range episodes.Files() {
 			if f.Owned {
-				revs = append(revs, release.ParseRevision(f.Name))
+				revs = append(revs, names.Revision(f.Name))
 			}
 		}
 		return release.NewestRevision(revs...)
 	}
 	for _, f := range payload.Population(files) {
-		revs = append(revs, release.ParseRevision(f.Name))
+		revs = append(revs, names.Revision(f.Name))
 	}
 	return release.NewestRevision(revs...)
 }
 
-// BestRevisions maps each normalized group of the isBest torrents among
-// torrents to the NEWEST revision listed for it across them. The caller picks
-// the set: every torrent of an entry for what SeaDex lists, or only the bests
-// that pass its filters.
-func BestRevisions(torrents []seadex.Torrent) map[string]release.Revision {
+// NewestRevisions maps each normalized group of rels to the NEWEST revision
+// listed for it across them. The caller picks the set: every best of an entry
+// for what SeaDex lists, or only the bests that pass its filters.
+func NewestRevisions(rels []release.Release) map[string]release.Revision {
 	byGroup := make(map[string][]release.Revision)
-	for i := range torrents {
-		t := &torrents[i]
-		if !t.IsBest {
-			continue
-		}
-		group := release.NormalizeGroup(t.ReleaseGroup)
-		byGroup[group] = append(byGroup[group], PayloadRevision(t.Files))
+	for i := range rels {
+		group := release.NormalizeGroup(rels[i].Group)
+		byGroup[group] = append(byGroup[group], rels[i].Revision)
 	}
 	out := make(map[string]release.Revision, len(byGroup))
 	for group, revs := range byGroup {
@@ -164,49 +169,6 @@ func curationWarned(tags []string) bool {
 		tag = strings.TrimSpace(tag)
 		return strings.EqualFold(tag, "broken") || strings.EqualFold(tag, "incomplete")
 	})
-}
-
-// Quality is what a torrent's own file names state about its quality; a
-// zero field is a fact the names do not state.
-type Quality struct {
-	Resolution string
-	Source     release.Source
-	Words      release.Words
-	Remux      bool
-}
-
-// FileQuality classifies a torrent's resolution, source and Remux marking from
-// its file names alone, over the shared payload.Names eligibility rule. The
-// entry notes are excluded: they are entry-wide and routinely describe sibling
-// releases. Source is set only when every name stating one states the same
-// family, so disagreeing names leave it unset rather than guessed.
-func FileQuality(files []seadex.File) Quality {
-	names := payload.Names(files)
-	rel := release.Classify(&release.Input{Names: names})
-	return Quality{Resolution: rel.Resolution, Source: agreedSource(names), Words: release.ParseWords(names), Remux: rel.Kind == release.KindRemux}
-}
-
-// TitleQuality is the resolution, source and Remux marking a release title
-// states. [Web] is AnimeBytes' field for a web source, as Prowlarr writes it.
-func TitleQuality(title string) Quality {
-	title = strings.ReplaceAll(title, "[Web]", "[WEB]")
-	rel := release.Classify(&release.Input{Names: []string{title}})
-	return Quality{Resolution: rel.Resolution, Source: release.ParseSource(title), Remux: rel.Kind == release.KindRemux}
-}
-
-// agreedSource is the one source family the names that state one agree on.
-func agreedSource(names []string) release.Source {
-	var agreed release.Source
-	for _, name := range names {
-		switch src := release.ParseSource(name); {
-		case src == "":
-		case agreed == "":
-			agreed = src
-		case src != agreed:
-			return ""
-		}
-	}
-	return agreed
 }
 
 // --- Shared entry-state verdict rules ---

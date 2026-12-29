@@ -118,7 +118,7 @@ func TestEpisodesScopePairs(t *testing.T) {
 			2: {HasFile: true, Group: "koala", Revision: release.ArrRevision(2, false)},
 		},
 		Listed: map[int]map[int]library.ListedEpisode{
-			5: {1: {HasFile: true, Group: "sam", Revision: release.ParseRevision("[v1]")}, 2: {}},
+			5: {1: {HasFile: true, Group: "sam", Revision: release.ParseRevision("[v1]", false)}, 2: {}},
 			6: {1: {HasFile: true, Group: "sam", Revision: release.ArrRevision(2, false)}},
 		},
 	}

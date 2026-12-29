@@ -37,7 +37,7 @@ func TestParseRevisionReadsExplicitTokens(t *testing.T) {
 		{"[Grp] Show - 01v2 PROPER (BD 1080p).mkv", Revision{3, revisionProper}},
 	}
 	for _, tc := range tests {
-		if got := ParseRevision(tc.name); got != tc.want {
+		if got := ParseRevision(tc.name, false); got != tc.want {
 			t.Errorf("ParseRevision(%q) = %+v, want %+v", tc.name, got, tc.want)
 		}
 	}
@@ -70,11 +70,10 @@ func TestParseRevisionReadsOriginalWhenNoToken(t *testing.T) {
 		{"[Grp] Show - 01v10 (BD).mkv", "two-digit version"},
 		{"[Grp] Show - OVAv1 [BD].mkv", "version after a letter"},
 		{"Show v2/[Grp] Show - 01.mkv", "version in a directory component"},
-		{"Show - S01E01 - Title [Bluray-1080p v2][x265]-Grp.mkv", "Sonarr-only resolution arm"},
 		{"日本REPACK.mkv", "no word boundary after a CJK letter"},
 	}
 	for _, tc := range tests {
-		if got := ParseRevision(tc.name); got != original {
+		if got := ParseRevision(tc.name, false); got != original {
 			t.Errorf("ParseRevision(%q) [%s] = %+v, want %+v", tc.name, tc.desc, got, original)
 		}
 	}
@@ -82,7 +81,7 @@ func TestParseRevisionReadsOriginalWhenNoToken(t *testing.T) {
 
 func TestParseRevisionUnknownForBlankBaseName(t *testing.T) {
 	for _, name := range []string{"", "   ", "Season 1/", `dir\`, "__"} {
-		if got := ParseRevision(name); got != (Revision{}) {
+		if got := ParseRevision(name, false); got != (Revision{}) {
 			t.Errorf("ParseRevision(%q) = %+v, want the unknown reading", name, got)
 		}
 	}
@@ -90,10 +89,10 @@ func TestParseRevisionUnknownForBlankBaseName(t *testing.T) {
 
 func TestParseTitleRevisionReadsAcrossSlash(t *testing.T) {
 	title := "Show v2 01v3 / Fate S01 1080p [Grp]"
-	if got := ParseTitleRevision(title); got != (Revision{3, revisionVersion}) {
+	if got := ParseTitleRevision(title, false); got != (Revision{3, revisionVersion}) {
 		t.Errorf("ParseTitleRevision(%q) = %+v, want v3 read before the slash", title, got)
 	}
-	if got := ParseRevision(title); got != (Revision{1, revisionNone}) {
+	if got := ParseRevision(title, false); got != (Revision{1, revisionNone}) {
 		t.Errorf("ParseRevision(%q) = %+v, want v1 from the base name only", title, got)
 	}
 }
@@ -130,7 +129,7 @@ func TestExplicitRevision(t *testing.T) {
 		{"explicit beside unversioned", []string{"[G] Show - 01.mkv", "[G] Show - 01v2.mkv"}, Revision{2, revisionVersion}},
 	}
 	for _, tc := range tests {
-		if got := ExplicitRevision(tc.names...); got != tc.want {
+		if got := ExplicitRevision(false, tc.names...); got != tc.want {
 			t.Errorf("ExplicitRevision(%q) [%s] = %+v, want %+v", tc.names, tc.desc, got, tc.want)
 		}
 	}
@@ -269,7 +268,7 @@ func TestRevisionTokenReadsBackAtSameVersion(t *testing.T) {
 			continue
 		}
 		title := "Fate/Zero S01 " + token + " 1080p [Grp]"
-		if got := ParseTitleRevision(title); got.Version != rev.Version || !got.Explicit() {
+		if got := ParseTitleRevision(title, false); got.Version != rev.Version || !got.Explicit() {
 			t.Errorf("ParseRevision(%q) = %+v, want an explicit reading at Version %d (from %+v)", title, got, rev.Version, rev)
 		}
 	}

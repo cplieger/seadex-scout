@@ -640,7 +640,7 @@ func (p *journalPass) lists(key string) bool { return len(p.ev.cur[key]) > 0 }
 func (p *journalPass) wanting(feed []journalItem) []journalItem {
 	out := make([]journalItem, 0, len(feed))
 	for i := range feed {
-		full := completeTitle(feed[i].Title) && (!feed[i].NonFilm || placeToken.MatchString(feed[i].Title))
+		full := completeTitle(feed[i].Title, !feed[i].NonFilm) && (!feed[i].NonFilm || placeToken.MatchString(feed[i].Title))
 		if p.lists(feed[i].Key) && !full {
 			out = append(out, feed[i])
 		}
@@ -782,13 +782,13 @@ func (p *journalPass) applyTitles(feed []journalItem, titles map[string]string) 
 // raw itself, as a search would be: Sonarr then reads what the tracker wrote.
 func (it *journalItem) takeTracker(raw string) {
 	if it.SonarrTitle != "" {
-		it.setTwin(completed(it.SonarrTitle, raw))
+		it.setTwin(completed(it.SonarrTitle, raw, false))
 	}
 	if it.NonFilm && !placeToken.MatchString(it.Title) {
 		it.Title = raw
 		return
 	}
-	it.Title = completed(it.Title, raw)
+	it.Title = completed(it.Title, raw, !it.NonFilm)
 }
 
 // retainTitles prunes the harvested-title cache to the keys still present in

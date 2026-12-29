@@ -188,7 +188,7 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 		{
 			name: "Pookie DVD", fixture: "pookie-air-gear", group: "Pookie",
 			title: "Air Gear", season: 1,
-			want:  "Air Gear S01 DVD x264 FLAC [Pookie]",
+			want:  "Air Gear S01 576p DVD x264 FLAC [Pookie]",
 			reads: "DVD",
 		},
 		{

@@ -23,7 +23,7 @@ func TestDerivedTitle_preservesSingleEpisodesAndCollapsesPacksProperty(t *testin
 				// LAST matching token in a file name, and real fansub names put
 				// the marker after the title, so a token-shaped title is outside
 				// the domain this heuristic (documented best-effort) supports.
-				return !stated(s) && !payload.IsCreditlessExtra(s)
+				return !stated(s) && len(payload.ReadName(s+" - S01E01", false).Marks) == 1 && !payload.IsCreditlessExtra(s)
 			}).
 			Draw(t, "title")
 		season := rapid.IntRange(1, 99).Draw(t, "season")

@@ -97,7 +97,7 @@ func TestAFileOnNoEpisodeLeavesTheUnitToTheGroups(t *testing.T) {
 // one alt makes the series an alt; one season they do not tell leaves all of it,
 // revisions too, to the groups.
 func TestAWholeSeriesIsToldBySizeOnlyAsAWhole(t *testing.T) {
-	v1, v2 := release.Revision{Version: 1}, release.ParseTitleRevision("Show [v2]")
+	v1, v2 := release.Revision{Version: 1}, release.ParseTitleRevision("Show [v2]", false)
 	listing := &Listing{
 		Best: []string{"g", "k"}, BestRevisions: map[string]release.Revision{"g": v2, "k": v2},
 		BestSizes: sizeSet(100, 200), Sizes: sizeSet(100, 200, 110),

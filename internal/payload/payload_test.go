@@ -67,12 +67,7 @@ func TestNamesUsesCeilingHalfThreshold(t *testing.T) {
 	}
 }
 
-// TestIsCreditlessExtraCaseFolds pins the marker's strings.ToLower-faithful
-// case classes on the two Unicode folds where Go regexp's (?i) SimpleFold
-// diverges: a Turkish-uppercase CREDİTLESS (U+0130 folds to I/i) is a
-// creditless extra, while a long-s CREDITLEſS (U+017F, which (?i) would have
-// folded onto S) is not.
-func TestIsCreditlessExtraCaseFolds(t *testing.T) {
+func TestIsCreditlessExtra(t *testing.T) {
 	cases := []struct {
 		name string
 		want bool
@@ -84,8 +79,8 @@ func TestIsCreditlessExtraCaseFolds(t *testing.T) {
 		{"Show NcEd01v2.mkv", true},
 		{"Show creditless ED.mkv", true},
 		{"Show CREDITLESS01v2.mkv", true},
-		{"Show CRED\u0130TLESS01v2.mkv", true},  // Turkish-uppercase İ folds to i under strings.ToLower
-		{"Show CREDITLE\u017FS01v2.mkv", false}, // long s must not fold onto S
+		{"Show NCOPS.mkv", false},
+		{"Show CONCEDED - 01.mkv", false},
 		{"Show - 01 [1080p].mkv", false},
 	}
 	for _, tc := range cases {

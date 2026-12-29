@@ -214,6 +214,6 @@ This project was built with AI-assisted tooling using [Claude](https://claude.co
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE). Its [`arrapi`](https://github.com/cplieger/arrapi) dependency is Apache-2.0. The image carries the license text of every bundled component under `/usr/share/licenses/`.
+GPL-3.0-or-later. See [LICENSE](LICENSE). Its [`arrapi`](https://github.com/cplieger/arrapi) dependency is Apache-2.0. The app reads release names with the `upstream` package of [`releasename`](https://github.com/cplieger/releasename), which is GPL-3.0-or-later. That package holds code of [Sonarr](https://github.com/Sonarr/Sonarr) and [Radarr](https://github.com/Radarr/Radarr) under GPL-3.0-only, and custom formats of [TRaSH Guides](https://github.com/TRaSH-Guides/Guides) under MIT. The image carries the license text of every bundled component under `/usr/share/licenses/`.
 
 Third-party attributions are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

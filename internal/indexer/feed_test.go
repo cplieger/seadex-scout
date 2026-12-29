@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/payload"
-	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -872,53 +871,6 @@ func TestEpisodeTokenBoundary(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := tokenFor(&seadex.Torrent{Files: []seadex.File{{Name: tc.file}}}, &EntryInfo{TvdbID: routedTvdbID}); got != tc.want {
 				t.Errorf("token of %q = %q, want %q", tc.file, got, tc.want)
-			}
-		})
-	}
-}
-
-// TestHomographVocabularyAgreesWithTheReleaseClassifier: what a letter outside
-// ASCII that folds onto one inside (U+017F, U+0130) means to the reading of an
-// episode and to the marker engine in internal/release. U+017F is a letter to
-// neither, so "\u017f01E01" is no season 1.
-func TestHomographVocabularyAgreesWithTheReleaseClassifier(t *testing.T) {
-	for _, tc := range []struct {
-		rule       string
-		file       string
-		wantMarker string
-		wantKind   release.Kind
-	}{
-		{
-			rule:       "U+017F is not the letter s: no season token here, no kbps marker there",
-			file:       "Show - \u017f01E01 4500 kbp\u017f [G].mkv",
-			wantMarker: "",
-			wantKind:   release.KindUnknown,
-		},
-		{
-			rule:       "U+017F ends a token on both sides: the SxxExx stands, the remux marker stands",
-			file:       "Show - S01E01\u017f Remux\u017f [G].mkv",
-			wantMarker: "S01E01",
-			wantKind:   release.KindRemux,
-		},
-		{
-			rule:       "U+0130 continues a word for the classifier alone, since an episode ends at any rune that is no ASCII digit",
-			file:       "Show - S01E01\u0130 Remux\u0130 [G].mkv",
-			wantMarker: "S01E01",
-			wantKind:   release.KindUnknown,
-		},
-		{
-			rule:       "U+0130 folds onto i for the classifier; the episode tokens carry no i to fold",
-			file:       "Show - S01E01 BDR\u0130P [G].mkv",
-			wantMarker: "S01E01",
-			wantKind:   release.KindEncode,
-		},
-	} {
-		t.Run(tc.rule, func(t *testing.T) {
-			if got := tokenFor(&seadex.Torrent{Files: []seadex.File{{Name: tc.file}}}, &EntryInfo{TvdbID: routedTvdbID}); got != tc.wantMarker {
-				t.Errorf("token of %+q = %q, want %q", tc.file, got, tc.wantMarker)
-			}
-			if got := release.Classify(&release.Input{Names: []string{tc.file}}); got.Kind != tc.wantKind {
-				t.Errorf("release.Classify(%+q).Kind = %q (%s), want %q", tc.file, got.Kind, got.Reason, tc.wantKind)
 			}
 		})
 	}

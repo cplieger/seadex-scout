@@ -95,8 +95,8 @@ func TestSynthesizeTitleCarriesPayloadRevision(t *testing.T) {
 			t.Errorf("synthesizeTitle(%s) = %q, want %q", tc.desc, got, tc.want)
 			continue
 		}
-		payloadRev := classify.PayloadRevision(tc.tor.Files)
-		if read := release.ParseTitleRevision(got); payloadRev.Explicit() && strings.Contains(got, payloadRev.Token()) && read.Version != payloadRev.Version {
+		payloadRev := classify.Files(&tc.tor, false).Revision
+		if read := release.ParseTitleRevision(got, false); payloadRev.Explicit() && strings.Contains(got, payloadRev.Token()) && read.Version != payloadRev.Version {
 			t.Errorf("synthesizeTitle(%s) = %q reads version %d, want the payload's %d", tc.desc, got, read.Version, payloadRev.Version)
 		}
 	}

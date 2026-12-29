@@ -39,7 +39,7 @@ func TestKeepNonTracker(t *testing.T) {
 func TestRequireDualAudioKeysOnStructuredFlag(t *testing.T) {
 	opts := Options{RequireDualAudio: true}
 
-	flagged := release.Classify(&release.Input{DualAudio: true, Notes: "lacks dual audio"})
+	flagged := release.NewReader(false).Classify(&release.Input{DualAudio: true, Notes: "lacks dual audio"})
 	if !KeepNonTracker(&flagged, opts) {
 		t.Error("structured dual-audio release dropped; the flag must pass require_dual_audio")
 	}
@@ -53,7 +53,7 @@ func TestRequireDualAudioKeysOnStructuredFlag(t *testing.T) {
 		{name: "name tag", in: release.Input{Names: []string{"Show - 01 [1080p][Dual Audio].mkv"}}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			rel := release.Classify(&tt.in)
+			rel := release.NewReader(false).Classify(&tt.in)
 			if KeepNonTracker(&rel, opts) {
 				t.Error("text-only dual-audio mention passed require_dual_audio; the structured flag is the only evidence")
 			}

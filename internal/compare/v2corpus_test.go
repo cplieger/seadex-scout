@@ -161,13 +161,13 @@ func revisionsOf(m map[string]string) map[string]release.Revision {
 	}
 	out := make(map[string]release.Revision, len(m))
 	for g, r := range m {
-		out[g] = release.ParseTitleRevision(r)
+		out[g] = release.ParseTitleRevision(r, false)
 	}
 	return out
 }
 
 func listedOf(l v2Listed) library.ListedEpisode {
-	return library.ListedEpisode{Group: l.Group, Revision: release.ParseTitleRevision(l.Revision), HasFile: l.HasFile}
+	return library.ListedEpisode{Group: l.Group, Revision: release.ParseTitleRevision(l.Revision, false), HasFile: l.HasFile}
 }
 
 func (it *v2Item) item(arr string) *library.Item {

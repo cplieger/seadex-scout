@@ -360,13 +360,13 @@ func TestCompleted(t *testing.T) {
 		"a complete title":                   {"Show S01 1080p WEB-DL [G]", "[G] Show S04 (BD Remux 1080p)", "Show S01 1080p WEB-DL [G]"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := completed(tc.own, tc.tracker); got != tc.want {
+			if got := completed(tc.own, tc.tracker, false); got != tc.want {
 				t.Errorf("completed(%q, %q) = %q, want %q", tc.own, tc.tracker, got, tc.want)
 			}
 		})
 	}
 	long := "Show S01 " + strings.Repeat("x", maxPersistedFieldBytes-9)
-	if got := completed(long, "[G] Show (BD 1080p)"); got != long {
+	if got := completed(long, "[G] Show (BD 1080p)", false); got != long {
 		t.Errorf("a title at the field cap grew to %d bytes, want it unchanged", len(got))
 	}
 }
@@ -377,7 +377,7 @@ func TestCompleteTitle(t *testing.T) {
 	for title, want := range map[string]bool{
 		"Show S01 1080p BluRay [G]": true, "Show S01 DVD [G]": true, "Show S01 1080p [G]": false, "Show S01 BluRay [G]": false, "Show S01 [G]": false,
 	} {
-		if got := completeTitle(title); got != want {
+		if got := completeTitle(title, false); got != want {
 			t.Errorf("completeTitle(%q) = %v, want %v", title, got, want)
 		}
 	}

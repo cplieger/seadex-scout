@@ -949,7 +949,7 @@ func (w *Walker) movieItem(m *radarr.Movie) library.Item {
 // fingerprint classifies a library file into a release.Release using the shared
 // classifier, so the library and SeaDex sides compare in one vocabulary.
 func fingerprint(fi *fileInfo) release.Release {
-	rel := release.Classify(&release.Input{
+	rel := release.NewReader(fi.film).Classify(&release.Input{
 		Names:      nonEmpty(fi.sceneName, fi.relPath),
 		Group:      fi.group,
 		VideoCodec: fi.videoCodec,
@@ -967,16 +967,18 @@ type fileInfo struct {
 	videoCodec     string
 	audioLanguages []string
 	revision       release.Revision
+	film           bool
 }
 
 // fileInfoFrom builds a fileInfo from the release-relevant
 // fields common to a Sonarr episode file and a Radarr movie file.
-func fileInfoFrom(group, sceneName, relPath string, mi *arrapi.MediaInfo, rev *arrapi.Revision) fileInfo {
+func fileInfoFrom(film bool, group, sceneName, relPath string, mi *arrapi.MediaInfo, rev *arrapi.Revision) fileInfo {
 	fi := fileInfo{
 		group:     release.NormalizeGroup(group),
 		sceneName: sceneName,
 		relPath:   relPath,
-		revision:  fileRevision(rev, sceneName, relPath),
+		revision:  fileRevision(film, rev, sceneName, relPath),
+		film:      film,
 	}
 	if mi != nil {
 		fi.videoCodec = mi.VideoCodec
@@ -990,21 +992,21 @@ func fileInfoFrom(group, sceneName, relPath string, mi *arrapi.MediaInfo, rev *a
 // survives a rename. Only without one do the names count, and then only an
 // explicit token: a renamed file has lost its token, so a name without one is
 // missing evidence rather than proof of an original release.
-func fileRevision(rev *arrapi.Revision, sceneName, relPath string) release.Revision {
+func fileRevision(film bool, rev *arrapi.Revision, sceneName, relPath string) release.Revision {
 	if rev != nil {
 		return release.ArrRevision(rev.Version, rev.IsRepack)
 	}
-	return release.ExplicitRevision(sceneName, relPath)
+	return release.ExplicitRevision(film, sceneName, relPath)
 }
 
 // fileFromEpisode extracts fileInfo from a Sonarr episode file.
 func fileFromEpisode(f *sonarr.EpisodeFile) fileInfo {
-	return fileInfoFrom(f.ReleaseGroup, f.SceneName, f.RelativePath, f.MediaInfo, f.Revision)
+	return fileInfoFrom(false, f.ReleaseGroup, f.SceneName, f.RelativePath, f.MediaInfo, f.Revision)
 }
 
 // fileFromMovie extracts fileInfo from a Radarr movie file.
 func fileFromMovie(f *radarr.MovieFile) fileInfo {
-	return fileInfoFrom(f.ReleaseGroup, f.SceneName, f.RelativePath, f.MediaInfo, f.Revision)
+	return fileInfoFrom(true, f.ReleaseGroup, f.SceneName, f.RelativePath, f.MediaInfo, f.Revision)
 }
 
 // revisionFold collects each file's revision per (season, group) and per group

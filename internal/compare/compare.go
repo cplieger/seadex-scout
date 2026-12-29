@@ -22,6 +22,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/filter"
+	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/match"
 	"github.com/cplieger/seadex-scout/internal/payload"
@@ -183,16 +184,22 @@ func (c *Comparer) Compare(matches []match.Match) []Outcome {
 }
 
 // candidate pairs a SeaDex torrent with its classified release so the finding
-// can carry the torrent's URL and info hash after filtering on the release.
+// can carry the torrent's URL and info hash after filtering on the release, and
+// with its fate ([Comparer.bests]).
 type candidate struct {
-	torrent seadex.Torrent
-	rel     release.Release
+	by       Filter
+	torrent  seadex.Torrent
+	rel      release.Release
+	holdable bool
+	kept     bool
 }
 
 // compareOne compares one matched, in-library entry.
 func (c *Comparer) compareOne(m *match.Match) Outcome {
 	entry := &m.Entry
-	recommended, holdable := c.recommended(entry), c.holdable(entry)
+	bests := c.bests(entry, m.Arr == library.ArrRadarr)
+	recommended := only(bests, func(b *candidate) bool { return b.kept })
+	holdable := only(bests, func(b *candidate) bool { return b.holdable })
 	// The daemon only distinguishes best-vs-not, so alt is nil: an on-disk unit
 	// told by its groups and lacking a recommended one reads as unlisted (not
 	// aligned).
@@ -250,7 +257,7 @@ func (c *Comparer) compareOne(m *match.Match) Outcome {
 		}
 	}
 	if o.Finding == nil {
-		o.NoAction, o.Filter = c.silentOutcome(m, heldAtBest)
+		o.NoAction, o.Filter = silentOutcome(m, bests, heldAtBest)
 	}
 	return o
 }
@@ -287,20 +294,45 @@ func (c *Comparer) finding(m *match.Match, d *align.Decision, listing *align.Lis
 	}
 }
 
-// recommended classifies the entry's SeaDex "best" torrents and returns those
-// the operator could act on: not excluded by the operator's tag policy
-// (filters.exclude_tags, which by default excludes nothing), passing the
-// content filters (remux policy, dual-audio) AND obtainable (a public
-// tracker, or AnimeBytes when enabled).
-func (c *Comparer) recommended(entry *seadex.Entry) []candidate {
+// bests classifies the entry's SeaDex "best" torrents, each once, for a film's
+// copy with film set, and decides the fate of each. holdable says it passes the
+// tag and content filters, whatever its tracker or link; kept that it can be had
+// too (a public tracker, or AnimeBytes when enabled). by names the first filter
+// that hid one that is not kept, "" when it cannot be had with every filter
+// lifted.
+func (c *Comparer) bests(entry *seadex.Entry, film bool) []candidate {
 	var out []candidate
 	for i := range entry.Torrents {
 		t := &entry.Torrents[i]
 		if !t.IsBest {
 			continue
 		}
-		if rel, _, kept := c.bestFate(entry, t); kept {
-			out = append(out, candidate{rel: rel, torrent: *t})
+		b := candidate{torrent: *t, rel: classify.Torrent(entry, t, film)}
+		b.by = c.contentFilter(t, &b.rel)
+		b.holdable = b.by == ""
+		// The one AnimeBytes visibility gate on this path: Obtainable reads the raw
+		// upstream URL (t.URL, never the published link), so an AB-hosted or
+		// AB-labelled release is invisible with the toggle off.
+		b.kept = b.holdable && classify.Obtainable(&b.rel, t, c.animeBytes)
+		// A filter is named only when the release is obtainable with every filter
+		// lifted, so an unknown tracker is never blamed on the operator.
+		switch {
+		case b.kept:
+		case !classify.Obtainable(&b.rel, t, true):
+			b.by = ""
+		case b.holdable:
+			b.by = FilterAnimeBytes
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
+func only(pool []candidate, keep func(*candidate) bool) []candidate {
+	var out []candidate
+	for i := range pool {
+		if keep(&pool[i]) {
+			out = append(out, pool[i])
 		}
 	}
 	return out
@@ -333,27 +365,15 @@ func judgedOutcome(d, held *align.Decision) (outcome align.Outcome, heldAtBest b
 	return d.Outcome, false
 }
 
-// holdable returns the entry's bests that pass the tag and content filters,
-// whatever their tracker or link.
-func (c *Comparer) holdable(entry *seadex.Entry) []candidate {
-	var cands []candidate
-	for i := range entry.Torrents {
-		t := &entry.Torrents[i]
-		if !t.IsBest {
-			continue
-		}
-		if rel := classify.Torrent(entry, t); c.contentFilter(t, &rel) == "" {
-			cands = append(cands, candidate{rel: rel, torrent: *t})
-		}
-	}
-	return cands
-}
-
-// bestRevisions is [classify.BestRevisions] over cands' torrents, so a
+// bestRevisions is [classify.NewestRevisions] over cands, so a
 // listing's revisions come from the same bests as its groups: the caller's
 // candidate set is the listing, and a torrent it did not pass cannot supersede.
 func bestRevisions(cands []candidate) map[string]release.Revision {
-	return classify.BestRevisions(torrentsOf(cands))
+	rels := make([]release.Release, len(cands))
+	for i := range cands {
+		rels[i] = cands[i].rel
+	}
+	return classify.NewestRevisions(rels)
 }
 
 func torrentsOf(pool []candidate) []seadex.Torrent {

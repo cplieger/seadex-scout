@@ -1,14 +1,12 @@
 package compare
 
 import (
-	"maps"
 	"slices"
 
 	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/filter"
 	"github.com/cplieger/seadex-scout/internal/match"
-	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
@@ -107,33 +105,24 @@ func Findings(outcomes []Outcome) []Finding {
 // silentOutcome names why compareOne found nothing to report on a judged
 // copy. heldAtBest reports that the copy holds a best the filters keep at its
 // listed revision.
-func (c *Comparer) silentOutcome(m *match.Match, heldAtBest bool) (NoAction, Filter) {
-	revisions := classify.BestRevisions(m.Entry.Torrents)
-	if len(revisions) == 0 {
+func silentOutcome(m *match.Match, bests []candidate, heldAtBest bool) (NoAction, Filter) {
+	if len(bests) == 0 {
 		return NoneAtBest, ""
 	}
 	// Judged against every best, whatever keeps one out of recommended, so a copy
 	// on a best gets none_at_best rather than a code saying a better release exists.
-	bests := slices.DeleteFunc(slices.Clone(m.Entry.Torrents), func(t seadex.Torrent) bool { return !t.IsBest })
-	downloads := make([][]payload.EpisodeSpan, len(m.Entry.Torrents))
-	for i := range m.Entry.Torrents {
-		if t := &m.Entry.Torrents[i]; t.IsBest {
-			downloads[i] = classify.EpisodeSpans(t)
-		}
-	}
 	every := align.Listing{
-		Downloads: downloads,
-		Best:      slices.Sorted(maps.Keys(revisions)), BestRevisions: revisions,
-		BestSizes: classify.FileSizes(bests), Sizes: classify.FileSizes(m.Entry.Torrents),
+		Downloads: episodeSpans(bests), Best: groupSet(bests), BestRevisions: bestRevisions(bests),
+		BestSizes: classify.FileSizes(torrentsOf(bests)), Sizes: classify.FileSizes(m.Entry.Torrents),
 	}
 	ed := align.Decide(m.Item, m.AlignEntry(), &every)
 	if ed.Outcome == align.OutcomeAligned {
 		return NoneAtBest, ""
 	}
-	if by := c.hidingFilter(&m.Entry, &ed, heldAtBest); by != "" {
+	if by := hidingFilter(bests, &ed, heldAtBest); by != "" {
 		return NoneFiltered, by
 	}
-	if slices.ContainsFunc(ed.From, func(i int) bool { _, _, kept := c.bestFate(&m.Entry, &m.Entry.Torrents[i]); return kept }) {
+	if slices.ContainsFunc(ed.From, func(i int) bool { return bests[i].kept }) {
 		// One that can be had has some of the episodes at least, and the copy is at
 		// best among those the filters keep.
 		return NoneAtBest, ""
@@ -146,13 +135,13 @@ func (c *Comparer) silentOutcome(m *match.Match, heldAtBest bool) (NoAction, Fil
 // one of ed's superseded groups only above that group's own held revision,
 // and another group's best only when heldAtBest is false. Of a copy partly at
 // best, the bests with its other episodes are better.
-func (c *Comparer) hidingFilter(entry *seadex.Entry, ed *align.Decision, heldAtBest bool) Filter {
-	better := func(i int, t *seadex.Torrent) bool {
+func hidingFilter(bests []candidate, ed *align.Decision, heldAtBest bool) Filter {
+	better := func(i int) bool {
 		if ed.PartlyBest {
 			return slices.Contains(ed.From, i)
 		}
-		if held, superseded := ed.SupersededHeld[release.NormalizeGroup(t.ReleaseGroup)]; superseded {
-			return release.RevisionBehind(held, classify.PayloadRevision(t.Files))
+		if held, superseded := ed.SupersededHeld[release.NormalizeGroup(bests[i].rel.Group)]; superseded {
+			return release.RevisionBehind(held, bests[i].rel.Revision)
 		}
 		if heldAtBest {
 			// The copy holds a best the filters keep, so only a filter hiding a
@@ -162,39 +151,12 @@ func (c *Comparer) hidingFilter(entry *seadex.Entry, ed *align.Decision, heldAtB
 		}
 		return true
 	}
-	for i := range entry.Torrents {
-		t := &entry.Torrents[i]
-		if !t.IsBest || !better(i, t) {
-			continue
-		}
-		if _, by, _ := c.bestFate(entry, t); by != "" {
-			return by
+	for i := range bests {
+		if bests[i].by != "" && better(i) {
+			return bests[i].by
 		}
 	}
 	return ""
-}
-
-// bestFate decides one best torrent t: kept means [Comparer.recommended] keeps
-// it, and otherwise by names the first filter that hid it, or is "" when the
-// release cannot be obtained with every filter lifted.
-func (c *Comparer) bestFate(entry *seadex.Entry, t *seadex.Torrent) (rel release.Release, by Filter, kept bool) {
-	rel = classify.Torrent(entry, t)
-	by = c.contentFilter(t, &rel)
-	// The one AnimeBytes visibility gate on this path: Obtainable reads the raw
-	// upstream URL (t.URL, never the published link), so an AB-hosted or
-	// AB-labelled release is invisible with the toggle off.
-	if by == "" && !classify.Obtainable(&rel, t, c.animeBytes) {
-		by = FilterAnimeBytes
-	}
-	if by == "" {
-		return rel, "", true
-	}
-	// A filter is named only when the release is obtainable with every filter
-	// lifted, so an unknown tracker is never blamed on the operator.
-	if !classify.Obtainable(&rel, t, true) {
-		by = ""
-	}
-	return rel, by, false
 }
 
 // contentFilter returns the first tag or content filter that hides t, or ""

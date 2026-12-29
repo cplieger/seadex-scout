@@ -22,7 +22,7 @@ func TestTorrentBuildsSharedReleaseInput(t *testing.T) {
 		},
 	}
 
-	got := Torrent(entry, torrent)
+	got := Torrent(entry, torrent, false)
 
 	if got.Group != "SubsPlease" {
 		t.Errorf("Torrent() group = %q, want SubsPlease", got.Group)
@@ -58,7 +58,7 @@ func TestTorrentNotesFillGapWhenFilesCarryNoMarker(t *testing.T) {
 		Files:        []seadex.File{{Name: "Frieren - 01 (1080p).mkv"}},
 	}
 
-	got := Torrent(entry, torrent)
+	got := Torrent(entry, torrent, false)
 
 	if got.Kind != release.KindRemux {
 		t.Errorf("Torrent() kind = %q, want remux from entry notes when the file names carry no marker", got.Kind)
@@ -94,7 +94,7 @@ func TestTorrentDualAudioStructuredFieldOnly(t *testing.T) {
 				DualAudio:    tt.flagged,
 				Files:        []seadex.File{{Name: tt.file}},
 			}
-			if got := Torrent(entry, torrent).DualAudio; got != tt.want {
+			if got := Torrent(entry, torrent, false).DualAudio; got != tt.want {
 				t.Errorf("Torrent() DualAudio = %v, want %v", got, tt.want)
 			}
 		})
@@ -117,7 +117,7 @@ func TestTorrentPrimaryPayloadIgnoresSmallExtraMarker(t *testing.T) {
 	files = append(files, seadex.File{Name: "Show - NCED01 [BDRemux].mkv", Length: 90_000_000})
 	torrent := &seadex.Torrent{ReleaseGroup: "cappybara", Tracker: "Nyaa", Files: files}
 
-	got := Torrent(&seadex.Entry{}, torrent)
+	got := Torrent(&seadex.Entry{}, torrent, false)
 
 	if got.Kind != release.KindEncode {
 		t.Errorf("Torrent() kind = %q, want encode (a small NCED extra's BDRemux marker must not override the episode payload)", got.Kind)
@@ -127,12 +127,11 @@ func TestTorrentPrimaryPayloadIgnoresSmallExtraMarker(t *testing.T) {
 	}
 }
 
-// TestTorrentLargeUnicodeCreditlessExtraStaysEncode pins the classification
-// consequence of the İ fold: a CREDİTLESS extra large enough to pass the
-// size refinement must still be excluded by the type gate, so its BDRemux
-// marker cannot flip an x265 episode payload to remux (and invert an
-// operator's exclude_remux filter).
-func TestTorrentLargeUnicodeCreditlessExtraStaysEncode(t *testing.T) {
+// TestTorrentLargeCreditlessExtraStaysEncode: a creditless extra large enough to
+// pass the size refinement is still excluded by the type gate, so its BDRemux
+// marker cannot flip an x265 episode payload to remux (and invert an operator's
+// exclude_remux filter).
+func TestTorrentLargeCreditlessExtraStaysEncode(t *testing.T) {
 	files := make([]seadex.File, 0, 13)
 	for i := 1; i <= 12; i++ {
 		files = append(files, seadex.File{
@@ -140,13 +139,13 @@ func TestTorrentLargeUnicodeCreditlessExtraStaysEncode(t *testing.T) {
 			Length: 1_400_000_000 + int64(i)*1_000_000,
 		})
 	}
-	files = append(files, seadex.File{Name: "Show - CRED\u0130TLESS01v2 [BDRemux].mkv", Length: 1_400_000_000})
+	files = append(files, seadex.File{Name: "Show - CREDITLESS01v2 [BDRemux].mkv", Length: 1_400_000_000})
 	torrent := &seadex.Torrent{ReleaseGroup: "cappybara", Tracker: "Nyaa", Files: files}
 
-	got := Torrent(&seadex.Entry{}, torrent)
+	got := Torrent(&seadex.Entry{}, torrent, false)
 
 	if got.Kind != release.KindEncode {
-		t.Errorf("Torrent() kind = %q, want encode (a payload-sized CREDİTLESS extra's BDRemux marker must not override the episode payload)", got.Kind)
+		t.Errorf("Torrent() kind = %q, want encode (a payload-sized CREDITLESS extra's BDRemux marker must not override the episode payload)", got.Kind)
 	}
 }
 
@@ -160,7 +159,7 @@ func TestTorrentUnderscoreDelimitedCreditlessExtraDoesNotVote(t *testing.T) {
 		{Name: "Show_01_[1080p][x265].mkv", Length: 1000},
 		{Name: "Show_NCED_01_[BDRemux].mkv", Length: 900},
 	}}
-	got := Torrent(&seadex.Entry{}, torrent)
+	got := Torrent(&seadex.Entry{}, torrent, false)
 	if got.Kind != release.KindEncode {
 		t.Errorf("Torrent() kind = %q, want encode (an underscore-delimited NCED extra must not vote)", got.Kind)
 	}
@@ -263,7 +262,7 @@ func TestPublishRefusalNamesTheCause(t *testing.T) {
 	}
 }
 
-func TestPayloadRevision(t *testing.T) {
+func TestFilesRevision(t *testing.T) {
 	episodes := func(format string, n int) []seadex.File {
 		files := make([]seadex.File, 0, n)
 		for i := 1; i <= n; i++ {
@@ -288,7 +287,7 @@ func TestPayloadRevision(t *testing.T) {
 			{Name: "[G] Show - 02v2 (BD).mkv", Length: 1000},
 			{Name: "[G] Show - 03 (BD).mkv", Length: 1000},
 		}, release.ArrRevision(2, false)},
-		{"a full-size bonus beside the episodes never votes", append(episodes("[G] Show - S01E%02d (BD 1080p).mkv", 2), seadex.File{Name: "[G] Making Of [v2] (BD 1080p).mkv", Length: 1000}), release.ParseRevision("[G] Show - 01 (BD 1080p).mkv")},
+		{"a full-size bonus beside the episodes never votes", append(episodes("[G] Show - S01E%02d (BD 1080p).mkv", 2), seadex.File{Name: "[G] Making Of [v2] (BD 1080p).mkv", Length: 1000}), release.ParseRevision("[G] Show - 01 (BD 1080p).mkv", false)},
 		{"one numbered file beside an unnumbered video: every video votes", []seadex.File{{Name: "[G] Film (2020) [v2] (BD 1080p).mkv", Length: 1000}, {Name: "[G] Making Of - 01 (BD 1080p).mkv", Length: 1000}}, release.ArrRevision(2, false)},
 		{"with no episode number read, every video votes", episodes("[G] Show %02dv2 (BD 1080p).mkv", 2), release.ArrRevision(2, false)},
 		{"with no episode number read, the second video votes", []seadex.File{{Name: "[G] Show 01 (BD 1080p).mkv", Length: 1000}, {Name: "[G] Show 02v2 (BD 1080p).mkv", Length: 1000}}, release.ArrRevision(2, false)},
@@ -300,8 +299,8 @@ func TestPayloadRevision(t *testing.T) {
 		{"with no census video, the population votes", []seadex.File{{Name: "[G] Show - NCED02v3.mkv", Length: 1000}}, release.ArrRevision(3, false)},
 	}
 	for _, tc := range tests {
-		if got := PayloadRevision(tc.files); got != tc.want {
-			t.Errorf("PayloadRevision(%s) = %+v, want %+v", tc.desc, got, tc.want)
+		if got := Files(&seadex.Torrent{Files: tc.files}, false).Revision; got != tc.want {
+			t.Errorf("revision of %s = %+v, want %+v", tc.desc, got, tc.want)
 		}
 	}
 }
@@ -320,24 +319,25 @@ func mixedPack() []seadex.File {
 	return files
 }
 
-func TestBestRevisions(t *testing.T) {
+func TestNewestRevisions(t *testing.T) {
 	v2Files := []seadex.File{{Name: "[UDF] 91 Days - 04v2 (BDRip 1080p).mkv", Length: 1000}}
-	plain := []seadex.File{{Name: "[G] Show - 01 (BD).mkv", Length: 1000}}
 	originalPack := []seadex.File{{Name: "[G] Show - 01 (BD).mkv", Length: 1000}, {Name: "[G] Show - 02 (BD).mkv", Length: 1000}}
-	entry := &seadex.Entry{Torrents: []seadex.Torrent{
-		{ReleaseGroup: "UDF", Tracker: "Nyaa", IsBest: true, Files: v2Files},
-		{ReleaseGroup: "udf", Tracker: "AB", IsBest: true, Files: v2Files},
-		{ReleaseGroup: "G", IsBest: true, Files: originalPack},
-		{ReleaseGroup: "G", IsBest: true, Files: []seadex.File{{Name: "[G] Show - 02v2 (BD).mkv", Length: 1000}}},
-		{ReleaseGroup: "O", IsBest: true, Files: originalPack},
-		{ReleaseGroup: "K", IsBest: true, Files: []seadex.File{{Name: "[K] Show - 01v3 (BD).mkv", Length: 1000}}},
-		{ReleaseGroup: "K", IsBest: false, Files: plain},
-		{ReleaseGroup: "Z", IsBest: true, Files: v2Files},
-		{ReleaseGroup: "Z", IsBest: true},
-		{ReleaseGroup: "", IsBest: true, Files: v2Files},
-		{ReleaseGroup: "Alt", IsBest: false, Files: v2Files},
-	}}
-	got := BestRevisions(entry.Torrents)
+	bests := []seadex.Torrent{
+		{ReleaseGroup: "UDF", Tracker: "Nyaa", Files: v2Files},
+		{ReleaseGroup: "udf", Tracker: "AB", Files: v2Files},
+		{ReleaseGroup: "G", Files: originalPack},
+		{ReleaseGroup: "G", Files: []seadex.File{{Name: "[G] Show - 02v2 (BD).mkv", Length: 1000}}},
+		{ReleaseGroup: "O", Files: originalPack},
+		{ReleaseGroup: "K", Files: []seadex.File{{Name: "[K] Show - 01v3 (BD).mkv", Length: 1000}}},
+		{ReleaseGroup: "Z", Files: v2Files},
+		{ReleaseGroup: "Z"},
+		{ReleaseGroup: "", Files: v2Files},
+	}
+	var rels []release.Release
+	for i := range bests {
+		rels = append(rels, Files(&bests[i], false))
+	}
+	got := NewestRevisions(rels)
 	want := map[string]release.Revision{
 		"udf":   release.ArrRevision(2, false),
 		"g":     release.ArrRevision(2, false),
@@ -347,11 +347,11 @@ func TestBestRevisions(t *testing.T) {
 		"nogrp": release.ArrRevision(2, false),
 	}
 	if len(got) != len(want) {
-		t.Errorf("BestRevisions() = %+v, want %+v", got, want)
+		t.Errorf("NewestRevisions() = %+v, want %+v", got, want)
 	}
 	for group, rev := range want {
 		if got[group] != rev {
-			t.Errorf("BestRevisions()[%q] = %+v, want %+v", group, got[group], rev)
+			t.Errorf("NewestRevisions()[%q] = %+v, want %+v", group, got[group], rev)
 		}
 	}
 }
@@ -359,11 +359,11 @@ func TestBestRevisions(t *testing.T) {
 func TestTorrentCarriesFileRevisionNeverNotes(t *testing.T) {
 	entry := &seadex.Entry{Notes: "the v3 batch fixes the subtitles; REPACK of episode 4"}
 	torrent := &seadex.Torrent{ReleaseGroup: "G", Files: []seadex.File{{Name: "[G] Show - 01v2 (BD 1080p).mkv", Length: 1000}}}
-	if got := Torrent(entry, torrent).Revision; got != release.ArrRevision(2, false) {
+	if got := Torrent(entry, torrent, false).Revision; got != release.ArrRevision(2, false) {
 		t.Errorf("Torrent().Revision = %+v, want v2 from the file name", got)
 	}
 	torrent.Files = []seadex.File{{Name: "[G] Show - 01 (BD 1080p).mkv", Length: 1000}}
-	if got := Torrent(entry, torrent).Revision; got != release.ArrRevision(1, false) {
+	if got := Torrent(entry, torrent, false).Revision; got != release.ArrRevision(1, false) {
 		t.Errorf("Torrent().Revision with unversioned files = %+v, want v1 (notes are not evidence)", got)
 	}
 }

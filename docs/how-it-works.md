@@ -253,11 +253,11 @@ An entry the ID map gives no TVDB series gets no season or episode label from se
 
 A title seadex-scout writes ends with the release's flags: its resolution, its source and Remux, its video and audio format, `Dual Audio`, and the group in brackets, such as `Legend of the Galactic Heroes: Die Neue These S04 1080p BluRay Remux DTS [-ZR-]`. The source is one of `BluRay`, `WEB-DL`, `WEBRip`, `HDTV` and `DVD`. The source and Remux come from the release's own file and folder names, because SeaDex's tags name neither. Sonarr then judges the release by your quality profile at its real quality, so a profile that leaves Remux out does not grab a Remux.
 
-The words after the source are the ones your custom formats can score. They are the streaming service in front of a web source (`CR`, `NF`, `AMZN` or `DSNP`), the encoder's video format (`x264`, `x265` or `AV1`), `10bit`, and one audio format such as `FLAC` or `Opus`. They come from the file names too. A word the files do not show, or that differs between them, is left out.
+The words after the source are the ones your custom formats can score. They are the streaming service in front of a web source, such as `CR`, `NF`, `AMZN` or `DSNP`, the encoder's video format (`x264`, `x265` or `AV1`), `10bit`, and one audio format such as `FLAC` or `Opus`. They come from the file names too. A word the files do not show, or that differs between them, is left out.
 
 A source the names do not show, or show two ways, such as a Blu-ray pack with a full-size WEB extra, is left out.
 
-seadex-scout knows the resolutions `2160p`, `1440p`, `1080p`, `720p` and `480p`, and reads a frame size such as `1920x1080` or `1280x716` as the one it belongs to. A name that states another one, such as `540p` or `768x576`, gives none.
+seadex-scout reads the resolution, the source, Remux, the video format and the revision of a name as Sonarr and Radarr do. It knows the resolutions `2160p`, `1440p`, `1080p`, `960p`, `720p`, `576p`, `540p`, `480p` and `360p`. It reads a picture size such as `1920x1080` or `768x576` as the resolution it belongs to. When the files of a pack name several resolutions, the title carries the one most of them name.
 
 Without a resolution, the source and Remux are left out too, because Sonarr would guess the resolution of any source but a DVD. Sonarr reads a title with no resolution and no DVD as Unknown, and a title with a resolution but neither a source nor Remux as HDTV, as with most SubsPlease releases.
 
