@@ -1035,6 +1035,12 @@ func TestPackSeasonNumberRangeBranch(t *testing.T) {
 		{name: "rule two: two ranges both claim the span", t: absolutePack(120, 130), meta: EntryInfo{TvdbID: routedTvdbID, Seasons: []SeasonRange{
 			{Season: 1, First: 1, Last: 200}, {Season: 2, First: 100, Last: 300},
 		}}},
+		{name: "rule two: one file across two ranges", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show - 01.mkv"}, {Name: "Show - 02.mkv"}, {Name: "Show - 03-04.mkv"},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID, Seasons: []SeasonRange{{Season: 1, First: 1, Last: 3}, {Season: 2, First: 4, Last: 6}}}},
+		{name: "a file that runs past its folder's episodes", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show S01E01-E03/Show - 01.mkv"}, {Name: "Show S01E01-E03/Show - 02.mkv"}, {Name: "Show S01E01-E03/Show - 03-04.mkv"},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID}},
 		{name: "no ranges, no token", t: absolutePack(1090, 1100), meta: EntryInfo{}},
 		// Every census file must be placed in the one season: the file token
 		// places its own file only, and the ranges the absolute-numbered ones.

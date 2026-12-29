@@ -254,7 +254,7 @@ func (e *Episodes) count(f *FileEpisode, index map[string]int, named map[alikeNa
 	}
 	e.ids[at].local = e.ids[at].local || f.Absolute && f.Contexted
 	name := alikeName{f.alike, at}
-	if hasName(named, name) {
+	if _, known := named[name]; known {
 		return
 	}
 	named[name] = struct{}{}
@@ -356,12 +356,6 @@ type alikeName struct {
 	id   int
 }
 
-// hasName reports whether named holds n.
-func hasName(named map[alikeName]struct{}, n alikeName) bool {
-	_, ok := named[n]
-	return ok
-}
-
 // readFile is the reading of the cleaned census name whose base name reads n,
 // in the folder in.
 func readFile(name string, n *NameReading, in *folder) FileEpisode {
@@ -388,7 +382,7 @@ func readFile(name string, n *NameReading, in *folder) FileEpisode {
 	switch {
 	case !f.Absolute:
 		f.Season, f.Seasoned = n.Season, true
-	case context != nil && context.SpanOK && f.SpanOK && context.Span.First <= f.Span.First && f.Span.First <= context.Span.Last:
+	case context != nil && context.SpanOK && f.SpanOK && context.Span.First <= f.Span.First && f.Span.Last <= context.Span.Last:
 		f.Context, f.Contexted, f.ContextSpanOK = context.Season, true, true
 	}
 	return f

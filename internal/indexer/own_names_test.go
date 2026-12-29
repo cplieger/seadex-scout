@@ -349,6 +349,7 @@ func TestCompleted(t *testing.T) {
 		"the whole quality":                  {"Show S02 [G]", "Show Season 3 720p WEB-DL-G", "Show S02 720p WEB-DL [G]"},
 		"a DVD":                              {"Show S01 [G]", "[G] Show (DVD)", "Show S01 DVD [G]"},
 		"beside a bare number":               {"Show - 05 [G]", "[G] Show - 05 (WEB 1080p)", "Show - 05 1080p WEB-DL [G]"},
+		"past a number of the show's name":   {"Show - 100 Years Quest S02 [G]", "[G] Show (BD 1080p)", "Show - 100 Years Quest S02 1080p BluRay [G]"},
 		"beside a run of specials":           {"Show S00E13-E15 [G]", "[G] Show Movies (BD 1080p)", "Show S00E13-E15 1080p BluRay [G]"},
 		"a name with dots":                   {"Show.S01E15.1080p", "Show.S01E03.1080p.BluRay-G", "Show.S01E15 BluRay.1080p"},
 		"a film":                             {"Film (2014) [G]", "[G] Film (2014) (BD Remux 1080p)", "Film (2014) 1080p BluRay Remux [G]"},

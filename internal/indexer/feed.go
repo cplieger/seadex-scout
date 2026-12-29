@@ -308,7 +308,7 @@ func filePlacement(f *payload.FileEpisode, ranges []SeasonRange) (int, bool) {
 	}
 	r, hits := 0, 0
 	if f.Absolute && f.SpanOK {
-		r, hits = rangeSeason(f.Span.First, ranges)
+		r, hits = rangeSeason(f.Span, ranges)
 	}
 	switch {
 	case !f.Contexted:
@@ -321,11 +321,11 @@ func filePlacement(f *payload.FileEpisode, ranges []SeasonRange) (int, bool) {
 	return f.Context, true
 }
 
-// rangeSeason is the season of a range holding absolute number n, with how
-// many ranges hold it.
-func rangeSeason(n int, ranges []SeasonRange) (season, hits int) {
+// rangeSeason is the season of a range holding all of the absolute numbers s,
+// with how many ranges do.
+func rangeSeason(s payload.EpisodeSpan, ranges []SeasonRange) (season, hits int) {
 	for _, r := range ranges {
-		if r.contains(n, n) {
+		if r.contains(s.First, s.Last) {
 			season, hits = r.Season, hits+1
 		}
 	}
@@ -408,13 +408,29 @@ func completed(title, tracker string, film bool) string {
 	if words == "" {
 		return title
 	}
-	at := len(title)
-	if m := placeToken.FindStringSubmatchIndex(title); m != nil {
-		at = m[3]
-	} else if i := strings.LastIndex(title, " ["); i > 0 {
-		at = i
+	at := placedEnd(title)
+	if at < 0 {
+		at = len(title)
+		if i := strings.LastIndex(title, " ["); i > 0 {
+			at = i
+		}
 	}
 	return fitsOr(title[:at]+" "+words+title[at:], title)
+}
+
+// placedEnd is where title's placement ends, negative for none: a season's before
+// a bare number, which can stand in the show's name.
+func placedEnd(title string) int {
+	end := -1
+	for _, m := range placeToken.FindAllStringSubmatchIndex(title, -1) {
+		if title[m[2]] == 'S' {
+			return m[3]
+		}
+		if end < 0 {
+			end = m[3]
+		}
+	}
+	return end
 }
 
 // fitsOr is title, or short when title is over the persisted field cap.
