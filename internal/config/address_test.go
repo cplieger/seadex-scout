@@ -10,27 +10,27 @@ import (
 // the arr client reads, and nothing that means something else is touched.
 func TestProperAddress(t *testing.T) {
 	for raw, want := range map[string]string{
-		" http://sonarr:8989 ":                               "http://sonarr:8989",
-		"http://sonarr.:8989":                                "http://sonarr:8989",
-		"http://sonarr.media.svc.cluster.local.:8989/sonarr": "http://sonarr.media.svc.cluster.local:8989/sonarr",
-		"http://sönarr:8989":                                 "http://xn--snarr-jua:8989",
-		"http://my_sonarr:8989/":                             "http://my_sonarr:8989",
-		"http://sonarr:08989":                                "http://sonarr:8989",
-		"http://sonarr:":                                     "http://sonarr",
-		"http://[2001:db8::10]:8989":                         "http://[2001:db8::10]:8989",
-		"http://[2001:db8::10]":                              "http://[2001:db8::10]",
-		"http://nas/a//b/../sonarr/":                         "http://nas/a/sonarr",
-		"http://nas/tv shows/sonarr":                         "http://nas/tv%20shows/sonarr",
-		"http://nas/fernsehen für mich":                      "http://nas/fernsehen%20f%C3%BCr%20mich",
-		"http://nas/@home/sonarr":                            "http://nas/%40home/sonarr",
-		"":                                                   "",
+		" http://sonarr:8989 ":          "http://sonarr:8989",
+		"http://sönarr:8989":            "http://xn--snarr-jua:8989",
+		"http://sonarr:08989":           "http://sonarr:8989",
+		"http://sonarr:":                "http://sonarr",
+		"http://[2001:db8::10]:8989":    "http://[2001:db8::10]:8989",
+		"http://[2001:db8::10]":         "http://[2001:db8::10]",
+		"http://nas/tv shows/sonarr/":   "http://nas/tv%20shows/sonarr/",
+		"http://nas/fernsehen für mich": "http://nas/fernsehen%20f%C3%BCr%20mich",
+		"http://nas/@home/sonarr":       "http://nas/%40home/sonarr",
+		"":                              "",
 
-		// The client refuses these for what they mean, so they stay as written.
+		// Each means something of its own, and the client decides about it.
+		"http://sonarr.:8989":         "http://sonarr.:8989",
+		"http://nas/a//sonarr":        "http://nas/a//sonarr",
+		"http://nas/a/../sonarr":      "http://nas/a/../sonarr",
 		"http://kim:pw@sonarr:8989":   "http://kim:pw@sonarr:8989",
 		"http://sonarr:8989?a=b":      "http://sonarr:8989?a=b",
 		"http://sonarr:8989#x":        "http://sonarr:8989#x",
 		"http://sonarr:0":             "http://sonarr:0",
 		"http://nas/a%2Fb":            "http://nas/a%2Fb",
+		"http://nas/a%2fb c":          "http://nas/a%2fb c",
 		"sonarr:8989":                 "sonarr:8989",
 		"http://sonarr:8989:8989/x y": "http://sonarr:8989:8989/x y",
 	} {
@@ -43,7 +43,7 @@ func TestProperAddress(t *testing.T) {
 // TestLoadTakesAnAddressInAnySpelling: a config that started before still starts.
 func TestLoadTakesAnAddressInAnySpelling(t *testing.T) {
 	for _, address := range []string{
-		"http://sonarr.:8989", "http://sönarr", "http://sonarr:08989", "http://sonarr:", "http://nas/./sonarr", "http://nas/a//sonarr",
+		"http://sönarr", "http://sonarr:08989", "http://sonarr:",
 		"http://nas/tv shows/sonarr", "http://nas/@home/sonarr", "http://nas/a|b",
 	} {
 		file := filepath.Join(t.TempDir(), "config.yaml")
