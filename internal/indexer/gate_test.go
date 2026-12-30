@@ -23,13 +23,19 @@ import (
 // with spacing between its background starts, and the binding of key on it.
 func scopeGate(t *testing.T, base string, spacing time.Duration, key string) ScopeGate {
 	t.Helper()
+	return observedGate(t, base, spacing, key, callgate.Observer{})
+}
+
+// observedGate is scopeGate with an observer.
+func observedGate(t *testing.T, base string, spacing time.Duration, key string, observer callgate.Observer) ScopeGate {
+	t.Helper()
 	dests, refused := callgate.ParseDestinations([]string{base + "/"})
 	if len(refused) != 0 {
 		t.Fatalf("ParseDestinations(%q) refused %v", base, refused)
 	}
 	g, err := callgate.New(callgate.Config{
 		Service: "prowlarr", Destinations: dests, Spacing: spacing, Classify: GateAnswer,
-		Disables: noDisables{}, Logger: slog.New(slog.DiscardHandler),
+		Disables: noDisables{}, Logger: slog.New(slog.DiscardHandler), Observer: observer,
 	})
 	if err != nil {
 		t.Fatal(err)

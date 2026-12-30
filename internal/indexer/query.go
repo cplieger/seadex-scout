@@ -554,7 +554,9 @@ func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string, cfg
 	}
 	ix.wire.warns[scope].off.Store(false)
 	start := time.Now()
-	items, fetched, err := u.search(ctx, upstreamParams(q))
+	inTime, cancel := context.WithTimeout(ctx, searchReplyBudget)
+	defer cancel()
+	items, fetched, err := u.searchAgain(inTime, upstreamParams(q))
 	if err != nil {
 		if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, ctx.Err())) {
 			ix.log.Debug("upstream query abandoned by the caller; returning empty",

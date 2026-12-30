@@ -225,11 +225,13 @@ func TestHarvestCachePersistsAcrossRebuilds(t *testing.T) {
 }
 
 // TestMain drops the harvest's pacing gap, which is politeness toward the
-// trackers rather than logic under test. Tests exercising the pacer's deadline
+// trackers rather than logic under test, and the wait before a failed search is
+// sent again, which search_again_test.go tests. Tests exercising the pacer's deadline
 // install their own clock-advancing harvestWait, serially - nothing here runs
 // t.Parallel.
 func TestMain(m *testing.M) {
 	harvestWait = func(context.Context, time.Duration) error { return nil }
+	againWait = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
 	os.Exit(m.Run())
 }
 

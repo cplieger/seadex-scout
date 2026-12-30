@@ -126,6 +126,42 @@ func (u *upstream) search(ctx context.Context, params url.Values) ([]item, int, 
 	return u.filterDownloadURLs(items, parsed), len(items), nil
 }
 
+// searchTries is how often a search is sent at most, and longestPause the longest pause
+// Prowlarr may ask for that is waited out, since Sonarr waits for the answer.
+const (
+	searchTries  = 3
+	longestPause = 5 * time.Second
+)
+
+// searchAgain is search, sent again after a failure that can pass by itself. Each send is
+// a call of its own at the gate, and a gate that refuses one ends it.
+func (u *upstream) searchAgain(ctx context.Context, params url.Values) (items []item, fetched int, err error) {
+	backoff := time.Second
+	for try := 1; ; try++ {
+		got, n, failed := u.search(ctx, params)
+		if _, refused := errors.AsType[*callgate.RefusedError](failed); refused && err != nil {
+			return nil, 0, err
+		}
+		items, fetched, err = got, n, failed
+		pause, again := pauseAfter(err)
+		if !again || try == searchTries || againWait(ctx, max(pause, httpclient.JitteredBackoff(backoff))) != nil {
+			return items, fetched, err
+		}
+		backoff = httpclient.SafeDouble(backoff)
+	}
+}
+
+// againWait is searchAgain's wait, a variable for the tests that fail a search on the
+// real clock.
+var againWait = httpclient.SleepCtx
+
+// pauseAfter reports whether a search that failed with err is sent again, and the pause
+// Prowlarr asked for. A gate holds a 429 that names none for a minute at least.
+func pauseAfter(err error) (pause time.Duration, again bool) {
+	status, pause := statusOf(err)
+	return pause, pause <= longestPause && (httpclient.IsTransient(err) || status == http.StatusTooManyRequests && pause > 0)
+}
+
 // fetchAndParse performs ONE search attempt: a single bounded HTTP fetch followed by
 // the Torznab decode.
 func (u *upstream) fetchAndParse(ctx context.Context, reqURL string) ([]item, error) {
