@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/payload"
+	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -885,23 +886,40 @@ func (js *journalStats) unpublished(o renderOutcome) {
 func (p *journalPass) applyTitles(feed []journalItem, titles map[string]string) {
 	for i := range feed {
 		if raw := titles[feed[i].Key]; raw != "" && p.lists(feed[i].Key) {
-			feed[i].takeTracker(raw)
+			feed[i].takeTracker(raw, classify.PayloadRevision(p.ev.cur[feed[i].Key][0].torrent.Files))
 		}
 	}
 }
 
 // takeTracker completes the item's own titles from the tracker's title raw
 // (completed). Only a series row whose own title places nothing is served under
-// raw itself, as a search would be: Sonarr then reads what the tracker wrote.
-func (it *journalItem) takeTracker(raw string) {
+// raw itself, as a search would be: Sonarr then reads what the tracker wrote, and
+// the reissue rev its files show (seasonRevised).
+func (it *journalItem) takeTracker(raw string, rev release.Revision) {
 	if it.SonarrTitle != "" {
 		it.setTwin(completed(it.SonarrTitle, raw))
 	}
 	if it.NonFilm && !placeToken.MatchString(it.Title) {
-		it.Title = raw
+		it.Title = seasonRevised(raw, rev)
 		return
 	}
 	it.Title = completed(it.Title, raw)
+}
+
+// seasonRevised is a tracker's title of a whole season with rev before the first
+// bracket behind the season (withRevision). A title that names an episode stays as
+// it is, because the reissued file may be another episode.
+func seasonRevised(raw string, rev release.Revision) string {
+	m := placeToken.FindStringSubmatchIndex(raw)
+	if m == nil {
+		return raw
+	}
+	season, rest := raw[m[2]:m[3]], raw[m[3]:]
+	at := strings.IndexAny(rest, "[(")
+	if at < 1 || strings.ContainsAny(season, "E-") {
+		return raw
+	}
+	return fitsOr(withRevision(raw, m[3]+at-1, rev), raw)
 }
 
 // retainTitles prunes the harvested-title cache to the keys still present in
