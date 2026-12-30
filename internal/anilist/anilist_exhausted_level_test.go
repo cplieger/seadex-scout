@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 )
 
 // TestRequestExhaustedTerminalRecordIsDemoted pins the AniList door's terminal log level

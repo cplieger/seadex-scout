@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/health"
-	"github.com/cplieger/go/scheduler"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/scheduler/v3"
 )
 
 // panicCycler is a Cycler whose cycle always panics, exercising the daemon
@@ -252,18 +252,17 @@ func TestRunOnceBusyLockPreCancelled(t *testing.T) {
 
 // TestRunOnceGatedRun pins the OutcomeGated leg of poll's uniform interruption contract:
 // shutdown lands in the race window between RunOnce's pre-Run check and the Exclusive's
-// gate evaluation, simulated deterministically by a gate that cancels the shared context
-// exactly when it is consulted (mirroring NewExclusive's ctx.Err()==nil gate). The run is
+// gate evaluation, simulated deterministically by a gate that is closed already and a
+// context that ends when Exclusive says so. The run is
 // refused, RunOnce reports the interruption (wrapping context.Canceled so main classifies
 // it WARN and exits non-zero), and the health marker keeps the daemon's last real state.
 func TestRunOnceGatedRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	ex := scheduler.NewExclusive(t.TempDir(), scheduler.WithLogger(slog.Default()),
-		scheduler.WithGate(func() bool {
-			cancel() // shutdown arrives exactly as the gate is consulted
-			return ctx.Err() == nil
-		}))
+	captureAndCancelOn(t, cancel, "cycle gate closed; skipping run")
+	gate := make(chan struct{})
+	close(gate)
+	ex := scheduler.NewExclusive(t.TempDir(), scheduler.WithLogger(slog.Default()), scheduler.WithGate(gate))
 	path := seedSentinelMarker(t)
 
 	err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, health.NewMarker(path))

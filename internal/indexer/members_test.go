@@ -15,37 +15,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-// TestEverySnapshotMemberIsInTheDecoderVocabulary is the TOTALITY GATE. The persisted
-// feed contract's central promise is that a member the decoder cannot recognize is
-// impossible to add, and Go cannot express that at compile time for a struct field, so it
-// is expressed here: the test fails the moment a member is added to the snapshot struct
-// without entering allSnapshotMembers, and the moment that list names a member the struct
-// does not have. It walks the struct's JSON tags rather than a hand-written list on
-// purpose - a hand-written list is the thing that drifts, and drift is the exact failure
-// the vocabulary exists to prevent.
-func TestEverySnapshotMemberIsInTheDecoderVocabulary(t *testing.T) {
-	structMembers := map[snapshotMember]struct{}{}
-	for field := range reflect.TypeFor[snapshot]().Fields() {
-		tag, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-		if tag == "" || tag == "-" {
-			t.Errorf("snapshot field %s has no json tag; a persisted member must name its on-disk key", field.Name)
-			continue
-		}
-		structMembers[snapshotMember(tag)] = struct{}{}
-	}
-
-	for member := range structMembers {
-		if !slices.Contains(allSnapshotMembers[:], member) {
-			t.Errorf("persisted member %q is not in allSnapshotMembers, so the decoder will never recognize it", member)
-		}
-	}
-	for _, member := range allSnapshotMembers {
-		if _, ok := structMembers[member]; !ok {
-			t.Errorf("allSnapshotMembers names %q, which is not a field of snapshot", member)
-		}
-	}
-}
-
 // TestPublicationLogIsNeverDeletable is the one rule the app's correctness under
 // a permanent record depends on: you cannot un-serve something, so nothing may
 // ever delete from the publication log, on any pass. appendPublished is the

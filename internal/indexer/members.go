@@ -8,7 +8,7 @@ import (
 )
 
 // This file is the persisted feed contract: one store, two facts, two
-// projections, and one fixed write rule per member.
+// projections, and one fixed write rule per member of snapshot.
 
 // currentFeedVersion is the persisted feed.json schema version. It exists because
 // the file carries members that ACCUMULATE state and cannot be re-derived from the
@@ -19,52 +19,6 @@ import (
 // refused: the cost is one empty-RSS window, against a permanently mis-recorded
 // publication log.
 const currentFeedVersion = 2
-
-// snapshotMember is one persisted top-level feed.json member. The values are the
-// on-disk JSON keys, so the decoder's vocabulary and the file's are literally the
-// same strings. Each member names the ONE fixed write rule it is written by, and
-// the UNIT that rule's "what you evaluated" is measured in - naming the unit is
-// what lets one rule cover both an entry-scoped and an item-scoped member.
-type snapshotMember string
-
-const (
-	// memberVersion is the ENVELOPE, measured per snapshot: the schema version
-	// itself, stamped by the writer and never carried from the loaded file. It is
-	// not a fact about the catalogue.
-	memberVersion snapshotMember = "version"
-	// memberOwners is the PRESENT fact, measured per ENTRY: every pass holds the
-	// whole catalogue, so it replaces the member as a whole with what it observed.
-	memberOwners snapshotMember = "owners"
-	// memberPublished is the PAST fact, measured per RELEASE IDENTITY: recorded
-	// when the fact occurs, never rewritten and never deleted by any pass. You
-	// cannot un-serve something (see appendPublished).
-	memberPublished snapshotMember = "published"
-	// memberHarvestedTitles CARRIES VALIDATED, measured per JOURNAL KEY: the
-	// tracker titles the harvest fetched, never an app edit, in the form the
-	// loader already VOUCHED rather than the raw decoded one, which is what stops
-	// a value the ingress gate refused being re-persisted by every pass that does
-	// not own it. Older builds kept edited titles under "titles", which this
-	// build reads as an unknown key, so those items are harvested again.
-	memberHarvestedTitles snapshotMember = "harvested_titles"
-	// memberHarvestCursor CARRIES VALIDATED, measured per snapshot: the vouched
-	// harvest rotation position, for the same reason as memberHarvestedTitles.
-	memberHarvestCursor snapshotMember = "harvest_cursor"
-	// memberNyaaFeed is the MATERIALIZED PAST, measured per ITEM: append plus an
-	// age-out whose criterion is the item's OWN FirstSeen rather than membership
-	// of the pass's input.
-	memberNyaaFeed snapshotMember = "nyaa_feed"
-	// memberABFeed is the MATERIALIZED PAST, measured per ITEM: append plus an
-	// age-out on the item's own FirstSeen, as memberNyaaFeed.
-	memberABFeed snapshotMember = "ab_feed"
-)
-
-// allSnapshotMembers is the canonical member order: the order the decoder
-// recognizes keys in, and the order buildSnapshot writes them in. It is the
-// closed set the totality test compares the snapshot struct against.
-var allSnapshotMembers = [...]snapshotMember{
-	memberVersion, memberOwners, memberPublished,
-	memberHarvestedTitles, memberHarvestCursor, memberNyaaFeed, memberABFeed,
-}
 
 // ownedRelease is one release an AniList entry contributes to the curation index:
 // its tracker key, its info hash, and whether that entry votes the release BEST.

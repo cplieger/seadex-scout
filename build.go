@@ -9,10 +9,11 @@ import (
 	"time"
 
 	"github.com/cplieger/animap/mapread"
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/radarr"
-	"github.com/cplieger/arrapi/v3/sonarr"
-	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/audit"
@@ -289,14 +290,14 @@ func buildIndexer(cfg *config.Config) builtIndexer {
 // newArrClients constructs the enabled arr clients from config.
 func newArrClients(cfg *config.Config) (sc *sonarr.Client, rc *radarr.Client, err error) {
 	if cfg.SonarrEnabled() {
-		sc, err = sonarr.New(cfg.SonarrURL, arrapi.APIKey(cfg.SonarrAPIKey),
+		sc, err = sonarr.New(cfg.SonarrURL, masked.NewSecret(cfg.SonarrAPIKey),
 			sonarr.WithMaxAttempts(arrMaxAttempts), sonarr.WithBaseDelay(arrBaseDelay))
 		if err != nil {
 			return nil, nil, errors.New("sonarr client: sonarr.url or sonarr.api_key rejected by the arr client")
 		}
 	}
 	if cfg.RadarrEnabled() {
-		rc, err = radarr.New(cfg.RadarrURL, arrapi.APIKey(cfg.RadarrAPIKey),
+		rc, err = radarr.New(cfg.RadarrURL, masked.NewSecret(cfg.RadarrAPIKey),
 			radarr.WithMaxAttempts(arrMaxAttempts), radarr.WithBaseDelay(arrBaseDelay))
 		if err != nil {
 			if sc != nil {
@@ -344,10 +345,9 @@ func sonarrReachableAttrs(info *sonarr.Info) []any {
 
 // logArrStartupFailure logs one arr's failed startup detection. A shutdown is
 // routine (Debug); an unsupported API is an ERROR because it does not clear
-// without an operator; anything else may be transient (Warn). arrapi's errors
-// carry no request URL; LogSafeError is defence in depth.
+// without an operator; anything else may be transient (Warn).
 func logArrStartupFailure(arr string, err error) {
-	safeErr := httpclient.LogSafeError(err)
+	safeErr := arrwalk.LogError(err)
 	if errors.Is(err, context.Canceled) {
 		slog.Debug(arr+" startup ping cancelled by shutdown", "error", safeErr)
 		return
@@ -356,7 +356,7 @@ func logArrStartupFailure(arr string, err error) {
 		slog.Error(arr+" API unsupported", "error", safeErr)
 		return
 	}
-	slog.Warn(arr+" ping failed at startup", "error", safeErr)
+	slog.Warn(arr+" ping failed at startup", "error", safeErr, "cause", httpclient.CauseOf(err))
 }
 
 // filterOptions builds the content-filter policy from config. The AnimeBytes

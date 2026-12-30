@@ -12,10 +12,11 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/radarr"
-	"github.com/cplieger/arrapi/v3/sonarr"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/slogx/capture"
 )
 
 const retryMsg = "library walk failed; retrying"
@@ -24,7 +25,7 @@ const retryMsg = "library walk failed; retrying"
 // attempt, so a failure carries the chain production classifies.
 func pinError(t *testing.T, url string) error {
 	t.Helper()
-	c, err := sonarr.New(url, "test-key", sonarr.WithMaxAttempts(1))
+	c, err := sonarr.New(url, masked.NewSecret("test-key"), sonarr.WithMaxAttempts(1))
 	if err != nil {
 		t.Fatalf("sonarr.New: %v", err)
 	}
@@ -277,6 +278,9 @@ func TestWalkWithRetriesReadsAFailedSideAgain(t *testing.T) {
 				}
 				if got := recorder.AttrValuesExact(retryMsg, "error"); len(got) != len(tc.waits) || slices.Contains(got, "") {
 					t.Errorf("%q error = %q, want one per retry, none empty", retryMsg, got)
+				}
+				if got := recorder.AttrValuesExact(retryMsg, "cause"); len(got) != len(tc.waits) || slices.Contains(got, "") {
+					t.Errorf("%q cause = %q, want one per retry, none empty", retryMsg, got)
 				}
 				if n := recorder.CountLevel(slog.LevelWarn, retryMsg); n != len(tc.waits) {
 					t.Errorf("%q WARN lines = %d, want %d", retryMsg, n, len(tc.waits))

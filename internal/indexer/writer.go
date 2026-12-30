@@ -1,7 +1,6 @@
 package indexer
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
@@ -13,12 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"syscall"
 	"time"
 
-	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/jsonx"
+	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/go/core/jsonx"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
@@ -45,18 +43,17 @@ const (
 	// writer unions at most the three Torznab ids the feed uses (TV, Anime,
 	// Movies); anything larger is a hand-edited snapshot.
 	maxPersistedCategories = 8
-	// maxPersistedItemBytes bounds ONE persisted feed item's serialized JSON - the
-	// bound the per-array cardinality caps cannot express, because Decoder.Array bounds
-	// how many items decode while each item's interior arrays are still decoded by
-	// encoding/json.
-	maxPersistedItemBytes = 8 * 6 * maxPersistedFieldBytes
 	// maxPersistedCursorBytes bounds the persisted harvest checkpoint (harvest_cursor).
 	maxPersistedCursorBytes = 64 << 10
 	// maxPublicationLogBytes bounds the publication log IN AGGREGATE - the
 	// log's twin of maxPersistedCursorBytes, and for the same reason.
 	maxPublicationLogBytes = 8 << 20
-	// maxSnapshotFeedItems caps ONE persisted journal feed's item count at decode time,
-	// and maxSnapshotMapEntries / maxSnapshotMapEntriesTotal cap one persisted map and
+	// maxSnapshotElements bounds every array element and object member of the file
+	// before it is decoded. The writer spends more than 8 bytes on each, so no file
+	// it wrote is refused.
+	maxSnapshotElements = maxFeedBytes / 8
+	// maxSnapshotFeedItems caps ONE persisted journal feed's item count, and
+	// maxSnapshotMapEntries / maxSnapshotMapEntriesTotal cap one persisted map and
 	// all of them together.
 	maxSnapshotFeedItems       = 50_000
 	maxSnapshotMapEntries      = 250_000
@@ -121,231 +118,34 @@ func validJournalRecord(it *journalItem) bool {
 	return it.Key != "" && !it.FirstSeen.IsZero()
 }
 
-// unmarshalSnapshot decodes persisted snapshot bytes with json.Unmarshal semantics but
-// BOUNDED CARDINALITY.
+// unmarshalSnapshot decodes persisted snapshot bytes under the entry caps and
+// gives every owned release the form the served feed relies on.
 func unmarshalSnapshot(data []byte) (snapshot, error) {
 	var snap snapshot
-	var mapEntries int
-	claimed := make(map[snapshotMember]struct{}, len(allSnapshotMembers))
-	// One array budget covers both feeds and every owned release (decodeSnapshotOwners
-	// decodes through d.Array too); owner keys charge the map-entry budget instead.
-	d := jsonx.NewDecoder(bytes.NewReader(data), 2*maxSnapshotFeedItems)
-	err := d.Object(func(key string) error {
-		member := snapshotField(key)
-		if member == "" {
-			// Unknown field: consumed, never materialized into a decoded
-			// value, and depth-bounded by the scanner.
-			var raw json.RawMessage
-			return d.Decode(&raw)
-		}
-		if err := claimSnapshotField(claimed, member); err != nil {
-			return err
-		}
-		switch member {
-		case memberVersion:
-			return d.Decode(&snap.Version)
-		case memberOwners:
-			owners, err := decodeSnapshotOwners(d, snap.Owners, &mapEntries)
-			snap.Owners = owners
-			return err
-		case memberPublished:
-			set, err := decodeSnapshotMap(d, snap.Published, &mapEntries, string(memberPublished))
-			snap.Published = set
-			return err
-		case memberHarvestedTitles:
-			titles, err := decodeSnapshotMap(d, snap.Titles, &mapEntries, string(memberHarvestedTitles))
-			snap.Titles = titles
-			return err
-		case memberHarvestCursor:
-			return d.Decode(&snap.HarvestCursor)
-		case memberNyaaFeed:
-			return decodeSnapshotFeed(d, &snap.NyaaFeed, string(memberNyaaFeed))
-		case memberABFeed:
-			return decodeSnapshotFeed(d, &snap.ABFeed, string(memberABFeed))
-		}
-		return nil
-	})
-	if err != nil {
+	lim := jsonx.Limits{MaxBytes: maxFeedBytes, MaxElements: maxSnapshotElements}
+	if err := jsonx.Unmarshal(data, &snap, lim); err != nil {
 		return snapshot{}, err
 	}
-	if err := d.End(); err != nil {
+	if err := snap.withinCaps(); err != nil {
 		return snapshot{}, err
+	}
+	for _, releases := range snap.Owners {
+		for i := range releases {
+			r := &releases[i]
+			r.dropUnservableTwin()
+			r.Title = fitsRow(r.Title)
+			if r.SonarrTitle = fitsRow(r.SonarrTitle); r.SonarrTitle == "" {
+				r.clearTwinSet()
+			}
+		}
 	}
 	return snap, nil
 }
 
-// snapshotField maps one decoded top-level key to its canonical persisted
-// MEMBER, or "" for a key the schema does not know. Matching is
-// case-insensitive because json.Unmarshal matches struct FIELDS
-// case-insensitively too, so "Owners" and "owners" address the same member and
-// are equally a repeat of it. The vocabulary is allSnapshotMembers, so the
-// decoder and the persisted members cannot drift.
-func snapshotField(key string) snapshotMember {
-	for _, member := range allSnapshotMembers {
-		if strings.EqualFold(key, string(member)) {
-			return member
-		}
-	}
-	return ""
-}
-
-// claimSnapshotField records one top-level member as decoded, refusing a
-// second occurrence (see unmarshalSnapshot for why the top level fails closed
-// while nested duplicates keep Unmarshal's resolution). The set holds at most
-// the members of allSnapshotMembers, so it is bounded whatever the document
-// does; an unknown key is never recorded, which is what keeps a key-dense
-// document from growing it. The message names only our own member literal -
-// never the decoded key, which is attacker-shaped text at this boundary.
-func claimSnapshotField(claimed map[snapshotMember]struct{}, member snapshotMember) error {
-	if _, dup := claimed[member]; dup {
-		return fmt.Errorf("snapshot: repeated top-level %q field", member)
-	}
-	claimed[member] = struct{}{}
-	return nil
-}
-
-// decodeSnapshotOwners decodes the per-entry curation ownership fact under the
-// shared entry budget. BOTH dimensions are charged - owner keys and every release
-// inside them - because a million owners with one release each and one owner with
-// a million releases cost the same heap. ONE counter across both is also why this
-// walks the object with jsonx's token primitives rather than d.Map, whose
-// per-container cap plus d.Array's bounds each dimension independently and their
-// product not at all. A JSON null KEEPS the caller's map; decodeSnapshotMap
-// carries why that is safe at both sites.
-func decodeSnapshotOwners(d *jsonx.Decoder, dst map[string][]ownedRelease, entries *int) (map[string][]ownedRelease, error) {
-	const what = string(memberOwners)
-	open, err := d.Open('{')
-	if err != nil || !open {
-		return dst, err
-	}
-	if dst == nil {
-		dst = make(map[string][]ownedRelease)
-	}
-	perMap := 0
-	for d.More() {
-		// The charge lands before the KEY is read, the ordering
-		// jsonx.(*Decoder).Map states for the same walk: the key is itself an
-		// unbounded allocation from the wire.
-		if chargeErr := chargeSnapshotEntry(what, &perMap, entries); chargeErr != nil {
-			return dst, chargeErr
-		}
-		key, keyErr := d.Key()
-		if keyErr != nil {
-			return dst, keyErr
-		}
-		releases, arrErr := d.Array([]ownedRelease(nil), maxSnapshotMapEntries, what, func(r *ownedRelease) error {
-			return decodeOwnedRelease(d, r, &perMap, entries)
-		})
-		if arrErr != nil {
-			return dst, arrErr
-		}
-		dst[key] = releases
-	}
-	return dst, d.Close()
-}
-
-func decodeOwnedRelease(d *jsonx.Decoder, r *ownedRelease, perMap, entries *int) error {
-	if err := chargeSnapshotEntry(string(memberOwners), perMap, entries); err != nil {
-		return err
-	}
-	if err := d.Decode(r); err != nil {
-		return err
-	}
-	r.dropUnservableTwin()
-	r.Title = fitsRow(r.Title)
-	if r.SonarrTitle = fitsRow(r.SonarrTitle); r.SonarrTitle == "" {
-		r.clearTwinSet()
-	}
-	return nil
-}
-
-// decodeSnapshotFeed decodes one persisted journal feed under its per-array
-// cardinality cap, so an over-long feed errors before its elements are
-// allocated. Each item still decodes through encoding/json for
-// stdlib-identical field handling; per-item validity (validPersistedItem,
-// validJournalRecord) is decodeSnapshot's separate prune.
-func decodeSnapshotFeed(d *jsonx.Decoder, dst *[]journalItem, what string) error {
-	feed, err := d.Array(*dst, maxSnapshotFeedItems, what, func(it *journalItem) error {
-		// The per-array cap bounds how many ITEMS decode, not what ONE item
-		// allocates: an item's own Categories array is decoded by
-		// encoding/json, so a single item can amplify the byte cap into a
-		// hundreds-of-MB int slice before validPersistedItem's
-		// maxPersistedCategories check can reject it. Capture the element as
-		// raw bytes first (bounded by maxFeedBytes) and refuse an item larger
-		// than any the writer can produce before unmarshalling it.
-		var raw json.RawMessage
-		if err := d.Decode(&raw); err != nil {
-			return err
-		}
-		if len(raw) > maxPersistedItemBytes {
-			return fmt.Errorf("%s: item exceeds %d bytes (max %d)", what, len(raw), maxPersistedItemBytes)
-		}
-		return json.Unmarshal(raw, it)
-	})
-	if err != nil {
-		return err
-	}
-	*dst = feed
-	return nil
-}
-
-// decodeSnapshotMap decodes one persisted map field entry by entry under the
-// shared entry budget - bounding cardinality, which json.Unmarshal cannot - and
-// RETURNS the map for the caller to store back. A JSON null KEEPS the caller's
-// map, the OPPOSITE of Unmarshal and of jsonx.Map; that is unobservable only
-// because claimSnapshotField refuses a repeated top-level member, so the prior is
-// always nil - re-check before lifting this shape where it can be non-nil. An
-// empty object allocates: a nil map is the structural sentinel both consumers
-// read. Per-value LENGTH stays loadPrevious's ingress prune (retainValidTitles).
-func decodeSnapshotMap[V bool | string](d *jsonx.Decoder, dst map[string]V, entries *int, what string) (map[string]V, error) {
-	open, err := d.Open('{')
-	if err != nil || !open {
-		return dst, err
-	}
-	if dst == nil {
-		dst = make(map[string]V)
-	}
-	perMap := 0
-	for d.More() {
-		// Charge before the key is read, as decodeSnapshotOwners does and for
-		// the same reason.
-		if err := chargeSnapshotEntry(what, &perMap, entries); err != nil {
-			return dst, err
-		}
-		key, err := d.Key()
-		if err != nil {
-			return dst, err
-		}
-		var value V
-		if err := d.Decode(&value); err != nil {
-			return dst, err
-		}
-		dst[key] = value
-	}
-	return dst, d.Close()
-}
-
-// chargeSnapshotEntry charges one decoded map entry against its map's own cap
-// and the snapshot-wide aggregate, so neither one oversized map nor many
-// moderate ones can outgrow the decode budget. The message names the map but
-// never a key or value: both are attacker-shaped text at this boundary.
-func chargeSnapshotEntry(what string, perMap, entries *int) error {
-	*perMap++
-	if *perMap > maxSnapshotMapEntries {
-		return fmt.Errorf("%s: too many entries (max %d)", what, maxSnapshotMapEntries)
-	}
-	*entries++
-	if *entries > maxSnapshotMapEntriesTotal {
-		return fmt.Errorf("%s: snapshot map entry budget exceeded (max %d)", what, maxSnapshotMapEntriesTotal)
-	}
-	return nil
-}
-
 // publicationLogEntriesWithinDecodeCap reports whether a publication log of
 // entries entries clears the per-map cardinality bound the DECODE side applies
-// through chargeSnapshotEntry, and is the half of persist's pre-flight that
-// mirrors it. It lives beside chargeSnapshotEntry because the two must move
-// together: the decode accepts a map of exactly maxSnapshotMapEntries and
+// (withinCaps), and is the half of persist's pre-flight that mirrors it. The two
+// must move together: the decode accepts a map of exactly maxSnapshotMapEntries and
 // refuses the entry after it, so a writer refusing AT the cap would freeze the
 // feed one entry before its own reader would - and tell the operator to
 // re-baseline a snapshot that would have loaded.
@@ -423,27 +223,54 @@ func normalizeSnapshotPubDates(feed []journalItem) {
 // ONE store holding TWO FACTS (per-entry curation ownership and the
 // append-only publication log) plus the two materialized RSS journals and the
 // harvested-title cache. The search index is a PROJECTION of the ownership
-// fact, derived in memory on load rather than persisted (see members.go for
-// the whole contract and the per-member rule table).
+// fact, derived in memory on load rather than persisted. Each member names the
+// one rule every pass writes it by (buildSnapshot).
 type snapshot struct {
 	// Owners is FACT 1, the PRESENT: per-entry curation ownership, an AniList id
-	// (ownerKey) mapped to the set of releases that entry contributes.
+	// (ownerKey) mapped to the set of releases that entry contributes. Every pass
+	// holds the whole catalogue, so it replaces the member as a whole.
 	Owners map[string][]ownedRelease `json:"owners"`
 	// Published is FACT 2, the PAST: the append-only publication log, recorded at the
-	// moment an item ENTERS a feed and never on refusal.
+	// moment an item ENTERS a feed and never on refusal. No pass deletes from it
+	// (appendPublished).
 	Published map[string]bool `json:"published"`
-	// Titles is the harvested tracker title per journal key
-	// (memberHarvestedTitles).
+	// Titles is the harvested tracker title per journal key, never an app edit,
+	// carried in the form the loader vouched for. Older builds kept edited titles
+	// under "titles", an unknown key here, so those items are harvested again.
 	Titles map[string]string `json:"harvested_titles,omitempty"`
 	// HarvestCursor is the title harvest's persisted resumption state: the bare
-	// "<scope>:<alID>" rotation cursor (see decodeHarvestCursor).
-	HarvestCursor string        `json:"harvest_cursor,omitempty"`
-	NyaaFeed      []journalItem `json:"nyaa_feed"`
-	ABFeed        []journalItem `json:"ab_feed"`
+	// "<scope>:<alID>" rotation cursor (see decodeHarvestCursor), carried like Titles.
+	HarvestCursor string `json:"harvest_cursor,omitempty"`
+	// NyaaFeed and ABFeed are appended to, and an item leaves by the age of its own
+	// FirstSeen, never by its absence from a pass's input.
+	NyaaFeed []journalItem `json:"nyaa_feed"`
+	ABFeed   []journalItem `json:"ab_feed"`
 	// Version is the schema envelope (currentFeedVersion). Any other value re-baselines
 	// rather than being refused - see currentFeedVersion for why the key exists at all
 	// and why re-baseline is the right answer.
 	Version int `json:"version"`
+}
+
+// withinCaps refuses a snapshot over the item and entry caps. An owner counts as
+// one entry and so does each of its releases, which share the feeds' item cap too.
+func (s *snapshot) withinCaps() error {
+	releases := 0
+	for _, list := range s.Owners {
+		releases += len(list)
+	}
+	owned := len(s.Owners) + releases
+	if max(len(s.NyaaFeed), len(s.ABFeed)) > maxSnapshotFeedItems ||
+		releases+len(s.NyaaFeed)+len(s.ABFeed) > 2*maxSnapshotFeedItems {
+		return fmt.Errorf("snapshot: too many feed items or releases (max %d a feed, %d together)",
+			maxSnapshotFeedItems, 2*maxSnapshotFeedItems)
+	}
+	if n := max(owned, len(s.Published), len(s.Titles)); n > maxSnapshotMapEntries {
+		return fmt.Errorf("snapshot: too many entries (%d, max %d)", n, maxSnapshotMapEntries)
+	}
+	if n := owned + len(s.Published) + len(s.Titles); n > maxSnapshotMapEntriesTotal {
+		return fmt.Errorf("snapshot: entry budget exceeded (%d, max %d)", n, maxSnapshotMapEntriesTotal)
+	}
+	return nil
 }
 
 // supportedVersion reports whether a decoded snapshot is one this binary may

@@ -3,7 +3,7 @@ package scout
 import (
 	"testing"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/logcontract"
 )
 

@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/httpclient"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 )
 
@@ -58,8 +58,8 @@ func TestDoCapsHostileRetryAfterAndPenalizesThrottle(t *testing.T) {
 	if !ok || rle.Code != http.StatusTooManyRequests {
 		t.Fatalf("do() err = %v, want a 429 *httpclient.StatusError", err)
 	}
-	if rle.RetryAfter != maxThrottlePenalty {
-		t.Errorf("RetryAfter = %v, want clamped at %v", rle.RetryAfter, maxThrottlePenalty)
+	if rle.RetryAfter() != maxThrottlePenalty {
+		t.Errorf("RetryAfter = %v, want clamped at %v", rle.RetryAfter(), maxThrottlePenalty)
 	}
 	if wait := c.throttle.reserve(); wait < maxThrottlePenalty-2*time.Second {
 		t.Errorf("throttle wait after the 429 = %v, want pushed out to ~%v", wait, maxThrottlePenalty)
@@ -115,8 +115,8 @@ func TestDo429WithoutRetryAfterUsesDefault(t *testing.T) {
 	if !ok || rle.Code != http.StatusTooManyRequests {
 		t.Fatalf("do() err = %v, want a 429 *httpclient.StatusError", err)
 	}
-	if rle.RetryAfter != defaultRetryAfter {
-		t.Errorf("RetryAfter = %v, want the %v default", rle.RetryAfter, defaultRetryAfter)
+	if rle.RetryAfter() != defaultRetryAfter {
+		t.Errorf("RetryAfter = %v, want the %v default", rle.RetryAfter(), defaultRetryAfter)
 	}
 	if got, want := err.Error(), "anilist: rate limited: HTTP 429"; got != want {
 		t.Errorf("Error() = %q, want %q", got, want)
@@ -141,7 +141,7 @@ func TestDoHonorsValidRetryAfterHeader(t *testing.T) {
 	if !ok || rle.Code != http.StatusTooManyRequests {
 		t.Fatalf("do() err = %v, want a 429 *httpclient.StatusError", err)
 	}
-	if got := rle.RetryAfter; got != 17*time.Second {
+	if got := rle.RetryAfter(); got != 17*time.Second {
 		t.Errorf("RetryAfter = %v, want 17s from Retry-After", got)
 	}
 }
@@ -165,7 +165,7 @@ func TestDo429WithoutRetryAfterUsesResetHeader(t *testing.T) {
 	if !ok || rle.Code != http.StatusTooManyRequests {
 		t.Fatalf("do() err = %v, want a 429 *httpclient.StatusError", err)
 	}
-	hint := rle.RetryAfter
+	hint := rle.RetryAfter()
 	if hint < 25*time.Second || hint > 31*time.Second {
 		t.Errorf("RetryAfter = %v, want ~30s from X-RateLimit-Reset (not the %v default)", hint, defaultRetryAfter)
 	}
@@ -188,8 +188,8 @@ func TestDo429WithPastResetFallsBackToDefault(t *testing.T) {
 	if !ok || rle.Code != http.StatusTooManyRequests {
 		t.Fatalf("do() err = %v, want a 429 *httpclient.StatusError", err)
 	}
-	if rle.RetryAfter != defaultRetryAfter {
-		t.Errorf("RetryAfter = %v, want the %v default for a past reset", rle.RetryAfter, defaultRetryAfter)
+	if rle.RetryAfter() != defaultRetryAfter {
+		t.Errorf("RetryAfter = %v, want the %v default for a past reset", rle.RetryAfter(), defaultRetryAfter)
 	}
 }
 
@@ -585,8 +585,8 @@ func TestDoBoundsOversizedResponse(t *testing.T) {
 	if !errors.As(err, &tooLarge) {
 		t.Fatalf("do() err = %v, want *httpclient.ResponseTooLargeError for an over-cap body", err)
 	}
-	if tooLarge.Limit != maxBodyBytes {
-		t.Errorf("ResponseTooLargeError.Limit = %d, want %d", tooLarge.Limit, maxBodyBytes)
+	if tooLarge.Limit() != maxBodyBytes {
+		t.Errorf("ResponseTooLargeError.Limit = %d, want %d", tooLarge.Limit(), maxBodyBytes)
 	}
 	if got != nil {
 		t.Errorf("do() returned %d bytes alongside the error, want nil (no truncated payload)", len(got))
@@ -738,8 +738,8 @@ func TestDo429WithHostileResetHeaderIsCapped(t *testing.T) {
 	if !ok || rle.Code != http.StatusTooManyRequests {
 		t.Fatalf("do() err = %v, want a 429 *httpclient.StatusError", err)
 	}
-	if rle.RetryAfter != maxThrottlePenalty {
-		t.Errorf("RetryAfter = %v, want the clamped %v", rle.RetryAfter, maxThrottlePenalty)
+	if rle.RetryAfter() != maxThrottlePenalty {
+		t.Errorf("RetryAfter = %v, want the clamped %v", rle.RetryAfter(), maxThrottlePenalty)
 	}
 	if wait := c.throttle.reserve(); wait > maxThrottlePenalty {
 		t.Errorf("throttle wait after the 429 = %v, want capped at the politeness ceiling %v", wait, maxThrottlePenalty)

@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -26,9 +27,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/cplieger/go/httpclient"
-	"github.com/cplieger/go/jsonx"
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/core/jsonx"
+	"github.com/cplieger/go/core/textsafe"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 	"github.com/cplieger/seadex-scout/internal/mediatype"
 	"github.com/cplieger/seadex-scout/internal/titlekey"
@@ -91,11 +92,11 @@ func retryableUpstreamStatus(code int) bool {
 // envelopeErrors decodes the untrusted GraphQL errors[] list, the one shape both
 // envelope classifiers read. An undecodable body carries NO envelope error: that
 // failure is the parser's business, and the retry boundary must not invent one.
-func envelopeErrors(raw []byte) gqlErrors {
+func envelopeErrors(raw []byte) []gqlError {
 	var env struct {
-		Errors gqlErrors `json:"errors"`
+		Errors []gqlError `json:"errors"`
 	}
-	if err := json.Unmarshal(raw, &env); err != nil {
+	if err := jsonx.Unmarshal(raw, &env, jsonx.Limits{}); err != nil {
 		return nil
 	}
 	return env.Errors
@@ -519,7 +520,7 @@ func (c *Client) rateLimitError(resp *http.Response) error {
 	c.log.Warn("anilist rate limited (429); backing off",
 		"retry_after", wait.Round(time.Second),
 		"upstream_retry_after", upstream.Round(time.Second))
-	return fmt.Errorf("anilist: rate limited: %w", &httpclient.StatusError{Code: http.StatusTooManyRequests, RetryAfter: wait})
+	return fmt.Errorf("anilist: rate limited: %w", httpclient.NewStatusError(http.StatusTooManyRequests, wait))
 }
 
 // backOff caps an upstream-supplied wait at the POLITENESS ceiling
@@ -656,40 +657,14 @@ type gqlError struct {
 	Status  int    `json:"status"`
 }
 
-// maxEnvelopeErrors bounds the untrusted GraphQL errors[] array. The 1 MiB body cap
-// alone permits ~350k empty objects, which json.Unmarshal expands into []gqlError
-// before any consumer looks at errs[0] (CWE-400). A real envelope carries a handful.
-const maxEnvelopeErrors = 32
-
-// gqlErrors is the bounded decode of the untrusted errors[] array. A named
-// slice type keeps every existing len()/index/range site working while the
-// cardinality cap runs BEFORE an element is materialized.
-type gqlErrors []gqlError
-
-// UnmarshalJSON implements the bounded element-at-a-time decode described on
-// maxEnvelopeErrors. An over-cap array fails the decode, which matches the existing
-// policy: an undecodable body already reads as "no envelope error". A JSON null needs
-// no pre-check here, since a nil slice is exactly this field's null contract.
-func (l *gqlErrors) UnmarshalJSON(data []byte) error {
-	*l = nil
-	dec := jsonx.NewDecoder(bytes.NewReader(data), 0)
-	records, err := dec.Array(nil, maxEnvelopeErrors, "errors",
-		func(e *gqlError) error { return dec.Decode(e) })
-	if err != nil {
-		return fmt.Errorf("errors: %w", err)
-	}
-	*l = records
-	return nil
-}
-
-// gqlResponse is the GraphQL envelope for the media query. Media is a json.RawMessage
+// gqlResponse is the GraphQL envelope for the media query. Media is a jsontext.Value
 // so parseMediaForID can distinguish a missing Media field (a malformed or failed
 // response) from an explicit null (a genuine not-found), which a pointer alone cannot.
 type gqlResponse struct {
 	Data *struct {
-		Media json.RawMessage `json:"Media"`
+		Media jsontext.Value `json:"Media"`
 	} `json:"data"`
-	Errors gqlErrors `json:"errors"`
+	Errors []gqlError `json:"errors"`
 }
 
 // sanitizeUpstreamMessage bounds and cleans an untrusted upstream error message before
@@ -726,24 +701,6 @@ func classifyNullMedia(errs []gqlError) error {
 	return mediaQueryError(errs[0])
 }
 
-// validateResponse gates a response body before it reaches encoding/json.
-//
-// UTF-8: json.Unmarshal replaces malformed UTF-8 inside JSON strings with U+FFFD
-// instead of failing, so a wire title with invalid bytes could lossily normalize to a
-// legitimate title key, be title-matched, and be memoized. That half stays app-side
-// because it is a CONTENT policy. Structure: jsonx.Preflight owns the rest, because
-// encoding/json applies the LAST duplicate object key and discards the earlier value
-// unseen, erasing the evidence every downstream invariant relies on.
-func validateResponse(raw []byte) error {
-	if !utf8.Valid(raw) {
-		return errors.New("anilist: response is not valid UTF-8")
-	}
-	if err := jsonx.Preflight(bytes.NewReader(raw)); err != nil {
-		return fmt.Errorf("anilist: ambiguous response JSON: %w", err)
-	}
-	return nil
-}
-
 // parseMediaForID decodes the GraphQL envelope into a Media. Only an explicit Media
 // null with no error, or AniList's verified not-found error shape, is classified as
 // ErrNotFound - the matcher negative-memoizes that, so an HTTP-200 GraphQL failure, a
@@ -751,20 +708,17 @@ func validateResponse(raw []byte) error {
 // also enforces the identity invariant unconditionally: a decoded Media whose id
 // differs from expectedID is rejected, so no answer is memoized under the wrong key.
 func parseMediaForID(raw []byte, expectedID int) (Media, error) {
-	if err := validateResponse(raw); err != nil {
-		return Media{}, err
-	}
 	var r gqlResponse
-	if err := json.Unmarshal(raw, &r); err != nil {
-		return Media{}, fmt.Errorf("anilist: decode response: %s", sanitizeUpstreamMessage(err.Error()))
+	if err := jsonx.Unmarshal(raw, &r, jsonx.Limits{}); err != nil {
+		return Media{}, fmt.Errorf("anilist: decode response: %w", err)
 	}
 	mediaRaw, err := mediaPayload(&r)
 	if err != nil {
 		return Media{}, err
 	}
 	var media gqlMedia
-	if err = json.Unmarshal(mediaRaw, &media); err != nil {
-		return Media{}, fmt.Errorf("anilist: decode Media: %s", sanitizeUpstreamMessage(err.Error()))
+	if err = jsonx.Unmarshal(mediaRaw, &media, jsonx.Limits{}); err != nil {
+		return Media{}, fmt.Errorf("anilist: decode Media: %w", err)
 	}
 	if media.ID != expectedID {
 		return Media{}, fmt.Errorf("anilist: response media id %d does not match requested id %d", media.ID, expectedID)
@@ -780,65 +734,28 @@ func parseMediaForID(raw []byte, expectedID int) (Media, error) {
 // value: a missing data/Media field or a GraphQL error fails plainly, an explicit null
 // routes to classifyNullMedia, and a partial response fails like any other query error
 // because accepting it would memoize incomplete titles/year.
-func mediaPayload(r *gqlResponse) (json.RawMessage, error) {
+func mediaPayload(r *gqlResponse) (jsontext.Value, error) {
 	if r.Data == nil || len(r.Data.Media) == 0 {
 		if len(r.Errors) > 0 {
 			return nil, mediaQueryError(r.Errors[0])
 		}
 		return nil, errors.New("anilist: response missing Media")
 	}
-	mediaRaw := bytes.TrimSpace(r.Data.Media)
-	if bytes.Equal(mediaRaw, []byte("null")) {
+	if r.Data.Media.Kind() == jsontext.KindNull {
 		return nil, classifyNullMedia(r.Errors)
 	}
 	if len(r.Errors) > 0 {
 		return nil, mediaQueryError(r.Errors[0])
 	}
-	return mediaRaw, nil
+	return r.Data.Media, nil
 }
 
-// gqlPage is the nullable Page object of the batched query; the Page pointer
-// and media's set flag distinguish an explicit empty media array (valid,
-// nothing found) from a missing/null Page or media field (malformed response).
+// gqlPage is the nullable Page object of the batched query. Media stays nil for
+// a missing or null list (a malformed response) and holds an empty one (nothing
+// found). Its records are kept raw, so an out-of-schema one is a record-local
+// failure.
 type gqlPage struct {
-	Media boundedMediaList `json:"media"`
-}
-
-// boundedMediaList decodes the untrusted Page.media array element by element,
-// rejecting the element after batchSize BEFORE decoding or appending it: the query
-// requests perPage=batchSize, so a longer array is malformed by construction, and a
-// post-decode length check would come after the allocation (CWE-400). set stays false
-// for a missing field or an explicit null, both rejected as a malformed envelope.
-// Elements are retained RAW, so an out-of-schema one is a record-local failure.
-type boundedMediaList struct {
-	records []json.RawMessage
-	set     bool
-}
-
-// UnmarshalJSON implements the bounded element-at-a-time decode described on
-// boundedMediaList (the cap is checked BEFORE the element is decoded). Over-cardinality
-// is an envelope error, not an errBatchRecord: the response itself violates the query's
-// perPage contract, so no record in it is trustworthy.
-func (l *boundedMediaList) UnmarshalJSON(data []byte) error {
-	// encoding/json processes duplicate object keys in order, invoking this
-	// method once per occurrence on the same receiver. Reset before each
-	// value so a later null cannot retain an earlier array.
-	l.records = nil
-	l.set = false
-	// The explicit null pre-check STAYS app-side: this field's contract must read null
-	// as UNSET (rejected like a missing field), never as a valid empty array.
-	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
-		return nil
-	}
-	dec := jsonx.NewDecoder(bytes.NewReader(data), 0)
-	records, err := dec.Array(nil, batchSize, "media",
-		func(m *json.RawMessage) error { return dec.Decode(m) })
-	if err != nil {
-		return fmt.Errorf("media: %w", err)
-	}
-	l.records = records
-	l.set = true
-	return nil
+	Media []jsontext.Value `json:"media"`
 }
 
 // gqlPageResponse is the GraphQL envelope for the batched Page(media) query.
@@ -846,7 +763,7 @@ type gqlPageResponse struct {
 	Data struct {
 		Page *gqlPage `json:"Page"`
 	} `json:"data"`
-	Errors gqlErrors `json:"errors"`
+	Errors []gqlError `json:"errors"`
 }
 
 // parseMediaPage decodes a batched Page(media) response into a map keyed by AniList
@@ -855,12 +772,9 @@ type gqlPageResponse struct {
 // surfaced via an errBatchRecord error beside the chunk's valid records, so one
 // poisoned record cannot hide the rest or read as a total outage.
 func parseMediaPage(raw []byte) (map[int]Media, error) {
-	if err := validateResponse(raw); err != nil {
-		return nil, err
-	}
 	var r gqlPageResponse
-	if err := json.Unmarshal(raw, &r); err != nil {
-		return nil, fmt.Errorf("anilist: decode batch response: %s", sanitizeUpstreamMessage(err.Error()))
+	if err := jsonx.Unmarshal(raw, &r, jsonx.Limits{}); err != nil {
+		return nil, fmt.Errorf("anilist: decode batch response: %w", err)
 	}
 	if len(r.Errors) > 0 {
 		return nil, fmt.Errorf("anilist: batch query error: %s", sanitizeUpstreamMessage(r.Errors[0].Message))
@@ -868,10 +782,16 @@ func parseMediaPage(raw []byte) (map[int]Media, error) {
 	if r.Data.Page == nil {
 		return nil, errors.New("anilist: batch response missing Page")
 	}
-	if !r.Data.Page.Media.set {
+	media := r.Data.Page.Media
+	if media == nil {
 		return nil, errors.New("anilist: batch response missing media")
 	}
-	return parsePageRecords(r.Data.Page.Media.records)
+	if len(media) > batchSize {
+		// The query asks for batchSize records, so no record of a longer list is
+		// trustworthy.
+		return nil, fmt.Errorf("anilist: batch response holds %d records, over the %d asked for", len(media), batchSize)
+	}
+	return parsePageRecords(media)
 }
 
 // parsePageRecords validates one batch response's record list into a map keyed by
@@ -879,7 +799,7 @@ func parseMediaPage(raw []byte) (map[int]Media, error) {
 // fields, is skipped, and a DUPLICATE id is conflicting untrusted data - two records
 // claiming one identity - so NO record for that id is returned. The first offender
 // surfaces via an errBatchRecord error, with the count when more than one was rejected.
-func parsePageRecords(media []json.RawMessage) (map[int]Media, error) {
+func parsePageRecords(media []jsontext.Value) (map[int]Media, error) {
 	set := newPageRecordSet(len(media))
 	var recordErr error
 	rejected := 0
@@ -928,16 +848,18 @@ func (s *pageRecordSet) claim(id int) bool {
 
 // add validates one batch element into the set, returning the
 // errBatchRecord-wrapped reason it was skipped (nil when it was accepted).
-func (s *pageRecordSet) add(raw json.RawMessage, i int) error {
+func (s *pageRecordSet) add(raw jsontext.Value, i int) error {
 	var decoded gqlMedia
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		// encoding/json continues populating decodable fields after a type error, so a
-		// positive id on an undecodable element is still an identity claim: claim it, so
-		// a malformed/well-formed duplicate pair fails closed in either order.
-		if decoded.ID > 0 {
-			s.claim(decoded.ID)
+	if err := jsonx.Unmarshal(raw, &decoded, jsonx.Limits{}); err != nil {
+		// A positive id on an undecodable element is still an identity claim: claim it,
+		// so a malformed/well-formed duplicate pair fails closed in either order.
+		var identity struct {
+			ID int `json:"id"`
 		}
-		return fmt.Errorf("%w media record %d is undecodable: %s", errBatchRecord, i, sanitizeUpstreamMessage(err.Error()))
+		if jsonx.Unmarshal(raw, &identity, jsonx.Limits{}) == nil && identity.ID > 0 {
+			s.claim(identity.ID)
+		}
+		return fmt.Errorf("%w media record %d is undecodable: %w", errBatchRecord, i, err)
 	}
 	if decoded.ID <= 0 {
 		return fmt.Errorf("%w media record %d missing id", errBatchRecord, i)

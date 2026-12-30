@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 

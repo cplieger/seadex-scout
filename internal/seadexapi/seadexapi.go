@@ -8,9 +8,7 @@
 package seadexapi
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -21,9 +19,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cplieger/go/httpclient"
-	"github.com/cplieger/go/jsonx"
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/core/jsonx"
+	"github.com/cplieger/go/core/textsafe"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/seadex"
@@ -72,10 +70,6 @@ const (
 	// error logged as a slog attribute, so a hostile page cannot balloon a log record.
 	// Sized just over maxCursorValueBytes so an honest value stays readable.
 	maxLoggedCursorBytes = 128
-	// maxLoggedDecodeBytes bounds a page-DECODE failure's rendered text: stdlib json
-	// renders a rejected number literal verbatim, so the message is otherwise bounded
-	// only by maxPageBytes. An amplifying literal keeps only its head.
-	maxLoggedDecodeBytes = 512
 	// maxAttempts / baseDelay bound the per-page retry.
 	maxAttempts = 3
 	baseDelay   = time.Second
@@ -85,11 +79,9 @@ const (
 	maxFetchDuration = time.Hour
 )
 
-// Cardinality caps on one decoded page, enforced by decodePage DURING the token-level
-// decode. json.Unmarshal materializes the whole decoded value before any caller-side
-// count check can run, so compact serialized elements could otherwise amplify a bounded
-// body far beyond maxPageBytes. Every value is headroom over the honest catalogue, not a
-// tuning knob; a page crossing one aborts the fetch.
+// Cardinality caps. maxPageElements is held before the decode builds anything, the
+// others over the decoded page (decodePage, fetchAndAppend). Every value is headroom
+// over the honest catalogue, not a tuning knob; a page crossing one aborts the fetch.
 const (
 	// maxTorrentsPerEntry bounds one entry's expanded trs relation (honest
 	// data: tens at most, one torrent per episode on unpacked seasons).
@@ -109,24 +101,20 @@ const (
 	// its depth times its length: these bounds keep that linear in name bytes.
 	maxFileNameBytes = 4096
 	maxFileNameDepth = 16
-	// maxPageElements bounds the TOTAL decoded array elements of one page: the per-parent
-	// caps compose multiplicatively. Kept at or below maxTotalElements so a first-page
-	// violation still classifies as per-page.
+	// maxPageElements bounds every element and member of one page, since compact ones
+	// decode into many times their bytes. The largest live page holds 117,000.
 	maxPageElements = 250_000
-	// maxTotalElements bounds the cumulative decoded array elements across the WHOLE
-	// fetch: a per-page cap alone still lets dozens of compact pages amplify into structs
-	// that OOM-kill the container. It keeps ~3x headroom over the live catalogue.
+	// maxTotalElements bounds the array elements kept from the WHOLE fetch: a per-page
+	// cap alone still lets dozens of compact pages amplify into structs that OOM-kill
+	// the container. It keeps ~3x headroom over the live catalogue.
 	maxTotalElements = 500_000
 )
 
 // Compile-time guard on the relation fetchPage's cumulative-vs-per-page classification
-// infers from: each per-page bound must stay at or below its fetch-wide budget, so a
-// limit below the full bound can only mean the CUMULATIVE cap reduced it. Raising a
-// per-page bound past its budget would misreport the first oversized page as fetch-wide
-// exhaustion; the negative difference fails the build instead.
+// infers from: the per-page byte bound must stay at or below its fetch-wide budget, so a
+// limit below the full bound can only mean the CUMULATIVE cap reduced it.
 const (
 	_ = uint(maxTotalBytes - maxPageBytes)
-	_ = uint(maxTotalElements - maxPageElements)
 	// The walk's structural entry ceiling (maxPages pages of at most perPage items) must
 	// stay under maxEntries, which is why no runtime entry-count guard is needed.
 	_ = uint(maxEntries - maxPages*perPage)
@@ -148,12 +136,10 @@ var errCumulativeBytes = fmt.Errorf("seadex: cumulative page bytes exceeded cap 
 	"refusing to compare against a truncated view", maxTotalBytes)
 
 // errCumulativeElements reports the fetch-wide decoded-element budget
-// (maxTotalElements) being exceeded. Like errCumulativeBytes it is enforced during the
-// decode, so an over-budget page is rejected before the excess is materialized.
-var errCumulativeElements = fmt.Errorf("seadex: decoded elements exceeded the remaining fetch-wide budget "+
-	"(cap %d; upstream misbehaving, or the catalogue outgrew the cap - raise maxTotalElements, "+
-	"and maxPageElements too if one page alone carries more than %d elements); "+
-	"refusing to compare against a truncated view", maxTotalElements, maxPageElements)
+// (maxTotalElements) being exceeded.
+var errCumulativeElements = fmt.Errorf("seadex: decoded elements exceeded the fetch-wide budget "+
+	"(cap %d; upstream misbehaving, or the catalogue outgrew the cap - raise maxTotalElements); "+
+	"refusing to compare against a truncated view", maxTotalElements)
 
 // Client fetches entries from a SeaDex PocketBase instance.
 type Client struct {
@@ -442,8 +428,8 @@ func (c *Client) CountWindow(ctx context.Context, since time.Time) (int, error) 
 		return 0, fmt.Errorf("seadex: count window: %w", err)
 	}
 	var list pbList
-	if err := json.Unmarshal(body, &list); err != nil {
-		return 0, boundDecodeError("seadex: decode window count", err)
+	if err := jsonx.Unmarshal(body, &list, jsonx.Limits{MaxBytes: maxProbeBytes}); err != nil {
+		return 0, fmt.Errorf("seadex: decode window count: %w", err)
 	}
 	switch {
 	case list.TotalItems == nil:
@@ -645,20 +631,25 @@ func (c *Client) warnCatalogueShrink(count int) {
 
 // fetchAndAppend fetches one chunk at the walk's cursor, appends its entries, updates
 // the running totals, enforces the cumulative caps, validates the chunk's entry
-// identities, advances the cursor, and reports whether pagination is complete. All caps
-// run BEFORE allocation scales with the hostile input: the byte budget caps the wire
-// read itself and the element budget caps the decode.
+// identities, advances the cursor, and reports whether pagination is complete. The byte
+// budget caps the wire read itself.
 func (c *Client) fetchAndAppend(ctx context.Context, page int, all []seadex.Entry, tot *fetchTotals, cur *cursor, opts options) (out []seadex.Entry, done bool, err error) {
-	pageBytes, pageElems, err := remainingFetchBudgets(*tot)
-	if err != nil {
-		return all, false, pageFetchError(err, page, len(all))
+	bytesLeft := int64(maxTotalBytes - tot.bytes)
+	if bytesLeft <= 0 {
+		return all, false, pageFetchError(errCumulativeBytes, page, len(all))
 	}
-	list, n, elems, err := c.fetchPage(ctx, *cur, pageBytes, pageElems, opts)
+	if tot.elements >= maxTotalElements {
+		return all, false, pageFetchError(errCumulativeElements, page, len(all))
+	}
+	list, n, elems, err := c.fetchPage(ctx, *cur, min(int64(maxPageBytes), bytesLeft), opts)
 	if err != nil {
 		return all, false, pageFetchError(err, page, len(all))
 	}
 	tot.bytes += n
 	tot.elements += elems
+	if tot.elements > maxTotalElements {
+		return all, false, pageFetchError(errCumulativeElements, page, len(all))
+	}
 	if list.TotalItems != nil {
 		tot.reportedTotal = max(tot.reportedTotal, *list.TotalItems)
 	}
@@ -688,21 +679,6 @@ func (c *Client) fetchAndAppend(ctx context.Context, page int, all []seadex.Entr
 		*cur = next
 	}
 	return all, done, nil
-}
-
-// remainingFetchBudgets derives the next chunk's per-request byte and element
-// allowances from what the cumulative budgets have left. An exhausted budget is
-// reported as its own sentinel and the caller adds the page context.
-func remainingFetchBudgets(tot fetchTotals) (pageBytes int64, pageElements int, err error) {
-	bytesLeft := int64(maxTotalBytes - tot.bytes)
-	if bytesLeft <= 0 {
-		return 0, 0, errCumulativeBytes
-	}
-	elemsLeft := maxTotalElements - tot.elements
-	if elemsLeft <= 0 {
-		return 0, 0, errCumulativeElements
-	}
-	return min(int64(maxPageBytes), bytesLeft), min(maxPageElements, elemsLeft), nil
 }
 
 // pageFetchError classifies one chunk's failure, whether raised BEFORE the request (an
@@ -776,10 +752,10 @@ func chunkComplete(page, itemCount, fetched, reportedTotal int) (done bool, err 
 // returning the raw body size and the decoded array-element count so the caller can
 // bound both across chunks. Every request asks for page 1 of the sorted remainder: the
 // cursor's filter is what advances the walk, so no numbered offset can go stale under a
-// concurrent delete. wireLimit and elemLimit are THIS chunk's caps, already reduced to
-// the remaining cumulative budgets - so tripping a reduced limit is the cumulative cap
-// while tripping the full bound stays a per-page violation.
-func (c *Client) fetchPage(ctx context.Context, cur cursor, wireLimit int64, elemLimit int, opts options) (list pbList, bodyBytes, elems int, err error) {
+// concurrent delete. wireLimit is THIS chunk's cap, already reduced to the remaining
+// cumulative budget - so tripping a reduced limit is the cumulative cap while tripping
+// the full bound stays a per-page violation.
+func (c *Client) fetchPage(ctx context.Context, cur cursor, wireLimit int64, opts options) (list pbList, bodyBytes, elems int, err error) {
 	q := url.Values{
 		"expand":  {"trs"},
 		"page":    {"1"},
@@ -803,207 +779,75 @@ func (c *Client) fetchPage(ctx context.Context, cur cursor, wireLimit int64, ele
 		httpclient.WithExhaustedLevel(slog.LevelDebug),
 	)
 	if err != nil {
-		if tooLarge, ok := errors.AsType[*httpclient.ResponseTooLargeError](err); ok && tooLarge.Limit < maxPageBytes {
+		if tooLarge, ok := errors.AsType[*httpclient.ResponseTooLargeError](err); ok && tooLarge.Limit() < maxPageBytes {
 			return pbList{}, 0, 0, errCumulativeBytes
 		}
 		return pbList{}, 0, 0, err
 	}
 
-	list, elems, err = decodePage(body, elemLimit)
-	if err != nil {
-		if errors.Is(err, jsonx.ErrElementBudget) && elemLimit < maxPageElements {
-			return pbList{}, 0, 0, errCumulativeElements
-		}
-		return pbList{}, 0, 0, boundDecodeError("decode page", err)
-	}
-	return list, len(body), elems, nil
+	list, elems, err = decodePage(body)
+	return list, len(body), elems, err
 }
 
-// boundedDecodeError renders a decode failure's untrusted text bounded for a log
-// line, while errors.Is and errors.As still reach the cause.
-type boundedDecodeError struct {
-	cause error
-	msg   string
-}
-
-func (e *boundedDecodeError) Error() string { return e.msg }
-func (e *boundedDecodeError) Unwrap() error { return e.cause }
-
-// boundDecodeError prefixes err's text bounded by maxLoggedDecodeBytes and keeps
-// err reachable through Unwrap.
-func boundDecodeError(prefix string, err error) error {
-	return &boundedDecodeError{
-		cause: err,
-		msg:   prefix + ": " + textsafe.SanitizeSingleLineBounded(err.Error(), maxLoggedDecodeBytes),
-	}
-}
-
-// decodePage and the decode* functions below are a schema-aware bounded decoder for one
-// pbList page, built on jsonx: the token walk enforces every cardinality cap BEFORE
-// appending each element, where json.Unmarshal materializes the whole value first.
-
-// decodePage decodes one page body under the bounded-decoder caps, rejecting trailing
-// data after the top-level value (matching json.Unmarshal strictness). elemLimit is
-// this page's aggregate element budget; the decoded count is returned so the caller can
-// charge the fetch-wide budget.
-func decodePage(body []byte, elemLimit int) (pbList, int, error) {
-	d := jsonx.NewDecoder(bytes.NewReader(body), elemLimit)
-	list, err := decodeList(d)
-	if err != nil {
-		return pbList{}, 0, err
-	}
-	if err := d.End(); err != nil {
-		return pbList{}, 0, err
-	}
-	return list, d.Elements(), nil
-}
-
-// decodeList decodes the pbList envelope. The items array is capped at
-// perPage: the request asks for perPage records, so a page stuffing more is
-// upstream misbehavior and is rejected before the excess is decoded.
-func decodeList(d *jsonx.Decoder) (pbList, error) {
+// decodePage decodes one page body, and refuses one that crosses a cardinality or
+// file-name bound. It returns the page's
+// count of array elements, which the fetch-wide budget is charged.
+func decodePage(body []byte) (pbList, int, error) {
 	var list pbList
-	err := d.Object(func(k string) error {
-		switch {
-		case strings.EqualFold(k, "items"):
-			var err error
-			list.Items, err = d.Array(list.Items, perPage, "page items",
-				func(e *pbEntry) error { return decodeEntry(d, e) })
-			return err
-		case strings.EqualFold(k, "totalItems"):
-			return d.Decode(&list.TotalItems)
-		case strings.EqualFold(k, "totalPages"):
-			return d.Decode(&list.TotalPages)
-		default:
-			return d.Skip()
-		}
-	})
-	return list, err
-}
-
-// decodeEntry decodes one entries record field-wise into e; the Object walk gives
-// json.Unmarshal's duplicate-key semantics (a null element is a no-op, and an object
-// only overwrites the fields it carries).
-func decodeEntry(d *jsonx.Decoder, e *pbEntry) error {
-	return d.Object(func(k string) error { return decodeEntryField(d, e, k) })
-}
-
-func decodeEntryField(d *jsonx.Decoder, e *pbEntry, key string) error {
-	switch {
-	case strings.EqualFold(key, "notes"):
-		return d.Decode(&e.Notes)
-	case strings.EqualFold(key, "theoreticalBest"):
-		return d.Decode(&e.TheoreticalBest)
-	case strings.EqualFold(key, "id"):
-		return d.Decode(&e.ID)
-	case strings.EqualFold(key, "created"):
-		return d.Decode(&e.Created)
-	case strings.EqualFold(key, "alID"):
-		return d.Decode(&e.AlID)
-	case strings.EqualFold(key, "incomplete"):
-		return d.Decode(&e.Incomplete)
-	case strings.EqualFold(key, "expand"):
-		// Decode into the existing value so neither a duplicate "expand":null nor a
-		// duplicate/partial "expand":{} can wipe an already-decoded trs.
-		return decodeExpand(d, &e.Expand)
-	default:
-		return d.Skip()
+	lim := jsonx.Limits{MaxBytes: maxPageBytes, MaxElements: maxPageElements}
+	if err := jsonx.Unmarshal(body, &list, lim); err != nil {
+		return pbList{}, 0, fmt.Errorf("decode page: %w", err)
 	}
-}
-
-// decodeExpand decodes the expand relation envelope field-wise into ex. The trs
-// relation is capped at maxTorrentsPerEntry; a repeated "trs" decodes INTO the existing
-// slice, matching json.Unmarshal's duplicate-key slice semantics.
-func decodeExpand(d *jsonx.Decoder, ex *pbExpand) error {
-	return d.Object(func(k string) error {
-		if strings.EqualFold(k, "trs") {
-			var err error
-			ex.Trs, err = d.Array(ex.Trs, maxTorrentsPerEntry, "torrents per entry",
-				func(t *seadex.Torrent) error { return decodeTorrent(d, t) })
-			return err
-		}
-		return d.Skip()
-	})
-}
-
-// decodeTorrent decodes one torrent record field-wise into t; duplicate-key semantics as
-// decodeEntry.
-func decodeTorrent(d *jsonx.Decoder, t *seadex.Torrent) error {
-	return d.Object(func(k string) error { return decodeTorrentField(d, t, k) })
-}
-
-// decodeTorrentField decodes one torrent-record field. A File is flat, so per-element
-// decoding cannot amplify beyond the already-capped raw bytes.
-func decodeTorrentField(d *jsonx.Decoder, t *seadex.Torrent, key string) error {
-	switch {
-	case strings.EqualFold(key, "releaseGroup"):
-		return d.Decode(&t.ReleaseGroup)
-	case strings.EqualFold(key, "tracker"):
-		return d.Decode(&t.Tracker)
-	case strings.EqualFold(key, "infoHash"):
-		return d.Decode(&t.InfoHash)
-	case strings.EqualFold(key, "url"):
-		return d.Decode(&t.URL)
-	case strings.EqualFold(key, "isBest"):
-		return d.Decode(&t.IsBest)
-	case strings.EqualFold(key, "dualAudio"):
-		return d.Decode(&t.DualAudio)
-	case strings.EqualFold(key, "files"):
-		var err error
-		t.Files, err = d.Array(t.Files, maxFilesPerTorrent, "files per torrent",
-			func(f *seadex.File) error { return decodeFile(d, f) })
-		if err != nil {
-			return err
-		}
-		return checkNameBytes(t.Files)
-	case strings.EqualFold(key, "tags"):
-		var err error
-		t.Tags, err = d.Array(t.Tags, maxTagsPerTorrent, "tags per torrent",
-			func(s *string) error { return d.Decode(s) })
-		return err
-	default:
-		return d.Skip()
+	if len(list.Items) > perPage {
+		return pbList{}, 0, overBound("page items", perPage)
 	}
-}
-
-// decodeFile decodes one file record into f and refuses a name over the
-// file-name bounds (checkFileName).
-func decodeFile(d *jsonx.Decoder, f *seadex.File) error {
-	if err := d.Decode(f); err != nil {
-		return err
+	elems := len(list.Items)
+	for i := range list.Items {
+		trs := list.Items[i].Expand.Trs
+		if len(trs) > maxTorrentsPerEntry {
+			return pbList{}, 0, overBound("torrents per entry", maxTorrentsPerEntry)
+		}
+		elems += len(trs)
+		for j := range trs {
+			if err := checkTorrent(&trs[j]); err != nil {
+				return pbList{}, 0, err
+			}
+			elems += len(trs[j].Files) + len(trs[j].Tags)
+		}
 	}
-	return checkFileName(f.Name)
+	return list, elems, nil
 }
 
-// errFileNameBounds rejects a file name longer than maxFileNameBytes or with
-// more than maxFileNameDepth slash-separated components. The error never
-// quotes the name.
-var errFileNameBounds = errors.New("file name over its length or depth bound")
+// errOverBound refuses a page that crosses one of the bounds above. Its text
+// names the bound and never what the page holds.
+var errOverBound = errors.New("decode page: over the bound")
 
-// checkFileName refuses a name over the file-name bounds. It counts raw
+func overBound(what string, limit int) error {
+	return fmt.Errorf("%w of %d %s", errOverBound, limit, what)
+}
+
+// checkTorrent holds one torrent to its bounds. A name's depth counts raw
 // slashes, so empty components count too.
-func checkFileName(name string) error {
-	if len(name) > maxFileNameBytes || strings.Count(name, "/") >= maxFileNameDepth {
-		return errFileNameBounds
+func checkTorrent(t *seadex.Torrent) error {
+	if len(t.Files) > maxFilesPerTorrent {
+		return overBound("files per torrent", maxFilesPerTorrent)
 	}
-	return nil
-}
-
-// errTorrentNameBytes rejects a torrent whose file names sum past
-// maxNameBytesPerTorrent. The error never quotes a name.
-var errTorrentNameBytes = fmt.Errorf("decoded file names per torrent exceed %d bytes", maxNameBytesPerTorrent)
-
-// checkNameBytes refuses a file list whose decoded names sum past
-// maxNameBytesPerTorrent. It runs after each "files" member, over the list
-// that member leaves: a later member decodes into the same slice, and its
-// objects without a name keep the names already there.
-func checkNameBytes(files []seadex.File) error {
-	n := 0
-	for i := range files {
-		n += len(files[i].Name)
+	if len(t.Tags) > maxTagsPerTorrent {
+		return overBound("tags per torrent", maxTagsPerTorrent)
 	}
-	if n > maxNameBytesPerTorrent {
-		return errTorrentNameBytes
+	nameBytes := 0
+	for i := range t.Files {
+		name := t.Files[i].Name
+		if len(name) > maxFileNameBytes {
+			return overBound("bytes per file name", maxFileNameBytes)
+		}
+		if strings.Count(name, "/") >= maxFileNameDepth {
+			return overBound("levels per file name", maxFileNameDepth)
+		}
+		nameBytes += len(name)
+	}
+	if nameBytes > maxNameBytesPerTorrent {
+		return overBound("file name bytes per torrent", maxNameBytesPerTorrent)
 	}
 	return nil
 }

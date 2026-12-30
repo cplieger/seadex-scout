@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/textsafe"
-	"github.com/cplieger/go/urlform"
+	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/go/core/textsafe"
+	"github.com/cplieger/go/core/urlform"
 	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/displaylink"
 	"github.com/cplieger/seadex-scout/internal/library"

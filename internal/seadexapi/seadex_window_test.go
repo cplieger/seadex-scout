@@ -1,7 +1,6 @@
 package seadexapi
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -12,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/jsonx"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -440,8 +440,8 @@ func TestCountWindowZeroTotalIsNotAnError(t *testing.T) {
 	}
 }
 
-// TestCountWindowUndecodableBodyKeepsTheCause: the bounded message must not cut
-// the chain, or a caller can no longer tell a malformed body from a refused count.
+// TestCountWindowUndecodableBodyKeepsTheCause: a caller can tell a malformed body
+// from a refused count.
 func TestCountWindowUndecodableBodyKeepsTheCause(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -450,8 +450,8 @@ func TestCountWindowUndecodableBodyKeepsTheCause(t *testing.T) {
 	defer server.Close()
 
 	_, err := NewClient(server.Client(), server.URL).CountWindow(t.Context(), windowSince)
-	if _, ok := errors.AsType[*json.SyntaxError](err); !ok {
-		t.Errorf("CountWindow(truncated body) error = %v, want a *json.SyntaxError in its chain", err)
+	if refused, ok := errors.AsType[*jsonx.Error](err); !ok || refused.Kind != jsonx.Malformed {
+		t.Errorf("CountWindow(truncated body) error = %v, want a malformed *jsonx.Error in its chain", err)
 	}
 }
 

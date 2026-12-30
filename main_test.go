@@ -20,13 +20,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/radarr"
-	"github.com/cplieger/arrapi/v3/sonarr"
-	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/httpclient"
-	"github.com/cplieger/go/slogx"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/slogx"
+	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/seadex-scout/internal/config"
 	"github.com/cplieger/seadex-scout/internal/cycle"
 	"github.com/cplieger/seadex-scout/internal/logcontract"
@@ -920,7 +921,7 @@ func TestLogConfigExternalPollInterval(t *testing.T) {
 // a real client must pass through as a non-nil interface, otherwise the walker
 // would treat an enabled arr as disabled.
 func TestArrClientHelpersPassThrough(t *testing.T) {
-	s, err := sonarr.New("http://sonarr:8989", "k1")
+	s, err := sonarr.New("http://sonarr:8989", masked.NewSecret("k1"))
 	if err != nil {
 		t.Fatalf("sonarr.New: %v", err)
 	}
@@ -928,7 +929,7 @@ func TestArrClientHelpersPassThrough(t *testing.T) {
 	if got := sonarrClient(s); got == nil {
 		t.Error("sonarrClient(non-nil) = nil, want the client as a non-nil interface")
 	}
-	r, err := radarr.New("http://radarr:7878", "k2")
+	r, err := radarr.New("http://radarr:7878", masked.NewSecret("k2"))
 	if err != nil {
 		t.Fatalf("radarr.New: %v", err)
 	}
@@ -1051,7 +1052,7 @@ func radarrRoutes() map[string]arrRoute {
 
 func newTestSonarr(t *testing.T, url string) *sonarr.Client {
 	t.Helper()
-	c, err := sonarr.New(url, "test-key", sonarr.WithMaxAttempts(1))
+	c, err := sonarr.New(url, masked.NewSecret("test-key"), sonarr.WithMaxAttempts(1))
 	if err != nil {
 		t.Fatalf("sonarr.New: %v", err)
 	}
@@ -1061,7 +1062,7 @@ func newTestSonarr(t *testing.T, url string) *sonarr.Client {
 
 func newTestRadarr(t *testing.T, url string) *radarr.Client {
 	t.Helper()
-	c, err := radarr.New(url, "test-key", radarr.WithMaxAttempts(1))
+	c, err := radarr.New(url, masked.NewSecret("test-key"), radarr.WithMaxAttempts(1))
 	if err != nil {
 		t.Fatalf("radarr.New: %v", err)
 	}
@@ -1299,6 +1300,27 @@ func TestReportArrsUnreachableArrWarns(t *testing.T) {
 		}
 		if rec.Contains(arr + " API unsupported") {
 			t.Errorf("%s logged the unsupported-API ERROR for a 500", arr)
+		}
+	}
+}
+
+// TestReportArrsSaysWhyNobodyAnswered: the line for a Sonarr or Radarr that is
+// off has the sentence for people and the one word for a search. Serial (swaps
+// slog.Default).
+func TestReportArrsSaysWhyNobodyAnswered(t *testing.T) {
+	off := httptest.NewServer(http.NotFoundHandler())
+	off.Close()
+	rec := capture.Default(t)
+
+	reportArrs(t.Context(), newTestSonarr(t, off.URL), newTestRadarr(t, off.URL))
+
+	for _, arr := range []string{"sonarr", "radarr"} {
+		msg := capture.Message(arr + " ping failed at startup")
+		if got, _ := rec.AttrValueExact(msg, "error"); !strings.HasSuffix(got, "Nothing answers at the server's address and port.") {
+			t.Errorf("%s error = %q, want the shared sentence at its end", arr, got)
+		}
+		if got, _ := rec.AttrValueExact(msg, "cause"); got != "refused" {
+			t.Errorf("%s cause = %q, want %q", arr, got, "refused")
 		}
 	}
 }

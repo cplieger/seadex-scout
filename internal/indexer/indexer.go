@@ -7,7 +7,8 @@ import (
 	"slices"
 	"sync/atomic"
 
-	"github.com/cplieger/go/httpserver"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/httpserver/v3"
 )
 
 const (
@@ -173,7 +174,7 @@ func New(cfg *Config, log *slog.Logger, client *http.Client) *Indexer {
 	ix := &Indexer{
 		log:              log,
 		enablement:       cfg.enablementOnly(),
-		verifyKey:        httpserver.NewStaticTokenVerifier(cfg.APIKey),
+		verifyKey:        httpserver.NewStaticTokenVerifier(masked.NewSecret(cfg.APIKey)),
 		keyUnusable:      unusableFeedKey(cfg.APIKey),
 		authFailures:     newAuthFailures(),
 		cache:            newSnapshotCache(cfg.SnapshotPath, cfg.ABPasskey, log),

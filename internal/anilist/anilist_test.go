@@ -1,7 +1,6 @@
 package anilist
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -11,8 +10,6 @@ import (
 	"testing/synctest"
 	"time"
 	"unicode/utf8"
-
-	"github.com/cplieger/go/jsonx"
 )
 
 func TestParseMedia(t *testing.T) {
@@ -252,10 +249,9 @@ func TestParseMediaFieldLimits(t *testing.T) {
 // overrides.json entry as the operator's only remedy.
 func TestParseMediaKeepsTitlesWhenOnlyFormatIsDefective(t *testing.T) {
 	defective := map[string]string{
-		"over-long":      strings.Repeat("F", 4096),
-		"control rune":   "TV\\u0007",
-		"bidi override":  "TV\\u202e",
-		"lone surrogate": "\\ud800",
+		"over-long":     strings.Repeat("F", 4096),
+		"control rune":  "TV\\u0007",
+		"bidi override": "TV\\u202e",
 	}
 	for name, format := range defective {
 		t.Run(name, func(t *testing.T) {
@@ -612,22 +608,20 @@ func TestSanitizeUpstreamMessage(t *testing.T) {
 }
 
 // TestSanitizeUpstreamMessageRuneBoundaryCut pins the cap's UTF-8 safety: a
-// clean message whose 200-byte retained-message boundary falls inside a
-// multibyte rune is cut back to the rune start, stays valid UTF-8, and remains
-// bounded by the 200-byte retained cap plus the three-byte "..." ellipsis
-// (203 bytes total).
+// clean message whose cut falls inside a multibyte rune is cut back to the rune
+// start, stays valid UTF-8, and has at most 200 bytes, its "..." among them.
 func TestSanitizeUpstreamMessageRuneBoundaryCut(t *testing.T) {
-	// 199 ASCII bytes then a 3-byte rune: the 200-byte boundary lands inside it.
-	in := strings.Repeat("a", 199) + "\u4e16\u754c"
+	// 197 bytes are left beside the "...", which end inside the first 3-byte rune.
+	in := strings.Repeat("a", 196) + "\u4e16\u754c"
 	got := sanitizeUpstreamMessage(in)
 	if !utf8.ValidString(got) {
 		t.Errorf("sanitizeUpstreamMessage() = %q is not valid UTF-8", got)
 	}
-	if want := strings.Repeat("a", 199) + "..."; got != want {
+	if want := strings.Repeat("a", 196) + "..."; got != want {
 		t.Errorf("sanitizeUpstreamMessage() = %q, want the cut moved back to the rune start (%q)", got, want)
 	}
-	if len(got) > 200+len("...") {
-		t.Errorf("len = %d, want bounded by 203", len(got))
+	if len(got) > 200 {
+		t.Errorf("len = %d, want bounded by 200", len(got))
 	}
 }
 
@@ -676,50 +670,18 @@ func TestObserveRateHeadersThresholdBoundary(t *testing.T) {
 	}
 }
 
-// TestBoundedMediaListUnmarshalTruncatedData pins the json.Unmarshaler
-// contract of boundedMediaList against inputs the outer decoder never
-// produces (encoding/json hands UnmarshalJSON syntax-valid values only, so
-// these EOF branches are unreachable through parseMediaPage): a truncated
-// value must error and leave the list unset, never a silent empty decode.
-func TestBoundedMediaListUnmarshalTruncatedData(t *testing.T) {
-	tests := []struct {
-		name string
-		data string
-	}{
-		{name: "empty input", data: ""},
-		{name: "unclosed array", data: "["},
-		{name: "truncated element", data: `[{"id":`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var l boundedMediaList
-			if err := l.UnmarshalJSON([]byte(tt.data)); err == nil {
-				t.Fatal("UnmarshalJSON on truncated data = nil error, want error")
-			}
-			if l.set {
-				t.Error("l.set = true after a failed decode, want unset")
-			}
-			if l.records != nil {
-				t.Errorf("l.records = %v after a failed decode, want nil", l.records)
-			}
-		})
-	}
-}
-
 // TestParseRejectsDuplicateJSONKeys pins the structural preflight: encoding/json
 // applies the LAST occurrence of a duplicate object key and discards the earlier
 // value unseen, so a single body carrying a valid Media plus a later null Media
 // would otherwise reach classifyNullMedia as a genuine not-found and be
 // negative-memoized (and a batch could have Page.media swapped for an empty
 // array). Every ambiguous body must fail plainly — never ErrNotFound, never a
-// usable result — so the id is retried next cycle. Key matching is
-// case-insensitive because encoding/json matches struct fields that way too.
+// usable result — so the id is retried next cycle.
 func TestParseRejectsDuplicateJSONKeys(t *testing.T) {
 	single := map[string]string{
-		"duplicate data ending in null Media":    `{"data":{"Media":{"id":1,"title":{"romaji":"A"}}},"data":{"Media":null}}`,
-		"duplicate Media ending in null":         `{"data":{"Media":{"id":1,"title":{"romaji":"A"}},"Media":null}}`,
-		"case-insensitive duplicate Media/media": `{"data":{"Media":{"id":1,"title":{"romaji":"A"}},"media":null}}`,
-		"duplicate key inside title":             `{"data":{"Media":{"id":1,"title":{"romaji":"A","romaji":"B"}}}}`,
+		"duplicate data ending in null Media": `{"data":{"Media":{"id":1,"title":{"romaji":"A"}}},"data":{"Media":null}}`,
+		"duplicate Media ending in null":      `{"data":{"Media":{"id":1,"title":{"romaji":"A"}},"Media":null}}`,
+		"duplicate key inside title":          `{"data":{"Media":{"id":1,"title":{"romaji":"A","romaji":"B"}}}}`,
 	}
 	for name, raw := range single {
 		t.Run("single/"+name, func(t *testing.T) {
@@ -751,6 +713,16 @@ func TestParseRejectsDuplicateJSONKeys(t *testing.T) {
 	}
 }
 
+// TestParseMediaReadsANameAsItIsWritten pins that a member named like Media in
+// another case cannot turn a found entry into a not-found one, which the matcher
+// would remember.
+func TestParseMediaReadsANameAsItIsWritten(t *testing.T) {
+	got, err := parseMediaForID([]byte(`{"data":{"Media":{"id":1,"title":{"romaji":"A"}},"media":null}}`), 1)
+	if err != nil || !slices.Equal(got.Titles, []string{"A"}) {
+		t.Errorf("parseMediaForID = %+v, %v; want the Media member read and \"media\" ignored", got, err)
+	}
+}
+
 // TestParseAcceptsRepeatedKeysAcrossSiblingObjects guards against the
 // duplicate-key preflight over-rejecting: the same key name in DIFFERENT
 // objects (each batch record has its own id/title) is normal, unambiguous JSON.
@@ -762,60 +734,6 @@ func TestParseAcceptsRepeatedKeysAcrossSiblingObjects(t *testing.T) {
 	}
 	if len(got) != 2 {
 		t.Errorf("len = %d, want 2 records", len(got))
-	}
-}
-
-// TestValidateResponseBoundsThePreflightWalk is the cross-library acceptance test for
-// jsonx.Preflight. The depth ceiling is the JSON TOKENIZER's, not the library's:
-// json.Decoder.Token enforces jsontext's 10000-container limit (maxDepth below), so
-// the refusal arrives as *json.SyntaxError. Both boundary levels are pinned because
-// parity with json.Unmarshal's depth acceptance IS the claim; the error TEXT is not,
-// since jsontext exports no depth sentinel and documents its syntactic-error contents
-// as unstable.
-func TestValidateResponseBoundsThePreflightWalk(t *testing.T) {
-	const maxDepth = 10000
-	// A WELL-FORMED body one level over the ceiling, so the refusal is depth and
-	// nothing else - an all-opens body is also truncated, which muddies the
-	// diagnosis.
-	overDeep := []byte(strings.Repeat("[", maxDepth+1) + strings.Repeat("]", maxDepth+1))
-	var syntaxErr *json.SyntaxError
-	if err := validateResponse(overDeep); !errors.As(err, &syntaxErr) {
-		t.Fatalf("validateResponse(%d nested arrays) = %v (%T), want the tokenizer's *json.SyntaxError", maxDepth+1, err, err)
-	}
-	var sink any
-	if json.Unmarshal(overDeep, &sink) == nil {
-		t.Errorf("json.Unmarshal accepted %d nested arrays; the preflight is now stricter on depth than the decoder it guards", maxDepth+1)
-	}
-
-	// At the ceiling exactly both accept, so the preflight adds no depth
-	// strictness of its own.
-	atCeiling := []byte(strings.Repeat("[", maxDepth) + strings.Repeat("]", maxDepth))
-	if err := validateResponse(atCeiling); err != nil {
-		t.Errorf("validateResponse(%d nested arrays) = %v, want it accepted (json.Unmarshal accepts it)", maxDepth, err)
-	}
-
-	// The original hostile shape: 1 MiB of nothing but '['. Still refused, and
-	// refused by the ceiling rather than by walking the body, which is what keeps
-	// the cost bounded by maxDepth instead of by the input length.
-	if err := validateResponse([]byte(strings.Repeat("[", 1<<20))); err == nil {
-		t.Error("validateResponse(1 MiB of open brackets) = nil, want it rejected")
-	}
-
-	// A key-dense object must still validate: the library tracks per-object keys in a
-	// fold-canonicalized set, so the cost is O(keys) rather than a rescan per key.
-	var wide strings.Builder
-	wide.WriteByte('{')
-	for i := range 20000 {
-		if i > 0 {
-			wide.WriteByte(',')
-		}
-		wide.WriteString(`"k`)
-		wide.WriteString(strconv.Itoa(i))
-		wide.WriteString(`":0`)
-	}
-	wide.WriteByte('}')
-	if err := validateResponse([]byte(wide.String())); err != nil {
-		t.Errorf("validateResponse(key-dense object) = %v, want it accepted", err)
 	}
 }
 
@@ -881,36 +799,6 @@ func TestParseMediaRejectionsWrapErrRecordUnusable(t *testing.T) {
 				t.Errorf("parseMedia = %v, must not also classify as ErrNotFound", err)
 			}
 		})
-	}
-}
-
-// TestGqlErrorsBoundsEnvelopeCardinality pins the untrusted errors[] bound
-// documented on maxEnvelopeErrors: the 1 MiB body cap alone admits ~350k empty
-// objects, so this cap is what stops json.Unmarshal expanding them into
-// []gqlError before any consumer reads errs[0] (CWE-400, the amplification
-// boundedMediaList exists to close on the media array). An at-cap array must
-// still decode fully, an over-cap array must fail with the library's
-// ErrArrayCap and leave the list nil.
-func TestGqlErrorsBoundsEnvelopeCardinality(t *testing.T) {
-	array := func(n int) []byte {
-		return []byte("[" + strings.TrimSuffix(strings.Repeat(`{"message":"e","status":500},`, n), ",") + "]")
-	}
-
-	var atCap gqlErrors
-	if err := atCap.UnmarshalJSON(array(maxEnvelopeErrors)); err != nil {
-		t.Fatalf("UnmarshalJSON at the cap = %v, want %d errors accepted", err, maxEnvelopeErrors)
-	}
-	if len(atCap) != maxEnvelopeErrors {
-		t.Errorf("len = %d, want %d", len(atCap), maxEnvelopeErrors)
-	}
-
-	var over gqlErrors
-	err := over.UnmarshalJSON(array(maxEnvelopeErrors + 1))
-	if !errors.Is(err, jsonx.ErrArrayCap) {
-		t.Fatalf("UnmarshalJSON over the cap = %v, want jsonx.ErrArrayCap", err)
-	}
-	if over != nil {
-		t.Errorf("list = %v after a failed decode, want nil", over)
 	}
 }
 

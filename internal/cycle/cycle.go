@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/health"
-	"github.com/cplieger/go/scheduler"
+	"github.com/cplieger/go/scheduler/v3"
 	"github.com/cplieger/seadex-scout/internal/shutdown"
 )
 
@@ -42,7 +42,7 @@ func NewExclusive(ctx context.Context, dir string) (*scheduler.Exclusive, error)
 		return nil, fmt.Errorf("create cycle lock dir %s: %w", dir, err)
 	}
 	return scheduler.NewExclusive(dir, scheduler.WithLogger(slog.Default()),
-		scheduler.WithGate(func() bool { return ctx.Err() == nil })), nil
+		scheduler.WithGate(ctx.Done())), nil
 }
 
 // runOnce is one execution of RunOnce's cycle body under the cycle lock: run the
@@ -228,7 +228,7 @@ func RunLoop(ctx context.Context, interval time.Duration, ex *scheduler.Exclusiv
 			// demand-coalescing bookkeeping.
 			warnCoordinationError(outcome, err)
 		}
-	}, scheduler.LoopOptions{Interval: interval, FireOnStart: true, Jitter: 0.10})
+	}, scheduler.LoopOptions{Cadence: scheduler.Scheduled(interval), Jitter: 0.10})
 }
 
 // Cycler runs one compare cycle, reporting whether the library ingest was

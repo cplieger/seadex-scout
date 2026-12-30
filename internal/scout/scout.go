@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cplieger/go/httpclient"
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/core/textsafe"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/audit"
@@ -470,8 +470,6 @@ func (s *Scout) stopAfterWalkFailure(ctx context.Context, st *state.State, walkE
 	if walkErr == nil {
 		return false
 	}
-	// The arr URL may carry userinfo, so the error must be reduced before it
-	// crosses a log boundary; walkFailureAttrs adds the failed side's identity.
 	attrs := walkFailureAttrs(walkErr)
 	s.log.Error("library walk failed; cycle unhealthy", attrs...)
 	// Alert-only (no Torznab feed): a failed walk is unhealthy and nothing else
@@ -492,11 +490,9 @@ func (s *Scout) stopAfterWalkFailure(ctx context.Context, st *state.State, walkE
 const attrError = "error"
 
 // walkFailureAttrs builds the attribute set shared by the walk-failure log
-// boundaries: the LogSafeError-reduced error (defence in depth: arrapi's errors
-// carry no request URL) plus a bounded `arr` attribute naming the failed side. The
-// side must come from the ORIGINAL error: the reduction can discard arrwalk's wrapper.
+// boundaries: the error plus a bounded `arr` attribute naming the failed side.
 func walkFailureAttrs(walkErr error) []any {
-	attrs := []any{attrError, httpclient.LogSafeError(walkErr)}
+	attrs := []any{attrError, arrwalk.LogError(walkErr), "cause", httpclient.CauseOf(walkErr)}
 	if arr := arrwalk.WalkErrArr(walkErr); arr != "" {
 		attrs = append(attrs, "arr", arr)
 	}

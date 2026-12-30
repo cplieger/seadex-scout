@@ -10,14 +10,15 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/radarr"
-	"github.com/cplieger/arrapi/v3/sonarr"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/library"
 )
 
@@ -1277,7 +1278,7 @@ func TestWalkSonarrEpisodeFailureRedactsErrorURL(t *testing.T) {
 	transportErr := &url.Error{
 		Op:  "Get",
 		URL: "http://user:LEAK-SENTINEL@sonarr:8989/api/v3/episodefile?seriesId=1",
-		Err: errors.New("connection refused"),
+		Err: syscall.ECONNREFUSED,
 	}
 	fs := &fakeSonarr{
 		series: []sonarr.Series{

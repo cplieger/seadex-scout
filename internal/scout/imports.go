@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/match"
 )
@@ -60,7 +61,7 @@ func (s *Scout) importedSince(ctx context.Context) bool {
 	for _, arr := range s.library.EnabledArrs() {
 		ids, err := s.library.ChangedSince(ctx, arr, s.watch.start)
 		if err != nil && ctx.Err() == nil && !s.watch.unread[arr] {
-			s.log.Warn("import history could not be read; each check tries again", "arr", arr, "error", logSafeUpstreamError(err))
+			s.log.Warn("import history could not be read; each check tries again", "arr", arr, "error", logSafeUpstreamError(err), "cause", httpclient.CauseOf(err))
 		}
 		if s.watch.unread[arr] = err != nil; err != nil {
 			return false

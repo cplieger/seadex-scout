@@ -1,8 +1,6 @@
 package seadexapi
 
 import (
-	"encoding/json"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -193,82 +191,19 @@ func TestCursorFilter(t *testing.T) {
 	}
 }
 
-// TestDecodePageCaseInsensitiveKeysMatchUnmarshal is a json.Unmarshal oracle
-// for the token-level decoder's field matching: encoding/json accepts a
-// case-insensitive field-name match when no exact match exists, so an
-// upper-cased envelope from a drifted upstream must decode identically through
-// decodePage instead of silently zeroing every field (an empty catalogue).
-func TestDecodePageCaseInsensitiveKeysMatchUnmarshal(t *testing.T) {
-	body := []byte(`{"TOTALITEMS":1,"TOTALPAGES":1,"ITEMS":[{"ALID":7,"NOTES":"n",` +
-		`"THEORETICALBEST":"tb","INCOMPLETE":true,"EXPAND":{"TRS":[{"RELEASEGROUP":"PMR",` +
-		`"TRACKER":"Nyaa","INFOHASH":"abc","URL":"https://nyaa.si/view/1","ISBEST":true,` +
-		`"DUALAUDIO":true,"FILES":[{"name":"a.mkv","length":1}],"TAGS":["t"]}]}}]}`)
-
-	got, _, err := decodePage(body, maxPageElements)
-	if err != nil {
-		t.Fatalf("decodePage: %v", err)
-	}
-	var want pbList
-	if err := json.Unmarshal(body, &want); err != nil {
-		t.Fatalf("json.Unmarshal oracle: %v", err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("decodePage = %+v, want json.Unmarshal parity %+v", got, want)
-	}
-	if len(got.Items) != 1 || got.Items[0].AlID != 7 || len(got.Items[0].Expand.Trs) != 1 {
-		t.Errorf("upper-case envelope lost data: %+v", got)
-	}
-}
-
-// TestDecodePageDuplicateExpandObjectMatchesUnmarshal is the object arm of the
-// duplicate-key oracle: json.Unmarshal decodes a duplicate "expand" object
-// INTO the same struct value, overwriting only the fields it carries, so a
-// torrent-bearing "expand" followed by a duplicate empty "expand":{} must
-// preserve the decoded torrents instead of replacing the whole struct.
-func TestDecodePageDuplicateExpandObjectMatchesUnmarshal(t *testing.T) {
-	body := []byte(`{"totalItems":1,"totalPages":1,"items":[{"alID":7,` +
-		`"expand":{"trs":[{"releaseGroup":"PMR","tracker":"Nyaa","isBest":true,` +
-		`"url":"https://nyaa.si/view/1"}]},"expand":{}}]}`)
-
-	got, _, err := decodePage(body, maxPageElements)
-	if err != nil {
-		t.Fatalf("decodePage: %v", err)
-	}
-	var want pbList
-	if err := json.Unmarshal(body, &want); err != nil {
-		t.Fatalf("json.Unmarshal oracle: %v", err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("decodePage = %+v, want json.Unmarshal parity %+v", got, want)
-	}
-	if len(got.Items) != 1 || len(got.Items[0].Expand.Trs) != 1 {
-		t.Fatalf("duplicate expand:{} wiped the decoded torrents: %+v", got)
-	}
-	if got.Items[0].Expand.Trs[0].ReleaseGroup != "PMR" {
-		t.Errorf("torrent group = %q, want PMR preserved", got.Items[0].Expand.Trs[0].ReleaseGroup)
-	}
-}
-
-// TestDecodePageDuplicateItemsRegrowMatchesUnmarshal is the regrow arm of
-// the duplicate-key oracle: a duplicate array key that shrinks and then
-// regrows within retained capacity re-exposes the stale backing element
-// (stdlib SetLen), while a regrow after an empty occurrence starts from a
-// fresh zeroed slice (stdlib replaces the backing on an empty array).
-func TestDecodePageDuplicateItemsRegrowMatchesUnmarshal(t *testing.T) {
-	bodies := []string{
-		`{"items":[{"alID":1,"notes":"x"},{"alID":3,"notes":"y"}],"items":[],"items":[{},{}]}`,
-	}
-	for _, body := range bodies {
-		got, _, err := decodePage([]byte(body), maxPageElements)
-		if err != nil {
-			t.Fatalf("decodePage(%s): %v", body, err)
-		}
-		var want pbList
-		if err := json.Unmarshal([]byte(body), &want); err != nil {
-			t.Fatalf("json.Unmarshal oracle: %v", err)
-		}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("decodePage(%s) = %+v, want json.Unmarshal parity %+v", body, got, want)
-		}
+// TestDecodePageRefusesARepeatedName pins that a page naming a member twice is
+// refused whole: whichever value a decoder kept, a catalogue missing the other
+// would read as releases SeaDex no longer lists.
+func TestDecodePageRefusesARepeatedName(t *testing.T) {
+	for name, body := range map[string]string{
+		"items":  `{"items":[{"alID":1},{"alID":3}],"items":[]}`,
+		"expand": `{"items":[{"alID":7,"expand":{"trs":[{"releaseGroup":"PMR"}]},"expand":{}}]}`,
+		"files":  `{"items":[{"alID":7,"expand":{"trs":[{"files":[{"name":"a","length":1}],"files":null}]}}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, _, err := decodePage([]byte(body)); err == nil {
+				t.Errorf("decodePage(%s) = %+v, want it refused", body, got)
+			}
+		})
 	}
 }

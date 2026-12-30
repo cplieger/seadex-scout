@@ -5,19 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/cplieger/go/httpserver"
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/textsafe"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/seadex-scout/internal/secretref"
 )
 
@@ -114,7 +113,7 @@ func (ix *Indexer) run(ctx context.Context) error {
 // feed: it renders a recovered panic's 500 as a Torznab <error> document on the XML
 // content type the arrs expect. Recoverer already logged the panic and only calls
 // this when the response has not been committed.
-func torznabErrorResponder(w http.ResponseWriter, _ *http.Request, status int, _ httpserver.ErrorCode, msg string) {
+func torznabErrorResponder(w http.ResponseWriter, _ *http.Request, status int, _ errcode.Code, msg string) {
 	noCacheHeaders(w.Header())
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	w.WriteHeader(status)
@@ -165,7 +164,7 @@ func (ix *Indexer) handler() http.Handler {
 
 // chain assembles the middleware stack run serves. SecurityHeaders is
 // deliberately OUTERMOST so every response carries it, including a recovered
-// panic's 500 and authFailureLimiter's short-circuiting 429.
+// panic's 500 and a limiter's short-circuiting 429.
 func (ix *Indexer) chain() http.Handler {
 	return httpserver.Chain(ix.handler(),
 		// default-src 'none' is the whole policy this endpoint needs: every response is
@@ -173,7 +172,7 @@ func (ix *Indexer) chain() http.Handler {
 		// correct browser reading of the credential-bearing /ab feed.
 		httpserver.SecurityHeaders(httpserver.WithCSP("default-src 'none'")),
 		ix.missingKeyLimiter(),
-		ix.authFailureLimiter,
+		ix.wrongKeyLimiter(),
 		httpserver.Logging(httpserver.WithLogger(ix.log), httpserver.WithClientIP()),
 		httpserver.Recoverer(
 			httpserver.WithRecoverLogger(ix.log),
@@ -185,16 +184,12 @@ func (ix *Indexer) chain() http.Handler {
 }
 
 // newAuthFailures builds the failed-apikey limiter. It has no window across all
-// addresses, because that would let one client lock Sonarr and Radarr out. The
-// two trust fields only serve that window and must be positive all the same.
+// addresses, because that would let one client lock Sonarr and Radarr out.
 func newAuthFailures() *httpserver.FailureLimiter {
 	limiter, err := httpserver.NewFailureLimiter(httpserver.FailureLimits{
-		PerKey:        10,
-		PerKeyWindow:  15 * time.Minute,
-		MaxKeys:       4096,
-		TrustPerGroup: 1,
-		TrustWindow:   time.Minute,
-		IPv6Prefix:    128, // countedAs masks
+		PerKey:       10,
+		PerKeyWindow: 15 * time.Minute,
+		MaxKeys:      4096,
 	})
 	if err != nil {
 		panic("indexer: failed-apikey limits: " + err.Error())
@@ -206,39 +201,24 @@ func newAuthFailures() *httpserver.FailureLimiter {
 // guess nothing, so they must not count against an address: a monitor behind the
 // same reverse proxy as Sonarr would lock it out.
 func (ix *Indexer) missingKeyLimiter() httpserver.Middleware {
-	return httpserver.FailedAuthRateLimit(func(r *http.Request) bool {
-		return !ix.keyUnusable && r.URL.Query().Get("apikey") == ""
-	}, "too many requests without an apikey")
+	return httpserver.RateLimiter(10, 6*time.Second,
+		httpserver.WithRateLimitWhen(func(r *http.Request) bool {
+			return !ix.keyUnusable && r.URL.Query().Get("apikey") == ""
+		}),
+		httpserver.WithRateLimitError("too_many_auth_failures", "too many requests without an apikey"))
 }
 
-// countedAs is the address a peer's wrong keys count under: a public IPv6 peer's
-// /64, since one client can hold it whole, and any other peer's own address. The
-// containers of a Docker network share one private /64, so a neighbour's wrong
-// key must not lock Sonarr out.
-func countedAs(peer netip.Addr) netip.Addr {
-	if peer = peer.Unmap(); peer.Is6() && peer.IsGlobalUnicast() && !peer.IsPrivate() {
-		return netip.PrefixFrom(peer, 64).Masked().Addr()
-	}
-	return peer
-}
-
-// authFailureLimiter refuses an address that sent too many wrong apikeys. The
-// refusal is the same whatever key the request carries: an answer that let the
-// right key through would tell a guesser which one it is.
-func (ix *Indexer) authFailureLimiter(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		key := r.URL.Query().Get("apikey")
-		wrong := key != "" && !ix.keyUnusable && !ix.verifyKey.Verify(key)
-		// An unparsable peer yields the zero address, which is one shared key.
-		peer, _ := netip.ParseAddrPort(r.RemoteAddr)
-		throttled, wait := ix.authFailures.Decide(countedAs(peer.Addr()), wrong)
-		if !throttled {
-			next.ServeHTTP(w, r)
-			return
-		}
-		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-		httpserver.WriteError(w, r, http.StatusTooManyRequests, "too_many_auth_failures", "too many failed apikey attempts")
-	})
+// wrongKeyLimiter refuses an address that sent too many wrong apikeys, the right
+// one too: an answer that let it through would tell a guesser which one it is.
+func (ix *Indexer) wrongKeyLimiter() httpserver.Middleware {
+	return ix.authFailures.Middleware(
+		func(r *http.Request) netip.Addr { return httpserver.ResolveClient(r).IP },
+		func(r *http.Request) (presented, valid bool) {
+			key := r.URL.Query().Get("apikey")
+			return key != "" && !ix.keyUnusable, ix.verifyKey.Verify(key)
+		},
+		nil,
+	)
 }
 
 // serve handles the Torznab endpoint. Every request must address a specific tracker

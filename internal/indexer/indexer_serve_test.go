@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -22,7 +21,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -840,8 +839,8 @@ func TestServeThrottlesFailedAuth(t *testing.T) {
 		if wrong.Code != http.StatusTooManyRequests || right.Code != http.StatusTooManyRequests {
 			t.Errorf("throttled address: wrong key status = %d, right key status = %d, want %d for both", wrong.Code, right.Code, http.StatusTooManyRequests)
 		}
-		if wrong.Body.String() != right.Body.String() || !maps.EqualFunc(wrong.Header(), right.Header(), slices.Equal) {
-			t.Errorf("throttled answers differ:\nwrong key: %v %q\nright key: %v %q", wrong.Header(), wrong.Body, right.Header(), right.Body)
+		if a, b := answerWithoutID(wrong), answerWithoutID(right); a != b {
+			t.Errorf("throttled answers differ:\nwrong key: %s\nright key: %s", a, b)
 		}
 		if got := wrong.Header().Get("Retry-After"); got != "360" {
 			t.Errorf("Retry-After = %q, want %q", got, "360")
@@ -920,6 +919,13 @@ func TestServeCountsPrivateIPv6Alone(t *testing.T) {
 			}
 		})
 	}
+}
+
+// answerWithoutID is an answer's headers and body without its request id, which is
+// a new random one each time.
+func answerWithoutID(w *httptest.ResponseRecorder) string {
+	id := w.Header().Get("X-Request-ID")
+	return strings.ReplaceAll(fmt.Sprint(w.Header(), w.Body.String()), id, "")
 }
 
 // getCaps asks h for the Nyaa feed's capabilities as the peer addr.
@@ -1088,8 +1094,8 @@ func TestLogParamBoundsAndCleansRequestValues(t *testing.T) {
 	if got, want := logParam("a\nb"), "a b"; got != want {
 		t.Errorf("logParam(control char) = %q, want %q", got, want)
 	}
-	if got, want := logParam(strings.Repeat("x", 300)), strings.Repeat("x", 256)+"..."; got != want {
-		t.Errorf("logParam(300 bytes) = %d bytes %q..., want 256 bytes plus the truncation marker", len(got), got[:16])
+	if got, want := logParam(strings.Repeat("x", 300)), strings.Repeat("x", 253)+"..."; got != want {
+		t.Errorf("logParam(300 bytes) = %d bytes %q..., want 256 bytes, the truncation marker among them", len(got), got[:16])
 	}
 	if got := logParam(strings.Repeat("x", 256)); got != strings.Repeat("x", 256) {
 		t.Errorf("logParam(exactly 256 bytes) = %d bytes, want the input unchanged", len(got))
@@ -1101,8 +1107,8 @@ func TestLogParamBoundsAndCleansRequestValues(t *testing.T) {
 // split into invalid UTF-8), which a raw byte-slice cap would violate while
 // the ASCII-only cases above still passed.
 func TestLogParamCapsAtRuneBoundary(t *testing.T) {
-	input := strings.Repeat("x", 255) + "é"
-	want := strings.Repeat("x", 255) + "..."
+	input := strings.Repeat("x", 252) + "éxxx"
+	want := strings.Repeat("x", 252) + "..."
 	if got := logParam(input); got != want {
 		t.Errorf("logParam(multibyte boundary) = %q, want %q", got, want)
 	}
@@ -1260,8 +1266,8 @@ func TestServeAppliesLogParamToRequestControlledValues(t *testing.T) {
 	if !ok {
 		t.Fatalf("bad-key rejection logged no path attr; records: %v", rec.Messages())
 	}
-	if want := 256 + len("..."); len(got) != want {
-		t.Errorf("logged path = %d bytes, want %d (the 256-byte cap plus the truncation marker)", len(got), want)
+	if len(got) != 256 {
+		t.Errorf("logged path = %d bytes, want 256, the truncation marker among them", len(got))
 	}
 
 	hostLog, hostRec := capture.New()

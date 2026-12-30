@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/cplieger/arrapi/v3/radarr"
-	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/seadex-scout/internal/library"
 )
 

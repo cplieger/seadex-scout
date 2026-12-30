@@ -11,8 +11,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/seadex-scout/internal/library"
 )
 
@@ -106,7 +107,7 @@ func newSonarrServer(t *testing.T, s *sonarrServer) *sonarr.Client {
 	t.Helper()
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
-	c, err := sonarr.New(srv.URL, "test-key")
+	c, err := sonarr.New(srv.URL, masked.NewSecret("test-key"))
 	if err != nil {
 		t.Fatalf("sonarr.New: %v", err)
 	}
@@ -133,8 +134,8 @@ func wantVersionChangeRefused(t *testing.T, snap []library.Item, err error) {
 		t.Errorf("WalkErrArr = %q, want %q", got, ArrSonarr)
 	}
 	for _, v := range []string{sonarr4Version, sonarr5Version} {
-		if !strings.Contains(err.Error(), v) {
-			t.Errorf("error %q does not name version %s", err, v)
+		if text := LogError(err).Error(); !strings.Contains(text, v) {
+			t.Errorf("logged error %q does not name version %s", text, v)
 		}
 	}
 	if len(snap) != 0 {

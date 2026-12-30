@@ -19,8 +19,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/go/httpclient"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/httpclient/v2"
 )
 
 // TestUpstreamSearchPreservesExistingQuery pins the URL-join logic of the
@@ -438,14 +438,44 @@ func TestUpstreamFailuresRenderNoUpstreamText(t *testing.T) {
 				}
 				switch tt.reason {
 				case failureTorznab, failureMalformed, failureUnavailable, failureRateLimited:
-					// The retry loop's own lines name the failure by the same class.
-					const retrying = "torznab " + upstreamNyaa + " failed, retrying"
-					if got := rec.AttrValuesExact(retrying, "error"); len(got) != upstreamMaxAttempts-1 || got[0] != err.Error() {
-						t.Errorf("%q logged with errors %q, want %d records naming %q", retrying, got, upstreamMaxAttempts-1, err.Error())
+					// The retry loop's own lines name the tracker.
+					const retrying = "httpclient: request failed, retrying"
+					if got := rec.AttrValuesExact(retrying, "operation"); len(got) != upstreamMaxAttempts-1 || got[0] != "torznab "+upstreamNyaa {
+						t.Errorf("%q logged for %q, want %d records naming the tracker", retrying, got, upstreamMaxAttempts-1)
 					}
 				}
 			})
 		})
+	}
+}
+
+// TestUpstreamThatCannotBeReachedNamesNoAddress: an address with a passkey in its
+// path and its query fails to connect, and neither the error, at any depth, nor a
+// log line holds the passkey or the address.
+func TestUpstreamThatCannotBeReachedNamesNoAddress(t *testing.T) {
+	const passkey = "sentinel-in-the-address"
+	srv := httptest.NewServer(http.NotFoundHandler())
+	address := srv.URL
+	srv.Close()
+
+	log, rec := capture.New()
+	u := &upstream{http: &http.Client{}, log: log, name: upstreamAB, feed: address + "/" + passkey + "/api?passkey=" + passkey}
+	_, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
+	if err == nil {
+		t.Fatal("search against a closed port = nil error")
+	}
+	canaries := []string{passkey, strings.TrimPrefix(address, "http://")}
+	for e := err; e != nil; e = errors.Unwrap(e) {
+		for _, s := range canaries {
+			if strings.Contains(e.Error(), s) {
+				t.Errorf("%T in the error's chain renders %q: %q", e, s, e)
+			}
+		}
+	}
+	for _, s := range canaries {
+		if rec.Contains(s) || rec.AttrContains("", "", s) {
+			t.Errorf("a log record carries %q: %v", s, rec.Records())
+		}
 	}
 }
 
@@ -548,7 +578,7 @@ func TestFetchAndParseRateLimitCarriesRetryAfterHint(t *testing.T) {
 		t.Errorf("429 error is transient (err = %v), want it left to the rate-limit option", err)
 	}
 	statusErr, ok := errors.AsType[*httpclient.StatusError](err)
-	if !ok || statusErr.Code != http.StatusTooManyRequests || statusErr.RetryAfter != 7*time.Second {
+	if !ok || statusErr.Code != http.StatusTooManyRequests || statusErr.RetryAfter() != 7*time.Second {
 		t.Fatalf("429 error = %v, want a 429 *httpclient.StatusError with RetryAfter 7s", err)
 	}
 	if got := failureClass(err); got != failureRateLimited {
@@ -678,8 +708,8 @@ func TestUpstreamSearchRejectsOversizedResponse(t *testing.T) {
 	if !errors.As(err, &tooLarge) {
 		t.Fatalf("error = %v, want *httpclient.ResponseTooLargeError", err)
 	}
-	if tooLarge.Limit != upstreamMaxBytes {
-		t.Errorf("ResponseTooLargeError.Limit = %d, want %d", tooLarge.Limit, int64(upstreamMaxBytes))
+	if tooLarge.Limit() != upstreamMaxBytes {
+		t.Errorf("ResponseTooLargeError.Limit = %d, want %d", tooLarge.Limit(), int64(upstreamMaxBytes))
 	}
 	// GetBytes checks status BEFORE reading the body, so an over-cap read is by
 	// construction the read failure of a SUCCESSFUL (2xx) response: the harvest
@@ -1262,7 +1292,7 @@ func TestFailureReasonsAtBothBoundaries(t *testing.T) {
 		http.StatusRequestTimeout: {failureUnavailable, true}, http.StatusInternalServerError: {failureUnavailable, true},
 		http.StatusServiceUnavailable: {failureUnavailable, true},
 	} {
-		check(t, fmt.Sprintf("HTTP %d", code), attemptError(&httpclient.StatusError{Code: code}), want)
+		check(t, fmt.Sprintf("HTTP %d", code), attemptError(httpclient.NewStatusError(code, 0)), want)
 	}
 	check(t, "a refused connection", attemptError(&net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}), verdict{failureUnavailable, true})
 	check(t, "a deadline", attemptError(context.DeadlineExceeded), verdict{failureTimeout, false})
@@ -1276,9 +1306,9 @@ func TestFailureReasonsAtBothBoundaries(t *testing.T) {
 	if !errors.Is(dialTimeout, context.DeadlineExceeded) {
 		t.Errorf("a dial timeout's cause = %v, want one matching context.DeadlineExceeded", errors.Unwrap(dialTimeout))
 	}
-	check(t, "an oversized body", attemptError(&httpclient.ResponseTooLargeError{Limit: upstreamMaxBytes}), verdict{failureMalformed, false})
+	check(t, "an oversized body", attemptError(httpclient.NewResponseTooLargeError(upstreamMaxBytes)), verdict{failureMalformed, false})
 	check(t, "another transport failure", attemptError(errors.New("tls: handshake failure")), verdict{failureOther, false})
-	check(t, "a wrapped status", fmt.Errorf("search: %w", attemptError(&httpclient.StatusError{Code: http.StatusBadRequest})), verdict{failureRequest, false})
+	check(t, "a wrapped status", fmt.Errorf("search: %w", attemptError(httpclient.NewStatusError(http.StatusBadRequest, 0))), verdict{failureRequest, false})
 	check(t, "an error from neither boundary", errors.New("invalid upstream feed URL"), verdict{failureOther, false})
 }
 

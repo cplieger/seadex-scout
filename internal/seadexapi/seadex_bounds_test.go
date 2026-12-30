@@ -10,7 +10,6 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/cplieger/go/jsonx"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -85,11 +84,10 @@ func fetchHostilePage(t *testing.T, page, label string, want error) {
 	}
 }
 
-// TestFetchEntriesDecodeBoundsError pins the decode-layer bounds
-// json.Unmarshal could not provide: hostile array cardinality (more items than
-// perPage, or one item amplifying through its torrents, files or tags) and a
-// file name over its length or depth bound must refuse the page DURING the
-// bounded decode, with an error and a nil slice.
+// TestFetchEntriesDecodeBoundsError pins the page's own bounds: hostile array
+// cardinality (more items than perPage, or one item amplifying through its
+// torrents, files or tags) and a file name over its length or depth bound refuse
+// the page, with an error and a nil slice.
 func TestFetchEntriesDecodeBoundsError(t *testing.T) {
 	tests := []struct {
 		want  error
@@ -102,40 +100,40 @@ func TestFetchEntriesDecodeBoundsError(t *testing.T) {
 			page: `{"totalPages":1,"items":[` +
 				repeatJSON(`{"alID":1,"expand":{"trs":[]}}`, perPage+1) + `]}`,
 			label: "page items",
-			want:  jsonx.ErrArrayCap,
+			want:  errOverBound,
 		},
 		{
 			name: "oversized torrents array in one item",
 			page: `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[` +
 				repeatJSON(`{}`, maxTorrentsPerEntry+1) + `]}}]}`,
 			label: "torrents per entry",
-			want:  jsonx.ErrArrayCap,
+			want:  errOverBound,
 		},
 		{
 			name: "oversized nested files array in one torrent",
 			page: `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[{"files":[` +
 				repeatJSON(`{}`, maxFilesPerTorrent+1) + `]}]}}]}`,
 			label: "files per torrent",
-			want:  jsonx.ErrArrayCap,
+			want:  errOverBound,
 		},
 		{
 			name: "oversized tags array in one torrent",
 			page: `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[{"tags":[` +
 				repeatJSON(`""`, maxTagsPerTorrent+1) + `]}]}}]}`,
 			label: "tags per torrent",
-			want:  jsonx.ErrArrayCap,
+			want:  errOverBound,
 		},
 		{
 			name:  "file name over the byte bound",
 			page:  fileNamePage(strings.Repeat("a", maxFileNameBytes+1)),
 			label: "file name",
-			want:  errFileNameBounds,
+			want:  errOverBound,
 		},
 		{
 			name:  "file name deeper than the depth bound",
 			page:  fileNamePage(strings.Repeat("a/", maxFileNameDepth) + "x.mkv"),
 			label: "file name",
-			want:  errFileNameBounds,
+			want:  errOverBound,
 		},
 	}
 	for _, tc := range tests {
@@ -159,7 +157,7 @@ func TestDecodePageFileNameBounds(t *testing.T) {
 	longest := strings.Repeat("b", 4096)
 	wide := strings.Repeat("\u00e9", 2048)
 	for _, name := range []string{deepest, longest, wide} {
-		list, _, err := decodePage([]byte(fileNamePage(name)), maxPageElements)
+		list, _, err := decodePage([]byte(fileNamePage(name)))
 		if err != nil {
 			t.Fatalf("decodePage(%d bytes, %d slashes) = %v, want it decoded", len(name), strings.Count(name, "/"), err)
 		}
@@ -169,21 +167,17 @@ func TestDecodePageFileNameBounds(t *testing.T) {
 	}
 	doubled := strings.Repeat("d/", 14) + "d//x.mkv"
 	for _, name := range []string{"d/" + deepest, "/" + deepest, doubled, longest + "b", wide + "\u00e9"} {
-		_, _, err := decodePage([]byte(fileNamePage(name)), maxPageElements)
-		if !errors.Is(err, errFileNameBounds) {
-			t.Errorf("decodePage(%d bytes, %d slashes) = %v, want errFileNameBounds", len(name), strings.Count(name, "/"), err)
+		_, _, err := decodePage([]byte(fileNamePage(name)))
+		if !errors.Is(err, errOverBound) {
+			t.Errorf("decodePage(%d bytes, %d slashes) = %v, want errOverBound", len(name), strings.Count(name, "/"), err)
 		}
 	}
 }
 
-// filesPage is a one-entry page whose one torrent carries the given JSON
-// "files" members, in order, each a list of raw JSON file objects.
-func filesPage(lists ...[]string) string {
-	members := make([]string, len(lists))
-	for i, files := range lists {
-		members[i] = `"files":[` + strings.Join(files, ",") + `]`
-	}
-	return `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[{` + strings.Join(members, ",") + `}]}}]}`
+// filesPage is a one-entry page whose one torrent carries the given raw JSON
+// file objects.
+func filesPage(files []string) string {
+	return `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[{"files":[` + strings.Join(files, ",") + `]}]}}]}`
 }
 
 // named is one JSON file object per name, each of length 1.
@@ -208,16 +202,13 @@ func namesOf(n, size int, letter string) []string {
 // TestDecodePageTorrentFileBounds pins the per-torrent bounds at their edges,
 // in the test's own numbers: 2048 files and 131072 decoded name bytes (not
 // runes, not escaped wire bytes) decode; one file or one byte more refuses
-// the page. Each "files" member is checked over the list it leaves.
+// the page.
 func TestDecodePageTorrentFileBounds(t *testing.T) {
 	full := named(namesOf(32, 4096, "n")...)
 	over := append(slices.Clone(full), named("x")...)
 	// 32 names of 2048 escaped e-acutes: 4096 decoded bytes and 12288 wire
 	// bytes each.
 	escaped := slices.Repeat([]string{`{"name":"` + strings.Repeat(`\u00e9`, 2048) + `","length":1}`}, 32)
-	// A later member's objects without a name keep the name decoded into
-	// their slot by the earlier member (json.Unmarshal's semantics).
-	nameless := slices.Repeat([]string{`{"length":2}`}, 32)
 	accepted := []struct {
 		name  string
 		page  string
@@ -226,12 +217,10 @@ func TestDecodePageTorrentFileBounds(t *testing.T) {
 		{"2048 files", filesPage(named(namesOf(2048, 8, "n")...)), 2048},
 		{"131072 name bytes", filesPage(full), 32},
 		{"131072 decoded bytes of escaped two-byte runes", filesPage(escaped), 32},
-		{"a later member shortens the list", filesPage(full, named("x")), 1},
-		{"a later member keeps the earlier names", filesPage(full, nameless), 32},
 	}
 	for _, tc := range accepted {
 		t.Run(tc.name, func(t *testing.T) {
-			list, _, err := decodePage([]byte(tc.page), maxPageElements)
+			list, _, err := decodePage([]byte(tc.page))
 			if err != nil {
 				t.Fatalf("decodePage = %v, want it decoded", err)
 			}
@@ -245,16 +234,13 @@ func TestDecodePageTorrentFileBounds(t *testing.T) {
 		name string
 		page string
 	}{
-		{jsonx.ErrArrayCap, "2049 files", filesPage(named(namesOf(2049, 8, "n")...))},
-		{errTorrentNameBytes, "131073 name bytes", filesPage(over)},
-		{errTorrentNameBytes, "131073 decoded bytes of escaped two-byte runes", filesPage(append(slices.Clone(escaped), named("x")...))},
-		{errTorrentNameBytes, "an earlier member over the bound", filesPage(over, named("x"))},
-		{errTorrentNameBytes, "a later member over the bound", filesPage(named("x"), over)},
-		{errTorrentNameBytes, "a later member adds a name to the kept ones", filesPage(full, append(slices.Clone(nameless), named("x")...))},
+		{errOverBound, "2049 files", filesPage(named(namesOf(2049, 8, "n")...))},
+		{errOverBound, "131073 name bytes", filesPage(over)},
+		{errOverBound, "131073 decoded bytes of escaped two-byte runes", filesPage(append(slices.Clone(escaped), named("x")...))},
 	}
 	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, _, err := decodePage([]byte(tc.page), maxPageElements); !errors.Is(err, tc.want) {
+			if _, _, err := decodePage([]byte(tc.page)); !errors.Is(err, tc.want) {
 				t.Errorf("decodePage = %v, want errors.Is %v", err, tc.want)
 			}
 		})
@@ -274,8 +260,8 @@ func TestFetchEntriesTorrentNameBytesRefusal(t *testing.T) {
 		}))
 		entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context())
 		server.Close()
-		if entries != nil || !errors.Is(err, errTorrentNameBytes) || !strings.Contains(err.Error(), "file names per torrent exceed 131072 bytes") {
-			t.Fatalf("FetchEntries = %d entries, %v; want nil and errTorrentNameBytes naming the bound", len(entries), err)
+		if entries != nil || !errors.Is(err, errOverBound) || !strings.Contains(err.Error(), "131072 file name bytes per torrent") {
+			t.Fatalf("FetchEntries = %d entries, %v; want nil and errOverBound naming the bound", len(entries), err)
 		}
 		texts = append(texts, err.Error())
 	}
@@ -295,8 +281,8 @@ func TestFetchEntriesFileNameRefusalQuotesNoName(t *testing.T) {
 		}))
 		entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context())
 		server.Close()
-		if entries != nil || !errors.Is(err, errFileNameBounds) {
-			t.Fatalf("FetchEntries = %d entries, %v; want nil and errFileNameBounds", len(entries), err)
+		if entries != nil || !errors.Is(err, errOverBound) {
+			t.Fatalf("FetchEntries = %d entries, %v; want nil and errOverBound", len(entries), err)
 		}
 		texts = append(texts, err.Error())
 	}
@@ -305,42 +291,14 @@ func TestFetchEntriesFileNameRefusalQuotesNoName(t *testing.T) {
 	}
 }
 
-// TestDecodePageElementBudgetErrors pins the aggregate element budget: the
-// per-parent cardinality caps compose multiplicatively (perPage x torrents x
-// files/tags), so a page of minimal elements staying under every per-parent
-// cap could still decode into hundreds of MB. The decoder must abort once the
-// TOTAL decoded array elements cross maxPageElements, before the remainder is
-// materialized.
-func TestDecodePageElementBudgetErrors(t *testing.T) {
-	// 40 items x 512 torrents x 60 tags = 1+512+30720 elements per item,
-	// 1,249,320 total: over the 250K budget while every per-parent cap holds.
-	torrent := `{"tags":[` + repeatJSON(`""`, 60) + `]}`
-	item := `{"alID":1,"expand":{"trs":[` + repeatJSON(torrent, 512) + `]}}`
-	page := `{"totalPages":1,"items":[` + repeatJSON(item, 40) + `]}`
-
-	_, _, err := decodePage([]byte(page), maxPageElements)
-	if err == nil {
-		t.Fatal("decodePage returned nil error, want element-budget error")
-	}
-	if !errors.Is(err, jsonx.ErrElementBudget) {
-		t.Errorf("error = %v, want errors.Is %v", err, jsonx.ErrElementBudget)
-	}
-}
-
-// TestFetchEntriesCumulativeElementCapErrors pins the fetch-wide element
-// budget the per-page cap cannot cover: chunks each individually below
-// maxPageElements (and far under the cumulative byte cap) still accumulate
-// retained decoded entries across the whole fetch, so their combined element
-// count must trip maxTotalElements with errCumulativeElements and a nil slice
-// - before the excess chunk's elements are materialized - instead of
-// amplifying dozens of compact chunks into decoded slice backing arrays that
-// OOM-kill the deployment container.
+// TestFetchEntriesCumulativeElementCapErrors pins the fetch-wide element budget:
+// chunks each far under the byte caps still accumulate retained entries across the
+// whole fetch, so the walk must end with errCumulativeElements and a nil slice
+// instead of amplifying compact chunks into structs that OOM-kill the container.
 func TestFetchEntriesCumulativeElementCapErrors(t *testing.T) {
-	// perPage items x (1 + 399 torrents) = 200,000 elements per chunk: under
-	// the 250K per-chunk budget, over the 500K fetch-wide budget on chunk 3.
-	// Each chunk is ~0.6 MB, so the byte caps never fire first. Every chunk is
-	// FULL (perPage records) so the keyset walk continues, and its last record
-	// carries a fresh cursor so the walk advances.
+	// perPage items x (1 + 399 torrents) = 200,000 elements per chunk: under the
+	// budget on chunk 1, over it by chunk 3. Every chunk is FULL (perPage records)
+	// so the keyset walk continues, and its last record carries a fresh cursor.
 	const torrents = 399
 	var reqs int
 
@@ -441,6 +399,51 @@ func TestFetchAndAppendExhaustedElementBudgetErrors(t *testing.T) {
 	}
 }
 
+// TestFetchEntriesPerPageElementCapErrors: one page with more elements and members
+// than maxPageElements is that page's fault, never the fetch-wide budget's, whose
+// message tells the reader to raise another cap.
+func TestFetchEntriesPerPageElementCapErrors(t *testing.T) {
+	page := `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[]}}],"pad":[` + strings.Repeat("0,", maxPageElements) + `0]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, page) }))
+	defer server.Close()
+
+	entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context())
+	if err == nil || entries != nil {
+		t.Fatalf("FetchEntries = %d entries, %v, want the page refused", len(entries), err)
+	}
+	if errors.Is(err, errCumulativeElements) || !strings.Contains(err.Error(), "fetch page 1") {
+		t.Errorf("error = %v, want page 1 named and not the fetch-wide budget", err)
+	}
+}
+
+// TestFetchAndAppendCountsKeptElementsAlone: the fetch-wide budget takes what a page
+// adds to the catalogue and nothing else the page holds, so an honest catalogue meets
+// the budget warning before the cap.
+func TestFetchAndAppendCountsKeptElementsAlone(t *testing.T) {
+	page := `{"totalPages":1,"totalItems":2,"items":[` +
+		`{"alID":1,"id":"a","created":"2026-01-01 00:00:00.000Z","expand":{"trs":[]}},` +
+		`{"alID":2,"id":"b","created":"2026-01-02 00:00:00.000Z","expand":{"trs":[]}}],"pad":[` + strings.Repeat("0,", 1000) + `0]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, page) }))
+	defer server.Close()
+	c := NewClient(server.Client(), server.URL)
+	for _, tc := range []struct {
+		name  string
+		spent int
+		want  error
+	}{
+		{"room for both entries", maxTotalElements - 2, nil},
+		{"room for one", maxTotalElements - 1, errCumulativeElements},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tot := fetchTotals{elements: tc.spent}
+			var cur cursor
+			if _, _, err := c.fetchAndAppend(t.Context(), 1, nil, &tot, &cur, options{}); !errors.Is(err, tc.want) {
+				t.Errorf("error = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
 // TestFetchEntriesPerPageByteCapErrors pins the per-page arm of the wire-size
 // guard's classification: a SINGLE page whose body exceeds the full per-page
 // bound (maxPageBytes) is a per-page violation and must surface as the
@@ -473,43 +476,6 @@ func TestFetchEntriesPerPageByteCapErrors(t *testing.T) {
 	}
 }
 
-// TestFetchEntriesPerPageElementCapErrors pins the per-page arm of the decode
-// element budget's classification: a SINGLE page tripping the full per-page
-// element bound (maxPageElements) is a per-page violation and must surface as
-// the page-level decode error naming page 1 - never as errCumulativeElements,
-// whose alert-stable message would misattribute a one-page anomaly to
-// fetch-wide budget exhaustion.
-func TestFetchEntriesPerPageElementCapErrors(t *testing.T) {
-	// Same shape as TestDecodePageElementBudgetErrors: ~1.25M aggregate
-	// elements while every per-parent cap holds, served over HTTP so the
-	// classification in fetchPage runs with the FULL per-page element limit.
-	torrent := `{"tags":[` + repeatJSON(`""`, 60) + `]}`
-	item := `{"alID":1,"expand":{"trs":[` + repeatJSON(torrent, 512) + `]}}`
-	page := `{"totalPages":1,"items":[` + repeatJSON(item, 40) + `]}`
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, page)
-	}))
-	defer server.Close()
-
-	entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context())
-	if err == nil {
-		t.Fatal("FetchEntries returned nil error, want per-page element-budget error")
-	}
-	if entries != nil {
-		t.Errorf("entries = %d items, want nil on cap error", len(entries))
-	}
-	if errors.Is(err, errCumulativeElements) {
-		t.Errorf("error = %v, want the per-page violation NOT classified as the cumulative-element cap", err)
-	}
-	if !strings.Contains(err.Error(), "fetch page 1") {
-		t.Errorf("error = %q, want it to name the failed page 1", err.Error())
-	}
-	if !errors.Is(err, jsonx.ErrElementBudget) {
-		t.Errorf("error = %v, want errors.Is %v", err, jsonx.ErrElementBudget)
-	}
-}
-
 // TestSeadexWorkingSetBudget pins the JOINT sizing of the fetch-wide budgets
 // against the deployment container: the caps are independently admissible, so
 // their maxima can occur in the same fetch, and an admitted catalogue may
@@ -528,14 +494,9 @@ func TestSeadexWorkingSetBudget(t *testing.T) {
 	}
 }
 
-// TestFetchEntriesBoundsDecodeFailureDiagnostic pins the diagnostic budget on
-// the page-DECODE failure, the twin of the keyset-cursor bound
-// TestAdvanceCursorBoundsRejectedValueInDiagnostic pins. Stdlib json renders a
-// rejected NUMBER literal verbatim ("cannot unmarshal number <literal> into Go
-// value of type int"), so a page whose totalItems is a megabyte of digits yields
-// a megabyte-long error, bounded only by maxPageBytes otherwise. It crosses the
-// log boundary on BOTH fetch paths and only the daemon's is reduced downstream,
-// so the cap has to hold here or one hostile page balloons a Loki record.
+// TestFetchEntriesBoundsDecodeFailureDiagnostic pins that the page-DECODE failure
+// names the field and never the value: a page whose totalItems is a megabyte of
+// digits must not balloon a log record.
 func TestFetchEntriesBoundsDecodeFailureDiagnostic(t *testing.T) {
 	huge := strings.Repeat("9", 64<<10)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -554,12 +515,13 @@ func TestFetchEntriesBoundsDecodeFailureDiagnostic(t *testing.T) {
 	if strings.Contains(msg, huge) {
 		t.Error("the diagnostic must not carry the whole rejected upstream literal")
 	}
-	if !strings.Contains(msg, "...") {
-		t.Errorf("the diagnostic must mark the value as truncated, got %q", msg)
+	if strings.Contains(msg, "999") {
+		t.Errorf("the diagnostic quotes the rejected value: %q", msg)
 	}
-	// Fixed prose plus one bounded value; a few hundred bytes of headroom keeps
-	// this pinned to the budget rather than to the exact wording.
-	if len(msg) > 4*maxLoggedDecodeBytes {
-		t.Errorf("the diagnostic is %d bytes, want it bounded by the logged-decode cap", len(msg))
+	if !strings.Contains(msg, "totalItems") {
+		t.Errorf("the diagnostic must name the refused field, got %q", msg)
+	}
+	if len(msg) > 512 {
+		t.Errorf("the diagnostic is %d bytes, want one short sentence", len(msg))
 	}
 }
