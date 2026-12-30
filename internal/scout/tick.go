@@ -203,9 +203,9 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time) bool {
 	// The fast path READ the upstream, so this is where its unreachability streak
 	// ends - a reset at the probe would cancel this boundary's own increment.
 	s.resetUnreachable()
-	if whole {
-		st.Catalogue = &CatalogueFetch{FetchedAt: s.now(), Entries: entries, Window: true}
-	}
+	// What came is stored also when it is not all, since what is judged from it is: a
+	// save of the settings judges again from the stored entries.
+	st.Catalogue = &CatalogueFetch{FetchedAt: s.now(), Entries: entries, Window: true}
 	if !mapUsable(mapErr) {
 		// The gate runs BEFORE the feed advance deliberately; see
 		// tickMappingUnusable for the rule and for all three of its effects.

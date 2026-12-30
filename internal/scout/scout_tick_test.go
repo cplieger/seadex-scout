@@ -321,8 +321,9 @@ func TestTickProductiveResetsTheOversizeRun(t *testing.T) {
 }
 
 // TestATickTakesNoFeedFromAWindowThatIsNotWhole: an entry the window counted and did not
-// deliver may be the one that takes a release away, so the feed and the stored list stay
-// as they are until a later window comes whole. What did come is judged.
+// deliver may be the one that takes a release away, so the feed stays as it is until a
+// later window comes whole. What did come is judged and stored, or a save of the filters
+// would judge it again from the entry of before.
 func TestATickTakesNoFeedFromAWindowThatIsNotWhole(t *testing.T) {
 	logger, rec := capture.New()
 	sea := &fakeSeaDex{entries: seadexFrierenEntry(), windowEntries: []seadex.Entry{windowEntry(1001, 501)}, windowErr: seadexapi.ErrNotWhole}
@@ -336,8 +337,8 @@ func TestATickTakesNoFeedFromAWindowThatIsNotWhole(t *testing.T) {
 	if !timerPass(t.Context(), s) {
 		t.Fatal("tick healthy=false, want true")
 	}
-	if after := len(st.st.StoredCatalogue); feed.advanceCalls != 0 || before == 0 || after != before {
-		t.Errorf("the feed was built %d times and the list went from %d to %d entries, want neither moved", feed.advanceCalls, before, after)
+	if after := len(st.st.StoredCatalogue); feed.advanceCalls != 0 || before == 0 || after != before+1 {
+		t.Errorf("the feed was built %d times and the list went from %d to %d entries, want no feed and the one entry that came", feed.advanceCalls, before, after)
 	}
 	if st.saves != saves+1 || st.st.Judgement == nil {
 		t.Errorf("%d saves, judged %v; want what came judged and stored", st.saves-saves, st.st.Judgement)
