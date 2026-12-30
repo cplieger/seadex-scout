@@ -2,8 +2,6 @@
   "name": "seadex-scout-web",
   "private": true,
   "type": "module",
-  "sseFixture": "..",
-  "sseFixtureTags": "seadex_scout_e2e",
   "e2eBrowsers": [
     "chromium",
     "firefox",
