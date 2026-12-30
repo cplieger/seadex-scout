@@ -81,7 +81,6 @@ func applyTestHooks() error {
 // moveConfigDir moves every path under /config into dir.
 func moveConfigDir(dir string) {
 	defaultDataDir = dir
-	defaultAdminSocketPath = filepath.Join(dir, "admin", "admin.sock")
 	defaultKeyPath = filepath.Join(dir, "keys", "seadex-scout.key")
 }
 

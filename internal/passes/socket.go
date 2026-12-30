@@ -8,7 +8,7 @@ import (
 )
 
 // ListenTrigger binds the trigger socket at path, which only the app's own user
-// reaches, in a folder it makes or takes only while nobody else can change it.
+// reaches, in a folder it makes or that is the app's own.
 func ListenTrigger(path string) (net.Listener, error) {
 	ln, err := ownersock.Listen(ownersock.Config{Path: path})
 	if err != nil {

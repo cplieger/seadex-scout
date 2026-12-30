@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/ownersock"
 )
 
 // adminSocket serves the composed daemon's admin commands as the daemon
@@ -29,9 +30,9 @@ func (p *passHarness) adminSocket(t *testing.T) string {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	path := filepath.Join(dir, "run", "admin.sock")
-	ln := listenAdmin(path)
-	if ln == nil {
-		t.Fatal("the admin socket does not open")
+	ln, err := ownersock.Listen(ownersock.Config{Path: path})
+	if err != nil {
+		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	done := serveAdmin(ctx, ln, p.c.reach)

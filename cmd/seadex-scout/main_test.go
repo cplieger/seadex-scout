@@ -992,7 +992,6 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 		defaultDataDir, defaultKeyPath = dir, filepath.Join(dir, "keys", "key")
-		defaultAdminSocketPath = filepath.Join(dir, "admin.sock")
 		os.Args = append([]string{"seadex-scout"}, strings.Fields(args)...)
 		main()
 		os.Exit(0)

@@ -18,13 +18,16 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/health/v2/probe"
+	"github.com/cplieger/go/ownersock"
 	"github.com/cplieger/go/scheduler/v3/trigger"
 	"github.com/cplieger/go/sqlitestore/storecmd"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
@@ -350,17 +353,24 @@ type daemonSockets struct {
 	trigger, admin net.Listener
 }
 
-// listenSockets binds the trigger socket and the admin socket, logging an
-// ERROR for each it cannot bind.
+// listenSockets binds the trigger socket and the admin socket. One ERROR names
+// the commands whose socket it cannot bind.
 func listenSockets() daemonSockets {
 	var s daemonSockets
-	var err error
-	path := pollSocketPath()
-	if s.trigger, err = passes.ListenTrigger(path); err != nil {
-		slog.Error("the trigger socket is unavailable, so poll cannot reach this daemon; passes still run on the timer",
-			"path", path, "error", err)
+	var err1, err2 error
+	s.trigger, err1 = passes.ListenTrigger(pollSocketPath())
+	s.admin, err2 = ownersock.Listen(ownersock.Config{Path: adminSocketPath()})
+	var without []string
+	if err1 != nil {
+		without = append(without, modePoll)
 	}
-	s.admin = listenAdmin(adminSocketPath())
+	if err2 != nil {
+		without = append(without, modeAdmin)
+	}
+	if len(without) > 0 {
+		slog.Error("the app's own commands do not work until its next start; the checks by the timer go on",
+			"commands", strings.Join(without, ", "), "folder", filepath.Dir(adminSocketPath()), "error", errors.Join(err1, err2))
+	}
 	return s
 }
 

@@ -41,9 +41,8 @@ import (
 // The daemon's fixed paths and the default ones. Vars only so the functional and
 // e2e builds' applyTestHooks can move them.
 var (
-	defaultDataDir         = "/config"
-	defaultAdminSocketPath = "/run/seadex-scout/admin.sock"
-	defaultKeyPath         = "/config/keys/seadex-scout.key"
+	defaultDataDir = "/config"
+	defaultKeyPath = "/config/keys/seadex-scout.key"
 )
 
 // envKeyPath names the key file's path; unset, it is defaultKeyPath.
@@ -71,13 +70,13 @@ var (
 	envAdminSocket = envx.K("ADMIN_SOCKET")
 )
 
-// adminSocketPath is the admin socket of the daemon and of its client.
+// adminSocketPath is the admin socket of the daemon and of its client, in a
+// folder of its own inside the data folder, which the start makes.
 func adminSocketPath() string {
-	return cmp.Or(strings.TrimSpace(envx.String(envAdminSocket)), defaultAdminSocketPath)
+	return cmp.Or(strings.TrimSpace(envx.String(envAdminSocket)), filepath.Join(defaultDataDir, "admin", "admin.sock"))
 }
 
-// pollSocketPath is the socket of poll, in the admin socket's folder and not
-// under /config, which many a NAS leaves open to everybody.
+// pollSocketPath is the socket of poll, beside the admin socket.
 func pollSocketPath() string { return filepath.Join(filepath.Dir(adminSocketPath()), "poll.sock") }
 
 // healthProbeAddr is the ops listener's address, as the daemon reads it.

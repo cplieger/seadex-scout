@@ -26,6 +26,7 @@ import (
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/go/ownersock"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
@@ -143,6 +144,8 @@ func TestPathErrorKindIsOpAndReason(t *testing.T) {
 		{"a socket directory that cannot be made", fmt.Errorf("listen on trigger socket: %w", mkdirErr), "mkdir: not a directory"},
 		{"an errno Go has no name for", &fs.PathError{Op: "open", Path: file, Err: syscall.Errno(1000)}, "open: errno 1000"},
 		{"a path error with no errno", &fs.PathError{Op: "open", Path: file, Err: fs.ErrInvalid}, "open"},
+		{"a folder that takes no socket", errors.Join(fmt.Errorf("listen on trigger socket: %w", syscall.EOPNOTSUPP)), "unsupported"},
+		{"a socket another process serves", fmt.Errorf("listen on trigger socket: %w", ownersock.ErrServerRunning), "ownersock.ErrServerRunning"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			capture.SwapDefault(t, slog.Default())

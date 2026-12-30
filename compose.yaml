@@ -18,5 +18,3 @@ services:
       - "127.0.0.1:8119:8119"
     volumes:
       - "./config:/config"  # settings, accounts, their backups, the certificate and the key file
-    tmpfs:
-      - "/run/seadex-scout:size=1m,mode=0700,uid=${PUID:-1000},gid=${PGID:-1000}"  # where the admin commands reach the app

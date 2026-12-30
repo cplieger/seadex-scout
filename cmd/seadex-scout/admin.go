@@ -119,17 +119,6 @@ func words(sum [32]byte) string {
 	return strings.Join(pairs, ":")
 }
 
-// listenAdmin binds the admin socket; it is nil, with an ERROR, when it
-// cannot, and the daemon runs on without it.
-func listenAdmin(path string) net.Listener {
-	ln, err := ownersock.Listen(ownersock.Config{Path: path})
-	if err != nil {
-		slog.Error("the admin socket is unavailable, so seadex-scout admin cannot reach this daemon", "path", path, "error", err)
-		return nil
-	}
-	return ln
-}
-
 // serveAdmin answers the admin commands over re on ln in a goroutine until ctx
 // ends; the returned channel closes when it returns, at once when ln is nil.
 func serveAdmin(ctx context.Context, ln net.Listener, re *reach) <-chan struct{} {

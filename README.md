@@ -50,8 +50,6 @@ services:
       - "127.0.0.1:8119:8119"
     volumes:
       - "./config:/config"  # settings, accounts, their backups, the certificate and the key file
-    tmpfs:
-      - "/run/seadex-scout:size=1m,mode=0700,uid=${PUID:-1000},gid=${PGID:-1000}"  # where the admin commands reach the app
 ```
 
 1. In the folder that holds `compose.yaml`, create the config folder: `mkdir config && sudo chown 1000:1000 config`. If your `.env` sets `PUID` and `PGID`, use those numbers instead of `1000`. The first start writes the key file `config/keys/seadex-scout.key`, which seals the secrets, so a backup of `config` carries the key with them: encrypt it ([Security](docs/hardening.md#the-key-file)).
@@ -114,8 +112,7 @@ The settings most people change:
 
 | Mount | Description |
 | --- | --- |
-| `/config` | The folder `sqlite-live` with two files, `seadex-scout.db` for the settings, the overrides and the feed, and `accounts.db` for your account. Their backups in `backups`, the certificate in `tls`, its public half in `tls-public`, and the key file `keys/seadex-scout.key`, which `KEY_PATH` moves. |
-| `/run/seadex-scout` | The sockets of `poll` and of the admin commands. It holds nothing to keep. |
+| `/config` | The folder `sqlite-live` with two files, `seadex-scout.db` for the settings, the overrides and the feed, and `accounts.db` for your account. Their backups in `backups`, the certificate in `tls`, its public half in `tls-public`, the key file `keys/seadex-scout.key`, which `KEY_PATH` moves, and `admin` with the sockets of `poll` and of the admin commands. |
 
 | Port | Description |
 | --- | --- |
@@ -130,8 +127,6 @@ v3 starts empty. It reads nothing v2 left in `/config` and changes none of it, s
 The web UI moved to HTTPS on port `9119`. Port `9118` serves the feed, so the addresses in Sonarr and Radarr stay.
 
 `/healthz` and `/metrics` moved from port `9118` to their own port, `8119`. Move a scrape or uptime probe of `:9118` to `:8119`, and publish `8119` to your monitoring network only, as the comment in the quick start's `compose.yaml` shows. The Docker healthcheck follows by itself. On Unraid, an existing install keeps the ports it saved, so add port mappings for the container ports `9119` and `8119` by hand.
-
-Take the `tmpfs` line for `/run/seadex-scout` from the quick start's `compose.yaml` into yours. Without it a container that sets `user` cannot make the sockets there, and neither `poll` nor `admin` reaches seadex-scout.
 
 The indexer now answers only to the names in `ALLOWED_HOSTS`. A Torznab URL by IP address keeps working. One that names the container, such as `http://seadex-scout:9118/nyaa`, or a host name such as `nyaa.example.com`, needs that name in `ALLOWED_HOSTS`, then a restart. Until then the indexer answers it with an error that names both remedies, which Sonarr, Radarr and Prowlarr show as the indexer's error. A name per tracker, such as `nyaa.example.com`, now leads to the feed only through your reverse proxy or over HTTPS. On port `9118` take the path, such as `http://192.0.2.10:9118/nyaa`.
 

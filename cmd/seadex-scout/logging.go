@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/go/ownersock"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
@@ -159,8 +160,18 @@ var filesafeSentinels = []namedSentinel{
 	{filesafe.ErrRaced, "filesafe.ErrRaced"},
 }
 
+// socketSentinels are why a socket of the app's own commands does not open. A
+// folder that takes no socket, as one shared by Docker Desktop, is the last.
+var socketSentinels = []namedSentinel{
+	{ownersock.ErrPathTooLong, "ownersock.ErrPathTooLong"},
+	{ownersock.ErrBadPath, "ownersock.ErrBadPath"},
+	{ownersock.ErrServerRunning, "ownersock.ErrServerRunning"},
+	{ownersock.ErrNotSocket, "ownersock.ErrNotSocket"},
+	{errors.ErrUnsupported, "unsupported"},
+}
+
 // errorKind names err by the first kind its chain holds: an
-// owner's sentinel, a filesafe sentinel, the context's end, an httpclient
+// owner's sentinel, a filesafe or socket sentinel, the context's end, an httpclient
 // cause or status, a path error's op and its errno's text (slogx.Reason),
 // else the innermost error's Go type.
 func errorKind(err error) string {
@@ -169,7 +180,7 @@ func errorKind(err error) string {
 			return s.kind
 		}
 	}
-	for _, s := range filesafeSentinels {
+	for _, s := range slices.Concat(filesafeSentinels, socketSentinels) {
 		if errors.Is(err, s.err) {
 			return s.kind
 		}

@@ -148,4 +148,4 @@ The image is distroless, with no shell, and runs as a non-root user. Add these l
     security_opt: ["no-new-privileges:true"]
 ```
 
-`/config` stays writable through its volume, and `/run/seadex-scout` through the `tmpfs` line of the example. seadex-scout writes nowhere else.
+`/config` stays writable through its volume. seadex-scout writes nowhere else.
