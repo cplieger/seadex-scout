@@ -642,9 +642,8 @@ func (f *fetchConfig) watched() []arrwatch.Target {
 }
 
 // unconfigure is the settings hook that removes what a save took out of the
-// configuration from health: each disabled arr's walk and watch, each tracker
-// whose Prowlarr Torznab URL went, and the indexer listener once the last
-// one went.
+// configuration from health (removedComponents), and forgets what was read of
+// an arr at its old address.
 func unconfigure(h *healthstate.Tables, in *inputs.Tables) func(*store.Tx, settings.Removed, time.Time) error {
 	return func(tx *store.Tx, r settings.Removed, now time.Time) error {
 		for _, arr := range r.Moved {
@@ -657,10 +656,14 @@ func unconfigure(h *healthstate.Tables, in *inputs.Tables) func(*store.Tx, setti
 }
 
 // removedComponents are the components r takes out of the configuration:
-// each disabled arr's walk and watch, each tracker whose URL went, and the
-// indexer listener once the last one went.
+// each disabled arr's walk and watch, the watch of each arr whose address
+// changed, each tracker whose URL went, and the indexer listener once the last
+// one went.
 func removedComponents(r *settings.Removed) []string {
-	ids := make([]string, 0, 2*len(r.Arrs)+len(r.Trackers)+1)
+	ids := make([]string, 0, 2*len(r.Arrs)+len(r.Moved)+len(r.Trackers)+1)
+	for _, arr := range r.Moved {
+		ids = append(ids, healthstate.ComponentID(healthstate.KindArrWatch, arr))
+	}
 	for _, arr := range r.Arrs {
 		ids = append(ids, healthstate.ComponentID(healthstate.KindArr, arr), healthstate.ComponentID(healthstate.KindArrWatch, arr))
 	}

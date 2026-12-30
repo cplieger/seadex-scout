@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -273,6 +274,35 @@ func TestAQuickCheckThatRanAFullOneCountsAsOne(t *testing.T) {
 	if n := h.watchAsks(t)(); n != 1 {
 		t.Errorf("the round asked for %d full checks once Radarr answers, want 1", n)
 	}
+}
+
+// TestASaveOfAnotherAddressForgetsTheOldFailure: how long the old server has been away
+// says nothing of the server the settings name now.
+func TestASaveOfAnotherAddressForgetsTheOldFailure(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	health, now := p.c.schema.health, p.clock.now()
+	var conn settings.Connections
+	p.write(t, func(tx *store.Tx) (err error) {
+		for _, arr := range []string{library.ArrSonarr, library.ArrRadarr} {
+			err = errors.Join(err, health.ObserveArrWatch(tx, arr, healthstate.ArrWatchFacts{
+				Failure: &arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable}, FailingSince: now.Add(-2 * time.Hour), Failing: true,
+			}, now))
+		}
+		c, cerr := p.c.schema.settings.Connections(tx.Read())
+		conn = c
+		return errors.Join(err, cerr)
+	})
+	conn.Sonarr.URL = strings.Replace(conn.Sonarr.URL, "127.0.0.1", "localhost", 1)
+	p.saveSettings(t, &conn)
+	p.read(t, func(r *store.ReadTx) error {
+		if f, known, err := health.ArrWatchFacts(r, library.ArrSonarr); known || err != nil {
+			t.Errorf("Sonarr at its new address = %+v, %v; want nothing known", f, err)
+		}
+		if f, known, err := health.ArrWatchFacts(r, library.ArrRadarr); !known || !f.Failing || err != nil {
+			t.Errorf("Radarr, whose address stayed = %+v (known %t), %v; want it failing", f, known, err)
+		}
+		return nil
+	})
 }
 
 // submitAny runs req to its end, whatever it is.
