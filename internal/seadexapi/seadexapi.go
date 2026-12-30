@@ -208,9 +208,11 @@ func (c *Client) call(ctx context.Context, fn func(context.Context) error) error
 }
 
 // pbList is the PocketBase list-response envelope for the entries collection.
+// Items and TotalItems are nil when the response has none, which is a broken
+// upstream and never an empty list.
 type pbList struct {
+	TotalItems *int      `json:"totalItems"`
 	Items      []pbEntry `json:"items"`
-	TotalItems int       `json:"totalItems"`
 	TotalPages int       `json:"totalPages"`
 }
 
@@ -514,11 +516,14 @@ func (c *Client) CountWindow(ctx context.Context, since time.Time) (int, error) 
 	if err := jsonx.Unmarshal(body, &list, jsonx.Limits{MaxBytes: maxProbeBytes}); err != nil {
 		return 0, fmt.Errorf("seadex: decode window count: %w", err)
 	}
-	if list.TotalItems < 0 {
-		return 0, fmt.Errorf("seadex: window count reported a negative total (%d); "+
-			"upstream refused to count", list.TotalItems)
+	if list.TotalItems == nil {
+		return 0, fmt.Errorf("seadex: window count: %w", errNoTotal)
 	}
-	return list.TotalItems, nil
+	if *list.TotalItems < 0 {
+		return 0, fmt.Errorf("seadex: window count reported a negative total (%d); "+
+			"upstream refused to count", *list.TotalItems)
+	}
+	return *list.TotalItems, nil
 }
 
 // FetchEntries walks the entries opts selects (see FetchMode) with torrents expanded and
@@ -729,7 +734,7 @@ func (c *Client) fetchAndAppend(ctx context.Context, page int, all []seadex.Entr
 	tot.bytes += n
 	tot.elements += elems
 	tot.chunks++
-	tot.reportedTotal = max(tot.reportedTotal, list.TotalItems)
+	tot.reportedTotal = max(tot.reportedTotal, *list.TotalItems)
 	tot.reportedPages = max(tot.reportedPages, list.TotalPages)
 	if verr := validatePageIdentities(list.Items, page, tot); verr != nil {
 		return all, false, verr
@@ -884,8 +889,21 @@ func (c *Client) fetchPage(ctx context.Context, cur cursor, wireLimit int64, ele
 		}
 		return pbList{}, 0, 0, fmt.Errorf("decode page: %w", err)
 	}
+	if list.TotalItems == nil {
+		return pbList{}, 0, 0, errNoTotal
+	}
+	if list.Items == nil {
+		return pbList{}, 0, 0, errNoItems
+	}
 	return list, len(body), elems, nil
 }
+
+// errNoTotal and errNoItems are a response that is JSON but no answer of
+// PocketBase, which sends both also for an empty list.
+var (
+	errNoTotal = errors.New("the response carried no totalItems (upstream misbehaving)")
+	errNoItems = errors.New("the response carried no items (upstream misbehaving)")
+)
 
 // errListBound is a list of a page that is longer than its bound.
 var errListBound = errors.New("over its bound")

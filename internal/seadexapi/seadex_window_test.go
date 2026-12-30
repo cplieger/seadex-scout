@@ -378,12 +378,12 @@ func TestCountWindowRequestAndTotal(t *testing.T) {
 	}
 }
 
-// TestCountWindowRejectsNegativeTotal pins the degenerate-response arm.
+// TestCountWindowRejectsNoCount pins the degenerate-response arm.
 // PocketBase answers totalItems: -1 when a caller asks it to skip the count, so
 // reading a negative as "nothing changed" would report a clean empty window
 // from a response that counted nothing at all - and the tick would go on
-// skipping work forever while looking healthy.
-func TestCountWindowRejectsNegativeTotal(t *testing.T) {
+// skipping work forever while looking healthy. A body with no count is the same.
+func TestCountWindowRejectsNoCount(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
 		body    string
@@ -392,6 +392,9 @@ func TestCountWindowRejectsNegativeTotal(t *testing.T) {
 		"skip-count sentinel": {`{"totalItems":-1,"items":[]}`, "negative total"},
 		"arbitrary negative":  {`{"totalItems":-500,"items":[]}`, "negative total"},
 		"undecodable body":    {`{"totalItems":`, "decode window count"},
+		"an empty object":     {`{}`, "carried no totalItems"},
+		"a null total":        {`{"totalItems":null,"items":[]}`, "carried no totalItems"},
+		"another key's case":  {`{"TOTALITEMS":5,"items":[]}`, "carried no totalItems"},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -682,5 +685,28 @@ func TestFetchWindowDoesNotWarnAcrossChunks(t *testing.T) {
 	}
 	if got := recorder.CountExact("seadex change window delivered fewer entries than it reported selecting; this tick's freshness is incomplete and the next reconcile is the backstop"); got != 0 {
 		t.Errorf("multi-chunk window logged the shortfall WARN %d times, want 0: a record edited between chunks explains the gap honestly", got)
+	}
+}
+
+// TestFetchRefusesAPageWithNothingOfAList: a body that is JSON but no page of
+// the collection is a broken upstream, never an empty window, whose success
+// would clear the failure streak.
+func TestFetchRefusesAPageWithNothingOfAList(t *testing.T) {
+	for name, tc := range map[string]struct{ body, want string }{
+		"an empty object": {`{}`, "carried no totalItems"},
+		"no total":        {`{"totalPages":1,"items":[]}`, "carried no totalItems"},
+		"no items":        {`{"totalItems":0,"totalPages":0}`, "carried no items"},
+		"items null":      {`{"totalItems":0,"totalPages":0,"items":null}`, "carried no items"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, tc.body)
+			}))
+			defer server.Close()
+			entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context(), windowOptions())
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("FetchEntries = %v, %v; want an error with %q", entries, err, tc.want)
+			}
+		})
 	}
 }

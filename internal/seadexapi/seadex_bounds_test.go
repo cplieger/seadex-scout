@@ -177,7 +177,7 @@ func TestFetchEntriesCumulativeElementCapErrors(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		reqs++
-		fmt.Fprintf(w, `{"totalPages":3,"items":[%s,%s]}`,
+		fmt.Fprintf(w, `{"totalItems":1500,"totalPages":3,"items":[%s,%s]}`,
 			distinctFillerItems(reqs, perPage-1, torrents), keysetCursorItem(reqs, torrents))
 	}))
 	defer server.Close()
@@ -208,7 +208,7 @@ func TestFetchEntriesByteCapErrors(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		reqs++
-		fmt.Fprintf(w, `{"totalPages":200,"items":[%s,%s],"pad":"%s"}`,
+		fmt.Fprintf(w, `{"totalItems":100000,"totalPages":200,"items":[%s,%s],"pad":"%s"}`,
 			distinctFillerItems(reqs, perPage-1, 0), keysetCursorItem(reqs, 0), pad)
 	}))
 	defer server.Close()

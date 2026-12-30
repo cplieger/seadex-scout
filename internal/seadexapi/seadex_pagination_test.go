@@ -201,8 +201,8 @@ func TestFetchEntriesErrorsOnEmptyChunkWithOutstandingItems(t *testing.T) {
 
 // TestFetchEntriesErrorsOnMetadataRegression pins the truncated-view guard
 // against pagination-metadata REGRESSION: chunk 1 promises totalItems=501 and
-// delivers a full chunk of 500, then the follow-up chunk arrives empty and OMITS
-// totalItems (which decodes as zero). The retained highest reported total
+// delivers a full chunk of 500, then the follow-up chunk arrives empty and reports
+// none. The retained highest reported total
 // (fetchTotals.reportedTotal is never overwritten downward) keeps
 // chunkComplete's outstanding-items check armed, so the fetch fails rather
 // than successfully returning the truncated 500-entry catalogue.
@@ -212,7 +212,7 @@ func TestFetchEntriesErrorsOnMetadataRegression(t *testing.T) {
 			fmt.Fprintf(w, `{"totalItems":%d,"totalPages":2,"items":[%s]}`, perPage+1, fullKeysetChunk(1))
 			return
 		}
-		fmt.Fprint(w, `{"totalPages":2,"items":[]}`)
+		fmt.Fprint(w, `{"totalItems":0,"totalPages":2,"items":[]}`)
 	}))
 	defer server.Close()
 
@@ -230,13 +230,13 @@ func TestFetchEntriesErrorsOnMetadataRegression(t *testing.T) {
 
 // TestFetchEntriesRejectsNonEmptyCatalogueWithoutReportedTotal pins the
 // completeness arm finishFetch applies when the walk ended cleanly but NO
-// response ever stated a totalItems: nothing vouches for the walk having read
+// response stated a totalItems above zero: nothing vouches for the walk having read
 // the whole collection, so a non-empty catalogue is still refused rather than
 // returned as complete. The empty-catalogue and metadata-regression tests exit
 // through different guards, so this is the only oracle for this arm.
 func TestFetchEntriesRejectsNonEmptyCatalogueWithoutReportedTotal(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"totalPages":1,"items":[{"alID":1,"id":"rec000001","created":"2026-01-02 03:04:05.000Z","expand":{"trs":[]}}]}`)
+		fmt.Fprint(w, `{"totalItems":0,"totalPages":1,"items":[{"alID":1,"id":"rec000001","created":"2026-01-02 03:04:05.000Z","expand":{"trs":[]}}]}`)
 	}))
 	defer server.Close()
 
