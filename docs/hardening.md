@@ -32,7 +32,7 @@ The certificate is signed by a root of seadex-scout's own, whose fingerprint is 
 
 1. Put the name people open into `ALLOWED_HOSTS`, such as `scout.example.com`, and the proxy's IP address into `TRUSTED_PROXIES`. For a proxy on the same server, put both containers into one Docker network and list that network, such as `172.18.0.0/16`. Through the published port such a proxy arrives with the address of the network's gateway, which never counts.
 2. Give the proxy the file `config/tls-public/bundle.pem`, so that it knows seadex-scout's certificate. It has to check the certificate for the name `seadex-scout.internal`, which is always in it.
-3. Point the proxy at port `9119` over HTTPS, and let it pass the visitor's `Host`, `X-Forwarded-Proto` and `X-Forwarded-For`. Without `X-Forwarded-Proto`, seadex-scout answers `forwarded_proto_required`. What anybody else sends in these headers does not count.
+3. Point the proxy at port `9119` over HTTPS. From another machine that is `https://<server>:9119`, as in the examples below. In one Docker network with seadex-scout it is `https://seadex-scout:9119`, the name of its container. Let the proxy pass the visitor's `Host`, `X-Forwarded-Proto` and `X-Forwarded-For`. Without `X-Forwarded-Proto`, seadex-scout answers `forwarded_proto_required`. What anybody else sends in these headers does not count.
 
 In Caddy, which sets the two `X-Forwarded` headers by itself:
 
