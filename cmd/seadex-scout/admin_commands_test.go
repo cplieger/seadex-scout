@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/hex"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -163,5 +165,27 @@ func TestAdminWithPeopleUnreadable(t *testing.T) {
 	}
 	if code, _, errs := adminRun(t, socket, "fingerprint"); code != 0 {
 		t.Errorf("fingerprint: exit %d, %q; want 0", code, errs)
+	}
+}
+
+// TestAdminLineNamesNoTypedCommand: another program on the socket can send any
+// word, which the log does not repeat.
+func TestAdminLineNamesNoTypedCommand(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	socket := p.adminSocket(t)
+	c := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return new(net.Dialer).DialContext(ctx, "unix", socket)
+	}}}
+	defer c.CloseIdleConnections()
+	rec := capture.Default(t)
+	for _, verb := range []string{"typed-by-somebody", verbFingerprint} {
+		resp, err := c.Post("http://admin"+certificatePath, "application/json", strings.NewReader(`{"verb":"`+verb+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+	}
+	if got, want := rec.AttrValuesExact("admin command", "command"), []string{"unknown", verbFingerprint}; !slices.Equal(got, want) {
+		t.Errorf("the lines name the commands %q, want %q", got, want)
 	}
 }

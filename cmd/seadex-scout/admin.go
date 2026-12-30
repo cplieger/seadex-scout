@@ -75,7 +75,11 @@ func certificateHandler(certs *httpserver.Certs) http.Handler {
 		if err != nil {
 			ans = certificateAnswer{Refused: err.Error()}
 		}
-		slog.Info("admin command", "command", q.Verb, "refused", err != nil)
+		verb := "unknown"
+		if isCertificateVerb(q.Verb) {
+			verb = q.Verb
+		}
+		slog.Info("admin command", "command", verb, "refused", err != nil)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(ans) // the peer is gone when it fails
 	})
