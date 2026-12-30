@@ -61,7 +61,7 @@ func (p *Publication) offer(key string, it *journalItem) (sonarr, radarr Release
 			return ReleaseOffer{}, ReleaseOffer{}, false
 		}
 		if tracker := p.snap.Titles[key]; tracker != "" {
-			rendered.takeTracker(tracker)
+			rendered.takeTracker(tracker, p.ev.cur[key][0].torrent)
 		}
 		it = &rendered
 	}

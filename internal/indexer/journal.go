@@ -772,23 +772,39 @@ func (p *journalPass) newJournalItem(key string) (journalItem, bool) {
 func (p *journalPass) applyTitles(feed []journalItem, titles map[string]string) {
 	for i := range feed {
 		if raw := titles[feed[i].Key]; raw != "" && p.lists(feed[i].Key) {
-			feed[i].takeTracker(raw)
+			feed[i].takeTracker(raw, p.ev.cur[feed[i].Key][0].torrent)
 		}
 	}
 }
 
 // takeTracker completes the item's own titles from the tracker's title raw
 // (completed). Only a series row whose own title places nothing is served under
-// raw itself, as a search would be: Sonarr then reads what the tracker wrote.
-func (it *journalItem) takeTracker(raw string) {
+// raw itself, as a search would be: Sonarr then reads what the tracker wrote, and
+// the reissue t's files show (seasonRevised).
+func (it *journalItem) takeTracker(raw string, t *seadex.Torrent) {
 	if it.SonarrTitle != "" {
 		it.setTwin(completed(it.SonarrTitle, raw, false))
 	}
 	if it.NonFilm && !placeToken.MatchString(it.Title) {
-		it.Title = raw
+		it.Title = seasonRevised(raw, t)
 		return
 	}
 	it.Title = completed(it.Title, raw, !it.NonFilm)
+}
+
+// seasonRevised is a tracker's title of a whole season with the revision of t's files
+// before the first bracket behind the season (withRevision). A title that names an
+// episode stays as it is, because the reissued file may be another episode.
+func seasonRevised(raw string, t *seadex.Torrent) string {
+	m := placeToken.FindStringSubmatchIndex(raw)
+	if n := payload.ReadName(raw, false); m == nil || n.Stated() {
+		return raw
+	}
+	at := strings.IndexAny(raw[m[3]:], "[(")
+	if at < 1 {
+		return raw
+	}
+	return fitsOr(withRevision(raw, m[3]+at-1, t, false), raw)
 }
 
 // retainTitles prunes the harvested-title cache to the keys still present in
