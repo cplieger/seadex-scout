@@ -1485,8 +1485,9 @@ func (c *composed) askWhenBack(ctx context.Context, began time.Time, asked map[s
 // arr watch hears now: it heard one come back since, or that read was the first to fail
 // and the round that began at began hears the arr. So a library that cannot be read
 // while its arr answers is read once more and then waits for the daily check.
-func (c *composed) arrsBack(ctx context.Context, began time.Time) (back []string, err error) {
-	err = c.db.db.View(ctx, func(r *store.ReadTx) error {
+func (c *composed) arrsBack(ctx context.Context, began time.Time) ([]string, error) {
+	var back []string
+	err := c.db.db.View(ctx, func(r *store.ReadTx) error {
 		back = nil
 		fulls, err := c.schema.runs.LastFulls(r)
 		if err != nil || len(fulls) == 0 {
