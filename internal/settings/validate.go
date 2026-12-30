@@ -91,8 +91,12 @@ func ArrURL(raw string) (string, error) {
 
 // checkAddress is raw in the form the HTTP client sends its calls to, which a gate
 // compares each one with. For one the client refuses it adds a field error at path, in
-// the client's words.
+// the client's words. The client takes every @ for the end of a user name, so one in
+// the path goes to it escaped.
 func checkAddress(errs *fieldErrors, path, raw string) (address string, ok bool) {
+	if u, err := url.Parse(raw); err == nil && u.User == nil {
+		raw = strings.ReplaceAll(raw, "@", "%40")
+	}
 	base, err := httpclient.ParseBaseURL(raw, httpclient.AllowPlaintext(true))
 	if refused, isRefused := errors.AsType[*httpclient.BaseURLError](err); isRefused {
 		errs.addAddress(path, refused.Advice())

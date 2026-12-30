@@ -242,7 +242,7 @@ func TestASaveTakesTheAddressesTheClientTakes(t *testing.T) {
 		}
 	}
 	for _, address := range []string{
-		"http://kim:made-up@sonarr:8989", "http://kim@nas/@home", "http://nas/@home/sonarr", "http://sonarr:0", "ftp://sonarr",
+		"http://kim:made-up@sonarr:8989", "http://kim@nas/@home", "http://sonarr:0", "ftp://sonarr",
 		"http://nas/a%2Fb", "http://nas/a/../sonarr", `http://nas/a\b`, "http://",
 	} {
 		_, err := httpclient.ParseBaseURL(address, httpclient.AllowPlaintext(true))
@@ -257,5 +257,30 @@ func TestASaveTakesTheAddressesTheClientTakes(t *testing.T) {
 				t.Errorf("%s %q: %#v, want the refusal %q", path, address, err, want)
 			}
 		}
+	}
+}
+
+// TestAnAtSignInThePathIsKeptEscaped: a NAS names its folders so. Each call would
+// take the sign for the end of a user name, so the address is saved with it
+// escaped. A user name before the host stays refused.
+func TestAnAtSignInThePathIsKeptEscaped(t *testing.T) {
+	saved, err := settings.Validate(&settings.Connections{
+		Sonarr: settings.Arr{Enabled: true, URL: "http://nas/@appdata/sonarr", PublicURL: "https://nas.example.com/@web"},
+	})
+	if err != nil {
+		t.Fatalf("Validate = %v", err)
+	}
+	if got := saved.(*settings.Connections).Sonarr; got.URL != "http://nas/%40appdata/sonarr" || got.PublicURL != "https://nas.example.com/%40web" {
+		t.Errorf("saved %+v, want each @ of the path as %%40", got)
+	}
+	feed, err := settings.Validate(&settings.Indexer{NyaaTorznabURL: "http://nas/@appdata/1/api?limit=5"})
+	if err != nil {
+		t.Fatalf("Validate = %v", err)
+	}
+	if got := feed.(*settings.Indexer).NyaaTorznabURL; got != "http://nas/%40appdata/1/api?limit=5" {
+		t.Errorf("saved %q, want the @ of the path as %%40", got)
+	}
+	if _, err := settings.ArrURL("http://user@nas/@appdata"); !errors.Is(err, settings.ErrInvalid) {
+		t.Errorf("a user name before the host = %v, want it refused", err)
 	}
 }
