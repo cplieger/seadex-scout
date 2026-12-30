@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -120,8 +121,8 @@ func listen(t *testing.T, cfg *server.Config) (ls *server.Listeners, product, op
 }
 
 // TestStartListener runs the two listeners the daemon starts: they serve
-// until stop, and stop returns once they drained, or after stopWait while
-// a request still holds its connection. Serial: capture swaps slog.Default.
+// until stop, and stop returns once they drained, or once a request that
+// outlasts the grace was cut off and has ended. Serial: capture swaps slog.Default.
 func TestStartListener(t *testing.T) {
 	t.Run("serves until stop and stops clean", func(t *testing.T) {
 		rec := capture.Default(t)
@@ -150,17 +151,15 @@ func TestStartListener(t *testing.T) {
 		}
 	})
 
-	t.Run("stop is bounded while a request is in flight, and healthz answers 503 through the drain", func(t *testing.T) {
+	t.Run("a request that outlasts the grace is cut off and ends before stop returns, and healthz answers 503 through the drain", func(t *testing.T) {
 		rec := capture.Default(t)
-		restore := stopWait
-		stopWait = 200 * time.Millisecond
-		t.Cleanup(func() { stopWait = restore })
-
-		entered, release := make(chan struct{}), make(chan struct{})
-		t.Cleanup(func() { close(release) })
-		feed := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		entered := make(chan struct{})
+		var ended atomic.Bool
+		feed := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 			close(entered)
-			<-release
+			<-r.Context().Done()
+			time.Sleep(100 * time.Millisecond) // its last read of what the stop closes next
+			ended.Store(true)
 		})
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -189,21 +188,13 @@ func TestStartListener(t *testing.T) {
 		if code != http.StatusServiceUnavailable || !strings.Contains(body, "starting or stopping") {
 			t.Errorf("ops /healthz during the drain = %d %s, want 503 naming starting or stopping", code, body)
 		}
-		if d := <-took; d < stopWait || d > 5*time.Second {
-			t.Errorf("stop took %v, want stopWait %v and not much more", d, stopWait)
+		if d := <-took; d < 2*time.Second || d > 8*time.Second {
+			t.Errorf("stop took %v, want the grace of 3 s and not much more", d)
 		}
-		// The held request keeps the product port draining past stop's
-		// return, so the ops listener, which stops last, still answers.
-		resp, err := probeClient.Get("http://" + ops + "/healthz")
-		if err != nil {
-			t.Fatalf("ops /healthz while the product port still drains: %v", err)
+		if !ended.Load() {
+			t.Error("stop returned while the request still ran")
 		}
-		late, err := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		if err != nil || resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(late), "starting or stopping") {
-			t.Errorf("ops /healthz while the product port still drains = %d %s (%v), want 503 naming starting or stopping", resp.StatusCode, late, err)
-		}
-		if n := rec.CountLevel(slog.LevelWarn, "the listener did not drain within the shutdown budget"); n != 1 {
+		if n := rec.CountLevel(slog.LevelWarn, "listener shutdown budget expired; in-flight requests aborted"); n != 1 {
 			t.Errorf("drain WARN lines = %d, want 1: %v", n, rec.Messages())
 		}
 	})

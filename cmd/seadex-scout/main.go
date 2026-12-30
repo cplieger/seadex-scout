@@ -428,13 +428,6 @@ func installStartSnapshot(ctx context.Context, db openedStore, served *indexer.F
 	served.Swap(snap)
 }
 
-// stopWait bounds how long shutdown waits on the listener's drain. The
-// listener's own grace is the whole Docker stop grace, and a search in
-// flight against a slow Prowlarr holds its connection for minutes, so
-// waiting it out would leave no margin for client cleanup and the shutdown
-// record. A var so a test can shorten it.
-var stopWait = 3 * time.Second
-
 // ownHealth runs marks' owner in a goroutine until ctx ends, which starts
 // the drain, so /healthz answers 503 "starting or stopping" from then;
 // [server.Listeners.Serve] owns how long it keeps answering. Call it once
@@ -447,8 +440,8 @@ func ownHealth(ctx context.Context, marks *healthmark.Status) {
 	}()
 }
 
-// startListener serves ls in a goroutine, returning the func that stops both
-// listeners and waits up to stopWait for their drain.
+// startListener serves ls in a goroutine, returning the func that stops the
+// listeners and waits until no request runs, which Serve bounds.
 func startListener(ctx context.Context, ls *server.Listeners) func() {
 	listenCtx, stopServer := context.WithCancel(ctx)
 	done := make(chan struct{})
@@ -460,13 +453,7 @@ func startListener(ctx context.Context, ls *server.Listeners) func() {
 	}()
 	return func() {
 		stopServer()
-		t := time.NewTimer(stopWait)
-		defer t.Stop()
-		select {
-		case <-done:
-		case <-t.C:
-			slog.Warn("the listener did not drain within the shutdown budget; continuing shutdown", "wait", stopWait)
-		}
+		<-done
 	}
 }
 

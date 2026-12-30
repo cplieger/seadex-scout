@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/cplieger/go/core/errcode"
@@ -24,7 +25,11 @@ const (
 	// maxHeaderBytes bounds the request line plus headers, the allocation a
 	// caller can force before any authentication.
 	maxHeaderBytes = 16 << 10
-	shutdownGrace  = 10 * time.Second
+	// shutdownGrace is what a request has to end in once the shutdown starts,
+	// and cutOffWait what one then cut off has: together well below the 10 s
+	// Docker gives the whole stop.
+	shutdownGrace = 3 * time.Second
+	cutOffWait    = 2 * time.Second
 	// hstsFor is the shortest time httpserver's gates take.
 	hstsFor = 365 * 24 * time.Hour
 )
@@ -50,6 +55,8 @@ type Listeners struct {
 	s            *Server
 	ops          *httpserver.Ops
 	https, plain httpserver.Served
+	// running is read-locked by each request of the product ports while it runs.
+	running sync.RWMutex
 }
 
 // Listen binds the HTTPS port, the plain one and the ops listener, each by
@@ -82,7 +89,7 @@ func (s *Server) Listen(ctx context.Context) (l *Listeners, err error) {
 	if err != nil {
 		return l, err
 	}
-	l.https.Server, l.plain.Server = productServer(secure), productServer(open)
+	l.https.Server, l.plain.Server = productServer(l.counted(secure)), productServer(l.counted(open))
 	s.log.Info("seadex-scout web UI and API listening", "addr", l.https.Listener.Addr().String(), "url", uiURL(https.Addr, port))
 	s.log.Info("seadex-scout Torznab feed listening over plain HTTP", "addr", l.plain.Listener.Addr().String())
 	l.ops, err = httpserver.ListenOps(ctx, httpserver.OpsConfig{
@@ -125,7 +132,8 @@ func (l *Listeners) OpsAddr() net.Addr { return l.ops.Addr() }
 // Serve serves the ports until ctx ends, then drains the product ports
 // within their grace and stops the ops listener last, so /healthz answers
 // through the drain. /readyz answers ready from now to the drain, outside
-// the hold state. It returns once all have stopped.
+// the hold state. It returns once all have stopped and no request runs any
+// more: one that outlasts the grace is cut off.
 func (l *Listeners) Serve(ctx context.Context) error {
 	// The lines of the live lists never go idle, so Shutdown would wait out its
 	// grace on them unless they end as the shutdown starts.
@@ -138,10 +146,32 @@ func (l *Listeners) Serve(ctx context.Context) error {
 		httpserver.WithPreDrain(func(context.Context) { l.s.ready.Store(false) }),
 	}
 	l.https.Options, l.plain.Options = options, options
-	if err := httpserver.RunWithOps(ctx, l.ops, l.https, l.plain); err != nil {
-		return fmt.Errorf("server: %w", err)
+	err := httpserver.RunWithOps(ctx, l.ops, l.https, l.plain)
+	if err != nil {
+		err = fmt.Errorf("server: %w", err)
+		for _, s := range []*http.Server{l.https.Server, l.plain.Server} {
+			_ = s.Close() // ends each request's context
+		}
 	}
-	return nil
+	idle := make(chan struct{})
+	go func() {
+		l.running.Lock()
+		close(idle)
+	}()
+	select {
+	case <-idle:
+	case <-time.After(cutOffWait):
+		l.s.log.Warn("a request still runs after it was cut off; the shutdown goes on")
+	}
+	return err
+}
+
+func (l *Listeners) counted(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		l.running.RLock()
+		defer l.running.RUnlock()
+		h.ServeHTTP(w, r)
+	})
 }
 
 // OpsHandler answers the ops listener's three routes as ListenOps routes
