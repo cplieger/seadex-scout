@@ -138,8 +138,11 @@ func (s *StoreState) readLists(r *store.ReadTx, arrs []string, st *State) error 
 }
 
 // LoadLibrary reads the stored library items of arrs into st. A failure makes Save
-// refuse, as Load's does.
+// refuse, as Load's does, whose own it answers in place of reading.
 func (s *StoreState) LoadLibrary(ctx context.Context, st *State, arrs []string) error {
+	if s.loadErr != nil {
+		return s.loadErr
+	}
 	s.loadErr = s.db.View(ctx, func(r *store.ReadTx) (err error) {
 		st.Library.Items, err = s.libraryOf(r, arrs)
 		return err
@@ -149,6 +152,9 @@ func (s *StoreState) LoadLibrary(ctx context.Context, st *State, arrs []string) 
 
 // LoadCatalogue is LoadLibrary for the stored catalogue.
 func (s *StoreState) LoadCatalogue(ctx context.Context, st *State) error {
+	if s.loadErr != nil {
+		return s.loadErr
+	}
 	s.loadErr = s.db.View(ctx, func(r *store.ReadTx) error { return s.readCatalogue(r, st) })
 	return s.loadErr
 }

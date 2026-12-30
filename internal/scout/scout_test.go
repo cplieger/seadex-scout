@@ -1024,3 +1024,32 @@ func keeps(j *Judgement, k view.Key) bool {
 	_, keptID := j.KeptIDs[k.AniListID]
 	return kept || keptID
 }
+
+// TestAReadThatFailedKeepsItsRefusal: a full check whose bare read ran out of time reads
+// the stored library after it. That one going well does not make the first one whole.
+func TestAReadThatFailedKeepsItsRefusal(t *testing.T) {
+	st := newStoreState(t)
+	over, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := st.LoadBare(over); err == nil {
+		t.Fatal("a read whose time had ended succeeded")
+	}
+	var state State
+	for name, read := range map[string]func() error{
+		"the library":   func() error { return st.LoadLibrary(t.Context(), &state, []string{library.ArrSonarr}) },
+		"the catalogue": func() error { return st.LoadCatalogue(t.Context(), &state) },
+	} {
+		if err := read(); err == nil {
+			t.Errorf("reading %s after it = nil, want the failure of before", name)
+		}
+	}
+	if err := st.Save(t.Context(), &state); !errors.Is(err, ErrSaveRefused) {
+		t.Errorf("Save = %v, want ErrSaveRefused", err)
+	}
+	if _, err := st.LoadBare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.LoadLibrary(t.Context(), &state, []string{library.ArrSonarr}); err != nil {
+		t.Errorf("after a whole read = %v, want nil", err)
+	}
+}
