@@ -94,7 +94,7 @@ export const arbSinceMark: fc.Arbitrary<SinceMark> = fc.constantFrom("mark");
 export const arbStartKind: fc.Arbitrary<StartKind> = fc.constantFrom("tick", "reconcile", "reevaluate");
 export const arbTagState: fc.Arbitrary<TagState> = fc.constantFrom("in_use", "not_in_seadex");
 export const arbTrackerFilter: fc.Arbitrary<TrackerFilter> = fc.constantFrom("nyaa", "ab");
-export const arbUnreachableCause: fc.Arbitrary<UnreachableCause> = fc.constantFrom("dns", "refused", "reset", "tls", "unknown");
+export const arbUnreachableCause: fc.Arbitrary<UnreachableCause> = fc.constantFrom("dns", "refused", "reset", "tls", "redirect", "unknown");
 export const arbVerdict: fc.Arbitrary<Verdict> = fc.constantFrom("have_best", "have_alt", "have_older_revision", "have_unlisted", "unverified", "unattributed", "withheld", "no_file", "not_on_seadex");
 
 const arbModel = fc.letrec<{
@@ -340,6 +340,7 @@ const arbModel = fc.letrec<{
       {
         code: fc.constant("arr_unreachable" as const),
         cause: arbUnreachableCause,
+        detail: fc.string({ unit: "binary" }),
       },
       { requiredKeys: ["code"] },
     ),

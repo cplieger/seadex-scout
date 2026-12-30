@@ -438,6 +438,9 @@
           },
           "code": {
             "const": "arr_unreachable"
+          },
+          "detail": {
+            "type": "string"
           }
         },
         "required": [
@@ -6375,6 +6378,7 @@
           "refused",
           "reset",
           "tls",
+          "redirect",
           "unknown"
         ],
         "type": "string"

@@ -32,7 +32,7 @@ func wireFailure(r *arrtext.Redactor, f *arrwalk.ArrFailure) (wire.ArrFailure, b
 	case arrwalk.FailureTimeout:
 		return wire.ArrFailure{Code: wire.ArrTimeout, DeadlineMS: wire.Millis(f.DeadlineMS)}, true
 	case arrwalk.FailureUnreachable:
-		return wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.UnreachableCause(f.Cause)}, true
+		return wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.UnreachableCause(f.Cause), Detail: r.Text(f.Detail)}, true
 	case arrwalk.FailureEpisodesFailed:
 		return wire.ArrFailure{Code: wire.ArrEpisodesFailed, Failed: wire.Count(f.Failed), Kept: wire.Count(f.Kept)}, true
 	case arrwalk.FailureNotSent:

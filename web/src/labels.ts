@@ -345,6 +345,7 @@ const UNREACHABLE_CAUSE: Labels<UnreachableCause> = {
   refused: "connection refused",
   reset: "connection reset",
   tls: "TLS handshake failed",
+  redirect: "its address leads to another one, which is not followed",
   unknown: "network error",
 };
 export const unreachableCauseWords = (v: UnreachableCause): string => UNREACHABLE_CAUSE[v];
@@ -440,7 +441,10 @@ export function arrFailureText(arr: Arr, f: ArrFailure): string {
         ? `${name} did not answer in time`
         : `${name} gave no answer within ${String(Math.round(f.deadline_ms / 1000))} s`;
     case "arr_unreachable":
-      return `${name} could not be reached: ${unreachableCauseWords(f.cause ?? "unknown")}`;
+      return withDetail(
+        `${name} could not be reached: ${unreachableCauseWords(f.cause ?? "unknown")}`,
+        f.detail,
+      );
     case "arr_episodes_failed":
       return f.failed === undefined || f.kept === undefined
         ? `${name}'s episode reads failed, so this read was not used`

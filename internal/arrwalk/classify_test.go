@@ -92,6 +92,7 @@ func TestClassify(t *testing.T) {
 		{name: "reset", err: resetErr(), want: ArrFailure{Code: FailureUnreachable, Cause: "reset"}},
 		{name: "unexpected eof", err: io.ErrUnexpectedEOF, want: ArrFailure{Code: FailureUnreachable, Cause: "reset"}},
 		{name: "tls", err: tlsErr(), want: ArrFailure{Code: FailureUnreachable, Cause: "tls"}},
+		{name: "a sign-in page in front", err: &arrapi.RedirectRefusedError{Path: "/api", Origin: "https://auth.example", Reason: arrapi.RedirectOtherOrigin}, want: ArrFailure{Code: FailureUnreachable, Cause: "redirect", Detail: "https://auth.example"}},
 		{name: "other", err: errors.New("boom"), want: ArrFailure{Code: FailureUnreachable, Cause: "unknown"}},
 		{name: "episode budget", err: &EpisodeBudgetError{Failed: 5, Kept: 40}, want: ArrFailure{Code: FailureEpisodesFailed, Failed: 5, Kept: 40}},
 		{name: "every kept series below the budget", err: &EpisodeBudgetError{Failed: 3, Kept: 3}, want: ArrFailure{Code: FailureEpisodesFailed, Failed: 3, Kept: 3}},
@@ -361,5 +362,14 @@ func TestLogAttrs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestLogAttrsOfARedirect: a person whose arr stands behind a sign-in page needs
+// the address it leads to, the one text of a server these attributes carry.
+func TestLogAttrsOfARedirect(t *testing.T) {
+	got := LogAttrs(Classify(&arrapi.RedirectRefusedError{Origin: "https://auth.example", Reason: arrapi.RedirectOtherOrigin}))
+	if want := []any{"class", "arr_unreachable", "cause", "redirect", "leads_to", "https://auth.example"}; !slices.Equal(got, want) {
+		t.Errorf("LogAttrs = %v, want %v", got, want)
 	}
 }

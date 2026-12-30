@@ -276,6 +276,11 @@ describe("arrFailureText", () => {
     expect(sonarr({ code: "arr_unreachable", cause: "tls" })).toBe(
       "Sonarr could not be reached: TLS handshake failed",
     );
+    expect(
+      sonarr({ code: "arr_unreachable", cause: "redirect", detail: "https://auth.example" }),
+    ).toBe(
+      "Sonarr could not be reached: its address leads to another one, which is not followed: https://auth.example",
+    );
     expect(sonarr({ code: "arr_unreachable", cause: "unknown" })).toBe(
       "Sonarr could not be reached: network error",
     );

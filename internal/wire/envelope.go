@@ -30,7 +30,8 @@ func NewEnvelope(seq uint64, build string) Envelope {
 // ArrFailure is one failed arr call's class with the fields that class
 // carries; wirespec declares it a union on Code, so a field of another class
 // is refused by the decoders. MayHaveRun is set only on a command's
-// arr_status that may have reached the arr. Until is when an arr_not_sent
+// arr_status that may have reached the arr. Detail is the arr's own message, or
+// the scheme and host a redirect leads to. Until is when an arr_not_sent
 // refusal ends, absent when the gate named no end.
 type ArrFailure struct {
 	Until      time.Time        `json:"until,omitzero"`
@@ -71,7 +72,8 @@ type (
 		DeadlineMS Millis `json:"deadline_ms,omitzero"`
 	}
 	arrUnreachableCase struct {
-		Cause UnreachableCause `json:"cause,omitzero"`
+		Cause  UnreachableCause `json:"cause,omitzero"`
+		Detail string           `json:"detail,omitzero"`
 	}
 	arrEpisodesFailedCase struct {
 		Failed Count `json:"failed,omitzero"`

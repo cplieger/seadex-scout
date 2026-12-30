@@ -1235,6 +1235,16 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CauseRedirect"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "UnreachableCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "CauseRefused"
       },
       "ts": {

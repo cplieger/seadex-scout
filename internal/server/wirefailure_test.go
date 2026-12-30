@@ -31,6 +31,7 @@ func TestWireFailure(t *testing.T) {
 		{name: "a command's 500 under another version", in: arrwalk.ArrFailure{Code: arrwalk.FailureChanged}, want: wire.ArrFailure{Code: wire.ArrChanged}, ok: true},
 		{name: "a command's unsupported detection", in: unsupported, want: wire.ArrFailure{Code: wire.ArrUnsupported, Reason: wire.ReasonWrongApp, App: "Radarr", Version: "4.0.21.1", Current: "v3"}, ok: true},
 		{name: "a command's dns failure", in: arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "dns"}, want: wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseDNS}, ok: true},
+		{name: "a redirect with where it leads", in: arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "redirect", Detail: "https://auth.example"}, want: wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRedirect, Detail: "https://auth.example"}, ok: true},
 		{name: "a command's refused dial", in: arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "refused"}, want: wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused}, ok: true},
 
 		// The read classes.

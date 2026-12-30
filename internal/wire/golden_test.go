@@ -111,6 +111,7 @@ var goldens = map[string]any{
 	"arr_failure_timeout":             wire.ArrFailure{Code: wire.ArrTimeout, DeadlineMS: 10000},
 	"arr_failure_timeout_plain":       wire.ArrFailure{Code: wire.ArrTimeout},
 	"arr_failure_unreachable":         wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused},
+	"arr_failure_redirect":            wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRedirect, Detail: "https://auth.example"},
 	"arr_failure_episodes_failed":     wire.ArrFailure{Code: wire.ArrEpisodesFailed, Failed: 5, Kept: 40},
 	"bootstrap": wire.Bootstrap{
 		Envelope:     wire.NewEnvelope(90311, "v3.0.0-dev.3"),

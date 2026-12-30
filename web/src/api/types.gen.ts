@@ -108,7 +108,7 @@ export type TagState = "in_use" | "not_in_seadex";
 
 export type TrackerFilter = "nyaa" | "ab";
 
-export type UnreachableCause = "dns" | "refused" | "reset" | "tls" | "unknown";
+export type UnreachableCause = "dns" | "refused" | "reset" | "tls" | "redirect" | "unknown";
 
 export type Verdict = "have_best" | "have_alt" | "have_older_revision" | "have_unlisted" | "unverified" | "unattributed" | "withheld" | "no_file" | "not_on_seadex";
 
@@ -167,7 +167,7 @@ export const ENUM_VALUES = {
   StartKind: ["tick", "reconcile", "reevaluate"],
   TagState: ["in_use", "not_in_seadex"],
   TrackerFilter: ["nyaa", "ab"],
-  UnreachableCause: ["dns", "refused", "reset", "tls", "unknown"],
+  UnreachableCause: ["dns", "refused", "reset", "tls", "redirect", "unknown"],
   Verdict: ["have_best", "have_alt", "have_older_revision", "have_unlisted", "unverified", "unattributed", "withheld", "no_file", "not_on_seadex"],
 } as const;
 
@@ -175,7 +175,8 @@ export const ENUM_VALUES = {
  * ArrFailure is one failed arr call's class with the fields that class
  * carries; wirespec declares it a union on Code, so a field of another class
  * is refused by the decoders. MayHaveRun is set only on a command's
- * arr_status that may have reached the arr. Until is when an arr_not_sent
+ * arr_status that may have reached the arr. Detail is the arr's own message, or
+ * the scheme and host a redirect leads to. Until is when an arr_not_sent
  * refusal ends, absent when the gate named no end.
  */
 export type ArrFailure =
@@ -211,6 +212,7 @@ export type ArrFailure =
   | {
       code: "arr_unreachable";
       cause?: UnreachableCause;
+      detail?: string;
     }
   | {
       code: "arr_episodes_failed";

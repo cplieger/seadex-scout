@@ -133,7 +133,7 @@ func arrFailureUnion() Union {
 			string(wire.ArrStatus):         {"status", "transient", "may_have_run", "detail"},
 			string(wire.ArrBadAnswer):      {},
 			string(wire.ArrTimeout):        {"deadline_ms"},
-			string(wire.ArrUnreachable):    {"cause"},
+			string(wire.ArrUnreachable):    {"cause", "detail"},
 			string(wire.ArrEpisodesFailed): {"failed", "kept"},
 			string(wire.ArrNotSent):        {"reason", "until"},
 		},

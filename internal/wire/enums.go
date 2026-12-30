@@ -671,16 +671,18 @@ func (ArrFailureCode) Values() []string {
 	}
 }
 
-// UnreachableCause is why an arr could not be reached.
+// UnreachableCause is why an arr could not be reached. CauseRedirect is an
+// address that leads to another one, which is not followed.
 type UnreachableCause string
 
 // UnreachableCause values.
 const (
-	CauseDNS     UnreachableCause = "dns"
-	CauseRefused UnreachableCause = "refused"
-	CauseReset   UnreachableCause = "reset"
-	CauseTLS     UnreachableCause = "tls"
-	CauseUnknown UnreachableCause = "unknown"
+	CauseDNS      UnreachableCause = "dns"
+	CauseRefused  UnreachableCause = "refused"
+	CauseReset    UnreachableCause = "reset"
+	CauseTLS      UnreachableCause = "tls"
+	CauseRedirect UnreachableCause = "redirect"
+	CauseUnknown  UnreachableCause = "unknown"
 )
 
 // Values lists the UnreachableCause members in wire order.
@@ -690,6 +692,7 @@ func (UnreachableCause) Values() []string {
 		string(CauseRefused),
 		string(CauseReset),
 		string(CauseTLS),
+		string(CauseRedirect),
 		string(CauseUnknown),
 	}
 }

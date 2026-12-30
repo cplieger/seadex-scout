@@ -6337,6 +6337,7 @@ Members of ArrFailure.arr\_unreachable
 | --- | --- | --- | --- |
 | `cause` | [`UnreachableCause`](#shape-unreachablecause) | no | |
 | `code` | `"arr_unreachable"` | yes | |
+| `detail` | string | no | |
 
 ### Shape `ArrFailure.arr_unsupported`
 
@@ -8925,7 +8926,7 @@ Type\: one of `"nyaa"`, `"ab"`
 
 ### Shape `UnreachableCause`
 
-Type\: one of `"dns"`, `"refused"`, `"reset"`, `"tls"`, `"unknown"`
+Type\: one of `"dns"`, `"refused"`, `"reset"`, `"tls"`, `"redirect"`, `"unknown"`
 
 ### Shape `UnreadSeries`
 

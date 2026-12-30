@@ -82,7 +82,7 @@ var wantEnums = map[string][]string{
 		"arr_changed", "arr_unsupported", "arr_unauthorized", "arr_status", "arr_bad_answer",
 		"arr_timeout", "arr_unreachable", "arr_episodes_failed", "arr_not_sent",
 	},
-	"UnreachableCause": {"dns", "refused", "reset", "tls", "unknown"},
+	"UnreachableCause": {"dns", "refused", "reset", "tls", "redirect", "unknown"},
 	"ArrFailureReason": {
 		"v5_unreachable", "unsupported_version", "unknown_generation", "wrong_app", "not_api",
 		"no_version_header", "unknown", "upstream_held", "upstream_cooling", "upstream_credential_wait",

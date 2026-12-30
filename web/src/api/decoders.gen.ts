@@ -37,7 +37,7 @@ const SCOPES = ["season", "episodes"] as const;
 const SECRET_CHANGES = ["kept", "replaced", "cleared"] as const;
 const SECRET_STATES = ["set", "not_set", "unreadable"] as const;
 const TAG_STATES = ["in_use", "not_in_seadex"] as const;
-const UNREACHABLE_CAUSES = ["dns", "refused", "reset", "tls", "unknown"] as const;
+const UNREACHABLE_CAUSES = ["dns", "refused", "reset", "tls", "redirect", "unknown"] as const;
 const VERDICTS = ["have_best", "have_alt", "have_older_revision", "have_unlisted", "unverified", "unattributed", "withheld", "no_file", "not_on_seadex"] as const;
 
 export const decodeAccessDetail: Decoder<AccessDetail> = (v) => {
@@ -1845,6 +1845,10 @@ export const decodeArrFailure: Decoder<ArrFailure> = (v) => {
       {
         const $v = own(o, "cause");
         if ($v !== undefined && $v !== null) out.cause = reqOneOf(o, "cause", UNREACHABLE_CAUSES, "$.arr_failure");
+      }
+      {
+        const $v = own(o, "detail");
+        if ($v !== undefined && $v !== null) out.detail = reqStr(o, "detail", "$.arr_failure");
       }
       return out;
     }

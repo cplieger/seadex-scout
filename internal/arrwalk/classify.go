@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/arrapi/v4"
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/seadex-scout/internal/logattr"
 )
 
 // FailureCode names the one class of a failed arr call.
@@ -37,7 +38,8 @@ const (
 // (httpclient's cause name) for FailureUnreachable, Reason with App, Version and
 // Current for FailureUnsupported, Reason and Until for FailureNotSent, Failed
 // and Kept for FailureEpisodesFailed, and Detail, the arr's own message with the API key redacted
-// (TestClassifyDetailHoldsNoKey), for a 403 and FailureStatus. DeadlineMS is the caller's to set on a FailureTimeout when
+// (TestClassifyDetailHoldsNoKey), for a 403 and FailureStatus, or the scheme and
+// host a refused redirect leads to. DeadlineMS is the caller's to set on a FailureTimeout when
 // its own deadline passed. MayHaveRun is set by ClassifyCommand only.
 type ArrFailure struct {
 	Until      time.Time   `json:"until,omitzero"`
@@ -108,8 +110,9 @@ func (e *EpisodeBudgetError) Error() string {
 
 // LogAttrs is the one builder of an arr-fault diagnostics line's attributes,
 // from the result of the classifier the call itself used: class, then status,
-// cause, reason, until, may_have_run, failed and kept, each only when set, and none
-// when ok is false. It classifies nothing and carries no arr-written text.
+// cause, leads_to, reason, until, may_have_run, failed and kept, each only when
+// set, and none when ok is false. It classifies nothing, and leads_to is its
+// only text of a server.
 func LogAttrs(f ArrFailure, ok bool) []any { //nolint:gocritic // by value, so LogAttrs(Classify(err)) passes the classifier's results as returned
 	if !ok {
 		return nil
@@ -120,6 +123,9 @@ func LogAttrs(f ArrFailure, ok bool) []any { //nolint:gocritic // by value, so L
 	}
 	if f.Cause != "" {
 		attrs = append(attrs, "cause", f.Cause)
+	}
+	if f.Cause == causeRedirect {
+		attrs = append(attrs, "leads_to", logattr.Text(f.Detail))
 	}
 	if f.Code == FailureUnsupported || f.Code == FailureNotSent {
 		attrs = append(attrs, "reason", f.Reason)
@@ -159,6 +165,10 @@ var notSentReasons = []struct {
 	{callgate.ErrCredentialDisabled, string(callgate.CodeCredentialDisabled)},
 	{callgate.ErrDestinationRefused, string(callgate.CodeDestinationRefused)},
 }
+
+// causeRedirect is a server that sent the call on to another address, as a
+// sign-in page in front of the arr does.
+const causeRedirect = "redirect"
 
 // reasonKeyMissing is why nothing was sent to an arr without a usable API key.
 const reasonKeyMissing = "key_missing"
@@ -226,6 +236,9 @@ func classifyArrapi(err error) (ArrFailure, bool) {
 	}
 	if _, ok := errors.AsType[*arrapi.ResponseTooLargeError](err); ok {
 		return ArrFailure{Code: FailureBadAnswer}, true
+	}
+	if e, ok := errors.AsType[*arrapi.RedirectRefusedError](err); ok {
+		return ArrFailure{Code: FailureUnreachable, Cause: causeRedirect, Detail: e.Origin}, true
 	}
 	return ArrFailure{}, false
 }
