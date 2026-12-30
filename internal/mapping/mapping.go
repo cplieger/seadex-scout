@@ -1313,15 +1313,11 @@ func positiveInts(in []int) []int {
 	return out
 }
 
-// parseOverrides decodes the overrides file - a JSON array of Record objects,
-// each keyed by its AniList ID - streaming one record at a time so the peak
-// allocation tracks the effective overlay, not the transport row count.
-// maxOverrideBytes bounds the wire size, but a compact array of semantically
-// empty records or a single near-cap record fits under it while whole-value
-// materialization would multiply it past the container's memory budget. The
-// top-level value must be a JSON array with no trailing data. A person writes
-// this file, so it is read by encoding/json's v1 rules, which take a key in any
-// case.
+// parseOverrides decodes the overrides file, one JSON array of Record objects
+// with no trailing data. It streams one record at a time, so the peak allocation
+// tracks the effective overlay and not a compact array of empty rows, which
+// maxOverrideBytes alone would admit by the hundred thousand. A person writes this
+// file, so it is read by encoding/json's v1 rules, which take a key in any case.
 func parseOverrides(data []byte) (overrideSet, error) {
 	dec := jsontext.NewDecoder(bytes.NewReader(data), json.DefaultOptionsV1())
 	if dec.PeekKind() != '[' {

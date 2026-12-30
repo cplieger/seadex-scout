@@ -274,15 +274,15 @@ func parseFailure(err error) error {
 // numbers included: an error document, a body, a status line or a transport
 // error can echo the search or a credential. The retry loop reads transient and
 // retryAfter (IsTransient, RetryAfterHint); cause is what errors.Is and errors.As
-// match (attemptError names it). deadline is an attempt that a deadline ended: the
-// enclosing Do retries it by the Is answer when the bound was its own, and stops by
-// itself when it was the caller's.
+// match (attemptError names it).
 type upstreamError struct {
 	cause      error
 	reason     string
 	retryAfter time.Duration
 	transient  bool
-	deadline   bool
+	// deadline is an attempt a deadline ended. The enclosing Do retries it by the
+	// Is answer when the bound was its own, and stops when it was the caller's.
+	deadline bool
 }
 
 func (e *upstreamError) Error() string { return "upstream: " + e.reason }
