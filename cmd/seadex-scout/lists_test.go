@@ -122,6 +122,7 @@ func (p *passHarness) shown(t *testing.T) map[string]string {
 // has another version: a page reads again only what moved, so what no list
 // tells of stays stale on it.
 func TestEveryChangeMovesItsLists(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{feed: true})
 	owner := p.ownerSession(t, time.Now())
@@ -329,6 +330,7 @@ func TestEveryChangeMovesItsLists(t *testing.T) {
 // TestAMarkMovesItsPersonsListsAlone: what somebody has seen is theirs, so
 // nobody else's page reads again for it.
 func TestAMarkMovesItsPersonsListsAlone(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
 	bob := access.User{CreatedAt: p.clock.now(), UpdatedAt: p.clock.now(), Username: "bob@example.com", Enabled: true, Rights: reading}
@@ -358,6 +360,7 @@ func TestAMarkMovesItsPersonsListsAlone(t *testing.T) {
 // TestFullGetEnvelope: every full GET answers the store's head, the build and
 // at which version the lists it shows are, which a write and a restart change.
 func TestFullGetEnvelope(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true})
 	owner := p.ownerSession(t, time.Now())
 	f := libraryAfter()
@@ -392,6 +395,7 @@ func TestFullGetEnvelope(t *testing.T) {
 // moves one of the lists that read shows, so a page that stays open shows it
 // too, also where only the clock or a request of the feed changed it.
 func TestAReadThatChangesIsTold(t *testing.T) {
+	t.Parallel()
 	at := func(target string) func(*testing.T, *passHarness) string {
 		return func(*testing.T, *passHarness) string { return target }
 	}
@@ -498,6 +502,7 @@ func toldFinding(t *testing.T, p *passHarness) string {
 // only after the save's write, so an open page hears of the settings once more
 // then.
 func TestASaveIsToldOnceItIsInForce(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
 	lists := []string{store.TopicSettings, "start"}
@@ -522,6 +527,7 @@ func TestASaveIsToldOnceItIsInForce(t *testing.T) {
 // TestANewPersonHasSeenItAll: whoever gets an account on a store with a history
 // is told of nothing in it as new.
 func TestANewPersonHasSeenItAll(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	for _, f := range []libraryFixture{libraryBefore(), libraryAfter()} {
 		p.clock.advance(time.Hour)

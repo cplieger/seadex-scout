@@ -28,6 +28,7 @@ import (
 // the stored inputs under the saved part without an upstream call. A check
 // no save overtook publishes and queues nothing.
 func TestASaveDuringAPassPublishesNothing(t *testing.T) {
+	t.Parallel()
 	t.Run("a filters save", func(t *testing.T) {
 		up := newUpstreamFakes(t)
 		p := newPassHarness(t, up, harnessOptions{feed: true})
@@ -211,6 +212,7 @@ func wantSkippedForTheSave(t *testing.T, p *passHarness, s *overtaken) {
 // the save's own re-judge drops Radarr's copies at once, and a full check
 // whose every walk then fails brings none back and keeps Sonarr's.
 func TestDisablingAnArrDropsItsCopies(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{feed: true})
 	f := skipFixture()
@@ -251,6 +253,7 @@ func TestDisablingAnArrDropsItsCopies(t *testing.T) {
 // back on brings its copies back through the save's re-judge. A full check
 // that walks Sonarr then deletes Radarr's library.
 func TestATurnedOffArrKeepsItsLibraryUntilAFullCheckWalks(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{feed: true})
 	f := skipFixture()
@@ -308,6 +311,7 @@ func TestATurnedOffArrKeepsItsLibraryUntilAFullCheckWalks(t *testing.T) {
 // failing: the save itself deletes Radarr's health row, which ends the
 // problem, and the next pass walks Radarr no more.
 func TestDisablingAnArrEndsItsProblem(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	f := skipFixture()
@@ -343,6 +347,7 @@ func TestDisablingAnArrEndsItsProblem(t *testing.T) {
 // TestChecksSaveSwapsTheCadence: a Checks save moves the timer's cadence
 // at once, to trigger-only or to the saved interval.
 func TestChecksSaveSwapsTheCadence(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	if got, want := p.c.cadence.Load(), passes.Scheduled(settings.DefaultQuickInterval); got != want {
 		t.Fatalf("the cadence before any Checks save = %v, want the default %v", got, want)
@@ -363,6 +368,7 @@ func TestChecksSaveSwapsTheCadence(t *testing.T) {
 // a new path moves its gate's destinations there and keeps the gate's
 // running hold.
 func TestSavesReconfigureFromTheCommittedPart(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	p.saveSettings(t, &settings.Checks{TriggerOnly: true})
@@ -467,6 +473,7 @@ func TestABrokenPartFailsTheCheck(t *testing.T) {
 // TestACorrectedAddressForgetsTheRefusal: what answered at the old address
 // turned the key off. At the new address the same key is sent again.
 func TestACorrectedAddressForgetsTheRefusal(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	owner := p.ownerSession(t, time.Now())

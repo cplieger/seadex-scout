@@ -17,6 +17,7 @@ import (
 // after the queue read and its end message after the history read are those
 // lines redacted, and the store holds no byte of any of the three secrets.
 func TestWatchShowsArrTextThroughTheRule(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true, keys: &sentinelKeys})
 	f := skipFixture()
 	firstFullCheck(t, p, &f)

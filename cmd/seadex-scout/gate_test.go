@@ -169,6 +169,7 @@ func TestGatePlainRequest(t *testing.T) {
 // line on one request, and the gate answers it 400 auth_mixed_credentials; the
 // device cookie does not count, and rows the gate does not hold serve it.
 func TestGateMixedCredentials(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true})
 	owner := p.ownerSession(t, time.Now())
 	key := p.ownerKey(t, reading...)
@@ -221,6 +222,7 @@ func TestGateMixedCredentials(t *testing.T) {
 // TestGateAccountExpect: a session's write names the account its view was
 // read for; one naming none is refused before any effect.
 func TestGateAccountExpect(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
 	if hint := p.accountHint(t, owner); hint == "" {
@@ -315,6 +317,7 @@ func checkAccessLine(t *testing.T, what string, recs []slog.Record, method, path
 // TestGatePassiveStream: opening the event stream leaves the session's
 // last activity as it was, where a read moves it.
 func TestGatePassiveStream(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	p.owner(t)
 	idle := time.Now().Add(-5 * time.Minute).Truncate(time.Millisecond)
@@ -342,6 +345,7 @@ func TestGatePassiveStream(t *testing.T) {
 // TestGateFeedKeyOnAppRoute: a feed key reaches no app row, as a Bearer
 // line or the Torznab query.
 func TestGateFeedKeyOnAppRoute(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true})
 	owner := p.ownerSession(t, time.Now())
 	w := p.gated(t, owner, http.MethodPost, "/api/feed/keys", []byte(`{"name":"Sonarr"}`), nil)
@@ -364,6 +368,7 @@ func TestGateFeedKeyOnAppRoute(t *testing.T) {
 // TestGateIdempotencyKeyRefused: no row is keyed, so a write naming an
 // Idempotency-Key is refused before its handler and starts nothing.
 func TestGateIdempotencyKeyRefused(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	p.runComposedExecutor(t)
 	owner := p.ownerSession(t, time.Now())
@@ -403,6 +408,7 @@ func documentPaths(t *testing.T, body []byte) []string {
 // TestListenersServeTheirOwnTable: the product listener serves its table
 // and document under /api, and the ops listener only its probes.
 func TestListenersServeTheirOwnTable(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	ops := func(target string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()

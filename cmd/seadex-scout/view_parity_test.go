@@ -247,6 +247,7 @@ func saveV2Overrides(t *testing.T, p *passHarness, rec *v2Recording) {
 // v2 report recording's inputs publishes, per copy, the verdict and action
 // v2's report gave it.
 func TestViewMatchesV2Report(t *testing.T) {
+	t.Parallel()
 	rec := readV2Recording(t)
 
 	t.Run("the recording covers every verdict, both arrs and an incomplete mapping", func(t *testing.T) {

@@ -67,6 +67,7 @@ func arrBehindPath(t *testing.T, routes map[string]arrRoute, base, read, hop str
 // gate follows a hop inside it and refuses one to another path on the same
 // origin before it is sent.
 func TestArrClientKeepsItsBasePath(t *testing.T) {
+	t.Parallel()
 	arrs := []struct {
 		routes func() map[string]arrRoute
 		conn   func(url string) *settings.Connections
@@ -172,6 +173,7 @@ func prowlarrRedirect(t *testing.T, path string, target func(sinkURL string) str
 // TestProwlarrClientRefusesAnotherOrigin pins that the X-Api-Key header, which
 // net/http forwards on every followed hop, never leaves the Prowlarr origin.
 func TestProwlarrClientRefusesAnotherOrigin(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		target func(sinkURL string) string
@@ -198,6 +200,7 @@ func TestProwlarrClientRefusesAnotherOrigin(t *testing.T) {
 // is followed only under the scope's stored Torznab URL, so its gate keeps the
 // key from another Prowlarr path, the other feed's included.
 func TestProwlarrClientKeepsItsTorznabPath(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		target string
@@ -235,6 +238,7 @@ func TestProwlarrClientKeepsItsTorznabPath(t *testing.T) {
 // RFC 4007 section 11.2 leaves zone-ID representation implementation-defined, so
 // httpclient compares it byte-for-byte and treats a case change as another origin.
 func TestProwlarrClientComparesIPv6ZonesExactly(t *testing.T) {
+	t.Parallel()
 	const feed = "http://[fe80::1%25eth0]:9696/api"
 	via, err := http.NewRequestWithContext(t.Context(), http.MethodGet, feed, http.NoBody)
 	if err != nil {

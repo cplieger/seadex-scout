@@ -15,6 +15,7 @@ const closeWithin = time.Second
 // TestAPassMovesWhatItChanged: a session's open line and a key's both hear of
 // what a check changed.
 func TestAPassMovesWhatItChanged(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true})
 	f := libraryFixture{entries: map[int]int64{1: gib}, copies: []fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}}}
 	f.serve(t, p.up, p.clock.now())
@@ -33,6 +34,7 @@ func TestAPassMovesWhatItChanged(t *testing.T) {
 }
 
 func TestStreamsEndWithTheirSession(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
 	svc := p.c.reach.people
 	authenticator := p.atHomeBrowser().setUp(t, "")

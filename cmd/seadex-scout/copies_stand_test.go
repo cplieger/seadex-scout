@@ -68,6 +68,7 @@ func (p *passHarness) wantKnown(t *testing.T, what, arr string, want known) {
 // key cannot be read answers nothing, so a check deletes nothing of it, and the
 // first check with the key reads it again.
 func TestCheckWithoutKeysKeepsWhatIsKnown(t *testing.T) {
+	t.Parallel()
 	p, want := knownLibrary(t)
 	p.close(t)
 	away := p.deps.keyPath + ".away"
@@ -105,6 +106,7 @@ func TestCheckWithoutKeysKeepsWhatIsKnown(t *testing.T) {
 // out. While Sonarr answers no check after a restore, neither a save nor a
 // re-evaluate takes the missing library for an empty Sonarr.
 func TestRestoredCopiesStandUntilTheArrIsRead(t *testing.T) {
+	t.Parallel()
 	p, want := knownLibrary(t)
 	backup := storetest.Backup(t, p.c.db.db)
 	p.close(t)

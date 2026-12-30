@@ -194,6 +194,7 @@ func alerted(action string) bool {
 // lists; a quick check's window and a pass with no completed fetch prune
 // nothing.
 func TestStateSavePrunesTheFeedLedgerByTheFullCheck(t *testing.T) {
+	t.Parallel()
 	gone, listed := feedRelease(1, "1"), feedRelease(2, "2")
 	for _, tc := range []struct {
 		name     string

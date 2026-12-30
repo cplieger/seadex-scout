@@ -36,6 +36,7 @@ func tagOf(t *testing.T, what string, w *httptest.ResponseRecorder) taggedAnswer
 // stale_version, and a save naming none 428 if_match_required, each writing
 // nothing. A tag counts on after a restart.
 func TestStaleTag(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	owner := p.ownerSession(t, time.Now())

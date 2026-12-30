@@ -149,6 +149,7 @@ func component(h *wire.Health, id string) (wire.Component, bool) {
 // read from /metrics, /healthz and the log are in
 // tests/functional/monitoring_facts_test.go.
 func TestMonitoringFacts(t *testing.T) {
+	t.Parallel()
 	keys := harnessKeys
 	keys.feedKey = "test-key"
 	o := harnessOptions{feed: true, keys: &keys}

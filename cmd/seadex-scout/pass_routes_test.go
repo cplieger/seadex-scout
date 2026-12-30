@@ -242,6 +242,7 @@ func routeHarness(t *testing.T) (*passHarness, *libraryFixture, credential) {
 }
 
 func TestPassStartRoute(t *testing.T) {
+	t.Parallel()
 	p, _, owner := routeHarness(t)
 	a, release := p.heldQuickCheck(t, owner)
 	if a.Position != 0 {
@@ -297,6 +298,7 @@ func TestPassStartRoute(t *testing.T) {
 }
 
 func TestPassStartQueueFull(t *testing.T) {
+	t.Parallel()
 	p, _, owner := routeHarness(t)
 	_, release := p.heldQuickCheck(t, owner)
 	for i := range passes.QueueCapacity {
@@ -316,6 +318,7 @@ func TestPassStartQueueFull(t *testing.T) {
 }
 
 func TestPassCancelRoute(t *testing.T) {
+	t.Parallel()
 	p, _, owner := routeHarness(t)
 
 	t.Run("a queued pass is dropped and never runs", func(t *testing.T) {
@@ -360,6 +363,7 @@ func TestPassCancelRoute(t *testing.T) {
 }
 
 func TestEntryRecheckRoute(t *testing.T) {
+	t.Parallel()
 	p, f, owner := routeHarness(t)
 
 	t.Run("an id the store holds nothing for is not found", func(t *testing.T) {

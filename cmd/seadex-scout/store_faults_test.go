@@ -185,6 +185,7 @@ func (p *passHarness) faultedFullCheck(t *testing.T, ex *passes.Executor, pf pub
 // publishes: at once after a refused write, after a restart when nobody knew
 // the write's end.
 func TestPublishFaultStoresNothing(t *testing.T) {
+	t.Parallel()
 	for _, pf := range publishFaults {
 		t.Run(pf.name, func(t *testing.T) {
 			up := newUpstreamFakes(t)
@@ -377,6 +378,7 @@ func TestDamagedStoreWhileServing(t *testing.T) {
 // publish fails is not exported, a restart exports what the file holds, and
 // the finding is announced once, by the full check that stores it.
 func TestFindingsDuringWriteFault(t *testing.T) {
+	t.Parallel()
 	const movie, series = library.ArrRadarr + "/1001", library.ArrSonarr + "/1"
 	for _, pf := range publishFaults {
 		t.Run(pf.name, func(t *testing.T) {

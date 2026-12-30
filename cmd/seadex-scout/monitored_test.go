@@ -74,6 +74,7 @@ func (p *passHarness) watched(t *testing.T, c credential, query string) map[stri
 // without starting its state anew, and a title read before the switches were
 // is neither monitored nor not.
 func TestLibrarySaysWhatTheArrsWatch(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	watchedFixture(t, p)
 	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 {

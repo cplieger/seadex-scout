@@ -54,6 +54,7 @@ func feedKeyByID(l *wire.FeedKeys, id uint64) (wire.FeedKey, bool) {
 // its ends, reads the feed beside a second key, keeps a unique name through
 // a rename, and is refused at its next request once revoked.
 func TestFeedKeyRoutes(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true})
 	owner := p.ownerSession(t, time.Now())
 	create := func(t *testing.T, name string) *httptest.ResponseRecorder {
@@ -169,6 +170,7 @@ func TestFeedKeyRoutes(t *testing.T) {
 // TestNoFeedSelfCheckRoute checks that no route runs a feed self-check: the
 // arrs' own indexer Test reads the feed as it is served.
 func TestNoFeedSelfCheckRoute(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true})
 	w := p.call(t, p.ownerSession(t, time.Now()), http.MethodPost, "/api/feed/self-check", nil)
 	if w.Code != http.StatusNotFound {

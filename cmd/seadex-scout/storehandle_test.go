@@ -8,8 +8,13 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"io"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -19,8 +24,9 @@ import (
 // non-test code whose type is or is built from
 // store.Store.
 func TestServerHoldsNoStore(t *testing.T) {
+	t.Parallel()
 	fset := token.NewFileSet()
-	imp := importer.ForCompiler(fset, "source", nil)
+	imp := importer.ForCompiler(fset, "gc", compiled(t, "./internal/server"))
 	storePkg, err := imp.Import("github.com/cplieger/seadex-scout/internal/store")
 	if err != nil {
 		t.Fatal(err)
@@ -32,6 +38,29 @@ func TestServerHoldsNoStore(t *testing.T) {
 	for _, at := range storeHandles(t, fset, imp, filepath.Join(repoRoot, "internal", "server"), handle.Type()) {
 		t.Errorf("%s holds a *store.Store; take a *store.Reader or the owner package's writer", at)
 	}
+}
+
+// compiled opens what the compiler wrote of pkg and of each package below
+// it. It asks for the build this test runs in, so all of it is there.
+func compiled(t *testing.T, pkg string) importer.Lookup {
+	t.Helper()
+	args := []string{"list", "-export", "-deps", "-f", "{{.ImportPath}}={{.Export}}"}
+	if info, ok := debug.ReadBuildInfo(); ok && slices.Contains(info.Settings, debug.BuildSetting{Key: "-race", Value: "true"}) {
+		args = append(args, "-race")
+	}
+	cmd := exec.CommandContext(t.Context(), "go", append(args, pkg)...)
+	cmd.Dir = repoRoot
+	cmd.Stderr = os.Stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for line := range strings.Lines(string(out)) {
+		path, file, _ := strings.Cut(strings.TrimSpace(line), "=")
+		files[path] = file
+	}
+	return func(path string) (io.ReadCloser, error) { return os.Open(files[path]) }
 }
 
 // storeHandles type-checks dir's non-test files and returns the position of

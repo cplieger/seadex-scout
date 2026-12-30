@@ -15,6 +15,7 @@ import (
 )
 
 func TestOverrideRoutes(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	_, movie, _, _ := triageFixture(t, p)
@@ -84,6 +85,7 @@ func TestOverrideRoutes(t *testing.T) {
 // An import refuses each record it cannot take by its place in the file, a key
 // of the older app's file too.
 func TestOverrideImportRefusals(t *testing.T) {
+	t.Parallel()
 	file := `[{"anilist_id": 21, "tvdb_id": 81797, "season_kind": "present", "season_tvdb": 1},
 		{"anilist_id": 7, "imdb_ids": ["tt1"]},
 		{"anilist_id": 9, "type": "tv", "tvdb_id": 76885},

@@ -321,6 +321,7 @@ func (p *passHarness) bootstrapMark(t harnessT, c credential) wire.LastSeen {
 }
 
 func TestLastSeenRoutes(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
 	mark := func(t *testing.T, seq string) *httptest.ResponseRecorder {
@@ -439,6 +440,7 @@ func (p *passHarness) filters(t harnessT, c credential) wire.Settings {
 }
 
 func TestIgnoreRoutes(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	finding, _, _, _ := triageFixture(t, p)
 	owner := p.ownerSession(t, time.Now())

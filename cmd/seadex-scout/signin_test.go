@@ -44,6 +44,7 @@ func asksForTheCode(t *testing.T, b *browser) bool {
 // TestSetupAtHome: who opens the address in numbers in the home network is
 // asked for no code, and a second setup is refused.
 func TestSetupAtHome(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
 	b := p.atHomeBrowser()
 	if asksForTheCode(t, b) {
@@ -63,6 +64,7 @@ func TestSetupAtHome(t *testing.T) {
 // code the command on the server prints, and so does everybody while the app
 // holds what somebody made before.
 func TestSetupAsksForTheCode(t *testing.T) {
+	t.Parallel()
 	proxied := harnessOptions{trustedProxies: []string{"192.168.1.2"}}
 	for name, tc := range map[string]struct {
 		o       harnessOptions
@@ -102,6 +104,7 @@ func TestSetupAsksForTheCode(t *testing.T) {
 // TestSignInAfterARestart: a session and a key count on after a restart, and
 // signing in again asks for the second factor.
 func TestSignInAfterARestart(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
 	b := p.atHomeBrowser()
 	authenticator := b.setUp(t, "")
@@ -127,6 +130,7 @@ func TestSignInAfterARestart(t *testing.T) {
 // TestRightTakenAway: a right counts from the next call on, and the refusal
 // names the one that is missing.
 func TestRightTakenAway(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	key := p.ownerKey(t, working...)
 	recheck := func() *httptest.ResponseRecorder {
@@ -149,6 +153,7 @@ func TestRightTakenAway(t *testing.T) {
 // that says https, and in each way that is plain HTTP: those are refused with
 // no cookie set, the last with a word on where to go.
 func TestSignInNeedsHTTPS(t *testing.T) {
+	t.Parallel()
 	const proxy = "192.168.1.2:1234"
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true, trustedProxies: []string{"192.168.1.2"}})
 	authenticator := p.atHomeBrowser().setUp(t, "")
@@ -213,6 +218,7 @@ func TestSignInNeedsHTTPS(t *testing.T) {
 // that does not say where it comes from, is refused before the password is
 // looked at.
 func TestSignInFromAnotherSite(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	p.owner(t)
 	for name, site := range map[string]string{"another site": "cross-site", "no word on it": ""} {
@@ -302,7 +308,7 @@ func TestPeopleDamagedWhileRunning(t *testing.T) {
 	}
 	rec := capture.Default(t)
 	for range 2 {
-		checkStore(t.Context(), p.c.db.db)
+		p.c.report(t.Context(), passes.Request{Kind: passes.KindFull})
 	}
 	if n := rec.CountLevel(slog.LevelError, "the accounts are damaged"); n != 1 {
 		t.Errorf("ERROR lines = %d, want one: %v", n, rec.Messages())
@@ -319,6 +325,7 @@ func TestPeopleDamagedWhileRunning(t *testing.T) {
 // findings and keeps who may use the app today; on an empty app the people of
 // the backup come back and nothing secret of theirs does.
 func TestRestoreKeepsTodaysPeople(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
 	b := p.atHomeBrowser()
 	b.setUp(t, "")
@@ -392,6 +399,7 @@ func fromBackups(t *testing.T, restores ...[]string) *passHarness {
 // set the app up, and only with the code. The people come back with nothing
 // secret of theirs, so nobody signs in as before.
 func TestRestoreOnANewServer(t *testing.T) {
+	t.Parallel()
 	const app, people = "seadex-scout", "accounts"
 	for name, tc := range map[string]struct {
 		restores    [][]string
@@ -438,6 +446,7 @@ func TestRestoreOnANewServer(t *testing.T) {
 // TestSetUpAgainAfterARestoreOnANewServer: the owner of before sets up with
 // their own address, which the restored accounts hold already.
 func TestSetUpAgainAfterARestoreOnANewServer(t *testing.T) {
+	t.Parallel()
 	p := fromBackups(t, []string{"seadex-scout", "accounts"})
 	code, out, errs := adminRun(t, p.adminSocket(t), "setup-token")
 	if code != 0 {
@@ -452,6 +461,7 @@ func TestSetUpAgainAfterARestoreOnANewServer(t *testing.T) {
 // TestStoreCommandMakesNoFilesUnasked: only a restore or a reset that was done
 // makes the file that is missing beside another.
 func TestStoreCommandMakesNoFilesUnasked(t *testing.T) {
+	t.Parallel()
 	for name, args := range map[string][]string{"nothing": nil, "restore's help": {"restore", "--help"}, "help": {"help"}, "check": {"check"}} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -467,6 +477,7 @@ func TestStoreCommandMakesNoFilesUnasked(t *testing.T) {
 // others on again and gives each a password that works once. Nothing secret of
 // theirs came with the backup.
 func TestPeopleComeBackAfterARestoreOnANewServer(t *testing.T) {
+	t.Parallel()
 	p := fromBackups(t, []string{"seadex-scout", "accounts"})
 	socket := p.adminSocket(t)
 	code, out, errs := adminRun(t, socket, "setup-token")
@@ -516,6 +527,7 @@ func TestPeopleComeBackAfterARestoreOnANewServer(t *testing.T) {
 // TestAPasswordIsNotTheAppsName: the app's own name, whatever numbers stand
 // around it, is what a stranger tries first.
 func TestAPasswordIsNotTheAppsName(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
 	for _, word := range []string{"Seadex-Scout seadex-scout 2026", "SeaDex SeaDex SeaDex!"} {
 		w := p.atHomeBrowser().ask(t, http.MethodPost, "/api/auth/setup/password", passwordBody(harnessOwner, word, ""))
@@ -529,6 +541,7 @@ func TestAPasswordIsNotTheAppsName(t *testing.T) {
 // TestTheFiftyFirstSessionEndsTheOldest: a program that signs in again and again
 // fills the store with no more than 50.
 func TestTheFiftyFirstSessionEndsTheOldest(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
 	first := p.atHomeBrowser()
 	authenticator := first.setUp(t, "")
@@ -553,6 +566,7 @@ func TestTheFiftyFirstSessionEndsTheOldest(t *testing.T) {
 // TestAStartWithoutTheAccountsKey: whatever is wrong with the key the accounts
 // keep, the start goes on and ends what the last process left open.
 func TestAStartWithoutTheAccountsKey(t *testing.T) {
+	t.Parallel()
 	for name, statement := range map[string]string{
 		"its first write fails": "create trigger refused before insert on scout_signin begin select raise(abort, 'made-up'); end",
 		"it cannot be read":     "insert into scout_signin (name, sealed_key) values ('key', 'made-up')",

@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"reflect"
 	"sync"
@@ -501,11 +503,63 @@ func newPassHarness(t testing.TB, up *upstreamFakes, o harnessOptions) *passHarn
 	return openPassHarness(t, t.TempDir(), up, o)
 }
 
+// emptyStore is each file of a store just made, by its name. Making the
+// tables takes longer than opening a store and judging a library in it.
+var emptyStore = sync.OnceValues(func() (map[string][]byte, error) {
+	dir, err := os.MkdirTemp("", "empty-store")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	st, err := store.Open(context.Background(), dir, store.Options{Build: "harness"})
+	if err != nil {
+		return nil, err
+	}
+	if err := st.Close(); err != nil {
+		return nil, err
+	}
+	live := store.LiveDir(dir)
+	entries, err := os.ReadDir(live)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{}
+	for _, e := range entries {
+		if files[e.Name()], err = os.ReadFile(filepath.Join(live, e.Name())); err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+})
+
+// layEmptyStore puts a store just made below dir, unless one lies there.
+func layEmptyStore(t harnessT, dir string) {
+	t.Helper()
+	files, err := emptyStore()
+	if err != nil {
+		t.Fatalf("making an empty store: %v", err)
+	}
+	live := store.LiveDir(dir)
+	if err := os.Mkdir(live, 0o700); errors.Is(err, fs.ErrExist) {
+		return
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	for name, b := range files {
+		if err := os.WriteFile(filepath.Join(live, name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // openPassHarness composes the daemon over the store in dir, which also
 // holds its backups.
 func openPassHarness(t harnessT, dir string, up *upstreamFakes, o harnessOptions) *passHarness {
 	t.Helper()
 	p := &passHarness{up: up, clock: newHarnessClock(), armed: &armedFault{}, dir: dir}
+	if !o.inBubble {
+		layEmptyStore(t, dir)
+	}
 	p.compose(t, o)
 	t.Cleanup(func() { p.close(t) })
 	return p
@@ -605,10 +659,11 @@ func (p *passHarness) reopen(t harnessT, o harnessOptions) {
 	p.compose(t, o)
 }
 
-// run runs one pass of kind through the composed pass function and returns
-// its report.
+// run runs one pass of kind on the composed scout and returns its report. The
+// daemon also reads the whole store file after a full check (composed.report),
+// which takes as long as the check of a test's library.
 func (p *passHarness) run(ctx context.Context, kind passes.Kind) scout.Report {
-	return p.c.report(ctx, passes.Request{Kind: kind})
+	return p.c.scout.Run(ctx, passes.Request{Kind: kind})
 }
 
 // runHeld starts a full check under ctx whose next request to the named

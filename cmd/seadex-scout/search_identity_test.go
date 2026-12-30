@@ -14,6 +14,7 @@ import (
 // link it was served, and the arr watch records both grabs, yet the store
 // file holds neither the credential nor Prowlarr's key.
 func TestSearchStoresNoUpstreamCredential(t *testing.T) {
+	t.Parallel()
 	const credential = "sentinel-tracker-credential-61b0"
 	const page = "https://nyaa.si/view/1001"
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true, keys: &sentinelKeys})

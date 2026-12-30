@@ -74,6 +74,7 @@ func heldServer(t *testing.T, d *composeDeps, held *store.OpenError) *server.Ser
 // file still says that the app has run here, so it holds. A reset then makes a
 // new store, in which somebody can set up an account.
 func TestALostStoreIsNoFirstStart(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
 	p.close(t)
 	if err := errors.Join(os.RemoveAll(store.LiveDir(p.dir)), os.RemoveAll(store.BackupsDir(p.dir))); err != nil {
@@ -96,6 +97,7 @@ func TestALostStoreIsNoFirstStart(t *testing.T) {
 // TestAKeyFileOnADiskThatIsGoneIsNoFirstStart: a key file that is a link to a disk that
 // is not there still says that the app has run here.
 func TestAKeyFileOnADiskThatIsGoneIsNoFirstStart(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
 	p.close(t)
 	if err := errors.Join(
@@ -114,6 +116,7 @@ func TestAKeyFileOnADiskThatIsGoneIsNoFirstStart(t *testing.T) {
 // TestHoldNamesNoBackupOfThePeople: a night makes a file of the people too,
 // and that one brings back no store.
 func TestHoldNamesNoBackupOfThePeople(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	truncatedStore(t, dir)
 	marks := healthmark.New()
@@ -242,6 +245,7 @@ func TestHoldState(t *testing.T) {
 // The hold state keeps the store's lock, so an offline command run beside the
 // daemon refuses and the file stays as it was.
 func TestHoldStateKeepsTheLock(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := truncatedStore(t, dir)
 	before, err := os.ReadFile(path)
@@ -267,6 +271,7 @@ func TestHoldStateKeepsTheLock(t *testing.T) {
 
 // A held lock is no hold state: the daemon exits.
 func TestHoldStateNotOnAHeldLock(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	holder, err := store.Open(t.Context(), dir, store.Options{})
 	if err != nil {

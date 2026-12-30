@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -15,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
+	"testing"
 	"time"
 
 	"github.com/cplieger/animap/mapread"
@@ -220,6 +223,25 @@ func newUpstreamFakes(t harnessT) *upstreamFakes {
 		t.Cleanup(s.Close)
 	}
 	return u
+}
+
+// refusePort closes s and keeps its port bound until the test ends, so that
+// no fake of a test beside this one gets it and answers there.
+func refusePort(t *testing.T, s *httptest.Server) {
+	t.Helper()
+	port := s.Listener.Addr().(*net.TCPAddr).Port
+	s.Close()
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Close(fd) })
+	if err := syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Port: port, Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // The fakes hold can park, one per fetch of a full check.

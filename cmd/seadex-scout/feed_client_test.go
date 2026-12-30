@@ -58,6 +58,7 @@ func TestFeedNamesTheCallerBehindATrustedProxy(t *testing.T) {
 // release and carries the Torznab tree's headers: the API policy, no
 // referrer and private, no-store.
 func TestFeedRSSAnswerCarriesTheTreeHeaders(t *testing.T) {
+	t.Parallel()
 	keys := harnessKeys
 	keys.feedKey = "test-feed-key"
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true, keys: &keys})

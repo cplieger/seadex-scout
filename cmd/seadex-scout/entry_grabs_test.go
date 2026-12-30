@@ -18,6 +18,7 @@ type grabLine struct {
 // TestAnEntryReadAsksNoArr: the entry lists the last week's grabs as the app
 // knows them, and only the call for its grabs sends its arr a request.
 func TestAnEntryReadAsksNoArr(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	f := skipFixture()
 	firstFullCheck(t, p, &f)
@@ -46,6 +47,7 @@ func TestAnEntryReadAsksNoArr(t *testing.T) {
 // one its arr knows of, however old, newest first, on Sonarr and on Radarr. While
 // the arr does not answer, the list holds the last week's and says so.
 func TestEntryGrabsFromTheArrsHistory(t *testing.T) {
+	t.Parallel()
 	const day = 24 * time.Hour
 	for _, tc := range []struct {
 		arr, target string

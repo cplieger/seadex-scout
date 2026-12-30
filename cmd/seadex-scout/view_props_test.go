@@ -75,7 +75,7 @@ func copiesOf(all map[view.Key]view.Copy, arr string) map[view.Key]view.Copy {
 }
 
 // firstFullCheck serves f and runs the first full check, which must judge
-// every copy f lists.
+// every copy f lists, whatever a case before this one left in the store.
 func firstFullCheck(t harnessT, p *passHarness, f *libraryFixture) map[view.Key]view.Copy {
 	t.Helper()
 	f.serve(t, p.up, p.clock.now())
@@ -92,6 +92,7 @@ func firstFullCheck(t harnessT, p *passHarness, f *libraryFixture) map[view.Key]
 // TestFullCheckSkipsArr runs full checks in which Sonarr's walk errors or
 // lists nothing, and Radarr's list shrinks.
 func TestFullCheckSkipsArr(t *testing.T) {
+	t.Parallel()
 	skips := []struct {
 		fail func(u *upstreamFakes)
 		name string
@@ -106,7 +107,7 @@ func TestFullCheckSkipsArr(t *testing.T) {
 		},
 		{
 			name: "a refused port is walk-failed with arr_unreachable refused",
-			fail: func(u *upstreamFakes) { u.sonarr.Close() },
+			fail: func(u *upstreamFakes) { refusePort(t, u.sonarr) },
 			want: scout.SkippedArr{Arr: library.ArrSonarr, Reason: scout.SkipWalkFailed, Failure: arrwalk.ArrFailure{
 				Code: arrwalk.FailureUnreachable, Cause: "refused",
 			}},
@@ -179,15 +180,11 @@ func TestFullCheckSkipsArr(t *testing.T) {
 	})
 
 	t.Run("a non-empty list replaces the arr's library exactly as returned", func(t *testing.T) {
-		base := t.TempDir()
 		ids := []int{1, 2, 3, 4, 5, 6}
+		up := newUpstreamFakes(t)
+		p := newPassHarness(t, up, harnessOptions{})
 		rapid.Check(t, func(rt *rapid.T) {
-			dir, err := os.MkdirTemp(base, "run")
-			if err != nil {
-				rt.Fatal(err)
-			}
-			up := newUpstreamFakes(rt)
-			p := openPassHarness(rt, dir, up, harnessOptions{})
+			p.clock.advance(time.Hour)
 			movie := fixtureCopy{ID: 1001, Group: bestGroup, Size: gib}
 			f := libraryFixture{entries: map[int]int64{movie.ID: gib}, copies: []fixtureCopy{movie}}
 			for _, id := range ids {
@@ -276,14 +273,11 @@ func drawFixture(t *rapid.T, label string) libraryFixture {
 // checks, then runs a pass over the same fetched inputs at the same fake
 // time: the publish changes no row of what it judged and tells no open page.
 func TestRestateWritesNothing(t *testing.T) {
-	base := t.TempDir()
+	t.Parallel()
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{})
 	rapid.Check(t, func(rt *rapid.T) {
-		dir, err := os.MkdirTemp(base, "run")
-		if err != nil {
-			rt.Fatal(err)
-		}
-		up := newUpstreamFakes(rt)
-		p := openPassHarness(rt, dir, up, harnessOptions{})
+		p.clock.advance(time.Hour)
 		for i := range rapid.IntRange(1, 2).Draw(rt, "passes") {
 			f := drawFixture(rt, fmt.Sprintf("pass %d", i))
 			f.serve(rt, up, p.clock.now())
@@ -326,15 +320,12 @@ func TestRestateWritesNothing(t *testing.T) {
 // exactly the copies whose held release, file size or SeaDex offer
 // changed, or that left their arr's list.
 func TestRestateYieldsOnlyRealChanges(t *testing.T) {
-	base := t.TempDir()
+	t.Parallel()
 	ids := []int{1, 2, 3, 4, 1001, 1002, 1003}
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{})
 	rapid.Check(t, func(rt *rapid.T) {
-		dir, err := os.MkdirTemp(base, "run")
-		if err != nil {
-			rt.Fatal(err)
-		}
-		up := newUpstreamFakes(rt)
-		p := openPassHarness(rt, dir, up, harnessOptions{})
+		p.clock.advance(time.Hour)
 		f := libraryFixture{entries: map[int]int64{}}
 		for _, id := range ids {
 			f.copies = append(f.copies, fixtureCopy{ID: id, Group: rapid.SampledFrom([]string{bestGroup, otherGroup}).Draw(rt, "group"), Size: gib})
@@ -409,6 +400,7 @@ func TestRestateYieldsOnlyRealChanges(t *testing.T) {
 // and steps the fake clock back an hour, then forward a day and back 23
 // hours.
 func TestPublishStateFields(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	f := libraryFixture{
@@ -1002,6 +994,7 @@ const (
 // store as the model says, with every judged and kept copy offering what the
 // feed offers, every moved copy told, and only standing dismissals read.
 func TestPassesAgainstModel(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	ids := []int{1, 2, 3, 4, 1001, 1002, 1003}
 	entryIDs := append(slices.Clone(ids), siblingID, specialID)
@@ -1606,16 +1599,13 @@ func keyParts(key string) []string {
 func TestPublishKeepsUpstreamTextRaw(t *testing.T) {
 	var logs lockedBuffer
 	capture.SwapDefault(t, slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	base := t.TempDir()
 	ids := []int{1, 2, 1001, 1002}
+	// One daemon for every case: a full check replaces all that is asserted.
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{})
 	rapid.Check(t, func(rt *rapid.T) {
 		logs.take()
-		dir, err := os.MkdirTemp(base, "run")
-		if err != nil {
-			rt.Fatal(err)
-		}
-		up := newUpstreamFakes(rt)
-		p := openPassHarness(rt, dir, up, harnessOptions{})
+		p.clock.advance(time.Hour)
 		best, other := dirty(rt, bestGroup, "best group"), dirty(rt, otherGroup, "other group")
 
 		type served struct{ title, group, bestFile string }
@@ -1676,7 +1666,7 @@ func TestPublishKeepsUpstreamTextRaw(t *testing.T) {
 			}
 		}
 		var stored []seadex.Entry
-		err = p.c.db.db.View(rt.Context(), func(r *store.ReadTx) (err error) {
+		err := p.c.db.db.View(rt.Context(), func(r *store.ReadTx) (err error) {
 			stored, err = p.deps.schema.inputs.Catalogue(r)
 			return err
 		})
@@ -1769,6 +1759,7 @@ func wantDismissalsHold(t harnessT, what string, copies map[view.Key]view.Copy, 
 // copy's release_key with no triage call, and Show again, a filter save and
 // an override save end dismissals.
 func TestDismissalInvariant(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	f := libraryFixture{
@@ -1970,6 +1961,7 @@ func TestDismissalInvariant(t *testing.T) {
 // Sonarr back: the dismissal stands under its release_key, since the skipped
 // arr's absent copy is no evidence it ended.
 func TestSkippedArrKeepsDismissals(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	f := libraryFixture{

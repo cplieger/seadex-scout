@@ -129,6 +129,7 @@ func TestMissingKeyFileIsAnOutage(t *testing.T) {
 // holds sealed keeps a start from making a new key file, which would open
 // neither.
 func TestMissingKeyFileBesideEitherSealedValue(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		keys *testSecrets
 		lose string
@@ -184,6 +185,7 @@ func TestHeldKeyFileIsAnOutage(t *testing.T) {
 // TestStoreResetKeepsTheOwner: the first start after a store reset still
 // knows the accounts, with the keys they were made under.
 func TestStoreResetKeepsTheOwner(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
 	before := p.sealedKey(t)

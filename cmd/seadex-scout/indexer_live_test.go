@@ -75,6 +75,7 @@ const nyaaSearch = "/nyaa/api?t=search&q=Series"
 // the next search's, clearing every URL answers API Disabled and sends
 // Prowlarr nothing, and setting one again serves the feed again.
 func TestIndexerSavesApplyAtOnce(t *testing.T) {
+	t.Parallel()
 	keys := liveKeys
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{keys: &keys})
@@ -143,6 +144,7 @@ func TestIndexerSavesApplyAtOnce(t *testing.T) {
 // Torznab URL, the next full check's title harvest asks the new URL, and
 // nothing goes to the old one.
 func TestATorznabURLSaveMovesTheHarvest(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{feed: true})
 	owner := p.ownerSession(t, time.Now())
@@ -176,6 +178,7 @@ func TestATorznabURLSaveMovesTheHarvest(t *testing.T) {
 // next read's with no pass between, and a cleared one makes the feed answer
 // the missing-passkey error at once.
 func TestAPasskeySaveAppliesToTheNextRead(t *testing.T) {
+	t.Parallel()
 	keys := liveKeys
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{feed: true, abFeed: true, keys: &keys})
@@ -251,6 +254,7 @@ func TestAProwlarrErrorQuotingThePasskeyIsKeptOut(t *testing.T) {
 // wait is replaced by a save; the saved key reads accepted at once, the next
 // search sends it with no wait, and the old key leaves no disable record.
 func TestAKeySaveOverAWaitingProwlarrKey(t *testing.T) {
+	t.Parallel()
 	keys := liveKeys
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{feed: true, keys: &keys})
@@ -283,6 +287,7 @@ func TestAKeySaveOverAWaitingProwlarrKey(t *testing.T) {
 // the Prowlarr key wait; a save that clears the AnimeBytes Torznab URL
 // leaves the key judged by the Nyaa scope alone, which accepts it.
 func TestAClearedScopeNoLongerJudgesTheKey(t *testing.T) {
+	t.Parallel()
 	keys := liveKeys
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{feed: true, abFeed: true, keys: &keys})
@@ -303,6 +308,7 @@ func TestAClearedScopeNoLongerJudgesTheKey(t *testing.T) {
 // TestThePassReadsThePasskeySwitch: with no passkey the AnimeBytes scope is
 // Not configured; once a passkey is saved, the next pass reads it so.
 func TestThePassReadsThePasskeySwitch(t *testing.T) {
+	t.Parallel()
 	keys := liveKeys
 	keys.abPasskey = ""
 	up := newUpstreamFakes(t)
@@ -331,6 +337,7 @@ func TestThePassReadsThePasskeySwitch(t *testing.T) {
 // answered 401 only after a save replaced A with B. The refusal leaves A no
 // record, B is the next search's, and A saved again is accepted and sent.
 func TestALateRefusalOfARetiredKeyTurnsNothingOff(t *testing.T) {
+	t.Parallel()
 	keys := liveKeys
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{feed: true, keys: &keys})
@@ -375,6 +382,7 @@ func TestALateRefusalOfARetiredKeyTurnsNothingOff(t *testing.T) {
 // before a save goes on at each Prowlarr scope whose Torznab URL and key the
 // save left alone, and is refused at one it moved.
 func TestASaveCutsOffOnlyTheScopeItMoves(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{feed: true, abFeed: true})
 	owner := p.ownerSession(t, time.Now())
@@ -411,6 +419,7 @@ func TestASaveCutsOffOnlyTheScopeItMoves(t *testing.T) {
 // pass reads the scope Unknown, also after a search already sent to the old
 // one failed later, and the failures stay counted.
 func TestASavedTargetStartsTheScopesVerdictAnew(t *testing.T) {
+	t.Parallel()
 	for name, edit := range map[string]func(up *upstreamFakes, x *wire.IndexerSave){
 		"another URL": func(up *upstreamFakes, x *wire.IndexerSave) { x.NyaaTorznabURL = up.prowlarr.URL + "/3/api" },
 		"another key": func(_ *upstreamFakes, x *wire.IndexerSave) {
@@ -467,6 +476,7 @@ func TestASavedTargetStartsTheScopesVerdictAnew(t *testing.T) {
 // check is journaled while its tracker is on, given up for good while it is
 // off, and left for later while its passkey is not set.
 func TestAnIndexerSaveDuringAFullCheckIsWhatItPublishes(t *testing.T) {
+	t.Parallel()
 	const nyaa, ab = "nyaa:9001", "ab:70"
 	for _, tc := range []struct {
 		name            string

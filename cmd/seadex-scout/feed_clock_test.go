@@ -70,6 +70,7 @@ func curateNewer(t *testing.T, p *passHarness) {
 // stamps an item when a check publishes it: the item is served from then
 // until 14 days after it, however far the wall clock is.
 func TestFeedAgesOnTheDaemonClock(t *testing.T) {
+	t.Parallel()
 	keys := harnessKeys
 	keys.feedKey = "test-key"
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true, keys: &keys})

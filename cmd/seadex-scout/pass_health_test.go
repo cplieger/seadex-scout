@@ -122,6 +122,7 @@ func TestPublishStoresHealthAndTheFinish(t *testing.T) {
 // before the daemon runs any pass, so a read served from the listener's
 // start carries it.
 func TestComposedDeadlineBeforeAnyPass(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	f := libraryFixture{entries: map[int]int64{1: gib}, copies: []fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}}}
@@ -146,6 +147,7 @@ func TestComposedDeadlineBeforeAnyPass(t *testing.T) {
 // re-evaluate when the last publish was another build's, which fetches
 // nothing. TestRestoreNotice has the full check after a restore.
 func TestFirstPassAfterAStart(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	f := libraryFixture{entries: map[int]int64{1: gib}, copies: []fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}}}
@@ -193,6 +195,7 @@ func (p *passHarness) latest(t *testing.T) (l passes.Latest) {
 // the scout reads Degraded, and the run counts as a completed full check, so
 // an arr outage is never the app's own fault.
 func TestEveryArrWalkFailingIsDegraded(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	f := libraryFixture{entries: map[int]int64{1: gib}, copies: []fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}}}
@@ -222,6 +225,7 @@ func TestEveryArrWalkFailingIsDegraded(t *testing.T) {
 // quick check whose probe fails finishes degraded probe-failed and
 // uncompared, and a re-evaluate whose publish is refused finishes failed.
 func TestUnstoredFinishesCarryTheirOutcome(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	f := libraryFixture{entries: map[int]int64{1: gib}, copies: []fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}}}
@@ -253,6 +257,7 @@ func TestUnstoredFinishesCarryTheirOutcome(t *testing.T) {
 // observation names that series with the fetch's class, and the run row
 // counts it.
 func TestPartialWalkStoresItsUnreadSeries(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	f := libraryFixture{
@@ -281,6 +286,7 @@ func TestPartialWalkStoresItsUnreadSeries(t *testing.T) {
 // configured feed: its run row counts the
 // copy written, the state changed and the feed pass.
 func TestRunRowCounts(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{feed: true})
 	f := libraryFixture{entries: map[int]int64{1: gib, 2: gib}, copies: []fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}, {ID: 2, Group: bestGroup, Size: gib}}}

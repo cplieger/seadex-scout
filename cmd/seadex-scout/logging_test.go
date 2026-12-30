@@ -262,6 +262,7 @@ func attrOf(t *testing.T, format slogx.Format, line, key string) string {
 // the <owner>.<Name> form: a store code added without a name in
 // storeSentinelNames would log its position instead.
 func TestOwnerSentinelKindsAreNamed(t *testing.T) {
+	t.Parallel()
 	for _, s := range ownerSentinels() {
 		if strings.ContainsAny(s.kind, "[]") {
 			t.Errorf("kind %q names a position", s.kind)

@@ -138,6 +138,7 @@ func settingsEdits(up *upstreamFakes) []settingsEdit {
 }
 
 func TestSettingsRoutesAnswerThePartAsAReadDoes(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
@@ -172,6 +173,7 @@ func TestSettingsRoutesAnswerThePartAsAReadDoes(t *testing.T) {
 // TestSettingsSaveRejudgeAnswer: a Filters save that re-judges copies
 // answers how many began a state and the seq they carry.
 func TestSettingsSaveRejudgeAnswer(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	triageFixture(t, p)
 	owner := p.ownerSession(t, time.Now())
@@ -189,6 +191,7 @@ func TestSettingsSaveRejudgeAnswer(t *testing.T) {
 // TestAKeySavesEachPart: a key with the part's right saves what a person does,
 // the address a stored key is sent to included.
 func TestAKeySavesEachPart(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	owner, key := p.ownerSession(t, time.Now()), p.ownerKey(t, allOfThe...)
@@ -204,6 +207,7 @@ func TestAKeySavesEachPart(t *testing.T) {
 }
 
 func TestSettingsRoutesRefusals(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
@@ -254,6 +258,7 @@ func TestSettingsRoutesRefusals(t *testing.T) {
 // used by the next walk with no restart, its gate accepts it, and the old
 // key's disable record goes.
 func TestSettingsSecretsCrossAsStates(t *testing.T) {
+	t.Parallel()
 	const rotated = "rotated-sonarr-key"
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
@@ -307,6 +312,7 @@ func TestSettingsSecretsCrossAsStates(t *testing.T) {
 // TestAKeySavedAgainKeepsItsRecord: saving an arr's key again unchanged
 // forgets none of its gate's records, so a turned-off key stays off.
 func TestAKeySavedAgainKeepsItsRecord(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
@@ -336,6 +342,7 @@ func TestAKeySavedAgainKeepsItsRecord(t *testing.T) {
 // so once the Prowlarr key is cleared in Settings no gate sends a key and
 // the credentials detail shows it not set, with no verdict.
 func TestAClearedIndexerKeyIsNoLongerJudged(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{feed: true})
 	owner := p.ownerSession(t, time.Now())
@@ -389,6 +396,7 @@ func TestLogLevelSaveTakesEffectOnTheNextLine(t *testing.T) {
 }
 
 func TestStoreRoutes(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	owner := p.ownerSession(t, time.Now())

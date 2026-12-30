@@ -6,6 +6,7 @@ import "testing"
 // over no held value, so a URL is still cut; once bound, it is Text over
 // every value held, so a reply quoting one is stored redacted.
 func TestArrTextRule(t *testing.T) {
+	t.Parallel()
 	var rule arrTextRule
 	const quote = "failed: https://tracker.example/rss/x passkey sentinel-ab-77e0"
 	if got, want := rule.redact(quote), "failed: https://tracker.example… passkey sentinel-ab-77e0"; got != want {

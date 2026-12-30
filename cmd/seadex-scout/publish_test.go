@@ -66,6 +66,7 @@ func nextFixture(f *libraryFixture) libraryFixture {
 // parked at each fetch, and once while its publish runs, and reads the
 // store after each.
 func TestCancelledFullCheckChangesNothing(t *testing.T) {
+	t.Parallel()
 	o := harnessOptions{feed: true}
 	for _, at := range heldFetches {
 		t.Run("parked at "+at, func(t *testing.T) {
@@ -208,6 +209,7 @@ func checkOneSeq(t *testing.T, label string, r *publishRead, floor uint64) uint6
 // store there and after the publish: a parked pass has written nothing,
 // and its publish writes its inputs and its judgement as one change.
 func TestOnePublishNeverAMix(t *testing.T) {
+	t.Parallel()
 	for _, at := range heldFetches {
 		t.Run("parked at "+at, func(t *testing.T) {
 			up := newUpstreamFakes(t)
@@ -320,6 +322,7 @@ func (p *passHarness) runFull(t harnessT, label string) {
 // one that brings them back. A save that only moves the scope's URL queues
 // none.
 func TestAScopeSaveMovesTheOfferings(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{feed: true, abFeed: true})
 	routedFixture(t, up, p.clock.now())
@@ -376,6 +379,7 @@ func TestAScopeSaveMovesTheOfferings(t *testing.T) {
 // feed, and a feed pass that moves an offering moves it for every copy
 // naming the release without rewriting the copy's row.
 func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	o := harnessOptions{feed: true}
 	p := newPassHarness(t, up, o)
@@ -593,6 +597,7 @@ func wantOfferedToSonarr(t *testing.T, after, before wire.Copy) {
 // 2, beside the series' one special, and the film's holds one 1 GiB file
 // and no episode.
 func TestPublishRecordsWhatACopyHolds(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	routedFixture(t, up, p.clock.now())
@@ -621,6 +626,7 @@ func TestPublishRecordsWhatACopyHolds(t *testing.T) {
 // as other_copy_judged, and the special turns hidden as specials_off once
 // specials are excluded, each with no judged body.
 func TestPublishWritesHiddenCopies(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	routedFixture(t, up, p.clock.now())
@@ -651,6 +657,7 @@ func TestPublishWritesHiddenCopies(t *testing.T) {
 // TestPublishWritesViewMeta: the first publish records the build that
 // judged the view, and a restate leaves the row as it was.
 func TestPublishWritesViewMeta(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	f := skipFixture()
@@ -679,6 +686,7 @@ func TestPublishWritesViewMeta(t *testing.T) {
 // check, which publishes; and after the bounded retries spend themselves,
 // quick checks stop running full checks.
 func TestQuickCheckRetriesTheFirstFullCheck(t *testing.T) {
+	t.Parallel()
 	t.Run("the retry publishes", func(t *testing.T) {
 		up := newUpstreamFakes(t)
 		p := newPassHarness(t, up, harnessOptions{})
@@ -723,6 +731,7 @@ func TestQuickCheckRetriesTheFirstFullCheck(t *testing.T) {
 // stored render, as after any full check), and the tagged copy's row is
 // offered as the rebuilt feed decides.
 func TestReevaluateRebuildsTheFeedFromStoredInputs(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	o := harnessOptions{feed: true, feedExcludeTags: []string{"broken"}}
 	p := newPassHarness(t, up, o)

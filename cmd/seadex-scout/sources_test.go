@@ -18,6 +18,7 @@ var clientSrc = filepath.Join(repoRoot, "web")
 // TestTheStartLiesUnderCmd: the repository's top folder holds no Go file, so
 // the program is built from one place.
 func TestTheStartLiesUnderCmd(t *testing.T) {
+	t.Parallel()
 	if found, err := filepath.Glob(filepath.Join(repoRoot, "*.go")); err != nil || len(found) > 0 {
 		t.Errorf("Go files at the top: %v, %v; want none", found, err)
 	}
@@ -93,6 +94,7 @@ func writeSource(t *testing.T, path, body string) {
 }
 
 func TestNoColourLiteral(t *testing.T) {
+	t.Parallel()
 	t.Run("the client's sources hold none", func(t *testing.T) {
 		if found := colourLiterals(t, clientSrc); len(found) > 0 {
 			t.Errorf("colour literals in %v", found)
@@ -151,6 +153,7 @@ func interims(t *testing.T, dir string) []string {
 }
 
 func TestNoInterimInClient(t *testing.T) {
+	t.Parallel()
 	t.Run("the client holds none", func(t *testing.T) {
 		if found := interims(t, clientSrc); len(found) > 0 {
 			t.Errorf("interim code in %v", found)
@@ -222,6 +225,7 @@ func safeIntegerLiterals(t *testing.T, dir string) []string {
 }
 
 func TestNoSafeIntegerLiteral(t *testing.T) {
+	t.Parallel()
 	t.Run("the module's Go files hold none", func(t *testing.T) {
 		for _, at := range safeIntegerLiterals(t, repoRoot) {
 			t.Errorf("%s spells the JSON safe-integer bound; use jsonx.MaxSafeInteger", at)

@@ -95,6 +95,7 @@ func importRules() []importrules.Rule {
 }
 
 func TestImportRules(t *testing.T) {
+	t.Parallel()
 	importrules.Check(t, importRules(),
 		importrules.WithTags("noui"), importrules.WithTags("functional"), importrules.WithTags("seadex_scout_e2e"))
 }

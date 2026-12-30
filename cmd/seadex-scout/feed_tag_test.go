@@ -11,6 +11,7 @@ import (
 // TestAQuickCheckTakesATaggedReleaseOutOfSearchToo: a release SeaDex gives an
 // excluded tag leaves the search with the RSS list, at the next quick check.
 func TestAQuickCheckTakesATaggedReleaseOutOfSearchToo(t *testing.T) {
+	t.Parallel()
 	keys := sentinelKeys
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true, keys: &keys, feedExcludeTags: []string{"broken"}})
 	f := skipFixture()

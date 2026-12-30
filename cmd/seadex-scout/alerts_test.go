@@ -37,6 +37,7 @@ var shippedAlerts = map[string]string{
 }
 
 func TestAlertsReadExportedFamilies(t *testing.T) {
+	t.Parallel()
 	exported := exportedFamilies(t)
 	for alert, expr := range readPromRules(t) {
 		t.Run(alert, func(t *testing.T) {
@@ -55,6 +56,7 @@ func TestAlertsReadExportedFamilies(t *testing.T) {
 }
 
 func TestShippedAlertsLeaveByARecordedDecision(t *testing.T) {
+	t.Parallel()
 	rules := readPromRules(t)
 	for alert := range rules {
 		if _, ok := shippedAlerts[alert]; !ok {

@@ -77,6 +77,7 @@ func (h *importHarness) roundSettles(t *testing.T) {
 }
 
 func TestAnImportSettlesItsFindingAtTheNextRound(t *testing.T) {
+	t.Parallel()
 	h := newImportHarness(t)
 	h.clock.advance(time.Minute)
 	h.watchRound(t)
@@ -87,6 +88,7 @@ func TestAnImportSettlesItsFindingAtTheNextRound(t *testing.T) {
 // TestAFullCheckThatCouldNotReadTheArrLosesNoImport: it ran after the import
 // and ended, but it never saw the title.
 func TestAFullCheckThatCouldNotReadTheArrLosesNoImport(t *testing.T) {
+	t.Parallel()
 	h := newImportHarness(t)
 	h.clock.advance(time.Minute)
 	h.importBest(t)
@@ -105,6 +107,7 @@ func TestAFullCheckThatCouldNotReadTheArrLosesNoImport(t *testing.T) {
 // nothing of the film, and the timer owes a full check that will. A quick check
 // in between lists nothing of that Radarr and changes nothing about it.
 func TestAnotherRadarrErasesNothingBeforeAFullCheck(t *testing.T) {
+	t.Parallel()
 	h := newImportHarness(t)
 	owner := h.ownerSession(t, time.Now())
 	if w := h.dismiss(t, owner, h.film, h.copies(t)[h.film].Judged.ReleaseKey); w.Code != http.StatusOK {
@@ -141,6 +144,7 @@ func TestAnotherRadarrErasesNothingBeforeAFullCheck(t *testing.T) {
 // TestASaveSentAgainOwesNoOtherFullCheck: whoever lost the answer sends the save
 // again, which changes nothing, so the full check since then still counts.
 func TestASaveSentAgainOwesNoOtherFullCheck(t *testing.T) {
+	t.Parallel()
 	h := newImportHarness(t)
 	h.clock.advance(time.Minute)
 	save := h.settingsSave(t, &settings.Connections{
@@ -165,6 +169,7 @@ func TestASaveSentAgainOwesNoOtherFullCheck(t *testing.T) {
 // TestATitleNeverReadWholeGoesWithItsArrsWord: Sonarr listed the series and never
 // gave its episodes. Once it is deleted there, an entry check drops it.
 func TestATitleNeverReadWholeGoesWithItsArrsWord(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	f := skipFixture()
 	f.serve(t, p.up, p.clock.now())
@@ -222,6 +227,7 @@ func (h *importHarness) radarrGoes(t *testing.T) {
 // read as soon as the watch hears its arr, not a day later, and an arr that comes and
 // goes starts no check after another.
 func TestAnArrThatAnswersAgainGetsAFullCheckAtOnce(t *testing.T) {
+	t.Parallel()
 	h := newImportHarness(t)
 	round := h.watchAsks(t)
 	want := func(when string, n int) {
@@ -259,6 +265,7 @@ func TestAnArrThatAnswersAgainGetsAFullCheckAtOnce(t *testing.T) {
 // quick one that walks the library in its place. When Radarr was still starting then,
 // the next full check comes as soon as it answers.
 func TestAQuickCheckThatRanAFullOneCountsAsOne(t *testing.T) {
+	t.Parallel()
 	h := newImportHarness(t)
 	h.reopen(t, harnessOptions{})
 	h.runComposedExecutor(t)
@@ -279,6 +286,7 @@ func TestAQuickCheckThatRanAFullOneCountsAsOne(t *testing.T) {
 // TestASaveOfAnotherAddressForgetsTheOldFailure: how long the old server has been away
 // says nothing of the server the settings name now.
 func TestASaveOfAnotherAddressForgetsTheOldFailure(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	health, now := p.c.schema.health, p.clock.now()
 	var conn settings.Connections

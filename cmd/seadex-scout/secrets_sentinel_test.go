@@ -131,6 +131,7 @@ func storeFile(t *testing.T, p *passHarness) string {
 // read and no byte of the store file holds either value, the old one
 // included, which the restarted process no longer knows.
 func TestARotatedQuotedSecretStaysRedacted(t *testing.T) {
+	t.Parallel()
 	const rotated = "sentinel-ab-passkey-rotated-93d1"
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true, keys: &sentinelKeys})
 	f := libraryFixture{entries: map[int]int64{1: gib}, copies: []fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}}}

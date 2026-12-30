@@ -73,6 +73,7 @@ func (h *verifyHarness) oneRecheck(t *testing.T) passes.Queued {
 }
 
 func TestEntryVerifyRoute(t *testing.T) {
+	t.Parallel()
 	series, movie := view.Key{Arr: "sonarr", AniListID: 1}, view.Key{Arr: "radarr", AniListID: 1001}
 	t.Run("an unchanged copy answers same, commits nothing and queues nothing", func(t *testing.T) {
 		h := newVerifyHarness(t)
@@ -190,7 +191,7 @@ func TestEntryVerifyRoute(t *testing.T) {
 	})
 	t.Run("an arr that refuses the connection is an error with its cause that queues nothing", func(t *testing.T) {
 		h := newVerifyHarness(t)
-		h.up.radarr.Close()
+		refusePort(t, h.up.radarr)
 		got := h.checked(t, 1001)
 		if got.Answer != wire.CheckError || got.Failure == nil || *got.Failure != (wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused}) {
 			t.Errorf("answer %+v (failure %+v), want error arr_unreachable refused", got, got.Failure)

@@ -161,6 +161,7 @@ func TestFeedHealth(t *testing.T) {
 // a read of its key, its capabilities request is none, and a new process
 // serves no read until one comes.
 func TestFeedReadOnMetrics(t *testing.T) {
+	t.Parallel()
 	const last = "seadex_scout_feed_last_read_timestamp_seconds"
 	keys := harnessKeys
 	keys.feedKey = "test-key"

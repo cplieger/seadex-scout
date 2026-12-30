@@ -47,6 +47,7 @@ func (p *passHarness) keyVerdict(t *testing.T, c credential, name settings.Secre
 // within 10 seconds is refused and sends nothing; a URL a save would refuse
 // is refused on url.
 func TestConnectionTestOfTheSavedURL(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	key := p.ownerKey(t, allOfThe...)
@@ -127,6 +128,7 @@ func TestConnectionTestOfAnotherAddress(t *testing.T) {
 // turns the key off; a passing test of the saved URL turns it back on,
 // leaving no disable, and the next check reaches Sonarr again.
 func TestConnectionTestTurnsAKeyBackOn(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
@@ -161,6 +163,7 @@ func TestConnectionTestTurnsAKeyBackOn(t *testing.T) {
 // key names the key as what to fix, runs no list, and leaves the key's
 // verdict as it was: a failed probe learns only a rate limit.
 func TestConnectionTestFailureCountsNothing(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
@@ -181,6 +184,7 @@ func TestConnectionTestFailureCountsNothing(t *testing.T) {
 // TestConnectionTestWithNothingToTest: an arr with no saved URL, tested with
 // none, or with no API key set, answers 404 and sends nothing.
 func TestConnectionTestWithNothingToTest(t *testing.T) {
+	t.Parallel()
 	keys := harnessKeys
 	keys.radarrKey = ""
 	up := newUpstreamFakes(t)
@@ -199,6 +203,7 @@ func TestConnectionTestWithNothingToTest(t *testing.T) {
 // new key before the test sends puts the old address's own key on it, never
 // the new one, and sends nothing to the new address.
 func TestConnectionTestSendsTheKeySavedWithItsURL(t *testing.T) {
+	t.Parallel()
 	const rotated = "rotated-sonarr-key"
 	up, moved := newUpstreamFakes(t), newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})

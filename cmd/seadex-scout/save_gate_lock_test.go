@@ -21,6 +21,7 @@ import (
 // holds. The save has to give the turn back before it takes the lock, or
 // neither ever ends.
 func TestASaveAnswersWhileAGateWaitsForTheStore(t *testing.T) {
+	t.Parallel()
 	const limit = 20 * time.Second
 	for name, tc := range map[string]struct {
 		gate   string

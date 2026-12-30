@@ -16,6 +16,7 @@ import (
 // clock. A backup leaves out what a check reads again, so the first pass is a
 // full check until one has run, though the notice is still kept.
 func TestRestoreNotice(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	// The store command stamps the restore with the wall clock.
 	p.clock.advance(time.Since(p.clock.now()))

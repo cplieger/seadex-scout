@@ -24,6 +24,7 @@ import (
 // neither replaces the key: the next tick sends Sonarr nothing. While Sonarr is
 // off its key is nobody's problem.
 func TestTurningAnArrOffAndOnKeepsItsKeyOff(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	up.setReads(fakeSonarr, nil)
@@ -77,6 +78,7 @@ func TestTurningAnArrOffAndOnKeepsItsKeyOff(t *testing.T) {
 // the Sonarr key binds none, so the stored disable of the key it replaced
 // never turns Sonarr's gate off.
 func TestStartLeavesAnUnsetKeysDisableUnbound(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	up.setReads(fakeSonarr, nil)

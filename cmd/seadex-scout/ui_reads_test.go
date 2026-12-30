@@ -19,6 +19,7 @@ var pathField = regexp.MustCompile(`\{[^}]+\}`)
 // condition keeps the message through the arr text rule, the URL cut to its
 // host, and GET /api/health answers it the same way, the passkey nowhere.
 func TestArrMessageSecretsNeverLeave(t *testing.T) {
+	t.Parallel()
 	const passkey = "pk-5e1d07a9"
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})

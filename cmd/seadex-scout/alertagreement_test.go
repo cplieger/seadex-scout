@@ -130,6 +130,7 @@ func (p *passHarness) stateIn(t *testing.T, owner credential, id string, state w
 // every copy state of the facts library, and checks after each pass that
 // what the UI shows Failing or alerted is exactly what /metrics exports.
 func TestUIAndAlertsAgree(t *testing.T) {
+	t.Parallel()
 	keys := harnessKeys
 	keys.feedKey = "test-key"
 	o := harnessOptions{feed: true, keys: &keys}

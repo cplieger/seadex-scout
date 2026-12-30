@@ -20,6 +20,7 @@ import (
 // TestOneClock runs one executed full check on a harness clock five years
 // from the wall clock: every stamp the pass stores reads the harness clock.
 func TestOneClock(t *testing.T) {
+	t.Parallel()
 	far := time.Date(2031, 6, 1, 9, 30, 0, 0, time.UTC)
 	dir := t.TempDir()
 	p := &passHarness{up: newUpstreamFakes(t), clock: &harnessClock{t: far}, armed: &armedFault{}, dir: dir}
@@ -56,6 +57,7 @@ func TestOneClock(t *testing.T) {
 // process left open closes at the clock daemonDeps hands compose, so the
 // schema's tables and the executor stamp the run rows from one source.
 func TestDaemonDepsOneClock(t *testing.T) {
+	t.Parallel()
 	far := time.Date(2031, 6, 1, 9, 30, 0, 0, time.UTC)
 	d, err := daemonDeps(nil, &harnessClock{t: far})
 	if err != nil {

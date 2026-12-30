@@ -161,6 +161,7 @@ func unixSeconds(t time.Time) float64 {
 }
 
 func TestMetricsOnTheOpsListener(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	pg := p.scrape(t)
 	pg.want(t, "a new store", seriesStoreOpen, nil, 1)
@@ -200,6 +201,7 @@ func TestMetricsOnTheOpsListener(t *testing.T) {
 // sets its arr's fault series at the first scrape after the commit that
 // stored it.
 func TestMetricsFollowThePasses(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	f := libraryFixture{entries: map[int]int64{1: gib}, copies: []fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}}}
@@ -236,6 +238,7 @@ func TestMetricsFollowThePasses(t *testing.T) {
 // key shows it off before any call, and a restart with a new key turns it
 // to 0.
 func TestMetricsFollowTheWatchKey(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	up.setReads(fakeSonarr, nil)
@@ -283,6 +286,7 @@ func TestMetricsFollowTheWatchKey(t *testing.T) {
 // the health reads show the hold with its end on Sonarr's walk and watch
 // components; AniList's gate reports no budget before its first answer.
 func TestHealthReadsTheGates(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
@@ -315,6 +319,7 @@ func TestHealthReadsTheGates(t *testing.T) {
 // built, and fails Sonarr's connection with destination_refused; its watch
 // and Radarr keep their own verdicts.
 func TestARefusedURLFailsItsConnection(t *testing.T) {
+	t.Parallel()
 	gs := testGates(t, &settings.Connections{
 		Sonarr: settings.Arr{Enabled: true, URL: "http://user:secret@sonarr.test/"},
 		Radarr: settings.Arr{Enabled: true, URL: "http://radarr.test/"},
@@ -333,6 +338,7 @@ func TestARefusedURLFailsItsConnection(t *testing.T) {
 }
 
 func TestHoldStateMetrics(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	marks := healthmark.New()
 	t.Cleanup(marks.Close)
@@ -407,6 +413,7 @@ const (
 // counts under its method, route and status, a refused one included, and
 // docs/monitoring.md names every seadex_scout family the page serves.
 func TestHTTPTrafficMetrics(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
 	if w := p.gated(t, owner, http.MethodGet, "/api/library", nil, nil); w.Code != http.StatusOK {

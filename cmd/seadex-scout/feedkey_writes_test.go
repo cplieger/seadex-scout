@@ -72,6 +72,7 @@ func (w *feedKeyWrites) stored(t *testing.T, id uint64) feedkeys.Key {
 // with what it committed: a request whose context ends at the commit still
 // gets its answer.
 func TestFeedKeyWritesKeepTheirCommit(t *testing.T) {
+	t.Parallel()
 	t.Run("a request that ends at the commit gets the committed key", func(t *testing.T) {
 		w := newFeedKeyWrites(t)
 		created := decodeAnswer[wire.FeedKeyCreated](t, "create", w.call(t, http.MethodPost, "/api/feed/keys", nameBody("Sonarr"), true), http.StatusCreated)

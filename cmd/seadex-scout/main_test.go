@@ -45,6 +45,7 @@ import (
 // or report healthy), and the error names the valid invocations. main maps a
 // non-nil error to exit 2.
 func TestValidateInvocation(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		args    []string
@@ -78,6 +79,7 @@ func TestValidateInvocation(t *testing.T) {
 // TestRunHealthProbeNotApplicable: any invocation other than exactly `health`
 // reports false, so main continues with normal startup.
 func TestRunHealthProbeNotApplicable(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{nil, {"poll"}, {"report"}, {"daemon"}, {"health", "typo"}} {
 		if _, ok := runHealthProbe(args); ok {
 			t.Errorf("runHealthProbe(%v) handled it, want not the health subcommand", args)
@@ -129,6 +131,7 @@ func TestHealthProbe(t *testing.T) {
 // TestHealthzFollowsReadyAndClose: the composed daemon's /healthz answers 503
 // from the bind until the owner's first set after Ready, and again after Close.
 func TestHealthzFollowsReadyAndClose(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	const starting = "seadex-scout is starting or stopping"
 	if code, body := getHealthz(t, p.c.server); code != http.StatusServiceUnavailable || !strings.Contains(body, starting) {
@@ -176,6 +179,7 @@ func TestOwnHealthDrainsOnCancel(t *testing.T) {
 // produce a NON-nil interface holding a nil pointer, and the walker would then
 // call through it and panic. The helpers exist to return a true nil interface.
 func TestArrClientHelpersReturnNilInterface(t *testing.T) {
+	t.Parallel()
 	if got := sonarrClient(nil, nil); got != nil {
 		t.Errorf("sonarrClient(nil) = %v, want nil interface", got)
 	}
@@ -220,6 +224,7 @@ func flakyArr(t *testing.T, routes map[string]arrRoute, path string, fails int32
 // TestNewArrSetSendsOnce: each arr client is built with one attempt, its
 // gate being the retry policy, so a 503 with no Retry-After costs one request.
 func TestNewArrSetSendsOnce(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		routes func() map[string]arrRoute
 		read   func(ctx context.Context, a *arrSet) error
@@ -310,6 +315,7 @@ func TestInstallLoggerInitialLevel(t *testing.T) {
 // or hand the wrong credential to an upstream, and each scope's gate carries
 // the Prowlarr key's binding.
 func TestTheLiveIndexerConfiguration(t *testing.T) {
+	t.Parallel()
 	d := storeDeps(t, t.TempDir(), nil)
 	db, err := openStore(t.Context(), &d.schema, d.dir, d.open)
 	if err != nil {
@@ -419,6 +425,7 @@ func TestSetupLogging(t *testing.T) {
 // a real client must pass through as a non-nil interface, otherwise the walker
 // would treat an enabled arr as disabled.
 func TestArrClientHelpersPassThrough(t *testing.T) {
+	t.Parallel()
 	s, err := sonarr.New("http://sonarr:8989", masked.NewSecret("k1"))
 	if err != nil {
 		t.Fatalf("sonarr.New: %v", err)
@@ -442,6 +449,7 @@ func TestArrClientHelpersPassThrough(t *testing.T) {
 // opened by openStore without any network I/O (reportArrs is a no-op on nil
 // clients) and cleanup is callable.
 func TestBuildScout(t *testing.T) {
+	t.Parallel()
 	d := storeDeps(t, t.TempDir(), nil)
 	db, err := openStore(t.Context(), &d.schema, d.dir, d.open)
 	if err != nil {
@@ -676,6 +684,7 @@ func TestReportArrsLogsAPIAndFeatures(t *testing.T) {
 // and Translations with AnimeIDs (arrapi's Features), so only a one-hot Features
 // value tells a swapped pair apart.
 func TestSonarrReachableAttrsNamesEachFeature(t *testing.T) {
+	t.Parallel()
 	flags := map[string]sonarr.Features{
 		"series_orders": {SeriesOrders: true},
 		"season_titles": {SeasonTitles: true},
@@ -900,6 +909,7 @@ func TestLogArrStartupFailureClassifies(t *testing.T) {
 // server and its request facts are built whatever the Indexer part holds (New
 // is pure assembly, so nothing is loaded yet), and cleanup is callable.
 func TestBuildIndexer(t *testing.T) {
+	t.Parallel()
 	bi := indexerOnStore(t)
 	if bi.indexer == nil || bi.facts == nil {
 		t.Fatalf("indexer %v, facts %v; want a wired Torznab feed server and its facts", bi.indexer, bi.facts)
@@ -924,6 +934,7 @@ func indexerOnStore(t *testing.T) builtIndexer {
 // TestDispatchOutcome pins the level and message of the daemon's start error
 // line: a routine shutdown is a WARN, anything else an ERROR.
 func TestDispatchOutcome(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		err       error
 		wantLevel slog.Level

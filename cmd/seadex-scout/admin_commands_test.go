@@ -67,6 +67,7 @@ func logText(t *testing.T, rec *capture.Recorder) string {
 // TestAdminTemporaryPassword: the printed password signs in once and asks for
 // one of the person's own, and the sessions of before have ended.
 func TestAdminTemporaryPassword(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	session := p.ownerSession(t, time.Now())
 	socket := p.adminSocket(t)
@@ -107,6 +108,7 @@ func TestAdminSetupToken(t *testing.T) {
 // TestAdminCertificate: the fingerprints are those of the certificate the
 // HTTPS port shows, and the root changes only to the one that was staged.
 func TestAdminCertificate(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	socket := p.adminSocket(t)
 	certs := p.c.reach.certs
@@ -129,6 +131,7 @@ func TestAdminCertificate(t *testing.T) {
 }
 
 func TestAdminArguments(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		args []string
 		want int
@@ -155,6 +158,7 @@ func TestAdminArguments(t *testing.T) {
 // TestAdminWithPeopleUnreadable: the commands about people say that they
 // cannot, and the certificate's still answer.
 func TestAdminWithPeopleUnreadable(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	people := p.c.reach.people
 	p.c.reach.people = nil
