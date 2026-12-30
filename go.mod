@@ -52,3 +52,5 @@ require (
 	modernc.org/memory v1.13.2 // indirect
 	modernc.org/sqlite v1.64.0 // indirect
 )
+
+ignore ./web/node_modules
