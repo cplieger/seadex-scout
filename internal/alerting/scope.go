@@ -95,13 +95,14 @@ func (t *Tables) arrURL(r *store.ReadTx, k view.Key, item int) (string, error) {
 
 // releaseOf is the finding facts of copy c of k: its recommended group, the
 // tracker links of its headline and best offers, its scope's season, and its
-// order cause.
+// order cause. An unplaced copy's are of what the filters keep alone, and its links
+// of the headline and its mirrors.
 func releaseOf(k view.Key, c *view.Copy, arrURL, publicURL string) Release {
 	jd := &c.Judged
 	r := Release{
 		AniListID: k.AniListID, Arr: k.Arr, Title: c.Title, Season: jd.Scope.Season,
 		SeadexURL: seadex.EntryURL(k.AniListID), ArrURL: arrURL,
-		Action: jd.Action, HeldGroups: jd.Holds.Groups, FindingIdentity: jd.Finding, ReleaseKey: unplacedKey(jd.Unplaced),
+		Action: jd.Action, HeldGroups: jd.Holds.Groups, FindingIdentity: jd.Finding,
 		Cause: jd.PlaceCause, Order: cmp.Or(jd.OrderName, jd.OrderType, "another order"), RecommendedGroup: jd.RecommendedGroup(),
 	}
 	if publicURL != "" {
@@ -112,20 +113,19 @@ func releaseOf(k view.Key, c *view.Copy, arrURL, publicURL string) Release {
 			r.Releases = append(r.Releases, rel.Release)
 		}
 	}
-	setLinks(&r, jd)
+	offers := jd.Offers
+	if len(jd.Unplaced) > 0 {
+		offers, r.Releases = nil, nil
+		for _, h := range jd.Unplaced {
+			r.Releases = append(r.Releases, h.Release)
+			if h.Release == jd.Headline.Release {
+				offers = append(offers, view.Offer{Tracker: h.Tracker, URL: h.Link, Best: true})
+			}
+		}
+		r.ReleaseKey = finding.ReleaseKey(r.Releases)
+	}
+	setLinks(&r, &jd.Headline, offers)
 	return r
-}
-
-// unplacedKey is the release key of what is told of an unplaced copy, "" for nothing.
-func unplacedKey(list []view.Headline) string {
-	if len(list) == 0 {
-		return ""
-	}
-	ids := make([]string, len(list))
-	for i := range list {
-		ids[i] = list[i].Release
-	}
-	return finding.ReleaseKey(ids)
 }
 
 // linkSlot is the tracker link label a link lands in.
@@ -157,9 +157,9 @@ func slotOf(trackerLabel string) linkSlot {
 // tracker. There is one public slot: the headline's when it is on a public
 // tracker, else a Nyaa link before another public tracker's, and only a
 // Nyaa link lands in nyaa_url.
-func setLinks(r *Release, jd *view.Judged) {
-	nyaa, public, ab := firstBestLinks(jd.Offers)
-	if h := &jd.Headline; h.Link != "" {
+func setLinks(r *Release, h *view.Headline, offers []view.Offer) {
+	nyaa, public, ab := firstBestLinks(offers)
+	if h.Link != "" {
 		head := &view.Offer{Tracker: h.Tracker, URL: h.Link}
 		switch slotOf(h.Tracker) {
 		case slotNone:

@@ -245,11 +245,9 @@ func stateLine(tx *store.Tx, k Key, r *copyRow) {
 // stamp sets row's state fields: begun now when its state differs from
 // old's, else old's. It reports whether the state began.
 func stamp(tx *store.Tx, row, old *copyRow, found bool, o PutOptions) (bool, error) {
+	row.Known = headUnplaced(row, old, found)
 	if found && stateOf(old) == stateOf(row) {
 		row.StateSince, row.StateSeq, row.Baseline, row.LastChange = old.StateSince, old.StateSeq, old.Baseline, old.LastChange
-		if len(row.Judged.Unplaced) > 0 {
-			row.Known, row.Judged.Headline = old.Known, old.Judged.Headline
-		}
 		return false, nil
 	}
 	seq, err := tx.Seq()
@@ -257,7 +255,6 @@ func stamp(tx *store.Tx, row, old *copyRow, found bool, o PutOptions) (bool, err
 		return false, err
 	}
 	row.StateSince, row.StateSeq, row.Baseline = store.MillisOrZero(o.Now), seq, o.Baseline
-	row.Known = headUnplaced(row, old, found)
 	row.LastChange = lastChange(old, found, row)
 	return true, nil
 }
@@ -289,14 +286,18 @@ func stateOf(r *copyRow) state {
 	return s
 }
 
-// headUnplaced gives row, an unplaced copy whose state begins, its Headline, and
-// reports whether nothing in Unplaced is new: another order for the series or
-// another filter begins a state too. A copy hidden until now has nothing to compare
-// with, so it tells nothing.
+// headUnplaced gives row, a copy its series' order leaves unplaced, its Headline, and
+// reports whether nothing in Unplaced is new: another order for the series or another
+// filter begins a state too. The same Unplaced keeps what was decided about it, and a
+// copy hidden until now has nothing to compare with, so it tells nothing.
 func headUnplaced(row, old *copyRow, found bool) (known bool) {
 	list := row.Judged.Unplaced
-	if len(list) == 0 {
+	switch {
+	case len(list) == 0:
 		return false
+	case found && stateOf(old).unplaced == stateOf(row).unplaced:
+		row.Judged.Headline = old.Judged.Headline
+		return old.Known
 	}
 	row.Judged.Headline = list[0]
 	if !found {

@@ -457,3 +457,28 @@ func TestWhatIsNewAboutAnUnplacedCopy(t *testing.T) {
 		})
 	}
 }
+
+// TestAnUnplacedCopyKeepsItsHeadline: neither a check that could not read the copy
+// nor another cause makes the release it is headed by another one.
+func TestAnUnplacedCopyKeepsItsHeadline(t *testing.T) {
+	unplaced := func(cause string, bests ...string) view.Copy {
+		c := judged("unattributed", "none_not_judged", "", "k")
+		c.Judged.PlaceCause = cause
+		for _, id := range bests {
+			c.Judged.Releases = append(c.Judged.Releases, view.FeedRelease{Release: id, Best: true})
+			c.Judged.Unplaced = append(c.Judged.Unplaced, view.Headline{Release: id})
+		}
+		return c
+	}
+	f := openStore(t)
+	f.put(t, frieren, unplaced("order_no_sonarr_id", "high"), view.PutOptions{Now: t0})
+	f.put(t, frieren, unplaced("order_no_sonarr_id", "high", "new"), view.PutOptions{Now: t1})
+	kept := f.get(t, frieren)
+	kept.Shape, kept.KeptReason = view.ShapeKept, "walk_partial"
+	for name, next := range map[string]view.Copy{"kept": kept, "another cause": unplaced("order_not_in_order", "high", "new")} {
+		f.put(t, frieren, next, view.PutOptions{Now: t2})
+		if got := f.get(t, frieren); got.Known || got.Judged.Headline.Release != "new" {
+			t.Errorf("%s: known %v headed by %q, want it new and headed by new", name, got.Known, got.Judged.Headline.Release)
+		}
+	}
+}

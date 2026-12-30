@@ -96,7 +96,7 @@ When the translation fails, the copy is not placed. It gets an `unattributed` ro
 - Every episode Sonarr lists has an ID, and one of the entry's is not among them. TheTVDB built the order from new episode records, as with Haruhi's 2009 order, so the entry cannot be compared in it.
 - The entry lands on no episode of the series, including when animap does not say where one of its episodes lands. Like the other three, it is not compared.
 
-In the first three cases seadex-scout cannot say whether you have what SeaDex recommends, so it asks you. When SeaDex newly recommends a release that passes your filters, the alert `SeadexScoutReleaseUnverifiable` names it once. A series with no file raises none.
+In the first three cases seadex-scout cannot say whether you have what SeaDex recommends, so it asks you. When SeaDex newly recommends releases that pass your filters, the alert `SeadexScoutReleaseUnverifiable` tells you once and names the best of them. A series with no file raises none.
 
 When seadex-scout could not read the episode list of a series in another order, it cannot tell which of its episodes the entry is, so the copy is `unverified`.
 

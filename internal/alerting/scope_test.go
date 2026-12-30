@@ -183,6 +183,21 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 		}
 	})
 
+	t.Run("an unplaced copy links the release it names alone, on each tracker that has it", func(t *testing.T) {
+		f := newLedger(t)
+		c := unplaced()
+		c.Judged.Unplaced = []view.Headline{
+			{Release: "r1", Group: "Group", Tracker: "Nyaa", Link: "https://nyaa.si/view/1"},
+			{Release: "r1", Group: "Group", Tracker: "AB", Link: "https://animebytes.tv/torrent/9/group"},
+			{Release: "r2", Group: "Second", Tracker: "AB", Link: "https://animebytes.tv/torrent/2/group"},
+		}
+		f.putCopy(t, sonarr21, &c, false)
+		f.gateKeys(t, t0, sonarr21)
+		if _, r := one(t, f); r.Labels.NyaaURL != "https://nyaa.si/view/1" || r.Labels.ABURL != "https://animebytes.tv/torrent/9/group" {
+			t.Errorf("links %q and %q, want both of r1", r.Labels.NyaaURL, r.Labels.ABURL)
+		}
+	})
+
 	t.Run("an order Sonarr gives no name is told by its type", func(t *testing.T) {
 		f := newLedger(t)
 		c := unplaced()
