@@ -23,11 +23,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/health/v2/probe"
-	"github.com/cplieger/go/scheduler/trigger"
-	"github.com/cplieger/go/slogx"
+	"github.com/cplieger/go/scheduler/v3/trigger"
 	"github.com/cplieger/go/sqlitestore/storecmd"
-	"github.com/cplieger/seadex-scout/internal/admin"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -49,7 +48,7 @@ const (
 // line carries it as its valid attribute, since the line names its error by
 // kind only.
 const validArgsHint = "valid invocations are health, daemon, poll [--full | --reevaluate], " +
-	"admin temporary-password [--keep-keys], admin setup-token, " +
+	"admin <command>, which admin help lists, " +
 	"store <command>, which store help lists, or no argument"
 
 // modeStore is the command for the store of a stopped daemon.
@@ -91,7 +90,10 @@ func main() {
 
 	// admin, like poll, is only a client of the daemon.
 	if len(args) > 0 && args[0] == modeAdmin {
-		os.Exit(runAdminClient(args[1:], defaultAdminSocketPath))
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		code := runAdminClient(ctx, args[1:], adminSocketPath(), os.Stdout, os.Stderr)
+		stop()
+		os.Exit(code)
 	}
 
 	setupLogging(os.Stdout)
@@ -113,8 +115,7 @@ func validateInvocation(args []string) error {
 		return err
 	}
 	if len(args) > 0 && args[0] == modeAdmin {
-		_, err := admin.ParseArgs(args[1:])
-		return err
+		return nil // runAdminClient says what is wrong with one
 	}
 	if len(args) > 1 {
 		return fmt.Errorf("too many arguments %q", args)
@@ -204,19 +205,6 @@ func runPollClient(ctx context.Context, flags []string, socket string) int {
 	return 1
 }
 
-// runAdminClient sends the admin command args name to the daemon listening
-// on socket and returns its exit code.
-func runAdminClient(args []string, socket string) int {
-	req, err := admin.ParseArgs(args)
-	if err != nil {
-		logInvalidInvocation(err)
-		return 2
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	return admin.Run(ctx, socket, req, admin.Stdio())
-}
-
 // dispatchOutcome classifies the daemon's error, on which main exits 1, into
 // the line's slog level and message: context.Canceled is shutdown (WARN), an
 // unknown commit is WARN because the store logged its ERROR, while a
@@ -297,7 +285,7 @@ func run() (err error) {
 	}
 	// Waited before the cleanup above stops the account service, so no
 	// admin command still calls it.
-	adminDone := serveAdmin(ctx, adminLn, adminCommands{c: &c})
+	adminDone := serveAdmin(ctx, adminLn, c.reach)
 	defer func() { <-adminDone }()
 
 	stopListener := startListener(ctx, listeners)
@@ -315,6 +303,7 @@ func run() (err error) {
 	// first pass never gates startup health.
 	marks.Ready()
 	slog.Info("seadex-scout started", "cadence", cadenceLabel(cadence.Load()), "indexer", c.fetch.upstream().Configured())
+	c.reach.sayHowToSetUp(ctx)
 
 	executorDone := make(chan struct{})
 	go func() {
@@ -361,9 +350,8 @@ type daemonSockets struct {
 	trigger, admin net.Listener
 }
 
-// listenSockets binds the trigger socket, which creates the run directory
-// owner-only, then the admin socket in it, logging an ERROR for each it
-// cannot bind.
+// listenSockets binds the trigger socket and the admin socket, logging an
+// ERROR for each it cannot bind.
 func listenSockets() daemonSockets {
 	var s daemonSockets
 	var err error
@@ -371,10 +359,7 @@ func listenSockets() daemonSockets {
 		slog.Error("the trigger socket is unavailable, so poll cannot reach this daemon; passes still run on the timer",
 			"path", defaultTriggerSocketPath, "error", err)
 	}
-	if s.admin, err = admin.Listen(defaultAdminSocketPath); err != nil {
-		slog.Error("the admin socket is unavailable, so seadex-scout admin cannot reach this daemon",
-			"path", defaultAdminSocketPath, "error", err)
-	}
+	s.admin = listenAdmin(adminSocketPath())
 	return s
 }
 
@@ -386,12 +371,24 @@ func (s daemonSockets) close() {
 	}
 }
 
-// runHold serves the hold state until ctx ends: the fixed answer, and the
-// admin socket refusing every command with the reason. No pass runs, so the
-// trigger socket closes at once. It releases held's lock when it returns.
+// runHold serves the hold state until ctx ends: people still sign in and the
+// admin commands work, and what needs the store answers that it cannot be
+// opened. No pass runs, so the trigger socket closes at once. It releases
+// held's lock when it returns.
 func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sockets daemonSockets) error {
 	defer func() { _ = held.Release() }()
-	srv, err := holdServer(deps, held)
+	re, kf, err := holdReach(ctx, deps, held)
+	defer closeKeyFile(kf)
+	if err != nil {
+		sockets.close()
+		return err
+	}
+	defer func() {
+		if cerr := re.close(); cerr != nil {
+			slog.Error("the sign-in did not stop cleanly", "error", cerr)
+		}
+	}()
+	srv, err := holdServer(deps, held, re, kf.Sealer())
 	if err != nil {
 		sockets.close()
 		return err
@@ -404,28 +401,12 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 		sockets.close()
 		return err
 	}
-	adminDone := serveAdmin(ctx, sockets.admin, admin.Hold(string(held.Reason)))
+	adminDone := serveAdmin(ctx, sockets.admin, re)
 	stopListener := startListener(ctx, listeners)
 	serveHold(ctx, deps, held)
 	stopListener()
 	<-adminDone
 	return nil
-}
-
-// serveAdmin answers cmds on ln in a goroutine until ctx ends; the returned
-// channel closes when it returns, at once when ln is nil.
-func serveAdmin(ctx context.Context, ln net.Listener, cmds admin.Commands) <-chan struct{} {
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		if ln == nil {
-			return
-		}
-		if err := admin.Serve(ctx, ln, admin.NewHandler(cmds, slog.Default())); err != nil {
-			slog.Error("the admin socket stopped before shutdown", "error", err)
-		}
-	}()
-	return done
 }
 
 func cadenceLabel(c passes.Cadence) string {

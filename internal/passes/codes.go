@@ -4,7 +4,7 @@ import (
 	"errors"
 
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/go/scheduler/trigger"
+	"github.com/cplieger/go/scheduler/v3/trigger"
 )
 
 // Errors a route over the executor answers.

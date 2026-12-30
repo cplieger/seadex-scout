@@ -27,14 +27,26 @@ create table overrides (
   al_id integer primary key check (al_id > 0),
   record text not null,
   version integer not null,
-  saved_at integer not null
+  saved_at integer not null,
+  tag text not null,
+  from_tag text not null,
+  attempt text not null
+) strict;
+
+-- overrides_gone: the tag of an entry whose correction was removed, so a
+-- save made before it is not taken for one made after.
+create table overrides_gone (
+  al_id integer primary key check (al_id > 0),
+  tag text not null
 ) strict;
 
 -- gate_disables: a key an upstream refused, by its hash, so it is not sent again.
+-- reason is callgate's DisableReason, and status the HTTP status that did it, 0 for none.
 create table gate_disables (
   gate text not null,
   fingerprint text not null,
-  reason text not null,
+  reason integer not null check (reason in (1, 2)),
+  status integer not null,
   at integer not null,
   primary key (gate, fingerprint)
 ) strict, without rowid;
@@ -90,7 +102,10 @@ create table settings (
   part text primary key,
   version integer not null,
   saved_at integer not null,
-  body text not null
+  body text not null,
+  tag text not null,
+  from_tag text not null,
+  attempt text not null
 ) strict, without rowid;
 
 -- settings_secrets: a part's keys, sealed with the key file. A backup holds

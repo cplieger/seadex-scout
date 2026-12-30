@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/settings"

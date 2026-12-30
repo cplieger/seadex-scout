@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/seadex"

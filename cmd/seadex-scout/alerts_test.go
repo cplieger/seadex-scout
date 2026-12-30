@@ -29,6 +29,7 @@ var shippedAlerts = map[string]string{
 	"SeadexScoutBetterReleaseFound":  "",
 	"SeadexScoutMixedGroupManual":    "",
 	"SeadexScoutReleaseUnverifiable": "",
+	"SeadexScoutAccessFault":         "",
 	"SeadexScoutCycleError":          "SeadexScoutFault",
 	"SeadexScoutFeedNotPolled":       "SeadexScoutFeedNotRead",
 	"SeadexScoutReportWritten":       "removed: the report command is gone",

@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -39,16 +40,16 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
-// serveListeners binds cfg's server on two loopback ports and serves them
-// until the test ends, answering the bound product and ops addresses. logs
-// holds the server's log unless cfg names its own logger.
-func serveListeners(t *testing.T, cfg *Config) (product, ops string, logs *lockedBuffer) {
+// serveListeners binds cfg's server on three loopback ports and serves them
+// until the test ends, answering their bound addresses. logs holds the
+// server's log unless cfg names its own logger.
+func serveListeners(t *testing.T, cfg *Config) (product, plain, ops string, logs *lockedBuffer) {
 	t.Helper()
 	logs = &lockedBuffer{}
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.NewTextHandler(logs, nil))
 	}
-	cfg.Addr, cfg.OpsAddr = "127.0.0.1:0", "127.0.0.1:0"
+	cfg.Addr, cfg.PlainAddr, cfg.OpsAddr = "127.0.0.1:0", "127.0.0.1:0", "127.0.0.1:0"
 	s, _ := testServer(t, cfg)
 	ctx, cancel := context.WithCancel(t.Context())
 	ls, err := s.Listen(ctx)
@@ -67,7 +68,7 @@ func serveListeners(t *testing.T, cfg *Config) (product, ops string, logs *locke
 	if ls.OpsAddr() == nil {
 		t.Fatal("Listen bound no ops listener")
 	}
-	return ls.ProductAddr().String(), ls.OpsAddr().String(), logs
+	return ls.Addr().String(), ls.PlainAddr().String(), ls.OpsAddr().String(), logs
 }
 
 // tcpAnswer is one response read whole.
@@ -77,17 +78,33 @@ type tcpAnswer struct {
 	code   int
 }
 
-// overTCP sends method path to addr with Host host.
+// overTCP sends method path to addr with Host host, over plain HTTP, and
+// overHTTPS the same over TLS; neither follows a redirect.
 func overTCP(t *testing.T, addr, host, method, path string) tcpAnswer {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), method, "http://"+addr+path, nil)
+	return overURL(t, "http://"+addr+path, host, method)
+}
+
+func overHTTPS(t *testing.T, addr, host, method, path string) tcpAnswer {
+	t.Helper()
+	return overURL(t, "https://"+addr+path, host, method)
+}
+
+func overURL(t *testing.T, url, host, method string) tcpAnswer {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, url, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Host = host
-	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	client := &http.Client{
+		Timeout:       5 * time.Second,
+		Transport:     &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DisableKeepAlives: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := client.Do(req)
 	if err != nil {
-		t.Fatalf("%s %s on %s: %v", method, path, addr, err)
+		t.Fatalf("%s %s: %v", method, url, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
@@ -100,9 +117,9 @@ func overTCP(t *testing.T, addr, host, method, path string) tcpAnswer {
 // opsPaths are the ops listener's three routes.
 var opsPaths = []string{"/healthz", "/readyz", "/metrics"}
 
-func TestTwoPorts(t *testing.T) {
-	product, ops, logs := serveListeners(t, &Config{})
-	unmatched := overTCP(t, product, "192.0.2.10:9118", http.MethodGet, "/no-such-page")
+func TestThreePorts(t *testing.T) {
+	product, plain, ops, logs := serveListeners(t, &Config{})
+	unmatched := overHTTPS(t, product, "192.0.2.10:9119", http.MethodGet, "/no-such-page")
 	for _, path := range opsPaths {
 		name := strings.TrimPrefix(path, "/")
 		for _, host := range []string{"127.0.0.1:8119", "localhost:8119", "192.0.2.10:8119", "[2001:db8::1]:8119"} {
@@ -121,7 +138,7 @@ func TestTwoPorts(t *testing.T) {
 			})
 		}
 		t.Run(name+" on the product port is the app tree's unmatched answer", func(t *testing.T) {
-			a := overTCP(t, product, "192.0.2.10:9118", http.MethodGet, path)
+			a := overHTTPS(t, product, "192.0.2.10:9119", http.MethodGet, path)
 			if a.code != unmatched.code || a.header.Get("Content-Type") != unmatched.header.Get("Content-Type") || a.header.Get(treeHeader) != "" {
 				t.Errorf("GET %s on the product port = %d %s %q, want the unmatched answer %d %s",
 					path, a.code, a.header.Get("Content-Type"), a.body, unmatched.code, unmatched.header.Get("Content-Type"))
@@ -150,14 +167,26 @@ func TestTwoPorts(t *testing.T) {
 		}
 		checkPolicy(t, "POST /healthz on the ops listener", a.header, wantCSP)
 	})
-	t.Run("the Torznab tree stays on the product port", func(t *testing.T) {
-		if a := overTCP(t, product, "192.0.2.10:9118", http.MethodGet, "/nyaa/api?t=caps"); a.header.Get(treeHeader) != "torznab" {
-			t.Errorf("GET /nyaa on the product port = %d, did not reach the feed", a.code)
+	t.Run("the plain port serves the feed, and leads the rest to HTTPS", func(t *testing.T) {
+		_, port, err := net.SplitHostPort(product)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a := overTCP(t, plain, "127.0.0.1:9118", http.MethodGet, "/nyaa/api?t=caps"); a.header.Get(treeHeader) != "torznab" {
+			t.Errorf("GET /nyaa on the plain port = %d %s, did not reach the feed", a.code, a.body)
+		}
+		for _, path := range []string{"/", "/api/library", "/healthz"} {
+			if a := overTCP(t, plain, "127.0.0.1:9118", http.MethodGet, path); a.code != http.StatusPermanentRedirect || a.header.Get("Location") != "https://127.0.0.1:"+port+path {
+				t.Errorf("GET %s on the plain port = %d to %q, want 308 to HTTPS", path, a.code, a.header.Get("Location"))
+			}
+		}
+		if a := overHTTPS(t, product, "127.0.0.1:9119", http.MethodGet, "/nyaa/api?t=caps"); a.header.Get(treeHeader) != "torznab" {
+			t.Errorf("GET /nyaa over HTTPS = %d %s, did not reach the feed", a.code, a.body)
 		}
 	})
 	t.Run("each bind logs its INFO line", func(t *testing.T) {
 		l := logs.String()
-		for _, want := range []string{"http://" + product + "/", "addr=" + ops} {
+		for _, want := range []string{"https://" + product + "/", "addr=" + plain, "addr=" + ops} {
 			if !strings.Contains(l, "level=INFO") || !strings.Contains(l, want) {
 				t.Errorf("no INFO line naming %s:\n%s", want, l)
 			}
@@ -171,7 +200,7 @@ func TestOpsListenerInTheHoldState(t *testing.T) {
 	marks := healthmark.New()
 	marks.SetStoreUnavailable(healthmark.ClassFormat)
 	marks.Ready()
-	_, ops, _ := serveListeners(t, &Config{Hold: store.ReasonFormat, Deps: Deps{Health: marks.Checks()}})
+	_, _, ops, _ := serveListeners(t, &Config{Hold: store.ReasonFormat, Deps: Deps{Health: marks.Checks()}})
 	for _, host := range []string{"127.0.0.1:8119", "192.0.2.10:8119"} {
 		t.Run("healthz for "+host, func(t *testing.T) {
 			a := overTCP(t, ops, host, http.MethodGet, "/healthz")
@@ -188,11 +217,10 @@ func TestOpsListenerInTheHoldState(t *testing.T) {
 	}
 }
 
-// TestOpsHostCheck: the ops listener runs the app tree's live host policy,
-// so a name answers only once it is listed or saved as the public URL.
+// TestOpsHostCheck: the ops listener answers to the names of ALLOWED_HOSTS,
+// and refuses any other one.
 func TestOpsHostCheck(t *testing.T) {
-	hosts := NewHosts(HostsConfig{Allowed: []string{"seadex-scout"}})
-	_, ops, _ := serveListeners(t, &Config{Hosts: hosts})
+	_, _, ops, _ := serveListeners(t, &Config{Hosts: []string{"seadex-scout"}})
 	for _, path := range opsPaths {
 		t.Run("a listed name answers "+strings.TrimPrefix(path, "/"), func(t *testing.T) {
 			if a := overTCP(t, ops, "seadex-scout:8119", http.MethodGet, path); a.code != http.StatusOK {
@@ -202,7 +230,7 @@ func TestOpsHostCheck(t *testing.T) {
 		t.Run("an unlisted name is refused on "+strings.TrimPrefix(path, "/"), func(t *testing.T) {
 			a := overTCP(t, ops, "rebind.example", http.MethodGet, path)
 			env := decodeEnvelope(t, bytes.NewReader(a.body))
-			if a.code != http.StatusForbidden || env.Code != wire.CodeHostNotAllowed || env.Message != hostNotAllowedMessage {
+			if a.code != http.StatusForbidden || env.Code != wire.CodeHostNotAllowed || !strings.Contains(env.Remediation, wire.AllowedHostsVar) {
 				t.Errorf("GET %s with Host rebind.example = %d %s, want 403 host_not_allowed with the remedy", path, a.code, a.body)
 			}
 			if got := a.header.Get("Cache-Control"); got != "no-store" {
@@ -211,25 +239,6 @@ func TestOpsHostCheck(t *testing.T) {
 			checkPolicy(t, "GET "+path+" with Host rebind.example", a.header, wantCSP)
 		})
 	}
-	t.Run("a public URL saved after start is admitted with no restart", func(t *testing.T) {
-		if a := overTCP(t, ops, "scout.example.com", http.MethodGet, "/metrics"); a.code != http.StatusForbidden {
-			t.Fatalf("GET /metrics before the save = %d, want 403", a.code)
-		}
-		hosts.SetPublicURL("https://scout.example.com", 1)
-		if a := overTCP(t, ops, "scout.example.com", http.MethodGet, "/metrics"); a.code != http.StatusOK {
-			t.Errorf("GET /metrics after the save = %d %s, want 200", a.code, a.body)
-		}
-	})
-	t.Run("the hold state names no settings remedy", func(t *testing.T) {
-		marks := healthmark.New()
-		marks.SetStoreUnavailable(healthmark.ClassFormat)
-		marks.Ready()
-		_, rops, _ := serveListeners(t, &Config{Hold: store.ReasonFormat, Deps: Deps{Health: marks.Checks()}})
-		a := overTCP(t, rops, "seadex-scout:8119", http.MethodGet, "/healthz")
-		if env := decodeEnvelope(t, bytes.NewReader(a.body)); a.code != http.StatusForbidden || env.Message != holdHostNotAllowedMessage {
-			t.Errorf("GET /healthz in the hold state with Host seadex-scout:8119 = %d %s, want 403 with the hold remedy", a.code, a.body)
-		}
-	})
 }
 
 func TestOpsAddr(t *testing.T) {
@@ -247,17 +256,26 @@ func TestOpsAddr(t *testing.T) {
 	}
 }
 
-func TestOpsPortOnTheProductPortRefusesStart(t *testing.T) {
-	for _, raw := range []string{":9118", "0.0.0.0:9118", " :9118 "} {
-		t.Run(strings.TrimSpace(raw), func(t *testing.T) {
-			s, _ := testServer(t, &Config{OpsAddr: raw})
+// TestTwoSettingsForOnePortRefuseTheStart: each pair of the three ports that
+// would bind one socket is refused, naming both variables.
+func TestTwoSettingsForOnePortRefuseTheStart(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cfg  Config
+		want []string
+	}{
+		"ops on the HTTPS port":   {Config{OpsAddr: " :9119 "}, []string{OpsListenVar, ListenVar}},
+		"ops on the plain port":   {Config{OpsAddr: "0.0.0.0:9118"}, []string{OpsListenVar, PlainListenVar}},
+		"plain on the HTTPS port": {Config{PlainAddr: ":9119"}, []string{PlainListenVar, ListenVar}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := testServer(t, &tc.cfg)
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
 			_, err := s.Listen(ctx)
 			if err == nil {
-				t.Fatalf("Listen with OPS_LISTEN_ADDR %q = nil, want the refusal", raw)
+				t.Fatal("Listen = nil, want the refusal")
 			}
-			for _, want := range []string{OpsListenVar, productPortName, "another port"} {
+			for _, want := range append(tc.want, "another port") {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("Listen = %v, want it to name %q", err, want)
 				}
@@ -273,8 +291,7 @@ func TestHeldPortEndsTheStart(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		setting string
-		ops     bool
-	}{{"the product port", productPortName, false}, {"the ops listener", OpsListenVar, true}} {
+	}{{"the HTTPS port", ListenVar}, {"the plain port", PlainListenVar}, {"the ops listener", OpsListenVar}} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			held, err := net.Listen("tcp", "127.0.0.1:0")
@@ -282,17 +299,15 @@ func TestHeldPortEndsTheStart(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = held.Close() })
-			cfg := &Config{Addr: held.Addr().String(), OpsAddr: "127.0.0.1:0"}
-			if tc.ops {
-				cfg.Addr, cfg.OpsAddr = "127.0.0.1:0", held.Addr().String()
-			}
+			cfg := &Config{Addr: "127.0.0.1:0", PlainAddr: "127.0.0.1:0", OpsAddr: "127.0.0.1:0"}
+			*map[string]*string{ListenVar: &cfg.Addr, PlainListenVar: &cfg.PlainAddr, OpsListenVar: &cfg.OpsAddr}[tc.setting] = held.Addr().String()
 			s, _ := testServer(t, cfg)
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			start := time.Now()
 			ls, err := s.Listen(ctx)
 			if err == nil {
-				t.Fatalf("Listen over a held port bound %v", ls.ProductAddr())
+				t.Fatalf("Listen over a held port bound %v", ls.Addr())
 			}
 			if took := time.Since(start); took > 10*time.Second {
 				t.Errorf("Listen failed after %v, want the 5 s retry window", took)
@@ -328,14 +343,11 @@ func TestSlowReaderCutAtEachTreesWriteDeadline(t *testing.T) {
 	t.Cleanup(func() { routeWriteTimeout = orig })
 	cut := make(chan error, 2)
 	var buf bytes.Buffer
-	s, err := New(&Config{
+	s, _ := testServer(t, &Config{
 		Log: slog.New(slog.NewTextHandler(&buf, nil)), Torznab: writeUntilCut(cut), TorznabWriteTimeout: 300 * time.Millisecond,
 		UI: writeUntilCut(cut),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ts := httptest.NewServer(s.Handler())
+	ts := httptest.NewServer(secure(t, s))
 	t.Cleanup(ts.Close)
 	for _, tc := range []struct{ tree, path string }{{"torznab", "/nyaa"}, {"ui", "/library"}} {
 		t.Run(tc.tree, func(t *testing.T) {

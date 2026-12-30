@@ -19,7 +19,7 @@ import (
 
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 )

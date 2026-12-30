@@ -5,8 +5,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
@@ -16,7 +17,7 @@ import (
 func TestNoUIAnswersNotFoundOffTheAPI(t *testing.T) {
 	s, _ := testServer(t, &Config{})
 	for _, target := range []string{"/", "/login", "/library/42", "/assets/app-5WQ3RUJN.js"} {
-		w := serve(s.Handler(), http.MethodGet, "127.0.0.1:9118", target, nil)
+		w := serve(secure(t, s), http.MethodGet, "127.0.0.1:9119", target, nil)
 		if env := decodeEnvelope(t, w.Body); w.Code != http.StatusNotFound || env.Code != wire.CodeNotFound {
 			t.Errorf("GET %s = %d %s, want 404 not_found", target, w.Code, env.Code)
 		}
@@ -30,15 +31,15 @@ func TestUIHandlerAnswersOnlyOffTheAPI(t *testing.T) {
 	})
 	s, _ := testServer(t, &Config{UI: ui})
 	for _, target := range []string{"/", "/login", "/library/42", "/assets/app-5WQ3RUJN.js"} {
-		w := serve(s.Handler(), http.MethodGet, "127.0.0.1:9118", target, nil)
+		w := serve(secure(t, s), http.MethodGet, "127.0.0.1:9119", target, nil)
 		if w.Code != http.StatusTeapot || w.Header().Get("X-Test-Ui") != "served" {
 			t.Errorf("GET %s = %d, want the UI handler's answer", target, w.Code)
 		}
 	}
-	if w := serve(s.Handler(), http.MethodGet, "127.0.0.1:9118", "/api/openapi.json", nil); w.Code != http.StatusOK {
+	if w := serve(secure(t, s), http.MethodGet, "127.0.0.1:9119", "/api/openapi.json", nil); w.Code != http.StatusOK {
 		t.Errorf("GET /api/openapi.json = %d, want the API's 200", w.Code)
 	}
-	w := serve(s.Handler(), http.MethodGet, "127.0.0.1:9118", "/api/no-such-route", nil)
+	w := serve(secure(t, s), http.MethodGet, "127.0.0.1:9119", "/api/no-such-route", nil)
 	if env := decodeEnvelope(t, w.Body); w.Code != http.StatusNotFound || env.Code != wire.CodeNotFound || w.Header().Get("X-Test-Ui") != "" {
 		t.Errorf("GET /api/no-such-route = %d %s, want the API's 404 not_found, not the UI", w.Code, env.Code)
 	}
@@ -52,24 +53,24 @@ func TestCrossSiteWritesMeetTheGuardOnlyOnTheAPI(t *testing.T) {
 		w.Header().Set("X-Test-Ui", "served")
 		w.WriteHeader(http.StatusTeapot)
 	})
-	creds := mustCredentials(t)
-	s, _ := testServer(t, &Config{UI: ui, Auth: creds.tree()})
+	creds := newCredentials(t, storetest.Open(t))
+	s, _ := testServer(t, &Config{UI: ui, People: creds.people})
 	cross := http.Header{"Sec-Fetch-Site": {"cross-site"}}
-	if w := serve(s.Handler(), http.MethodPost, "127.0.0.1:9118", "/library", cross); w.Code != http.StatusTeapot || w.Header().Get("X-Test-Ui") != "served" {
+	if w := serve(secure(t, s), http.MethodPost, "127.0.0.1:9119", "/library", cross); w.Code != http.StatusTeapot || w.Header().Get("X-Test-Ui") != "served" {
 		t.Errorf("cross-site POST /library = %d %q, want the UI handler's answer", w.Code, w.Body)
 	}
 	for _, target := range []string{"/api", "/api/no-such-route", "/api/auth/logout", "/api/store/verify"} {
-		w := serve(s.Handler(), http.MethodPost, "127.0.0.1:9118", target, cross)
+		w := serve(secure(t, s), http.MethodPost, "127.0.0.1:9119", target, cross)
 		if w.Header().Get("X-Test-Ui") != "" {
 			t.Errorf("cross-site POST %s = %d %q, want an answer of the app tree, not the UI's", target, w.Code, w.Body)
 		}
 	}
 	t.Run("a row's write with the session cookie", func(t *testing.T) {
-		r := httptest.NewRequest(http.MethodPost, "https://127.0.0.1:9118/api/store/verify", nil)
+		r := httptest.NewRequest(http.MethodPost, "https://127.0.0.1:9119/api/store/verify", nil)
 		r.Header.Set("Sec-Fetch-Site", "cross-site")
 		creds.ownerCaller(t)(r)
 		w := httptest.NewRecorder()
-		s.Handler().ServeHTTP(w, r)
+		secure(t, s).ServeHTTP(w, r)
 		if env := decodeEnvelope(t, w.Body); w.Code != http.StatusForbidden || env.Code != codeCrossOriginRefused {
 			t.Errorf("= %d %s, want 403 cross_origin_refused", w.Code, env.Code)
 		}
@@ -81,7 +82,7 @@ func TestCrossSiteWritesMeetTheGuardOnlyOnTheAPI(t *testing.T) {
 func TestResponderAnswersInTheEnvelope(t *testing.T) {
 	respond := Responder()
 	declared := httpserver.CodeSpecs()
-	for _, code := range []errcode.Code{wire.CodeNotFound, wire.CodeMethodNotAllowed, wire.CodeUIUnbuilt, wire.CodePreconditionFailed} {
+	for _, code := range []errcode.Code{wire.CodeNotFound, wire.CodeMethodNotAllowed, wire.CodeUIUnbuilt, "precondition_failed"} {
 		want, ok := declared[code]
 		if !ok {
 			t.Errorf("%s: go/httpserver declares no such code", code)

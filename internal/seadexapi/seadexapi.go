@@ -22,8 +22,8 @@ import (
 
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/core/jsonx"
+	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/seadex"
@@ -895,21 +895,21 @@ var errListBound = errors.New("over its bound")
 // and member before anything is built, so it bounds the memory. The bounds of
 // the single lists and names are looked at afterwards.
 func decodePage(body []byte, elemLimit int) (list pbList, kept int, err error) {
-	if err = jsonx.Unmarshal(body, &list, jsonx.Limits{MaxBytes: maxPageBytes, MaxElements: elemLimit}); err != nil {
+	if err := jsonx.Unmarshal(body, &list, jsonx.Limits{MaxBytes: maxPageBytes, MaxElements: elemLimit}); err != nil {
 		return pbList{}, 0, err
 	}
-	if err = bound("page items", len(list.Items), perPage); err != nil {
+	if err := bound("page items", len(list.Items), perPage); err != nil {
 		return pbList{}, 0, err
 	}
 	kept = len(list.Items)
 	for i := range list.Items {
 		trs := list.Items[i].Expand.Trs
-		if err = bound("torrents per entry", len(trs), maxTorrentsPerEntry); err != nil {
+		if err := bound("torrents per entry", len(trs), maxTorrentsPerEntry); err != nil {
 			return pbList{}, 0, err
 		}
 		kept += len(trs)
 		for j := range trs {
-			if err = checkTorrent(&trs[j]); err != nil {
+			if err := checkTorrent(&trs[j]); err != nil {
 				return pbList{}, 0, err
 			}
 			kept += len(trs[j].Files) + len(trs[j].Tags)

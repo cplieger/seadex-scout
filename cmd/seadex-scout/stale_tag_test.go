@@ -5,11 +5,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -25,17 +25,16 @@ func tagOf(t *testing.T, what string, w *httptest.ResponseRecorder) taggedAnswer
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &a) != nil {
 		t.Fatalf("%s = %d %s, want 200", what, w.Code, w.Body)
 	}
-	open, rev, ok := strings.Cut(a.Tag, ".")
-	if !ok || open == "" || rev != strconv.FormatInt(int64(a.Version), 10) {
-		t.Fatalf("%s tag %q, want <open token>.%d", what, a.Tag, a.Version)
+	if (a.Tag == store.Unsaved) != (a.Version == 0) || a.Tag == "" {
+		t.Fatalf("%s tag %q at version %d, want one of its own once it is saved", what, a.Tag, a.Version)
 	}
 	return a
 }
 
-// TestStaleTag: a settings save names the tag its read answered, the
-// store's open token and the part's version, so a tag from an older
-// version or from another open of the store is refused 412 stale_version
-// and a save naming none 428 if_match_required, each writing nothing.
+// TestStaleTag: a settings save names the tag its read answered, so one of
+// before a save in between, or one the part never had, is refused 412
+// stale_version, and a save naming none 428 if_match_required, each writing
+// nothing. A tag counts on after a restart.
 func TestStaleTag(t *testing.T) {
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
@@ -57,19 +56,17 @@ func TestStaleTag(t *testing.T) {
 			if saved.Tag == before.Tag {
 				t.Fatalf("the save answered the read's tag %q, want a new one", saved.Tag)
 			}
-			open, _, _ := strings.Cut(saved.Tag, ".")
-			other := strings.Repeat("0", len(open)) + "." + strconv.FormatInt(int64(saved.Version), 10)
-			if other == saved.Tag {
-				other = strings.Repeat("1", len(open)) + "." + strconv.FormatInt(int64(saved.Version), 10)
-			}
+			p.reopen(t, harnessOptions{noSeed: true})
+			saved = tagOf(t, "the save at the saved tag after a restart", save(e, &saved.Tag, body))
+			other := "a-tag-it-never-had"
 			for _, c := range []struct {
 				what   string
 				tag    *string
 				status int
 				code   errcode.Code
 			}{
-				{"an older version's tag", &before.Tag, http.StatusPreconditionFailed, wire.CodeStaleVersion},
-				{"the version under another open token", &other, http.StatusPreconditionFailed, wire.CodeStaleVersion},
+				{"the tag of before both saves", &before.Tag, http.StatusPreconditionFailed, wire.CodeStaleVersion},
+				{"a tag it never had", &other, http.StatusPreconditionFailed, wire.CodeStaleVersion},
 				{"no If-Match", nil, http.StatusPreconditionRequired, "if_match_required"},
 			} {
 				wantRouteError(t, c.what, save(e, c.tag, body), c.status, c.code)

@@ -9,13 +9,13 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-// The product port's limits. WriteTimeout stays 0 because the event stream
+// The product ports' limits. WriteTimeout stays 0 because the event stream
 // is long-lived; each tree sets its own write deadline instead.
 const (
 	readHeaderTimeout = 15 * time.Second
@@ -25,13 +25,19 @@ const (
 	// caller can force before any authentication.
 	maxHeaderBytes = 16 << 10
 	shutdownGrace  = 10 * time.Second
+	// hstsFor is the shortest time httpserver's gates take.
+	hstsFor = 365 * 24 * time.Hour
 )
 
-// The listeners' settings, as a bind or clash error names them.
+// The listeners' settings, as a bind or clash error names them, and their
+// defaults.
 const (
-	OpsListenVar    = "OPS_LISTEN_ADDR"
-	DefaultOpsAddr  = ":8119"
-	productPortName = "the web UI and Torznab port"
+	ListenVar      = "LISTEN_ADDR"
+	PlainListenVar = "PLAIN_LISTEN_ADDR"
+	OpsListenVar   = "OPS_LISTEN_ADDR"
+	DefaultAddr    = ":9119"
+	DefaultPlain   = ":9118"
+	DefaultOpsAddr = ":8119"
 )
 
 // OpsAddr is the ops listener's address from OPS_LISTEN_ADDR's raw value:
@@ -39,75 +45,100 @@ const (
 // health subcommand both read it here.
 func OpsAddr(raw string) string { return httpserver.ListenAddr(raw, DefaultOpsAddr) }
 
-// Listeners are the bound product port and ops listener, served by
-// [Listeners.Serve].
+// Listeners are the bound ports, served by [Listeners.Serve].
 type Listeners struct {
-	s       *Server
-	product net.Listener
-	ops     *httpserver.Ops
+	s            *Server
+	ops          *httpserver.Ops
+	https, plain httpserver.Served
 }
 
-// Listen binds the product port, then the ops listener, each by httpserver's
-// bind rule: a port in use is retried for 5 s, any other failure returns at
-// once. The ops listener checks each Host against the app tree's policy in
-// force, so a Security save reaches both listeners. The error names the
-// setting and the address, or both settings when they would bind one socket.
-// Nothing is left bound on an error.
-func (s *Server) Listen(ctx context.Context) (*Listeners, error) {
-	product := httpserver.ListenSetting{Name: productPortName, Addr: s.addr}
-	if err := httpserver.CheckListenAddrs(product, httpserver.ListenSetting{Name: OpsListenVar, Addr: s.opsAddr}); err != nil {
-		return nil, err
+// Listen binds the HTTPS port, the plain one and the ops listener, each by
+// httpserver's bind rule: a port in use is retried for 5 s, any other failure
+// returns at once. The error names the setting, or both settings when two
+// would bind one socket. Nothing is left bound on an error.
+func (s *Server) Listen(ctx context.Context) (l *Listeners, err error) {
+	setting := func(name, addr, fallback string) httpserver.ListenSetting {
+		return httpserver.ListenSetting{Name: name, Addr: httpserver.ListenAddr(addr, fallback)}
 	}
-	ln, err := httpserver.Listen(ctx, product)
+	https, plain, ops := setting(ListenVar, s.cfg.Addr, DefaultAddr), setting(PlainListenVar, s.cfg.PlainAddr, DefaultPlain), setting(OpsListenVar, s.cfg.OpsAddr, DefaultOpsAddr)
+	if clash := httpserver.CheckListenAddrs(https, plain, ops); clash != nil {
+		return nil, clash
+	}
+	l = &Listeners{s: s}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, l.close())
+			l = nil
+		}
+	}()
+	if l.https.Listener, err = httpserver.ListenTLS(ctx, https, s.cfg.Certs); err != nil {
+		return l, err
+	}
+	if l.plain.Listener, err = httpserver.Listen(ctx, plain); err != nil {
+		return l, err
+	}
+	port := l.https.Listener.Addr().(*net.TCPAddr).Port //nolint:errcheck // httpserver.ListenTLS listens on TCP
+	secure, open, err := s.Handlers(port)
 	if err != nil {
-		return nil, err
+		return l, err
 	}
-	s.log.Info("seadex-scout web UI and Torznab feed listening", "addr", ln.Addr().String(), "url", uiURL(s.addr, ln.Addr().(*net.TCPAddr))) //nolint:errcheck // httpserver.Listen listens on TCP
-	ops, err := httpserver.ListenOps(ctx, httpserver.OpsConfig{
-		Metrics:      s.metrics,
-		Healthz:      s.healthz,
-		Readyz:       s.readyz,
-		Errors:       s.opsError,
-		HostPolicy:   func() *httpserver.HostPolicy { return s.hosts.cur.Load().policy },
-		Logger:       s.log,
-		Setting:      OpsListenVar,
-		HostsSetting: wire.AllowedHostsVar,
-		Addr:         s.opsAddr,
+	l.https.Server, l.plain.Server = productServer(secure), productServer(open)
+	s.log.Info("seadex-scout web UI and API listening", "addr", l.https.Listener.Addr().String(), "url", uiURL(https.Addr, port))
+	s.log.Info("seadex-scout Torznab feed listening over plain HTTP", "addr", l.plain.Listener.Addr().String())
+	l.ops, err = httpserver.ListenOps(ctx, httpserver.OpsConfig{
+		Metrics: s.metrics, Healthz: s.healthz, Readyz: s.readyz, Errors: opsError, Logger: s.log,
+		Setting: ops.Name, Addr: ops.Addr, Hosts: s.cfg.Hosts, HostsSetting: wire.AllowedHostsVar,
 	})
 	if err != nil {
-		return nil, errors.Join(err, ln.Close())
+		return l, err
 	}
-	s.log.Info("seadex-scout /healthz, /readyz and /metrics listening", "addr", ops.Addr().String())
-	return &Listeners{s: s, product: ln, ops: ops}, nil
+	s.log.Info("seadex-scout /healthz, /readyz and /metrics listening", "addr", l.ops.Addr().String())
+	return l, nil
 }
 
-// ProductAddr is the product port's bound address.
-func (l *Listeners) ProductAddr() net.Addr { return l.product.Addr() }
+func (l *Listeners) close() error {
+	var errs []error
+	for _, s := range []httpserver.Served{l.https, l.plain} {
+		if s.Listener != nil {
+			errs = append(errs, s.Listener.Close())
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func productServer(h http.Handler) *http.Server {
+	srv := httpserver.New(h)
+	srv.ReadHeaderTimeout, srv.ReadTimeout, srv.WriteTimeout = readHeaderTimeout, readTimeout, 0
+	srv.IdleTimeout, srv.MaxHeaderBytes = idleTimeout, maxHeaderBytes
+	return srv
+}
+
+// Addr is the HTTPS port's bound address.
+func (l *Listeners) Addr() net.Addr { return l.https.Listener.Addr() }
+
+// PlainAddr is the plain port's bound address.
+func (l *Listeners) PlainAddr() net.Addr { return l.plain.Listener.Addr() }
 
 // OpsAddr is the ops listener's bound address.
 func (l *Listeners) OpsAddr() net.Addr { return l.ops.Addr() }
 
-// Serve serves both listeners until ctx ends, then drains the product port
-// within its grace and stops the ops listener last, so /healthz answers
+// Serve serves the ports until ctx ends, then drains the product ports
+// within their grace and stops the ops listener last, so /healthz answers
 // through the drain. /readyz answers ready from now to the drain, outside
-// the hold state. It returns once both have stopped.
+// the hold state. It returns once all have stopped.
 func (l *Listeners) Serve(ctx context.Context) error {
-	srv := httpserver.New(l.s.handler)
-	srv.ReadHeaderTimeout = readHeaderTimeout
-	srv.ReadTimeout = readTimeout
-	srv.IdleTimeout = idleTimeout
-	srv.MaxHeaderBytes = maxHeaderBytes
 	// The open event streams never go idle, so Shutdown would wait out its
 	// grace on them unless the feed ends them as the shutdown starts.
-	if l.s.live != nil {
-		srv.RegisterOnShutdown(l.s.stopLive)
+	if l.s.cfg.Deps.Live != nil {
+		l.https.Server.RegisterOnShutdown(l.s.stopLive)
 	}
-	l.s.ready.Store(!l.s.hold)
-	notReady := httpserver.WithPreDrain(func(context.Context) { l.s.ready.Store(false) })
-	err := httpserver.RunWithOps(ctx, l.ops, httpserver.Served{
-		Server: srv, Listener: l.product, Options: []httpserver.RunOption{httpserver.WithShutdownGrace(shutdownGrace), notReady},
-	})
-	if err != nil {
+	l.s.ready.Store(l.s.cfg.Hold == "")
+	options := []httpserver.RunOption{
+		httpserver.WithShutdownGrace(shutdownGrace),
+		httpserver.WithPreDrain(func(context.Context) { l.s.ready.Store(false) }),
+	}
+	l.https.Options, l.plain.Options = options, options
+	if err := httpserver.RunWithOps(ctx, l.ops, l.https, l.plain); err != nil {
 		return fmt.Errorf("server: %w", err)
 	}
 	return nil
@@ -123,17 +154,16 @@ func (s *Server) OpsHandler() http.Handler {
 	return mux
 }
 
-// opsError answers the ops listener's own refusals in the error envelope,
-// a host refusal with the app tree's remedy for this mode.
-func (s *Server) opsError(w http.ResponseWriter, r *http.Request, _ int, code errcode.Code, _ string) {
+// opsError answers the ops listener's own refusals in the error envelope.
+func opsError(w http.ResponseWriter, r *http.Request, _ int, code errcode.Code, _ string) {
 	setAPIPolicy(w)
 	switch code {
 	case wire.CodeNotFound:
 		writeError(w, r, &httpwire.Error{Code: wire.CodeNotFound, Message: "no such route"})
 	case wire.CodeMethodNotAllowed:
-		writeError(w, r, &httpwire.Error{Code: wire.CodeMethodNotAllowed, Message: r.Method + " is not allowed here"})
+		writeError(w, r, &httpwire.Error{Code: wire.CodeMethodNotAllowed, Message: "this method is not allowed here"})
 	case wire.CodeHostNotAllowed:
-		writeError(w, r, &httpwire.Error{Code: wire.CodeHostNotAllowed, Message: s.hosts.refusal})
+		writeError(w, r, &httpwire.Error{Code: wire.CodeHostNotAllowed, Message: "seadex-scout does not answer on this address"})
 	default:
 		writeError(w, r, &httpwire.Error{Code: wire.CodeInternal})
 	}
@@ -142,7 +172,7 @@ func (s *Server) opsError(w http.ResponseWriter, r *http.Request, _ int, code er
 func (s *Server) stopLive() {
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
-	if err := s.live.Shutdown(ctx); err != nil {
+	if err := s.cfg.Deps.Live.Shutdown(ctx); err != nil {
 		s.log.Warn("the event streams did not end within the shutdown grace", "err", err)
 	}
 }
@@ -150,10 +180,10 @@ func (s *Server) stopLive() {
 // uiURL is the address a browser opens, for the start line: addr's host with
 // the bound port, and localhost for an address with no host, which listens on
 // every interface. addr is one Listen bound, so it splits.
-func uiURL(addr string, bound *net.TCPAddr) string {
+func uiURL(addr string, port int) string {
 	host, _, _ := net.SplitHostPort(addr)
 	if host == "" {
 		host = "localhost"
 	}
-	return "http://" + net.JoinHostPort(host, strconv.Itoa(bound.Port)) + "/"
+	return "https://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/"
 }

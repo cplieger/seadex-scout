@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/jsonx"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 )
 
 // Abort vs report in this file: a t.Fatal* that reports a VALUE MISMATCH is a

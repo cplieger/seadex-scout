@@ -2,22 +2,19 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/cplieger/arrapi/v4"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/go/masked"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wire"
-	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
 // ArrTarget is an arr's saved URL and API key, read together: a test is
@@ -49,22 +46,20 @@ var testsPerArr = httpserver.KeyedRate{Burst: 1, Interval: 10 * time.Second, Max
 // ends before routeWriteTimeout, so a check its end cuts is still answered.
 const testBudget = 25 * time.Second
 
-// connectionRoutes is settings.test_connection.
+// connectionRoutes is connections.test.
 type connectionRoutes struct {
 	rd     *Reads
 	tester ConnectionTester
 	limit  *httpserver.KeyedRateLimiter
-	// person decides a person-only action of the request's row.
-	person func(ctx context.Context, action string) error
 	log    *slog.Logger
 }
 
-func newConnectionRoutes(rd *Reads, tester ConnectionTester, person func(context.Context, string) error, log *slog.Logger) *connectionRoutes {
+func newConnectionRoutes(rd *Reads, tester ConnectionTester, log *slog.Logger) *connectionRoutes {
 	limit, err := httpserver.NewKeyedRateLimiter(testsPerArr)
 	if err != nil {
 		panic(err) // testsPerArr is a constant within KeyedRate's bounds
 	}
-	return &connectionRoutes{rd: rd, tester: tester, limit: limit, person: person, log: log}
+	return &connectionRoutes{rd: rd, tester: tester, limit: limit, log: log}
 }
 
 func (cr *connectionRoutes) test(ctx context.Context, c httpwire.Call[wire.ConnectionParams, none, wire.ConnectionTest, none]) (wire.ConnectionCheck, error) {
@@ -74,17 +69,7 @@ func (cr *connectionRoutes) test(ctx context.Context, c httpwire.Call[wire.Conne
 	if c.Body.URL != "" {
 		candidate, err := settings.ArrURL(c.Body.URL)
 		if err != nil {
-			return wire.ConnectionCheck{}, &httpwire.Error{
-				Code: wire.CodeSettingsInvalid, Message: "url is not a URL a save accepts",
-				Fields: []errcode.Field{{Path: "url", Code: errcode.FieldMalformed}},
-			}
-		}
-		// A person may send the key to an address a save of theirs could
-		// move it to anyway; a key may not.
-		if candidate != saved.URL {
-			if err := cr.person(ctx, wirespec.PersonSecretRetarget); err != nil {
-				return wire.ConnectionCheck{}, onURL(err)
-			}
+			return wire.ConnectionCheck{}, err
 		}
 		target = candidate
 	}
@@ -122,17 +107,6 @@ func (cr *connectionRoutes) logTest(ctx context.Context, arr, address string, sa
 
 func keyUnset(arr string) error {
 	return &httpwire.Error{Code: wire.CodeNotFound, Message: fmt.Sprintf("the %s API key is not set; save one in Settings, Connections", arr)}
-}
-
-// onURL is a person-only refusal naming the field url.
-func onURL(err error) error {
-	e, ok := errors.AsType[*httpwire.Error](err)
-	if !ok || e == nil {
-		return err
-	}
-	refusal := *e
-	refusal.Fields = append(refusal.Fields, errcode.Field{Path: "url", Code: refusal.Code})
-	return &refusal
 }
 
 // connectionReasons is each arrapi check reason's wire value.

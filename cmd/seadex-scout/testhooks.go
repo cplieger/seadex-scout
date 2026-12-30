@@ -14,7 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -25,26 +25,23 @@ import (
 // which nothing starts.
 const (
 	// testConfigDirEnv moves every path under /config into the named
-	// directory. testListenEnv moves the product port; the ops listener
-	// and the health probe follow OPS_LISTEN_ADDR as in production.
+	// directory. The ports follow their own variables as in production.
 	testConfigDirEnv = "SEADEX_SCOUT_TEST_CONFIG_DIR"
-	testListenEnv    = "SEADEX_SCOUT_TEST_LISTEN"
 	testSeaDexEnv    = "SEADEX_SCOUT_TEST_SEADEX_URL"
 	testAniListEnv   = "SEADEX_SCOUT_TEST_ANILIST_URL"
 	// testAnimapEnv is the animap release host's https origin, and
 	// testAnimapCAEnv a PEM file holding the certificate it presents.
 	testAnimapEnv   = "SEADEX_SCOUT_TEST_ANIMAP_URL"
 	testAnimapCAEnv = "SEADEX_SCOUT_TEST_ANIMAP_CA"
-	// testSecurityEnv and testConnectionsEnv are a part as JSON, and
+	// testConnectionsEnv is the Connections part as JSON, and
 	// testSecretsEnv stored secrets as a JSON object by name, saved at a
 	// start whose store holds none of the part: until a first account
 	// exists, no route can save them.
-	testSecurityEnv    = "SEADEX_SCOUT_TEST_SECURITY"
 	testConnectionsEnv = "SEADEX_SCOUT_TEST_CONNECTIONS"
 	testSecretsEnv     = "SEADEX_SCOUT_TEST_SECRETS"
 )
 
-// applyTestHooks points the daemon's paths, product port and upstreams at what
+// applyTestHooks points the daemon's paths and upstreams at what
 // the test environment names. No config directory is an error, and so is an
 // animap origin with no readable certificate, since every mapping fetch would
 // then fail TLS.
@@ -62,11 +59,8 @@ func applyTestHooks() error {
 	if err != nil {
 		return err
 	}
-	listen, seadex, anilist := os.Getenv(testListenEnv), os.Getenv(testSeaDexEnv), os.Getenv(testAniListEnv)
+	seadex, anilist := os.Getenv(testSeaDexEnv), os.Getenv(testAniListEnv)
 	testDeps = func(d *composeDeps) {
-		if listen != "" {
-			d.listen.addr = listen
-		}
 		if seadex != "" {
 			d.upstream.seadex = seadex
 		}
@@ -88,8 +82,7 @@ func applyTestHooks() error {
 func moveConfigDir(dir string) {
 	defaultDataDir = dir
 	defaultTriggerSocketPath = filepath.Join(dir, "run", "trigger.sock")
-	defaultAdminSocketPath = filepath.Join(dir, "run", "admin.sock")
-	defaultSetupTokenPath = filepath.Join(dir, "run", "setup-token")
+	defaultAdminSocketPath = filepath.Join(dir, "admin", "admin.sock")
 	defaultKeyPath = filepath.Join(dir, "keys", "seadex-scout.key")
 }
 
@@ -114,14 +107,14 @@ func savesFromEnv() ([]*settings.Save, error) {
 		return nil, err
 	}
 	var saves []*settings.Save
-	for env, p := range map[string]settings.Part{testSecurityEnv: &settings.Security{}, testConnectionsEnv: &settings.Connections{}} {
+	for env, p := range map[string]settings.Part{testConnectionsEnv: &settings.Connections{}} {
 		if os.Getenv(env) == "" {
 			continue
 		}
 		if err := decodeEnv(env, p); err != nil {
 			return nil, err
 		}
-		save := &settings.Save{Part: p, Secrets: settings.SecretEdit{Set: map[string]masked.Secret{}}}
+		save := &settings.Save{Part: p, Against: store.Against{Tag: store.Unsaved}, Secrets: settings.SecretEdit{Set: map[string]masked.Secret{}}}
 		for name, value := range secrets {
 			if part, field, _ := settings.SecretField(name); part == p.PartName() {
 				save.Secrets.Set[field] = masked.NewSecret(value)

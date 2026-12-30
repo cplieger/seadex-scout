@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/masked"
 )
 
 // testGate is a SeaDex gate with spacing between its background starts,

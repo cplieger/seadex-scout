@@ -1,0 +1,48 @@
+package wirespec
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+
+	"github.com/cplieger/access/accesswire"
+	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/seadex-scout/internal/signin"
+	"github.com/cplieger/seadex-scout/internal/store"
+)
+
+// Product answers the derived product table, for the generator and the tests.
+// The sign-in's rows come from a running account service, so it is asked for
+// over a new store in dir, which is closed again before Product returns.
+func Product(ctx context.Context, dir string) (d *httpwire.Table, err error) {
+	silent := slog.New(slog.DiscardHandler)
+	st, err := store.Open(ctx, dir, store.Options{Build: "wirespec"})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, st.Close()) }()
+	db, err := st.People()
+	if err != nil {
+		return nil, err
+	}
+	people, err := signin.Open(ctx, &signin.Options{DB: db, Keys: sealed.NewEphemeral(), Log: silent})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, people.Close(ctx)) }()
+	guard, err := accesswire.New(accesswire.Config{Accounts: people.Service, Logger: silent})
+	if err != nil {
+		return nil, err
+	}
+	rate, err := httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{})
+	if err != nil {
+		return nil, err
+	}
+	t, err := Table(guard, rate)
+	if err != nil {
+		return nil, err
+	}
+	return httpwire.Derive(t, guard.Codes)
+}

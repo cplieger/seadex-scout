@@ -11,13 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/go/slogx/capture"
-	"github.com/cplieger/seadex-scout/internal/accounts"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -36,13 +34,13 @@ func handlerLines(rs []slog.Record) []slog.Record {
 }
 
 func dismissalPath(k view.Key) string {
-	return fmt.Sprintf("/api/triage/dismissals/%d/%s", k.AniListID, k.Arr)
+	return fmt.Sprintf("/api/copies/%d/%s", k.AniListID, k.Arr)
 }
 
-// dismiss is PUT /api/triage/dismissals/{al_id}/{arr} {release_key} as c.
+// dismiss is POST /api/copies/{al_id}/{arr}/dismiss {release_key} as c.
 func (p *passHarness) dismiss(t harnessT, c credential, k view.Key, releaseKey string) *httptest.ResponseRecorder {
 	t.Helper()
-	return p.call(t, c, http.MethodPut, dismissalPath(k), fmt.Appendf(nil, `{"release_key":%q}`, releaseKey))
+	return p.call(t, c, http.MethodPost, dismissalPath(k)+"/dismiss", fmt.Appendf(nil, `{"release_key":%q}`, releaseKey))
 }
 
 func decodeAnswer[T any](t harnessT, what string, w *httptest.ResponseRecorder, status int) T {
@@ -149,9 +147,9 @@ func TestDismissalRoutes(t *testing.T) {
 	t.Run("an unknown copy answers not_found", func(t *testing.T) {
 		wantRouteError(t, "unknown copy", p.dismiss(t, owner, view.Key{Arr: "radarr", AniListID: 1}, key), http.StatusNotFound, wire.CodeNotFound)
 	})
-	for _, target := range []string{"/api/triage/dismissals/0/sonarr", "/api/triage/dismissals/2147483648/sonarr", "/api/triage/dismissals/1/lidarr", "/api/triage/dismissals/x/sonarr"} {
+	for _, target := range []string{"/api/copies/0/sonarr/dismiss", "/api/copies/2147483648/sonarr/dismiss", "/api/copies/1/lidarr/dismiss", "/api/copies/x/sonarr/dismiss"} {
 		t.Run("the path "+strings.ReplaceAll(target, "/", " ")+" answers invalid_path", func(t *testing.T) {
-			wantRouteError(t, target, p.call(t, owner, http.MethodPut, target, fmt.Appendf(nil, `{"release_key":%q}`, key)), http.StatusNotFound, codeInvalidPath)
+			wantRouteError(t, target, p.call(t, owner, http.MethodPost, target, fmt.Appendf(nil, `{"release_key":%q}`, key)), http.StatusNotFound, codeInvalidPath)
 		})
 	}
 	for name, tc := range map[string]bodyRefusal{
@@ -161,19 +159,19 @@ func TestDismissalRoutes(t *testing.T) {
 		"non-hexadecimal":     {fmt.Sprintf(`{"release_key":%q}`, strings.Repeat("g", 32)), codeInvalidBody, "release_key", wire.CodeBadReleaseKey},
 		"missing":             {`{}`, codeInvalidBody, "release_key", wire.CodeBadReleaseKey},
 		"not a string":        {`{"release_key":12}`, codeInvalidBody, "release_key", wire.CodeBadReleaseKey},
-		"another field":       {fmt.Sprintf(`{"release_key":%q,"at":1}`, key), codeInvalidBody, "at", errcode.FieldUnknown},
+		"another field":       {fmt.Sprintf(`{"release_key":%q,"at":1}`, key), codeInvalidBody, "", ""},
 		"an array of the key": {fmt.Sprintf(`[%q]`, key), codeInvalidBody, "", ""},
 		"an empty body":       {``, wire.CodeBadBody, "", ""},
 		"two values":          {fmt.Sprintf(`{"release_key":%q}{}`, key), wire.CodeBadBody, "", ""},
 	} {
 		t.Run("a body with "+name+" is refused naming the field", func(t *testing.T) {
-			tc.want(t, name, p.call(t, owner, http.MethodPut, dismissalPath(movie), []byte(tc.body)))
+			tc.want(t, name, p.call(t, owner, http.MethodPost, dismissalPath(movie)+"/dismiss", []byte(tc.body)))
 		})
 	}
 	t.Run("Show again deletes the row and a repeat answers 204", func(t *testing.T) {
 		lines := rec.Len()
 		for i := range 2 {
-			if w := p.call(t, owner, http.MethodDelete, dismissalPath(finding), nil); w.Code != http.StatusNoContent || w.Body.Len() != 0 {
+			if w := p.call(t, owner, http.MethodPost, dismissalPath(finding)+"/restore", nil); w.Code != http.StatusNoContent || w.Body.Len() != 0 {
 				t.Errorf("DELETE %d = %d %q, want 204 and no body", i, w.Code, w.Body)
 			}
 		}
@@ -202,14 +200,14 @@ func TestDismissalBulkRoutes(t *testing.T) {
 			items[i] = item(view.Key{Arr: "sonarr", AniListID: i + 10}, keys[finding])
 		}
 		items501 := bodyRefusal{code: codeInvalidBody, path: "items", fieldCode: errcode.FieldRange}
-		items501.want(t, "501 items", p.call(t, owner, http.MethodPost, "/api/triage/dismissals", body(items...)))
-		items501.want(t, "no items", p.call(t, owner, http.MethodPost, "/api/triage/dismissals", body()))
+		items501.want(t, "501 items", p.call(t, owner, http.MethodPost, "/api/copies/dismiss-many", body(items...)))
+		items501.want(t, "no items", p.call(t, owner, http.MethodPost, "/api/copies/dismiss-many", body()))
 	})
 	t.Run("a copy listed twice answers duplicate_item and writes nothing", func(t *testing.T) {
 		k := keys[finding]
-		wantRouteError(t, "twice", p.call(t, owner, http.MethodPost, "/api/triage/dismissals", body(item(finding, k), item(movie, keys[movie]), item(finding, k))),
+		wantRouteError(t, "twice", p.call(t, owner, http.MethodPost, "/api/copies/dismiss-many", body(item(finding, k), item(movie, keys[movie]), item(finding, k))),
 			http.StatusBadRequest, wire.CodeDuplicateItem)
-		wantRouteError(t, "restore twice", p.call(t, owner, http.MethodPost, "/api/triage/dismissals/restore",
+		wantRouteError(t, "restore twice", p.call(t, owner, http.MethodPost, "/api/copies/restore-many",
 			[]byte(`{"items":[{"al_id":1,"arr":"sonarr"},{"al_id":1,"arr":"sonarr"}]}`)), http.StatusBadRequest, wire.CodeDuplicateItem)
 		if got := p.dismissals(t); len(got) != 0 {
 			t.Errorf("dismissals after a refused body = %v, want none", got)
@@ -217,7 +215,7 @@ func TestDismissalBulkRoutes(t *testing.T) {
 	})
 	t.Run("a key that is no string answers invalid_body and writes nothing", func(t *testing.T) {
 		refused := bodyRefusal{code: codeInvalidBody, path: "items[1].release_key", fieldCode: wire.CodeBadReleaseKey}
-		refused.want(t, "number key", p.call(t, owner, http.MethodPost, "/api/triage/dismissals",
+		refused.want(t, "number key", p.call(t, owner, http.MethodPost, "/api/copies/dismiss-many",
 			body(item(finding, keys[finding]), fmt.Sprintf(`{"al_id":%d,"arr":%q,"release_key":7}`, movie.AniListID, movie.Arr))))
 		if got := p.dismissals(t); len(got) != 0 {
 			t.Errorf("dismissals after a refused body = %v, want none", got)
@@ -225,7 +223,7 @@ func TestDismissalBulkRoutes(t *testing.T) {
 	})
 	t.Run("a malformed key answers invalid_body naming it and writes nothing", func(t *testing.T) {
 		refused := bodyRefusal{code: codeInvalidBody, path: "items[1].release_key", fieldCode: wire.CodeBadReleaseKey}
-		refused.want(t, "bad key", p.call(t, owner, http.MethodPost, "/api/triage/dismissals", body(item(finding, keys[finding]), item(movie, "XYZ"))))
+		refused.want(t, "bad key", p.call(t, owner, http.MethodPost, "/api/copies/dismiss-many", body(item(finding, keys[finding]), item(movie, "XYZ"))))
 		if got := p.dismissals(t); len(got) != 0 {
 			t.Errorf("dismissals after a refused body = %v, want none", got)
 		}
@@ -233,7 +231,7 @@ func TestDismissalBulkRoutes(t *testing.T) {
 	t.Run("a mixed body answers each item's outcome from one transaction", func(t *testing.T) {
 		var before uint64
 		p.readRev(t, &before)
-		res := decodeAnswer[wire.DismissalBulkResult](t, "bulk", p.call(t, owner, http.MethodPost, "/api/triage/dismissals", body(
+		res := decodeAnswer[wire.DismissalBulkResult](t, "bulk", p.call(t, owner, http.MethodPost, "/api/copies/dismiss-many", body(
 			item(finding, keys[finding]),
 			item(movie, strings.Repeat("0", 32)),
 			item(aligned, strings.Repeat("0", 32)),
@@ -258,7 +256,7 @@ func TestDismissalBulkRoutes(t *testing.T) {
 		}
 	})
 	t.Run("bulk Show again answers restored and not_found", func(t *testing.T) {
-		res := decodeAnswer[wire.DismissalBulkResult](t, "restore", p.call(t, owner, http.MethodPost, "/api/triage/dismissals/restore",
+		res := decodeAnswer[wire.DismissalBulkResult](t, "restore", p.call(t, owner, http.MethodPost, "/api/copies/restore-many",
 			[]byte(`{"items":[{"al_id":1,"arr":"sonarr"},{"al_id":1001,"arr":"radarr"}]}`)), http.StatusOK)
 		want := []wire.DismissalResult{{ALID: 1, Arr: wire.ArrSonarr, Outcome: wire.OutcomeRestored}, {ALID: 1001, Arr: wire.ArrRadarr, Outcome: wire.OutcomeNotFound}}
 		if res.Skipped != 1 || !slices.Equal(res.Items, want) {
@@ -288,7 +286,7 @@ func TestDismissalBulkRoutes(t *testing.T) {
 			return n
 		}
 		post := func(items ...string) wire.DismissalBulkResult {
-			return decodeAnswer[wire.DismissalBulkResult](t, "bulk", p.call(t, owner, http.MethodPost, "/api/triage/dismissals", body(items...)), http.StatusOK)
+			return decodeAnswer[wire.DismissalBulkResult](t, "bulk", p.call(t, owner, http.MethodPost, "/api/copies/dismiss-many", body(items...)), http.StatusOK)
 		}
 		done := []wire.DismissalResult{{ALID: 1, Arr: wire.ArrSonarr, Outcome: wire.OutcomeDismissed}, {ALID: 1001, Arr: wire.ArrRadarr, Outcome: wire.OutcomeDismissed}}
 		post(item(finding, keys[finding]))
@@ -341,19 +339,15 @@ func TestLastSeenRoutes(t *testing.T) {
 	owner := p.ownerSession(t, time.Now())
 	mark := func(t *testing.T, seq string) *httptest.ResponseRecorder {
 		t.Helper()
-		return p.call(t, owner, http.MethodPut, "/api/me/last-seen", []byte(`{"seq":`+seq+`}`))
+		return p.call(t, owner, http.MethodPost, "/api/me/last-seen/mark", []byte(`{"seq":`+seq+`}`))
 	}
 	undo := func(t *testing.T, of uint64) *httptest.ResponseRecorder {
 		t.Helper()
 		return p.call(t, owner, http.MethodPost, "/api/me/last-seen/undo", fmt.Appendf(nil, `{"undo_of":%d}`, of))
 	}
 
-	user, found, err := p.c.accounts.UserByID(t.Context(), p.owner(t).ID)
-	if err != nil || !found {
-		t.Fatalf("UserByID(owner) = found %v, %v", found, err)
-	}
+	user := p.owner(t)
 	created := user.CreatedAt
-	p.creationMark(t, user.ID)
 	t.Run("on a fresh store the first mark is at the account's creation", func(t *testing.T) {
 		if got := p.bootstrapMark(t, owner); got.Seq != 0 || !equalAt(got.At, &created) {
 			t.Errorf("bootstrap last_seen = %+v, want seq 0 at %v", got, created)
@@ -404,13 +398,13 @@ func TestLastSeenRoutes(t *testing.T) {
 		"a cursor above 2^53-1":     {`{"seq":9007199254740992}`, codeInvalidBody, "seq", errcode.FieldRange},
 		"no cursor":                 {`{}`, codeInvalidBody, "seq", errcode.FieldRequired},
 		"a null cursor":             {`{"seq":null}`, codeInvalidBody, "seq", errcode.FieldRequired},
-		"a body carrying at":        {`{"seq":1,"at":"2026-01-01T00:00:00Z"}`, codeInvalidBody, "at", errcode.FieldUnknown},
-		"a body of key fields":      {`{"key":"a","audit_key":"b"}`, codeInvalidBody, "key", errcode.FieldUnknown},
+		"a body carrying at":        {`{"seq":1,"at":"2026-01-01T00:00:00Z"}`, codeInvalidBody, "", ""},
+		"a body of key fields":      {`{"key":"a","audit_key":"b"}`, codeInvalidBody, "seq", errcode.FieldRequired},
 		"a cursor in an array body": {`[1]`, codeInvalidBody, "", ""},
 		"an empty body":             {``, wire.CodeBadBody, "", ""},
 	} {
 		t.Run(name+" is refused naming the field", func(t *testing.T) {
-			tc.want(t, name, p.call(t, owner, http.MethodPut, "/api/me/last-seen", []byte(tc.body)))
+			tc.want(t, name, p.call(t, owner, http.MethodPost, "/api/me/last-seen/mark", []byte(tc.body)))
 			undoOf := tc
 			undoOf.body = strings.ReplaceAll(tc.body, `"seq"`, `"undo_of"`)
 			if undoOf.path == "seq" {
@@ -442,25 +436,6 @@ func TestLastSeenRoutes(t *testing.T) {
 	})
 }
 
-// creationMark waits for the seen mark the creation hook writes for userID,
-// which commits after the account's creation, and returns it.
-func (p *passHarness) creationMark(t *testing.T, userID int64) triage.Mark {
-	t.Helper()
-	var m triage.Mark
-	waitFor(t, "the creation hook's seen mark", func() bool {
-		var found bool
-		err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) (err error) {
-			m, found, err = p.deps.schema.triage.Seen(r, accounts.UserKey(userID))
-			return err
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return found
-	})
-	return m
-}
-
 func equalAt(a, b *time.Time) bool {
 	if a == nil || b == nil {
 		return a == b
@@ -481,12 +456,12 @@ func TestIgnoreRoutes(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	finding, _, _, _ := triageFixture(t, p)
 	owner := p.ownerSession(t, time.Now())
-	target := fmt.Sprintf("/api/settings/filters/ignore/%d", finding.AniListID)
+	target := fmt.Sprintf("/api/entries/%d", finding.AniListID)
 	start := p.filters(t, owner)
 
 	var saved wire.IgnoreSaved
 	t.Run("ignore adds the id, raises the version and re-judges", func(t *testing.T) {
-		saved = decodeAnswer[wire.IgnoreSaved](t, "PUT", p.call(t, owner, http.MethodPut, target, nil), http.StatusOK)
+		saved = decodeAnswer[wire.IgnoreSaved](t, "PUT", p.call(t, owner, http.MethodPost, target+"/ignore", nil), http.StatusOK)
 		got := p.filters(t, owner)
 		if !slices.Contains(got.Filters.Ignore, wire.SafeInt(finding.AniListID)) || got.Version != start.Version+1 || saved.Version != got.Version {
 			t.Errorf("after ignore: filters %+v at version %d, answer %+v; want id %d at version %d", got.Filters.Ignore, got.Version, saved, finding.AniListID, start.Version+1)
@@ -498,35 +473,35 @@ func TestIgnoreRoutes(t *testing.T) {
 		}
 	})
 	t.Run("a repeat changes nothing", func(t *testing.T) {
-		again := decodeAnswer[wire.IgnoreSaved](t, "repeat PUT", p.call(t, owner, http.MethodPut, target, nil), http.StatusOK)
+		again := decodeAnswer[wire.IgnoreSaved](t, "repeat PUT", p.call(t, owner, http.MethodPost, target+"/ignore", nil), http.StatusOK)
 		if again.Version != saved.Version || again.Changed != 0 {
 			t.Errorf("repeat = %+v, want version %d and nothing changed", again, saved.Version)
 		}
 	})
 	t.Run("unignore removes the id and a repeat changes nothing", func(t *testing.T) {
-		gone := decodeAnswer[wire.IgnoreSaved](t, "DELETE", p.call(t, owner, http.MethodDelete, target, nil), http.StatusOK)
+		gone := decodeAnswer[wire.IgnoreSaved](t, "DELETE", p.call(t, owner, http.MethodPost, target+"/unignore", nil), http.StatusOK)
 		got := p.filters(t, owner)
 		if slices.Contains(got.Filters.Ignore, wire.SafeInt(finding.AniListID)) || gone.Version != saved.Version+1 || got.Version != gone.Version {
 			t.Errorf("after unignore: %v at version %d, answer %+v", got.Filters.Ignore, got.Version, gone)
 		}
-		again := decodeAnswer[wire.IgnoreSaved](t, "repeat DELETE", p.call(t, owner, http.MethodDelete, target, nil), http.StatusOK)
+		again := decodeAnswer[wire.IgnoreSaved](t, "repeat DELETE", p.call(t, owner, http.MethodPost, target+"/unignore", nil), http.StatusOK)
 		if again.Version != gone.Version || again.Changed != 0 {
 			t.Errorf("repeat DELETE = %+v, want version %d", again, gone.Version)
 		}
 	})
 	t.Run("an id outside AniList's range answers invalid_path", func(t *testing.T) {
-		wantRouteError(t, "id 0", p.call(t, owner, http.MethodPut, "/api/settings/filters/ignore/0", nil), http.StatusNotFound, codeInvalidPath)
+		wantRouteError(t, "id 0", p.call(t, owner, http.MethodPost, "/api/entries/0/ignore", nil), http.StatusNotFound, codeInvalidPath)
 	})
-	t.Run("a 513th id answers settings_invalid and writes nothing", func(t *testing.T) {
+	t.Run("a 513th id answers invalid_body and writes nothing", func(t *testing.T) {
 		full := make([]int, 512)
 		for i := range full {
 			full[i] = 100000 + i
 		}
 		p.saveSettings(t, &settings.Filters{Ignore: full})
 		before := p.filters(t, owner)
-		env := decodeAnswer[httpwire.Envelope](t, "513th id", p.call(t, owner, http.MethodPut, target, nil), http.StatusUnprocessableEntity)
-		if env.Code != wire.CodeSettingsInvalid {
-			t.Errorf("513th id answered %s, want settings_invalid", env.Code)
+		env := decodeAnswer[httpwire.Envelope](t, "513th id", p.call(t, owner, http.MethodPost, target+"/ignore", nil), http.StatusBadRequest)
+		if env.Code != wire.CodeInvalidBody {
+			t.Errorf("513th id answered %s, want invalid_body", env.Code)
 		}
 		if len(env.Fields) != 1 || env.Fields[0].Path != "ignore" || env.Fields[0].Code != errcode.FieldRange {
 			t.Errorf("fields = %+v, want the ignore list's range", env.Fields)

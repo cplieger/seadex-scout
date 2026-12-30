@@ -134,7 +134,10 @@ func TestDocumentBoundsEveryWide64BitField(t *testing.T) {
 	// A path or query struct has no schema of its own: its fields are the
 	// operations' parameters, each by its JSON name.
 	params := map[string][]json.RawMessage{}
-	for _, ops := range doc.Paths {
+	for path, ops := range doc.Paths {
+		if strings.HasPrefix(path, wirespec.Prefix+"/auth/") {
+			continue // access bounds its own
+		}
 		for _, op := range ops {
 			for _, p := range op.Parameters {
 				params[p.Name] = append(params[p.Name], p.Schema)

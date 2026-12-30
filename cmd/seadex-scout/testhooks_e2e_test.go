@@ -20,7 +20,7 @@ import (
 
 // TestE2EDaemonOneClock composes the e2e daemon as run does, on an e2eClock
 // five years past the wall clock: the run rows, the grab log, the grab
-// batches and the seeded Security part all stamp e2eClock.
+// batches and the seeded Connections part all stamp e2eClock.
 func TestE2EDaemonOneClock(t *testing.T) {
 	saved := e2eClock
 	e2eClock = fakeup.NewClock()
@@ -39,7 +39,7 @@ func TestE2EDaemonOneClock(t *testing.T) {
 	t.Setenv(testAniListEnv, f.AniList.URL())
 	t.Setenv(testAnimapEnv, f.Animap.URL())
 	t.Setenv(testAnimapCAEnv, ca)
-	t.Setenv(testSecurityEnv, `{"session_idle_minutes": 30}`)
+	t.Setenv(testConnectionsEnv, `{"sonarr": {"public_url": "https://sonarr.example.com"}}`)
 	if err := applyTestHooks(); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestE2EDaemonOneClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d.seed == nil {
-		t.Fatal("the Security part from the environment gives no seed")
+		t.Fatal("the Connections part from the environment gives no seed")
 	}
 	if err := d.seed(t.Context(), db); err != nil {
 		t.Fatal(err)
@@ -96,8 +96,8 @@ func TestE2EDaemonOneClock(t *testing.T) {
 			return rerr
 		}
 		stamps["the batch's start"], stamps["the batch's interrupted end"] = b.Started, b.Ended
-		m, rerr := d.schema.settings.Meta(r, settings.PartSecurity)
-		stamps["the seeded Security part's save"] = m.SavedAt
+		m, rerr := d.schema.settings.Meta(r, settings.PartConnections)
+		stamps["the seeded Connections part's save"] = m.SavedAt
 		return rerr
 	}); err != nil {
 		t.Fatal(err)

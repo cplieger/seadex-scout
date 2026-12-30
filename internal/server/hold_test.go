@@ -2,54 +2,59 @@ package server
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 var holdClasses = []store.Reason{store.ReasonUnreadable, store.ReasonFormat, store.ReasonUpdateFailed}
 
-// holdServer is a server in the hold state for class, admitting allowed
-// beside the host check's built-in arms.
-func holdServer(t *testing.T, class store.Reason, allowed ...string) *Server {
+// holdServer is a server in the hold state for class, over people whose own
+// file opened, which answers to the name nas.lan too.
+func holdServer(t *testing.T, class store.Reason) (*Server, *credentials) {
 	t.Helper()
 	marks := healthmark.New()
 	marks.SetStoreUnavailable(healthmark.OpenClass(class))
 	marks.Ready()
-	s, _ := hostsServer(t, &Config{Hold: class, Deps: Deps{Health: marks.Checks()}}, HostsConfig{Allowed: allowed})
-	return s
+	creds := newCredentials(t, storetest.Open(t))
+	s, _ := testServer(t, &Config{Hold: class, Hosts: []string{"nas.lan"}, People: creds.people, Deps: Deps{Health: marks.Checks()}})
+	return s, creds
 }
 
-func TestHoldAnswersEveryPathWithOneText(t *testing.T) {
+func TestHoldAnswersEveryPageAndTheFeedWithOneText(t *testing.T) {
 	for _, class := range holdClasses {
 		t.Run(string(class), func(t *testing.T) {
-			s := holdServer(t, class, "nas.lan")
-			h := s.Handler()
+			s, _ := holdServer(t, class)
 			var text string
-			for _, tc := range []struct{ method, host, target string }{
-				{http.MethodGet, "192.0.2.10:9118", "/"},
-				{http.MethodGet, "192.0.2.10:9118", "/library"},
-				{http.MethodGet, "192.0.2.10:9118", "/api/library"},
-				{http.MethodPost, "192.0.2.10:9118", "/api/passes"},
-				{http.MethodGet, "192.0.2.10:9118", "/api?t=caps"},
-				{http.MethodGet, "nas.lan", "/library"},
-				{http.MethodGet, "192.0.2.10:9118", "/nyaa/api?t=caps&apikey=k"},
-				{http.MethodGet, "nas.lan", "/nyaa/api?t=caps&apikey=k"},
+			for _, tc := range []struct {
+				h            http.Handler
+				host, target string
+			}{
+				{secure(t, s), "192.0.2.10:9119", "/"},
+				{secure(t, s), "192.0.2.10:9119", "/library"},
+				{secure(t, s), "nas.lan", "/library"},
+				{secure(t, s), "nas.lan", "/nyaa/api?t=caps&apikey=k"},
+				{plainPort(t, s), "192.0.2.10:9118", "/nyaa/api?t=caps&apikey=k"},
+				{plainPort(t, s), "nas.lan", "/ab/api?t=caps&apikey=k"},
 			} {
-				w := serve(h, tc.method, tc.host, tc.target, nil)
-				where := tc.method + " " + tc.host + tc.target
+				w := serve(tc.h, http.MethodGet, tc.host, tc.target, nil)
+				where := tc.host + tc.target
 				if w.Code != http.StatusServiceUnavailable {
-					t.Errorf("%s = %d, want 503", where, w.Code)
+					t.Errorf("%s = %d %q, want 503", where, w.Code, w.Body)
 				}
-				for header, want := range map[string]string{
-					"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "Retry-After": "60",
-				} {
+				for header, want := range map[string]string{"Content-Type": "text/plain; charset=utf-8", "Retry-After": "60"} {
 					if got := w.Header().Get(header); got != want {
 						t.Errorf("%s %s = %q, want %q", where, header, got, want)
 					}
+				}
+				if !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
+					t.Errorf("%s Cache-Control = %q, want no-store", where, w.Header().Get("Cache-Control"))
 				}
 				body := w.Body.String()
 				if text == "" {
@@ -80,37 +85,72 @@ func TestHoldTextNamesEachClassRemedy(t *testing.T) {
 		store.ReasonFormat:       "Start the build of seadex-scout that wrote the file",
 		store.ReasonUpdateFailed: "Free space on /config and restart",
 	} {
-		s := holdServer(t, class)
-		if body := serve(s.Handler(), http.MethodGet, "192.0.2.10:9118", "/", nil).Body.String(); !strings.Contains(body, want) {
+		s, _ := holdServer(t, class)
+		if body := serve(secure(t, s), http.MethodGet, "192.0.2.10:9119", "/", nil).Body.String(); !strings.Contains(body, want) {
 			t.Errorf("%s: the hold text lacks %q:\n%s", class, want, body)
 		}
 	}
 }
 
-// TestHoldKeepsTheFeedHostCheck: in the hold state the Torznab tree still
-// refuses an unlisted name with its own error, naming no settings page,
-// and answers a listed one with the hold text.
-func TestHoldKeepsTheFeedHostCheck(t *testing.T) {
-	s := holdServer(t, store.ReasonUnreadable, "nas.lan")
-	w := serve(s.Handler(), http.MethodGet, "rebind.example", "/nyaa/api?t=caps&apikey=k", nil)
-	if w.Code != http.StatusOK || w.Body.String() != torznabError(900, feedHostNotAllowedMessage) {
-		t.Errorf("GET /nyaa/api with Host rebind.example in the hold state = %d %q, want 200 with the feed's host refusal", w.Code, w.Body)
+// TestHoldLetsPeopleSignIn: while the store of the checks cannot be opened,
+// the sign-in answers as ever, and a call that needs the store says so with
+// the command that helps, to those who may make it alone.
+func TestHoldLetsPeopleSignIn(t *testing.T) {
+	s, creds := holdServer(t, store.ReasonFormat)
+	owner := creds.ownerCaller(t)
+	ask := func(method, target string, as caller) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, target, nil)
+		r.Host = "192.0.2.10:9119"
+		if as != nil {
+			as(r)
+		}
+		w := httptest.NewRecorder()
+		secure(t, s).ServeHTTP(w, r)
+		return w
 	}
-	if w := serve(s.Handler(), http.MethodGet, "nas.lan", "/nyaa/api?t=caps&apikey=k", nil); w.Code != http.StatusServiceUnavailable {
-		t.Errorf("GET /nyaa/api with Host nas.lan in the hold state = %d, want the hold's 503", w.Code)
+	for target, as := range map[string]caller{"/api/auth/state": nil, "/api/auth/me": owner, "/api/openapi.json": nil} {
+		if w := ask(http.MethodGet, target, as); w.Code != http.StatusOK {
+			t.Errorf("GET %s = %d %s, want 200", target, w.Code, w.Body)
+		}
+	}
+	for _, row := range []struct{ method, target string }{
+		{http.MethodGet, "/api/library"},
+		{http.MethodGet, "/api/health"},
+		{http.MethodGet, "/api/library/export?format=csv"},
+		{http.MethodGet, "/api/store/backup"},
+		{http.MethodGet, "/api/events"},
+		{http.MethodPost, "/api/entries/1/ignore"},
+	} {
+		w := ask(row.method, row.target, owner)
+		env := decodeEnvelope(t, w.Body)
+		if w.Code != http.StatusServiceUnavailable || env.Code != wire.CodeStoreUnavailable || env.Reason != string(store.ReasonFormat) ||
+			!strings.Contains(env.Message, "seadex-scout store check") {
+			t.Errorf("%s %s = %d %s %s %q, want 503 store_unavailable naming the class and the command", row.method, row.target, w.Code, env.Code, env.Reason, env.Message)
+		}
+	}
+	if w := ask(http.MethodGet, "/api/library", nil); w.Code != http.StatusUnauthorized {
+		t.Errorf("GET /api/library with no sign-in = %d, want 401", w.Code)
+	}
+	reader, _ := creds.bearer(t, time.Time{}, reading...)
+	if w := ask(http.MethodPost, "/api/entries/1/ignore", reader); w.Code != http.StatusForbidden {
+		t.Errorf("a key without the right = %d, want 403", w.Code)
 	}
 }
 
-func TestHoldKeepsTheUIHostCheck(t *testing.T) {
-	s := holdServer(t, store.ReasonUnreadable, "nas.lan")
-	for _, target := range []string{"/", "/library", "/api/library"} {
-		w := serve(s.Handler(), http.MethodGet, "rebind.example", target, nil)
-		env := decodeEnvelope(t, w.Body)
-		if w.Code != http.StatusForbidden || env.Code != wire.CodeHostNotAllowed || env.Message != holdHostNotAllowedMessage {
-			t.Errorf("GET %s with Host rebind.example = %d %s %q, want 403 host_not_allowed with the hold refusal", target, w.Code, env.Code, env.Message)
+// TestHoldKeepsTheHostCheck: in the hold state an unlisted name is refused as
+// ever, by the feed in its own error.
+func TestHoldKeepsTheHostCheck(t *testing.T) {
+	s, _ := holdServer(t, store.ReasonUnreadable)
+	for _, h := range []http.Handler{secure(t, s), plainPort(t, s)} {
+		w := serve(h, http.MethodGet, "rebind.example", "/nyaa/api?t=caps&apikey=k", nil)
+		if w.Code != http.StatusOK || w.Body.String() != torznabError(900, feedRefusal(wire.CodeHostNotAllowed)) {
+			t.Errorf("the feed by an unlisted name = %d %q, want 200 with its host refusal", w.Code, w.Body)
 		}
-		if !strings.Contains(env.Message, "IP address") || !strings.Contains(env.Message, wire.AllowedHostsVar) || strings.Contains(env.Message, "Settings") {
-			t.Errorf("the hold refusal %q, want it to name the IP address and %s and no settings remedy", env.Message, wire.AllowedHostsVar)
+	}
+	for _, target := range []string{"/", "/library", "/api/library"} {
+		w := serve(secure(t, s), http.MethodGet, "rebind.example", target, nil)
+		if env := decodeEnvelope(t, w.Body); w.Code != http.StatusForbidden || env.Code != wire.CodeHostNotAllowed || !strings.Contains(env.Remediation, wire.AllowedHostsVar) {
+			t.Errorf("GET %s by an unlisted name = %d %s %q, want 403 naming %s", target, w.Code, env.Code, env.Remediation, wire.AllowedHostsVar)
 		}
 	}
 }

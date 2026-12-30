@@ -7,7 +7,7 @@ import (
 	"encoding/hex"
 
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
@@ -25,10 +25,10 @@ func (d *disableStore) Disables(ctx context.Context, gate string) (out []callgat
 	err = d.st.View(ctx, func(r *store.ReadTx) (err error) {
 		out, err = store.All(r, func(scan store.Scan) (rec callgate.Record, err error) {
 			var at store.Millis
-			err = scan(&rec.Fingerprint, &rec.Reason, &at)
+			err = scan(&rec.Fingerprint, &rec.Reason, &rec.Status, &at)
 			rec.At = at.Time()
 			return rec, err
-		}, "select fingerprint, reason, at from gate_disables where gate = ? order by fingerprint", gate)
+		}, "select fingerprint, reason, status, at from gate_disables where gate = ? order by fingerprint", gate)
 		return err
 	})
 	return out, err
@@ -36,9 +36,9 @@ func (d *disableStore) Disables(ctx context.Context, gate string) (out []callgat
 
 func (d *disableStore) PutDisable(ctx context.Context, gate string, r callgate.Record) error {
 	return d.st.Write(ctx, opDisables, func(tx *store.Tx) error {
-		_, err := tx.Exec(`insert into gate_disables (gate, fingerprint, reason, at) values (?, ?, ?, ?)
-			on conflict (gate, fingerprint) do update set reason = excluded.reason, at = excluded.at`,
-			gate, r.Fingerprint, r.Reason, store.MillisOf(r.At))
+		_, err := tx.Exec(`insert into gate_disables (gate, fingerprint, reason, status, at) values (?, ?, ?, ?, ?)
+			on conflict (gate, fingerprint) do update set reason = excluded.reason, status = excluded.status, at = excluded.at`,
+			gate, r.Fingerprint, r.Reason, r.Status, store.MillisOf(r.At))
 		return err
 	})
 }

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
 	"github.com/cplieger/seadex-scout/internal/gates"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -47,7 +47,7 @@ func TestASaveAnswersWhileAGateWaitsForTheStore(t *testing.T) {
 			gate, gone, fresh := p.c.gates.Gate(tc.gate), masked.NewSecret("gone-key"), masked.NewSecret("saved-key")
 			sum := sha256.Sum256([]byte(gone.Reveal()))
 			p.write(t, func(tx *store.Tx) error {
-				_, err := tx.Exec("insert into gate_disables (gate, fingerprint, reason, at) values (?, ?, 'refused', 0)", tc.gate, hex.EncodeToString(sum[:]))
+				_, err := tx.Exec("insert into gate_disables (gate, fingerprint, reason, status, at) values (?, ?, 1, 401, 0)", tc.gate, hex.EncodeToString(sum[:]))
 				return err
 			})
 
@@ -66,10 +66,10 @@ func TestASaveAnswersWhileAGateWaitsForTheStore(t *testing.T) {
 					}
 				})
 			}
-			part, version := tc.part(up), p.settingsMeta(t, tc.part(up).PartName()).Version
+			save := p.settingsSave(t, tc.part(up), settings.SecretEdit{Set: map[string]masked.Secret{tc.path: fresh}})
 			saved := make(chan error, 1)
 			go func() {
-				_, err := p.c.saveSettings(t.Context(), part, settings.SecretEdit{Set: map[string]masked.Secret{tc.path: fresh}}, version, &saveBy{})
+				_, err := p.c.SaveSettings(t.Context(), save)
 				saved <- err
 			}()
 			select {

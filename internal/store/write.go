@@ -24,16 +24,14 @@ func OpOf(ctx context.Context) (string, bool) {
 
 type actorKey struct{}
 
-// The actors a write acts for besides an API key, which acts under its name.
-const (
-	ActorScout = "scout"
-	ActorOwner = "owner"
-)
+// ActorScout is the app itself, which a write acts for that no person's or
+// key's request makes.
+const ActorScout = "scout"
 
 type runKey struct{}
 
-// WithActor names who the writes made on ctx act for: scout, owner,
-// arr-watch or an API key's name. Write puts it on every line they queued.
+// WithActor names who the writes made on ctx act for: scout, arr-watch
+// or whoever sent the request. Write puts it on every line they queued.
 // An empty actor names none.
 func WithActor(ctx context.Context, actor string) context.Context {
 	return context.WithValue(ctx, actorKey{}, actor)

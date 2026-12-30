@@ -37,6 +37,7 @@ const (
 	KindIndexer     Kind = "indexer"
 	KindCredentials Kind = "credentials"
 	KindStore       Kind = "store"
+	KindAccess      Kind = "access"
 	KindArr         Kind = "arr"
 	KindArrWatch    Kind = "arr_watch"
 	KindProwlarr    Kind = "prowlarr"
@@ -44,7 +45,7 @@ const (
 
 func (k Kind) keyed() (keyed, known bool) {
 	switch k {
-	case KindScout, KindSeaDex, KindAniList, KindMapping, KindIndexer, KindCredentials, KindStore:
+	case KindScout, KindSeaDex, KindAniList, KindMapping, KindIndexer, KindCredentials, KindStore, KindAccess:
 		return false, true
 	case KindArr, KindArrWatch, KindProwlarr:
 		return true, true

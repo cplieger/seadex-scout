@@ -1,32 +1,34 @@
 package server
 
 import (
-	"errors"
-	"strings"
+	"net/http"
 	"testing"
 
-	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-// TestPlaceOfOtherOpen: a cursor's place opens only under the store open
-// it was sealed in, the shape a cursor kept across a restore has.
-func TestPlaceOfOtherOpen(t *testing.T) {
+// otherOpen is a store under another open's epoch, as after a restart or a
+// restore.
+type otherOpen struct{ Store }
+
+func (otherOpen) Epoch() string { return "another open" }
+
+// TestCursorOfAnotherOpen: a cursor opens only under the store's open it was
+// made in, since a restored store counts its changes from the start again.
+func TestCursorOfAnotherOpen(t *testing.T) {
 	f := newReadsFixture(t)
-	token := openToken(f.rd.Store.Epoch())
-	if place, err := f.rd.placeOf([]byte(token + "3.grab.1")); err != nil || string(place) != "3.grab.1" {
-		t.Errorf("this open's place = %q, %v; want 3.grab.1", place, err)
+	seedCopies(t, f, []libCopy{upgrade(1, "Alpha"), upgrade(2, "Bravo")})
+	var first wire.Library
+	if w := f.get(t, "/api/library?limit=1", &first); w.Code != http.StatusOK || first.NextCursor == "" {
+		t.Fatalf("the first page = %d with cursor %q", w.Code, first.NextCursor)
 	}
-	other := strings.Repeat("0", len(token))
-	if other == token {
-		other = strings.Repeat("1", len(token))
+	next := "/api/library?limit=1&cursor=" + first.NextCursor
+	if w := f.get(t, next, nil); w.Code != http.StatusOK {
+		t.Errorf("the next page = %d %s, want 200", w.Code, w.Body)
 	}
-	_, err := f.rd.placeOf([]byte(other + "3.grab.1"))
-	var refusal *httpwire.Error
-	if !errors.As(err, &refusal) || refusal.Code != wire.CodeCursorInvalid {
-		t.Errorf("another open's place = %v, want cursor_invalid", err)
-	}
-	if place, err := f.rd.placeOf(nil); place != nil || err != nil {
-		t.Errorf("the first page's place = %q, %v; want none", place, err)
+	f.rd.Store = otherOpen{f.rd.Store}
+	w := f.get(t, next, nil)
+	if env := decodeEnvelope(t, w.Body); w.Code != http.StatusBadRequest || env.Code != wire.CodeCursorInvalid {
+		t.Errorf("the cursor under another open = %d %s, want 400 cursor_invalid", w.Code, env.Code)
 	}
 }

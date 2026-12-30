@@ -2,8 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -12,7 +10,9 @@ import (
 	"time"
 
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -381,7 +381,7 @@ func TestHealthGates(t *testing.T) {
 		for i := range h.Components {
 			ids = append(ids, h.Components[i].ID)
 		}
-		if want := []string{"anilist", "credentials", "store"}; !slices.Equal(ids, want) {
+		if want := []string{"anilist", "credentials", "store", "access"}; !slices.Equal(ids, want) {
 			t.Errorf("components = %v, want %v: an unstored component its gate leaves unknown is not listed", ids, want)
 		}
 		if c := componentByID(h.Components, "credentials"); c == nil || c.State != wire.HealthFailing || c.Reason != "credential_disabled" {
@@ -475,84 +475,67 @@ func TestHealthWork(t *testing.T) {
 	})
 }
 
-// TestHealthHostSettingRefused: an allowed-hosts entry start refused is no
-// notice: it turns Credentials Degraded host_setting_refused, and the
-// credentials detail lists each refused entry's position from 1. Neither
-// answer carries the entry's text, and a key turned off still outranks it.
-func TestHealthHostSettingRefused(t *testing.T) {
-	quiet := slog.New(slog.DiscardHandler)
-	credentials := healthstate.ComponentID(healthstate.KindCredentials, "")
-	fixture := func(t *testing.T, allowed []string, g *healthstate.GateReads) *readsFixture {
-		t.Helper()
-		f := newReadsFixture(t)
-		f.rd.Hosts = NewHosts(HostsConfig{Log: quiet, Allowed: allowed})
-		f.rd.Gates = func(context.Context) *healthstate.GateReads { return g }
-		return f
-	}
-	list := func(t *testing.T, f *readsFixture) (wire.Health, string) {
+// TestHealthAccess: what is wrong with how people reach the app is a component
+// of its own, listed always; its detail names each refused entry of a list by
+// its place, and the worst first.
+func TestHealthAccess(t *testing.T) {
+	f := newReadsFixture(t)
+	facts := healthstate.AccessFacts{}
+	f.rd.Access = func() []health.Condition { return facts.Conditions() }
+	component := func(t *testing.T) wire.Component {
 		t.Helper()
 		var got wire.Health
-		w := f.get(t, "/api/health", &got)
-		if w.Code != http.StatusOK {
+		if w := f.get(t, "/api/health", &got); w.Code != http.StatusOK {
 			t.Fatalf("GET /api/health = %d %s", w.Code, w.Body)
 		}
-		return got, w.Body.String()
+		c := componentByID(got.Components, "access")
+		if c == nil {
+			t.Fatal("no component access")
+		}
+		return *c
 	}
-	credentialsOf := func(h wire.Health) (wire.Component, bool) {
-		i := slices.IndexFunc(h.Components, func(c wire.Component) bool { return c.ID == credentials })
-		if i < 0 {
-			return wire.Component{}, false
-		}
-		return h.Components[i], true
+	if c := component(t); c.State != wire.HealthOK {
+		t.Errorf("access with nothing wrong = %+v, want ok", c)
 	}
-	bad := []string{"nas.lan", "bad host!", "", "also bad!"}
-	t.Run("a refused entry turns Credentials Degraded, with no notice", func(t *testing.T) {
-		got, body := list(t, fixture(t, bad, &healthstate.GateReads{}))
-		if len(got.Notices) != 0 {
-			t.Errorf("notices = %+v, want none", got.Notices)
-		}
-		if c, ok := credentialsOf(got); !ok || c.State != wire.HealthDegraded || c.Reason != "host_setting_refused" {
-			t.Errorf("credentials = %+v (listed %v), want degraded host_setting_refused", c, ok)
-		}
-		if strings.Contains(body, "bad!") || strings.Contains(body, "bad host") {
-			t.Errorf("the health answer carries a refused entry's text: %s", body)
-		}
+	if d := f.detail(t, "access"); d.Access == nil || d.Access.Conditions == nil || len(d.Access.Conditions) != 0 {
+		t.Errorf("its detail = %+v, want an empty list", d.Access)
+	}
+	facts = healthstate.AccessFacts{
+		Names:   httpserver.AuthorityRefusals{Aliases: []int{1}, Since: readsT0},
+		Proxies: httpserver.ProxyRefusals{Positions: []int{0}, RefusedSince: readsT0},
+	}
+	if c := component(t); c.State != wire.HealthFailing || c.Reason != "trusted_proxies_refused" {
+		t.Errorf("access = %+v, want failing trusted_proxies_refused", c)
+	}
+	var said []string
+	for _, c := range f.detail(t, "access").Access.Conditions {
+		said = append(said, c.Code+" "+c.ID)
+	}
+	if want := []string{"trusted_proxies_refused 0", "host_list_refused alias.1"}; !slices.Equal(said, want) {
+		t.Errorf("conditions = %q, want %q", said, want)
+	}
+}
+
+// TestKeyTurnedOffSaysWhichAnswer: a key a gate turned off says why, since
+// when and by which HTTP status, on its component and among the credentials
+// (SXT-13.10c).
+func TestKeyTurnedOffSaysWhichAnswer(t *testing.T) {
+	f := newReadsFixture(t)
+	f.rd.Gates = gateReads(&healthstate.GateReads{
+		Gates: map[string]callgate.State{"arr:sonarr": {Health: callgate.HealthDisabled, Code: callgate.StateCredentialDisabled, Disable: callgate.DisableRepeated, Status: 403}},
+		Keys: map[string]healthstate.KeyRead{string(settings.SecretSonarrAPIKey): {
+			Code: callgate.StateCredentialDisabled, At: readsT0, Upstream: "arr:sonarr", Disable: callgate.DisableRefused, Status: 401,
+		}},
 	})
-	t.Run("the detail lists each refused position from 1", func(t *testing.T) {
-		w := fixture(t, bad, &healthstate.GateReads{}).get(t, "/api/health/credentials", nil)
-		if w.Code != http.StatusOK {
-			t.Fatalf("GET /api/health/credentials = %d %s", w.Code, w.Body)
-		}
-		var got struct {
-			Component   wire.Component `json:"component"`
-			Credentials struct {
-				AllowedHostsRefused []int `json:"allowed_hosts_refused"`
-			} `json:"credentials"`
-		}
-		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
-			t.Fatal(err)
-		}
-		if got.Component.Reason != "host_setting_refused" || !slices.Equal(got.Credentials.AllowedHostsRefused, []int{2, 4}) {
-			t.Errorf("credentials detail = %+v, want host_setting_refused with positions [2 4]", got)
-		}
-		if strings.Contains(w.Body.String(), "bad!") || strings.Contains(w.Body.String(), "bad host") {
-			t.Errorf("the detail carries a refused entry's text: %s", w.Body)
-		}
+	f.write(t, func(tx *store.Tx) error {
+		_, err := f.rd.Settings.Apply(tx, &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989", Enabled: true}}, 0, readsT0)
+		return err
 	})
-	t.Run("a key turned off outranks it", func(t *testing.T) {
-		off := &healthstate.GateReads{Keys: map[string]healthstate.KeyRead{"SONARR_API_KEY": {Code: callgate.StateCredentialDisabled}}}
-		got, _ := list(t, fixture(t, bad, off))
-		if c, _ := credentialsOf(got); c.State != wire.HealthFailing || c.Reason != string(callgate.StateCredentialDisabled) {
-			t.Errorf("credentials = %+v, want failing credential_disabled", c)
-		}
-	})
-	t.Run("no refused entry leaves Credentials as its gates judge it", func(t *testing.T) {
-		got, _ := list(t, fixture(t, []string{"good.lan", ""}, &healthstate.GateReads{}))
-		if c, ok := credentialsOf(got); ok {
-			t.Errorf("credentials = %+v, want none listed while nothing judges it", c)
-		}
-		if len(got.Notices) != 0 {
-			t.Errorf("notices = %+v", got.Notices)
-		}
-	})
+	if g := f.detail(t, "arr:sonarr").Component.Gate; g == nil || g.Disable != wire.DisableRepeated || g.Status != 403 {
+		t.Errorf("arr:sonarr's gate = %+v, want repeated refusals with 403", g)
+	}
+	i := slices.IndexFunc(f.detail(t, "credentials").Credentials.Secrets, func(s wire.CredentialSecret) bool { return s.Path == "sonarr.api_key" })
+	if s := f.detail(t, "credentials").Credentials.Secrets[i]; s.Disable != wire.DisableRefused || s.Status != 401 || s.DisabledAt == nil || !s.DisabledAt.Equal(readsT0) {
+		t.Errorf("sonarr's key = %+v, want refused with 401 since %v", s, readsT0)
+	}
 }

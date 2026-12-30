@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 
-	"github.com/cplieger/access"
-	"github.com/cplieger/access/account"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -28,27 +27,16 @@ func (p *passHarness) settingsMeta(t harnessT, name settings.PartName) settings.
 }
 
 // trySaveSettings saves part through the composed daemon, loaded at its
-// stored version, as the owner once one exists.
+// stored version.
 func (p *passHarness) trySaveSettings(t harnessT, part settings.Part) (settings.Saved, error) {
 	t.Helper()
-	var by saveBy
-	if p.ownerUser != nil {
-		by.actor = p.ownerActor(t)
-	}
-	return p.trySaveAs(t, part, by)
+	return p.c.SaveSettings(t.Context(), p.settingsSave(t, part, settings.SecretEdit{}))
 }
 
-// trySaveAs saves part loaded at its stored version, made by by.
-func (p *passHarness) trySaveAs(t harnessT, part settings.Part, by saveBy) (settings.Saved, error) {
+// settingsSave is a save of part and secrets loaded at the stored version.
+func (p *passHarness) settingsSave(t harnessT, part settings.Part, secrets settings.SecretEdit) *settings.Save {
 	t.Helper()
-	return p.c.saveSettings(t.Context(), part, settings.SecretEdit{}, p.settingsMeta(t, part.PartName()).Version, &by)
-}
-
-// ownerActor is a request of the owner's, as the settings save routes name
-// it.
-func (p *passHarness) ownerActor(t harnessT) account.Actor {
-	t.Helper()
-	return account.As(access.Principal{User: p.owner(t), Method: access.MethodPassword})
+	return &settings.Save{Part: part, Secrets: secrets, Against: store.Against{Tag: p.settingsMeta(t, part.PartName()).Stamp.Tag}}
 }
 
 func (p *passHarness) saveSettings(t harnessT, part settings.Part) settings.Saved {
@@ -79,8 +67,7 @@ func (p *passHarness) storedOverride(t harnessT, id int) (overrides.Override, bo
 // loaded at its stored version.
 func (p *passHarness) trySaveOverride(t harnessT, id int, body string) (overrides.Saved, error) {
 	t.Helper()
-	o, _ := p.storedOverride(t, id)
-	return p.c.SaveOverride(t.Context(), &overrides.Save{AniListID: id, Body: []byte(body), Loaded: o.Version, Now: p.clock.now()})
+	return p.c.SaveOverride(t.Context(), &overrides.Save{AniListID: id, Body: []byte(body), Against: store.Against{Tag: p.overrideTag(t, id)}, Now: p.clock.now()})
 }
 
 func (p *passHarness) saveOverride(t harnessT, id int, body string) overrides.Saved {
@@ -93,17 +80,23 @@ func (p *passHarness) saveOverride(t harnessT, id int, body string) overrides.Sa
 }
 
 // removeOverride deletes id's override through the composed daemon.
-func (p *passHarness) removeOverride(t harnessT, id int) overrides.Rejudged {
+func (p *passHarness) removeOverride(t harnessT, id int) {
 	t.Helper()
-	o, found := p.storedOverride(t, id)
-	if !found {
-		t.Fatalf("%d has no override to remove", id)
-	}
-	rj, err := p.c.RemoveOverride(t.Context(), id, o.Version)
-	if err != nil {
+	if err := p.c.RemoveOverride(t.Context(), id, p.overrideTag(t, id)); err != nil {
 		t.Fatalf("removing %d's override: %v", id, err)
 	}
-	return rj
+}
+
+// overrideTag is what a save or a removal of id's override names now.
+func (p *passHarness) overrideTag(t harnessT, id int) string {
+	t.Helper()
+	return p.tagOf(t, "/api/overrides/"+strconv.Itoa(id), p.overrideVersion(t, id))
+}
+
+func (p *passHarness) overrideVersion(t harnessT, id int) uint64 {
+	t.Helper()
+	o, _ := p.storedOverride(t, id)
+	return o.Version
 }
 
 // viewMeta reads the view_meta row.

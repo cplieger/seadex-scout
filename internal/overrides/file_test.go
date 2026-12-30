@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -78,23 +79,21 @@ func TestParse(t *testing.T) {
 			t.Errorf("ids = %v, want [9]", parsedIDs(&p))
 		}
 		type named struct {
-			field, code string
-			index, id   int
+			field     string
+			code      errcode.Code
+			index, id int
 		}
 		var got []named
 		for _, r := range p.Refused {
 			got = append(got, named{index: r.Index, id: r.AniListID, field: r.Field, code: r.Code})
-			if r.Message == "" {
-				t.Errorf("record %d refused with no message", r.Index)
-			}
 		}
 		want := []named{
-			{index: 0, field: "anilist_id", code: mapping.OverrideInvalid},
-			{index: 1, id: 7, code: mapping.OverrideMalformed},
-			{index: 2, id: 8, code: mapping.OverrideMalformed},
-			{index: 3, code: mapping.OverrideMalformed},
-			{index: 4, id: 11, code: mapping.OverrideMalformed},
-			{index: 5, field: "anilist_id", code: mapping.OverrideMalformed},
+			{index: 0, field: "anilist_id", code: errcode.FieldRequired},
+			{index: 1, id: 7, field: "imdb_ids", code: errcode.FieldUnknown},
+			{index: 2, id: 8, field: "type", code: errcode.FieldUnknown},
+			{index: 3, code: errcode.FieldMalformed},
+			{index: 4, id: 11, code: errcode.FieldUnknown},
+			{index: 5, field: "anilist_id", code: errcode.FieldMalformed},
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("refused = %+v\nwant %+v", got, want)
@@ -144,8 +143,8 @@ func TestApplyRepeatedKey(t *testing.T) {
 	f := openOverrides(t)
 	_, err := f.save(t, 1, `{"anilist_id":1,"tvdb_id":76885,"season_kind":"present","season_tvdb":1,"Season_Tvdb":2}`, 0, t0)
 	oe, ok := errors.AsType[*mapping.OverrideError](err)
-	if !errors.Is(err, overrides.ErrInvalid) || !ok || oe.Code != mapping.OverrideMalformed {
-		t.Errorf("Apply = %v, want a malformed refusal of the repeated key", err)
+	if !errors.Is(err, overrides.ErrInvalid) || !ok || oe.Code != errcode.FieldUnknown {
+		t.Errorf("Apply = %v, want the key in another case refused as unknown", err)
 	}
 	if _, found := f.get(t, 1); found {
 		t.Error("the refused record was written")
@@ -287,7 +286,7 @@ func TestImport(t *testing.T) {
 		if !ok || !errors.Is(err, overrides.ErrInvalid) {
 			t.Fatalf("Import = %v, want a *FileError", err)
 		}
-		if len(fe.Records) != 2 || fe.Records[0].Index != 1 || fe.Records[0].AniListID != 7 || fe.Records[0].Field != "" || fe.Records[1].Index != 2 {
+		if len(fe.Records) != 2 || fe.Records[0].Index != 1 || fe.Records[0].AniListID != 7 || fe.Records[0].Field != "imdb_ids" || fe.Records[1].Index != 2 {
 			t.Errorf("refused = %+v, want records 1 and 2", fe.Records)
 		}
 		if after := f.snapshot(t); !reflect.DeepEqual(after, before) {

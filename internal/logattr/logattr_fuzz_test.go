@@ -6,7 +6,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/core/textsafe"
 )
 
 // FuzzURL holds URL's output to its rule for any input: "" for "",

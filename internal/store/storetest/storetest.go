@@ -34,14 +34,20 @@ func File(db **sqlitestore.DB) func(*store.Options) {
 	return func(o *store.Options) { o.Opened = func(f *sqlitestore.DB) { *db = f } }
 }
 
-// Backup makes a backup of st by hand and answers its name.
+// Backup makes a backup of st by hand and answers the name of the app's file.
 func Backup(t testing.TB, st *store.Store) string {
 	t.Helper()
 	made, err := st.Backups().Run(t.Context(), backup.ByHand, "")
 	if err != nil {
 		t.Fatalf("back up the store: %v", err)
 	}
-	return made[0].Name
+	for i := range made {
+		if made[i].File == "seadex-scout" {
+			return made[i].Name
+		}
+	}
+	t.Fatalf("no backup of the app's file among %d", len(made))
+	return ""
 }
 
 // Write runs fn in one write of st and fails t on its error.

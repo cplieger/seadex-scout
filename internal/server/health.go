@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -15,8 +16,8 @@ import (
 )
 
 var (
-	storeComponent       = healthstate.ComponentID(healthstate.KindStore, "")
-	credentialsComponent = healthstate.ComponentID(healthstate.KindCredentials, "")
+	storeComponent  = healthstate.ComponentID(healthstate.KindStore, "")
+	accessComponent = healthstate.ComponentID(healthstate.KindAccess, "")
 )
 
 // HealthList answers GET /api/health: every stored component, every component nothing stored that its gate's state judges, the
@@ -28,7 +29,7 @@ func (rd *Reads) HealthList(ctx context.Context, _ httpwire.Call[none, none, non
 		if err := rd.components(r, g, &out); err != nil {
 			return err
 		}
-		out.Components = append(out.Components, rd.storeComponent())
+		out.Components = append(out.Components, rd.storeComponent(), rd.accessComponent())
 		rd.storeNotices(&out)
 		return nil
 	})
@@ -89,25 +90,6 @@ func runningPass(r *passes.Running) *wire.RunningPass {
 	}
 }
 
-// hostsRefused is the allowed host entries start ignored, by position from
-// 1; none without a host check.
-func (rd *Reads) hostsRefused() []int {
-	if rd.Hosts == nil {
-		return nil
-	}
-	return rd.Hosts.Refused()
-}
-
-// judge is id's verdict v with its gate's state in g and, on Credentials,
-// the allowed host entries start ignored.
-func (rd *Reads) judge(id string, v healthstate.Verdict, g *healthstate.GateReads) healthstate.Verdict {
-	v = g.Judge(id, v)
-	if id == credentialsComponent {
-		v = healthstate.HostSettingRefused(v, len(rd.hostsRefused()))
-	}
-	return v
-}
-
 // storeNotices adds the newest restore's notice while it is inside
 // store.NoticeKept.
 func (rd *Reads) storeNotices(out *wire.Health) {
@@ -134,7 +116,7 @@ func (rd *Reads) component(c *healthstate.Condition, g *healthstate.GateReads) (
 	if err != nil {
 		return wire.Component{}, err
 	}
-	since, v := timePtr(c.Since), rd.judge(c.ID, c.Verdict, g)
+	since, v := timePtr(c.Since), g.Judge(c.ID, c.Verdict)
 	if v != c.Verdict {
 		since = nil
 	}
@@ -155,7 +137,7 @@ func gateState(kind healthstate.Kind, id string, g *healthstate.GateReads) *wire
 	if !ok {
 		return nil
 	}
-	out := &wire.GateState{Until: timePtr(s.Until), Health: wire.GateHealth(s.Health), Code: wire.GateCode(s.Code)}
+	out := &wire.GateState{Until: timePtr(s.Until), Health: wire.GateHealth(s.Health), Code: wire.GateCode(s.Code), Disable: disables[s.Disable], Status: wire.SafeInt(s.Status)}
 	if kind == healthstate.KindAniList {
 		out.Pool = &wire.GatePool{}
 		if i := slices.IndexFunc(s.Pools, func(p callgate.PoolState) bool { return p.Reported }); i >= 0 {
@@ -174,6 +156,19 @@ func (rd *Reads) storeComponent() wire.Component {
 	return wire.Component{
 		ID: storeComponent, Kind: wire.ComponentStore, State: wire.HealthState(v.State), Reason: v.Reason,
 	}
+}
+
+// access is what is wrong with how people reach the app, from memory.
+func (rd *Reads) access() []health.Condition {
+	if rd.Access == nil {
+		return nil
+	}
+	return rd.Access()
+}
+
+func (rd *Reads) accessComponent() wire.Component {
+	v := healthstate.Access(rd.access())
+	return wire.Component{ID: accessComponent, Kind: wire.ComponentAccess, State: wire.HealthState(v.State), Reason: v.Reason}
 }
 
 func (rd *Reads) healthDetail(ctx context.Context, c httpwire.Call[wire.ComponentParams, none, none, none]) (wire.HealthDetail, error) {
@@ -204,6 +199,9 @@ func (rd *Reads) detailComponent(r *store.ReadTx, id string, g *healthstate.Gate
 	if id == storeComponent {
 		return rd.storeComponent(), true, nil
 	}
+	if id == accessComponent {
+		return rd.accessComponent(), true, nil
+	}
 	cond, found, err := rd.Health.Condition(r, id, rd.now())
 	switch {
 	case err != nil:
@@ -225,7 +223,7 @@ func (rd *Reads) unobserved(r *store.ReadTx, id string, g *healthstate.GateReads
 	if err != nil {
 		return wire.Component{}, false, nil
 	}
-	v := rd.judge(id, healthstate.Verdict{State: healthstate.Unknown}, g)
+	v := g.Judge(id, healthstate.Verdict{State: healthstate.Unknown})
 	c = wire.Component{ID: id, Kind: wire.ComponentKind(kind), State: wire.HealthState(v.State), Reason: v.Reason, Gate: gateState(kind, id, g)}
 	switch kind {
 	case healthstate.KindArr, healthstate.KindArrWatch:
@@ -257,9 +255,9 @@ func (rd *Reads) componentFacts(r *store.ReadTx, g *healthstate.GateReads, out *
 		out.Prowlarr = projectProwlarr(&f)
 		return err
 	case wire.ComponentCredentials:
-		outside, err := rd.Health.OutsideSignIn(r)
-		out.Credentials = rd.projectCredentials(outside, g)
-		return err
+		out.Credentials = rd.projectCredentials(g)
+	case wire.ComponentAccess:
+		out.Access = &wire.AccessDetail{Conditions: append([]health.Condition{}, rd.access()...)}
 	case wire.ComponentArr:
 		f, err := rd.Health.ArrFacts(r, string(out.Component.Arr))
 		if err != nil {
@@ -290,22 +288,17 @@ func projectProwlarr(f *healthstate.ProwlarrFacts) *wire.ProwlarrDetail {
 }
 
 // projectCredentials is every outbound secret's saved state with the
-// verdict g gives the key its gates send now; the refused feed requests; the
-// outside sign-in; and the allowed host entries start ignored.
-func (rd *Reads) projectCredentials(outside string, g *healthstate.GateReads) *wire.CredentialsDetail {
+// verdict g gives the key its gates send now, and the refused feed requests.
+func (rd *Reads) projectCredentials(g *healthstate.GateReads) *wire.CredentialsDetail {
 	refused, at := rd.Requests.Refused()
-	out := &wire.CredentialsDetail{
-		Secrets: []wire.CredentialSecret{}, FeedRefused: wire.Count(refused), FeedRefusedAt: timePtr(at), OutsideSignIn: outside,
-	}
-	for _, p := range rd.hostsRefused() {
-		out.AllowedHostsRefused = append(out.AllowedHostsRefused, wire.Count(p))
-	}
+	out := &wire.CredentialsDetail{Secrets: []wire.CredentialSecret{}, FeedRefused: wire.Count(refused), FeedRefusedAt: timePtr(at)}
 	held := rd.held().Secrets
 	for _, name := range settings.OutboundSecrets() {
 		part, path, _ := settings.SecretField(name)
 		s := wire.CredentialSecret{Part: string(part), Path: path, State: secretState(held[name].State)}
 		if k, ok := keyRead(g, name); ok {
 			s.Upstream, s.Verdict, s.NotInUse = k.Upstream, keyVerdicts[k.Code], k.Idle
+			s.Disable, s.Status = disables[k.Disable], wire.SafeInt(k.Status)
 			switch k.Code {
 			case callgate.StateCredentialWait:
 				s.Until = timePtr(k.Until)
@@ -317,6 +310,11 @@ func (rd *Reads) projectCredentials(outside string, g *healthstate.GateReads) *w
 		out.Secrets = append(out.Secrets, s)
 	}
 	return out
+}
+
+// disables is why a gate turned a key off, in the wire's words.
+var disables = map[callgate.DisableReason]wire.GateDisable{
+	callgate.DisableRefused: wire.DisableRefused, callgate.DisableRepeated: wire.DisableRepeated,
 }
 
 // keyVerdicts is each key verdict code's wire value.

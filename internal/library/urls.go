@@ -3,7 +3,7 @@ package library
 import (
 	"net/url"
 
-	"github.com/cplieger/go/urlform"
+	"github.com/cplieger/go/core/urlform"
 	"github.com/cplieger/seadex-scout/internal/displaylink"
 )
 

@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/cplieger/go/masked/maskedtest"
+	"github.com/cplieger/go/core/masked/maskedtest"
 	"github.com/cplieger/seadex-scout/internal/settings"
 )
 

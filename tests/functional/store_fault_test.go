@@ -25,7 +25,7 @@ import (
 // exits with status 1, and a request sent after it is refused, never served
 // from memory.
 func TestShutdownAnswersUnknownCommit(t *testing.T) {
-	site := startAuthSiteOver(t, startUpstream(t), mfaIdP(t))
+	site := startAuthSite(t, startUpstream(t))
 	owner := site.setUp(t)
 
 	resp, body := owner.send(t, http.MethodGet, "/api/settings/filters", nil, nil)
@@ -33,16 +33,13 @@ func TestShutdownAnswersUnknownCommit(t *testing.T) {
 		t.Fatalf("GET /api/settings/filters = %d %s", resp.StatusCode, body)
 	}
 	tag := decodeAs[wire.Settings](t, "the filters part", body).Tag
-	boot, _ := owner.send(t, http.MethodGet, "/api/bootstrap", nil, nil)
 	save := mustJSON(t, map[string]any{"filters": wire.FiltersSettings{
 		ExcludeTags: map[string][]string{}, ArrTagsInclude: []string{}, ArrTagsExclude: []string{},
 		Ignore: []wire.SafeInt{entryID}, ExcludeSpecials: true,
 	}})
 	site.d.refuseWrites(t)
 
-	resp, body = owner.send(t, http.MethodPut, "/api/settings/filters", save, http.Header{
-		"If-Match": {strconv.Quote(tag)}, "Account-Expect": {boot.Header.Get("Account-Hint")},
-	})
+	resp, body = owner.send(t, http.MethodPut, "/api/settings/filters", save, http.Header{"If-Match": {strconv.Quote(tag)}})
 	var env map[string]json.RawMessage
 	if err := json.Unmarshal(body, &env); err != nil {
 		t.Fatalf("PUT /api/settings/filters body %s: %v", body, err)

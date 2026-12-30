@@ -17,8 +17,8 @@ import (
 
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/masked"
 	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/mapping"
@@ -586,12 +586,12 @@ func TestDisableStore(t *testing.T) {
 	}
 	at := time.Date(2026, 12, 14, 14, 0, 0, 0, time.UTC)
 	for _, g := range []string{Sonarr, ProwlarrNyaa} {
-		if err := ds.PutDisable(ctx, g, callgate.Record{At: at, Fingerprint: fp, Reason: "401"}); err != nil {
+		if err := ds.PutDisable(ctx, g, callgate.Record{At: at, Fingerprint: fp, Reason: callgate.DisableRefused, Status: 401}); err != nil {
 			t.Fatalf("PutDisable(%s): %v", g, err)
 		}
 	}
 	got, err := ds.Disables(ctx, Sonarr)
-	if err != nil || len(got) != 1 || got[0].Fingerprint != fp || got[0].Reason != "401" || !got[0].At.Equal(at) {
+	if err != nil || len(got) != 1 || got[0].Fingerprint != fp || got[0].Reason != callgate.DisableRefused || got[0].Status != 401 || !got[0].At.Equal(at) {
 		t.Fatalf("Disables(sonarr) = %+v, %v", got, err)
 	}
 	if err := ds.DeleteDisable(ctx, Sonarr, fp); err != nil {

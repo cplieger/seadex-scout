@@ -10,7 +10,7 @@ import (
 
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // noDisables is a callgate.DisableStore that keeps no record.

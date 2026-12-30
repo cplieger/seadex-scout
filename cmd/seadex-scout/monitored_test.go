@@ -79,7 +79,7 @@ func TestLibrarySaysWhatTheArrsWatch(t *testing.T) {
 	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 {
 		t.Fatalf("the full check = %+v, want a clean pass", rep)
 	}
-	key := p.ownerKey(t, "read")
+	key := p.ownerKey(t, reading...)
 	want := map[string]string{
 		"2:sonarr": "true", "7:sonarr": "false", "6:sonarr": "true", "3:sonarr": "false", "1001:radarr": "false", "1002:radarr": "true",
 	}

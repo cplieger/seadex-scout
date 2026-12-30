@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
@@ -75,7 +75,9 @@ func (ix *Indexer) Handler() http.Handler {
 		),
 		ix.admit,
 		ix.authFailureLimiter(),
-		httpserver.Logging(httpserver.WithLogger(ix.log), httpserver.WithClientIPFunc(ix.clientIP)),
+		httpserver.Logging(httpserver.WithLogger(ix.log), httpserver.WithClientIPFunc(ix.clientIP),
+			// The path is the caller's text: a key pasted into it stands there.
+			httpserver.WithPathFunc(func(r *http.Request) string { return "/" + feedscope.For(r.Host, r.URL.Path) })),
 		// The feed renders up to maxRenderedFeedBytes of RSS; "+xml" covers rss+xml.
 		httpserver.Gzip(httpserver.WithGzipTypes("application/xml", "+xml")),
 	)
@@ -91,6 +93,9 @@ type admission struct {
 
 type admissionKey struct{}
 
+// KeyParam is the parameter that carries the feed's key.
+const KeyParam = "apikey"
+
 // admit answers API Disabled while no scope is on, before any key is read,
 // and otherwise hands the request on with its admission.
 func (ix *Indexer) admit(next http.Handler) http.Handler {
@@ -100,7 +105,7 @@ func (ix *Indexer) admit(next http.Handler) http.Handler {
 			WriteDisabled(w, notSetUp)
 			return
 		}
-		a.key, a.err = ix.verifyKey(r.Context(), r.URL.Query().Get("apikey"))
+		a.key, a.err = ix.verifyKey(r.Context(), r.URL.Query().Get(KeyParam))
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), admissionKey{}, a)))
 	})
 }
@@ -111,15 +116,22 @@ func admissionOf(r *http.Request) *admission {
 	return a
 }
 
-// authFailureLimiter rate-limits bad-apikey requests through httpserver's failed-auth
-// preset, which owns the tuning (a shared bucket of burst 10, one token every 6s),
-// answering its 429 as a Torznab refusal beside the preset's Retry-After.
+// The requests with a wrong key that all callers together may make: ten at once,
+// and one more every six seconds.
+const (
+	badKeyBurst = 10
+	badKeyEvery = 6 * time.Second
+)
+
+// authFailureLimiter answers the requests with a wrong key past their rate with 429
+// and Retry-After, as a Torznab refusal. A good key never waits: Sonarr can share its
+// address with whoever guesses.
 func (ix *Indexer) authFailureLimiter() httpserver.Middleware {
-	return httpserver.FailedAuthRateLimit(func(r *http.Request) bool {
-		return errors.Is(admissionOf(r).err, feedkeys.ErrRefused)
-	}, limitReached, httpserver.WithRateLimitResponder(func(w http.ResponseWriter, _ *http.Request, status int, _ errcode.Code, msg string) {
-		WriteRefusal(w, status, codeUnknown, msg)
-	}))
+	return httpserver.RateLimiter(badKeyBurst, badKeyEvery,
+		httpserver.WithRateLimitWhen(func(r *http.Request) bool { return errors.Is(admissionOf(r).err, feedkeys.ErrRefused) }),
+		httpserver.WithRateLimitResponder(func(w http.ResponseWriter, _ *http.Request, status int, _ errcode.Code, _ string) {
+			WriteRefusal(w, status, codeUnknown, limitReached)
+		}))
 }
 
 // verifyKey is the id of the presented key from ix.keys, or ErrNoneSet with
@@ -134,7 +146,10 @@ func (ix *Indexer) verifyKey(ctx context.Context, presented string) (uint64, err
 // clientIP is r's caller resolved over the trusted proxies, the one answer
 // the request log and the refusal lines carry.
 func (ix *Indexer) clientIP(r *http.Request) string {
-	return httpserver.ClientIP(r, ix.trusted...)
+	if ix.trusted == nil {
+		return httpserver.ClientIP(r)
+	}
+	return httpserver.ClientIP(r, ix.trusted()...)
 }
 
 // serve handles the Torznab endpoint, applying its policies in order.

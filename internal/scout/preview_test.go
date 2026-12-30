@@ -84,7 +84,7 @@ func TestPreviewOverride(t *testing.T) {
 		}
 		f.st.t.Overrides.Bind(overrides.Hooks{Rejudge: func(*store.Tx) (overrides.Rejudged, error) { return overrides.Rejudged{}, nil }})
 		err = f.st.db.Write(t.Context(), overrides.OpSave, func(tx *store.Tx) error {
-			_, err := f.st.t.Overrides.Apply(tx, &overrides.Save{Now: time.Now(), Body: body, AniListID: frierenCopy.AniListID})
+			_, err := f.st.t.Overrides.Apply(tx, &overrides.Save{Now: time.Now(), Body: body, AniListID: frierenCopy.AniListID, Against: store.Against{Tag: store.Unsaved}})
 			return err
 		})
 		if err != nil {

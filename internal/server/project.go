@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/cplieger/go/textsafe"
-	"github.com/cplieger/go/urlform"
+	"github.com/cplieger/go/core/textsafe"
+	"github.com/cplieger/go/core/urlform"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
 	"github.com/cplieger/seadex-scout/internal/displaylink"
 	"github.com/cplieger/seadex-scout/internal/grablog"

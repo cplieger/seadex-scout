@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/scout"
@@ -36,13 +36,11 @@ func (w tableWriter) SaveOverride(ctx context.Context, s *overrides.Save) (overr
 	return saved, err
 }
 
-func (w tableWriter) RemoveOverride(ctx context.Context, id int, loaded uint64) (overrides.Rejudged, error) {
-	var rj overrides.Rejudged
-	err := w.f.st.Write(ctx, opOverridesFixture, func(tx *store.Tx) (err error) {
-		rj, err = w.f.rd.Overrides.Remove(tx, id, loaded)
+func (w tableWriter) RemoveOverride(ctx context.Context, id int, tag string) error {
+	return w.f.st.Write(ctx, opOverridesFixture, func(tx *store.Tx) error {
+		_, err := w.f.rd.Overrides.Remove(tx, id, tag)
 		return err
 	})
-	return rj, err
 }
 
 func (w tableWriter) ImportOverrides(ctx context.Context, im *overrides.Import) (overrides.Imported, error) {
@@ -97,8 +95,8 @@ func (f *overridesFixture) importBody(t *testing.T, body string) *httptest.Respo
 func (f *overridesFixture) list(t *testing.T) []wire.OverrideRow {
 	t.Helper()
 	var got wire.Overrides
-	if w := f.get(t, "/api/overrides", &got); w.Code != http.StatusOK {
-		t.Fatalf("GET /api/overrides = %d %s", w.Code, w.Body)
+	if w := f.get(t, "/api/overrides/all", &got); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/overrides/all = %d %s", w.Code, w.Body)
 	}
 	return got.Overrides
 }
@@ -165,9 +163,9 @@ func TestOverrideList(t *testing.T) {
 	t.Run("an override carries no mark of where it came from", func(t *testing.T) {
 		f := newOverridesFixture(t)
 		decodeAs[wire.OverrideSaved](t, f.put(t, 1, 0, bebopRecord))
-		w := f.get(t, "/api/overrides", nil)
+		w := f.get(t, "/api/overrides/all", nil)
 		if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "from_seed") {
-			t.Errorf("GET /api/overrides = %d %s, want 200 with no from_seed field", w.Code, w.Body)
+			t.Errorf("GET /api/overrides/all = %d %s, want 200 with no from_seed field", w.Code, w.Body)
 		}
 	})
 }
@@ -189,8 +187,8 @@ func TestOverrideSave(t *testing.T) {
 			{"an IMDb id", `{"anilist_id":1,"imdb_ids":["tt1"]}`, "record.imdb_ids", wire.CodeOverridesInvalid},
 			{"a type key", `{"anilist_id":1,"type":"tv","tvdb_id":76885}`, "record.type", wire.CodeOverridesInvalid},
 			{"a record naming another AniList id", `{"anilist_id":2,"tmdb_movies":[1]}`, "record.anilist_id", wire.CodeOverridesInvalid},
-			{"a key in another case", `{"anilist_id":1,"tmdb_movies":[1],"TMDB_MOVIES":[2]}`, "record.TMDB_MOVIES", wire.CodeOverridesInvalid},
-			{"a repeated key", `{"anilist_id":1,"tmdb_movies":[1],"tmdb_movies":[2]}`, "record.tmdb_movies", wire.CodeBadBody},
+			{"a key in another case", `{"anilist_id":1,"tmdb_movies":[1],"TMDB_MOVIES":[2]}`, "record", wire.CodeOverridesInvalid},
+			{"a repeated key", `{"anilist_id":1,"tmdb_movies":[1],"tmdb_movies":[2]}`, "record", wire.CodeBadBody},
 			{"a record that is no object", `[1]`, "record", wire.CodeOverridesInvalid},
 		} {
 			t.Run(c.name, func(t *testing.T) {
@@ -232,9 +230,9 @@ func TestOverrideDelete(t *testing.T) {
 	del := func(id int, version string) *httptest.ResponseRecorder {
 		return f.send(t, http.MethodDelete, "/api/overrides/"+strconv.Itoa(id), version, "")
 	}
-	t.Run("an id with no override answers 404 not_found", func(t *testing.T) {
-		if status, code, _ := refusal(t, del(1, f.tag(0))); status != http.StatusNotFound || code != wire.CodeNotFound {
-			t.Errorf("delete = %d %s, want 404 not_found", status, code)
+	t.Run("an id with no override answers 404 override_not_found", func(t *testing.T) {
+		if status, code, _ := refusal(t, del(1, f.tag(0))); status != http.StatusNotFound || code != wire.CodeOverrideNotFound {
+			t.Errorf("delete = %d %s, want 404 override_not_found", status, code)
 		}
 	})
 	decodeAs[wire.OverrideSaved](t, f.put(t, 1, 0, bebopRecord))
@@ -244,7 +242,9 @@ func TestOverrideDelete(t *testing.T) {
 		}
 	})
 	t.Run("a removal at the stored version removes it", func(t *testing.T) {
-		decodeAs[wire.OverrideRemoved](t, del(1, f.tag(1)))
+		if w := del(1, f.tag(1)); w.Code != http.StatusNoContent {
+			t.Errorf("delete = %d %s, want 204", w.Code, w.Body)
+		}
 		if got := f.list(t); len(got) != 0 {
 			t.Errorf("overrides = %+v, want none", got)
 		}
@@ -256,8 +256,8 @@ func TestOverrideDelete(t *testing.T) {
 func TestOverrideTags(t *testing.T) {
 	f := newOverridesFixture(t)
 	saved := decodeAs[wire.OverrideSaved](t, f.put(t, 1, 0, bebopRecord))
-	if saved.Tag != rowTag(f.rd.Store.Epoch(), 1) {
-		t.Fatalf("the save answered tag %q, want the tag of version 1", saved.Tag)
+	if saved.Tag == "" || saved.Tag == store.Unsaved {
+		t.Fatalf("the save answered tag %q, want one of its own", saved.Tag)
 	}
 	if got := f.list(t); len(got) != 1 || got[0].Tag != saved.Tag {
 		t.Errorf("the list = %+v, want one row tagged %q", got, saved.Tag)
@@ -266,9 +266,44 @@ func TestOverrideTags(t *testing.T) {
 	if w := f.get(t, "/api/entries/1", &e); w.Code != http.StatusOK || e.OverrideTag != saved.Tag {
 		t.Errorf("the entry read = %d, override_tag %q; want 200 and %q", w.Code, e.OverrideTag, saved.Tag)
 	}
-	decodeAs[wire.OverrideRemoved](t, f.send(t, http.MethodDelete, "/api/overrides/1", strconv.Quote(saved.Tag), ""))
+	if w := f.send(t, http.MethodDelete, "/api/overrides/1", strconv.Quote(saved.Tag), ""); w.Code != http.StatusNoContent {
+		t.Errorf("delete = %d %s, want 204", w.Code, w.Body)
+	}
 	if got := f.list(t); len(got) != 0 {
 		t.Errorf("after the removal at the answered tag: %+v, want none", got)
+	}
+}
+
+// TestOverrideSentAgain: a save that a client sends again, having got no
+// answer, answers as the first did; a removal sent again answers that there is
+// no override, and is refused once a new one has the place.
+func TestOverrideSentAgain(t *testing.T) {
+	f := newOverridesFixture(t)
+	first := decodeAs[wire.OverrideSaved](t, f.put(t, 1, 0, bebopRecord))
+	save := func(tag string) *httptest.ResponseRecorder {
+		return f.send(t, http.MethodPut, "/api/overrides/1", strconv.Quote(tag), `{"record":`+bebopRecord+`}`)
+	}
+	if again := decodeAs[wire.OverrideSaved](t, save(store.Unsaved)); again.Tag != first.Tag || again.Version != 1 {
+		t.Errorf("saved again = %+v, want the first save's version 1 and tag %q", again, first.Tag)
+	}
+	remove := func() *httptest.ResponseRecorder {
+		return f.send(t, http.MethodDelete, "/api/overrides/1", strconv.Quote(first.Tag), "")
+	}
+	if w := remove(); w.Code != http.StatusNoContent {
+		t.Fatalf("removal = %d %s, want 204", w.Code, w.Body)
+	}
+	if status, code, _ := refusal(t, remove()); status != http.StatusNotFound || code != wire.CodeOverrideNotFound {
+		t.Errorf("the removal sent again = %d %s, want 404 override_not_found", status, code)
+	}
+	if status, code, _ := refusal(t, save(store.Unsaved)); status != http.StatusPreconditionFailed || code != wire.CodeStaleVersion {
+		t.Errorf("the first save sent again after the removal = %d %s, want 412 stale_version", status, code)
+	}
+	decodeAs[wire.OverrideSaved](t, save(decodeAs[wire.OverridePreview](t, f.previewDraft(t, 1, bebopRecord)).Tag))
+	if status, code, _ := refusal(t, remove()); status != http.StatusPreconditionFailed || code != wire.CodeStaleVersion {
+		t.Errorf("the removal after a new override = %d %s, want 412 stale_version", status, code)
+	}
+	if got := f.list(t); len(got) != 1 {
+		t.Errorf("overrides = %+v, want the new one", got)
 	}
 }
 
@@ -420,15 +455,16 @@ func TestOverrideExport(t *testing.T) {
 	})
 }
 
-// The refusals the override routes answer name their keys by the mapping
-// package's codes, never by the decoder's.
+// A key a record does not have is refused as unknown, at the record: the key
+// itself can be anything somebody pasted, so only version 2's are named.
 func TestOverrideRefusalCodes(t *testing.T) {
-	for _, key := range []string{"imdb_ids", "type", "parts", "AniList_ID"} {
+	for key, want := range map[string]string{"imdb_ids": "record.imdb_ids unknown", "type": "record.type unknown", "parts": "record unknown", "AniList_ID": "record unknown"} {
 		t.Run(key, func(t *testing.T) {
 			f := newOverridesFixture(t)
-			_, _, fields := refusal(t, f.put(t, 1, 0, `{"anilist_id":1,"tvdb_id":76885,"season_kind":"absent","`+key+`":1}`))
-			if want := "record." + key + " " + mapping.OverrideMalformed; !slices.Equal(fields, []string{want}) {
-				t.Errorf("fields = %v, want [%s]", fields, want)
+			w := f.put(t, 1, 0, `{"anilist_id":1,"tvdb_id":76885,"season_kind":"absent","`+key+`":1}`)
+			body := w.Body.String()
+			if _, _, fields := refusal(t, w); !slices.Equal(fields, []string{want}) || want == "record unknown" && strings.Contains(body, key) {
+				t.Errorf("fields = %v in %s, want %s", fields, body, want)
 			}
 		})
 	}
@@ -514,9 +550,9 @@ func TestOverridePreview(t *testing.T) {
 			name, record, field string
 			code                errcode.Code
 		}{
-			{"the retired imdb_ids", `{"anilist_id":1,"imdb_ids":["tt1"]}`, "record.imdb_ids malformed", wire.CodeOverridesInvalid},
-			{"a type key", `{"anilist_id":1,"type":"tv","tvdb_id":76885}`, "record.type malformed", wire.CodeOverridesInvalid},
-			{"a repeated key", `{"anilist_id":1,"tmdb_movies":[1],"tmdb_movies":[2]}`, "record.tmdb_movies malformed", wire.CodeBadBody},
+			{"the retired imdb_ids", `{"anilist_id":1,"imdb_ids":["tt1"]}`, "record.imdb_ids unknown", wire.CodeOverridesInvalid},
+			{"a type key", `{"anilist_id":1,"type":"tv","tvdb_id":76885}`, "record.type unknown", wire.CodeOverridesInvalid},
+			{"a repeated key", `{"anilist_id":1,"tmdb_movies":[1],"tmdb_movies":[2]}`, "record malformed", wire.CodeBadBody},
 			{"another AniList id", `{"anilist_id":2,"tmdb_movies":[1]}`, "record.anilist_id malformed", wire.CodeOverridesInvalid},
 		}
 		for _, tc := range cases {

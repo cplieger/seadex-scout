@@ -7,7 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/settings"

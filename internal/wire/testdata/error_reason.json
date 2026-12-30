@@ -1,7 +1,7 @@
 {
-  "code": "last_method",
-  "message": "the save would leave no way to sign in",
-  "remediation": "Keep another working sign-in method before this change.",
-  "reason": "oidc",
+  "code": "auth_right_required",
+  "message": "the settings part checks needs the right \"settings\"",
+  "remediation": "A permission this needs is missing.",
+  "reason": "settings",
   "request_id": "req-01"
 }

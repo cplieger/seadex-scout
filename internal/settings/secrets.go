@@ -8,8 +8,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/sealed"
+	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/seadex-scout/internal/tracker"
 )
 
@@ -20,11 +21,10 @@ type SecretName string
 //
 //nolint:gosec // G101: names of settings, not credentials
 const (
-	SecretSonarrAPIKey     SecretName = "sonarr_api_key"
-	SecretRadarrAPIKey     SecretName = "radarr_api_key"
-	SecretProwlarrKey      SecretName = "prowlarr_key"
-	SecretABPasskey        SecretName = "ab_passkey"
-	SecretOIDCClientSecret SecretName = "oidc_client_secret"
+	SecretSonarrAPIKey SecretName = "sonarr_api_key"
+	SecretRadarrAPIKey SecretName = "radarr_api_key"
+	SecretProwlarrKey  SecretName = "prowlarr_key"
+	SecretABPasskey    SecretName = "ab_passkey"
 )
 
 type secretField struct {
@@ -43,8 +43,8 @@ type secretField struct {
 }
 
 // secretFields are the fixed secrets, each with its part, its field and
-// where it is sent: the one table the save, the seal, the person-only
-// guard and the reads take them from.
+// where it is sent: the one table the save, the seal and the reads take them
+// from.
 var secretFields = []secretField{
 	{name: SecretSonarrAPIKey, part: PartConnections, field: "sonarr.api_key", targets: []string{"sonarr.url"}, outbound: true},
 	{name: SecretRadarrAPIKey, part: PartConnections, field: "radarr.api_key", targets: []string{"radarr.url"}, outbound: true},
@@ -55,7 +55,6 @@ var secretFields = []secretField{
 	// The passkey goes only into the AnimeBytes download links the indexer
 	// builds on the tracker's own site.
 	{name: SecretABPasskey, part: PartIndexer, field: "ab_passkey", fixed: animeBytesSite(), outbound: true},
-	{name: SecretOIDCClientSecret, part: PartSecurity, field: "oidc.client_secret", targets: []string{"oidc.issuer"}},
 }
 
 // animeBytesSite is the AnimeBytes site the tracker table names.
@@ -171,49 +170,47 @@ const keyAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456
 // checkSecretValue is the one rule f's value meets, at a save and at the
 // seed, so it is sent exactly as entered: 1 to maxSecretBytes bytes of UTF-8
 // with no control character and no white space at either end, and only
-// keyAlphabet for an outbound key. It answers the field code and message of
-// a value that breaks it, "" for one that meets it; neither names the value.
-func checkSecretValue(f *secretField, v string) (code, msg string) {
+// keyAlphabet for an outbound key. It answers what is wrong with a value
+// that breaks it, "" for one that meets it.
+func checkSecretValue(f *secretField, v string) errcode.Code {
 	switch {
 	case v == "":
-		return CodeRequired, "must not be empty; list the field in clear to clear it"
+		return errcode.FieldRequired
 	case len(v) > maxSecretBytes:
-		return CodeTooLong, "is longer than " + strconv.Itoa(maxSecretBytes) + " bytes"
-	case !utf8.ValidString(v) || strings.ContainsFunc(v, unicode.IsControl):
-		return CodeMalformed, "holds a control character, such as a line ending, or bytes that are not UTF-8"
-	case strings.TrimSpace(v) != v:
-		return CodeMalformed, "starts or ends with white space"
-	case f.outbound && strings.ContainsFunc(v, func(r rune) bool { return !strings.ContainsRune(keyAlphabet, r) }):
-		return CodeMalformed, "may hold only ASCII letters, digits, '.', '_' and '-'"
+		return errcode.FieldRange
+	case !utf8.ValidString(v), strings.ContainsFunc(v, unicode.IsControl), strings.TrimSpace(v) != v,
+		f.outbound && strings.ContainsFunc(v, func(r rune) bool { return !strings.ContainsRune(keyAlphabet, r) }):
+		return errcode.FieldMalformed
 	}
-	return "", ""
+	return ""
 }
 
 // check adds a field error for each path of e that part cannot take: a set
 // or cleared path that is not one of part's secrets, a value
 // checkSecretValue refuses, and a path both set and cleared (rule 7.2).
 func (e *SecretEdit) check(part PartName, errs *fieldErrors) {
-	paths := SecretPaths(part)
 	for _, path := range slices.Sorted(maps.Keys(e.Set)) {
-		var code, msg string
-		if i := slices.IndexFunc(secretFields, func(s secretField) bool { return s.part == part && s.field == path }); i >= 0 {
-			code, msg = checkSecretValue(&secretFields[i], e.Set[path].Reveal())
+		i := slices.IndexFunc(secretFields, func(s secretField) bool { return s.part == part && s.field == path })
+		if i < 0 {
+			errs.add(path, errcode.FieldUnknown)
+			continue
 		}
-		switch {
-		case !slices.Contains(paths, path):
-			errs.add(path, CodeUnknown, "not a secret of this part")
+		switch code := checkSecretValue(&secretFields[i], e.Set[path].Reveal()); {
+		case code == errcode.FieldRange:
+			errs.addRange(path, errcode.RangeBytes, 1, maxSecretBytes)
 		case code != "":
-			errs.add(path, code, msg)
+			errs.add(path, code)
 		case slices.Contains(e.Clear, path):
-			errs.add(path, CodeDuplicate, "is both set and cleared")
+			errs.add(path, errcode.FieldDuplicate)
 		}
 	}
+	paths := SecretPaths(part)
 	for i, path := range e.Clear {
 		switch {
 		case !slices.Contains(paths, path):
-			errs.add("clear["+strconv.Itoa(i)+"]", CodeUnknown, "not a secret of this part")
+			errs.add("clear["+strconv.Itoa(i)+"]", errcode.FieldEnum)
 		case slices.Index(e.Clear, path) != i:
-			errs.add("clear["+strconv.Itoa(i)+"]", CodeDuplicate, "lists the field twice")
+			errs.add("clear["+strconv.Itoa(i)+"]", errcode.FieldDuplicate)
 		}
 	}
 }

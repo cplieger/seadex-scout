@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
@@ -105,7 +105,7 @@ func TestActivityListPages(t *testing.T) {
 
 	t.Run("a cursor opens only for its own query and caller", func(t *testing.T) {
 		refusedAs(t, f, "/api/activity?limit=1&kind=grab&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
-		f.as, _ = f.creds.bearer(t, time.Time{}, "read")
+		f.as, _ = f.creds.bearer(t, time.Time{}, reading...)
 		refusedAs(t, f, "/api/activity?limit=1&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
 	})
 }
@@ -174,7 +174,7 @@ func TestReleasesListPages(t *testing.T) {
 
 	t.Run("a cursor opens only for its own query and caller", func(t *testing.T) {
 		refusedAs(t, f, "/api/releases?limit=1&tracker=nyaa&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
-		f.as, _ = f.creds.bearer(t, time.Time{}, "read")
+		f.as, _ = f.creds.bearer(t, time.Time{}, reading...)
 		refusedAs(t, f, "/api/releases?limit=1&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
 	})
 	for query, code := range map[string]errcode.Code{

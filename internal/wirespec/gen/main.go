@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,7 +14,6 @@ import (
 	"unicode"
 
 	"github.com/cplieger/access/accesshttp"
-	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/wiregen/v3"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
@@ -40,16 +40,21 @@ func main() {
 	}
 }
 
-func run(ctx context.Context) error {
-	product, err := httpwire.Derive(wirespec.Product(), wirespec.GuardCodes)
+func run(ctx context.Context) (err error) {
+	dir, err := os.MkdirTemp("", "seadex-scout-gen-")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+	product, err := wirespec.Product(ctx, dir)
 	if err != nil {
 		return err
 	}
 	reg := &wiregen.Registry{
 		Table: product,
 		OpenAPI: wiregen.OpenAPIInfo{
-			Title: "seadex-scout", Version: "0",
-			Description: "The API the seadex-scout web UI and scripts call. A session or an API key with the read, operate or admin scope.",
+			Title:       "seadex-scout",
+			Description: "The API of seadex-scout: everything a person can do has a call, and a program does the same with an API key that has the rights for it.",
 		},
 		Enums:  enums(),
 		Unions: unions(),

@@ -21,6 +21,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
+	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -64,6 +65,7 @@ func seedLibrary(t *testing.T, f *readsFixture) {
 		}
 		if _, err := f.rd.Overrides.Apply(tx, &overrides.Save{
 			AniListID: frieren, Now: readsT0, Body: fmt.Appendf(nil, `{"anilist_id":%d,"tvdb_id":424536,"season_tvdb":2}`, frieren),
+			Against: store.Against{Tag: store.Unsaved},
 		}); err != nil {
 			return err
 		}
@@ -107,10 +109,6 @@ func TestBootstrapRead(t *testing.T) {
 	f := newReadsFixture(t)
 	finished := readsT0.Add(30 * time.Minute)
 	f.write(t, func(tx *store.Tx) error {
-		sec := &settings.Security{PublicURL: "HTTPS://Scout.Example:443/"}
-		if _, err := f.rd.Settings.Apply(tx, sec, 0, readsT0); err != nil {
-			return err
-		}
 		if _, err := f.rd.Settings.Apply(tx, &settings.Display{Columns: []string{"verdict"}}, 0, readsT0); err != nil {
 			return err
 		}
@@ -126,12 +124,13 @@ func TestBootstrapRead(t *testing.T) {
 		if _, err := tx.Seq(); err != nil {
 			return err
 		}
-		if _, err := f.rd.Triage.MarkSeen(tx, ownerKey(), 1, readsT0.Add(time.Hour)); err != nil {
+		if _, err := f.rd.Triage.MarkSeen(tx, f.creds.ownerVisit(), 1, readsT0.Add(time.Hour)); err != nil {
 			return err
 		}
-		_, err := f.rd.Triage.MarkSeen(tx, "someone else", 3, readsT0.Add(2*time.Hour))
+		_, err := f.rd.Triage.MarkSeen(tx, triage.Visitor{ID: "someone else"}, 3, readsT0.Add(2*time.Hour))
 		return err
 	})
+	f.rd.PublicURL = func() string { return "https://scout.example" }
 	f.rd.Deadline = func(l *passes.Latest) time.Time { return l.Finished.Add(2 * time.Hour) }
 
 	var got wire.Bootstrap

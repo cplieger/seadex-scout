@@ -4,6 +4,7 @@
 package overrides
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -54,7 +56,7 @@ var Owner = &httpwire.Owner{
 		{Err: ErrTooLarge, Code: "overrides_too_large"},
 		{Err: ErrInvalid, Code: "overrides_invalid"},
 		{Err: ErrStaleVersion, Code: "stale_version"},
-		{Err: ErrNoOverride, Code: "not_found"},
+		{Err: ErrNoOverride, Code: "override_not_found"},
 	},
 }
 
@@ -70,6 +72,7 @@ func (*StaleError) Is(target error) bool { return target == ErrStaleVersion }
 // Override is one stored override.
 type Override struct {
 	SavedAt time.Time
+	Stamp   store.Stamp
 	Record  mapping.Record
 	Version uint64
 }
@@ -90,20 +93,22 @@ type Hooks struct {
 	Rejudge func(tx *store.Tx) (Rejudged, error)
 }
 
-// Save is one override save: the record body and the version it was loaded
-// at (0 for a new override).
+// Save is one override save: the record body, and the state it was made over
+// as Against names it, Tag's for an entry with no override.
 type Save struct {
 	Now       time.Time
+	Against   store.Against
 	Body      []byte
 	AniListID int
-	Loaded    uint64
 }
 
-// Saved is a committed save's answer.
+// Saved is a committed save's answer. Rejudged is nil for a save that was on
+// the disk already.
 type Saved struct {
 	SavedAt  time.Time
+	Rejudged *Rejudged
+	Tag      string
 	Version  uint64
-	Rejudged Rejudged
 }
 
 // record is the stored form of an override's mapping.Record.
@@ -122,13 +127,13 @@ func recordOf(rec *mapping.Record) record {
 	}
 }
 
-const selectOverrides = "select al_id, record, version, saved_at from overrides "
+const selectOverrides = "select al_id, record, version, saved_at, tag, from_tag, attempt from overrides "
 
 func scanOverride(scan store.Scan) (Override, error) {
 	var o Override
 	var rec record
 	var saved store.Millis
-	err := scan(&o.Record.AniListID, store.JSON(&rec), &o.Version, &saved)
+	err := scan(&o.Record.AniListID, store.JSON(&rec), &o.Version, &saved, &o.Stamp.Tag, &o.Stamp.From.Tag, &o.Stamp.From.Attempt)
 	o.SavedAt = saved.Time()
 	o.Record.SeasonKind, o.Record.TmdbMovies = mapping.SeasonKind(rec.SeasonKind), rec.TmdbMovies
 	o.Record.TvdbID, o.Record.AniDBID, o.Record.SeasonTvdb = rec.TvdbID, rec.AniDBID, rec.SeasonTvdb
@@ -152,28 +157,33 @@ func ParseDraft(body []byte, aniListID int) (mapping.Record, error) {
 	}
 	if rec.AniListID != aniListID {
 		return mapping.Record{}, fmt.Errorf("%w: %w", ErrInvalid, &mapping.OverrideError{
-			Field: "anilist_id", Code: mapping.OverrideInvalid, Message: "the record names another AniList id",
+			Field: "anilist_id", Code: errcode.FieldMalformed,
 		})
 	}
 	return rec, nil
 }
 
 // Apply validates s.Body as ParseDraft does and writes it as s.AniListID's
-// override, its version one above the stored one, then re-judges in tx. A
-// save loaded at another version answers a *StaleError.
+// override, its version one above the stored one, then re-judges in tx. It
+// refuses a save that another one came before with a *StaleError; a save that
+// is on the disk already changes nothing and answers what is there now.
 func (t *Tables) Apply(tx *store.Tx, s *Save) (Saved, error) {
+	stored, found, err := t.state(tx.Read(), s.AniListID)
+	if err != nil {
+		return Saved{}, err
+	}
+	here, stale := stored.Stamp.Judge(s.Against)
+	if found && here {
+		return Saved{SavedAt: stored.SavedAt, Tag: stored.Stamp.Tag, Version: stored.Version}, nil
+	}
 	rec, err := ParseDraft(s.Body, s.AniListID)
 	if err != nil {
 		return Saved{}, err
 	}
-	stored, found, err := t.Get(tx.Read(), s.AniListID)
-	if err != nil {
-		return Saved{}, err
+	if stale || here {
+		return Saved{}, &StaleError{SavedAt: stored.SavedAt}
 	}
-	if stored.Version != s.Loaded {
-		return Saved{}, staleOf(&stored, found)
-	}
-	saved := Override{Record: rec, Version: stored.Version + 1, SavedAt: s.Now}
+	saved := Override{Record: rec, Version: stored.Version + 1, SavedAt: s.Now, Stamp: store.Next(s.Against)}
 	if werr := write(tx, []Override{saved}, nil); werr != nil {
 		return Saved{}, werr
 	}
@@ -182,14 +192,32 @@ func (t *Tables) Apply(tx *store.Tx, s *Save) (Saved, error) {
 	if err != nil {
 		return Saved{}, err
 	}
-	return Saved{SavedAt: store.MillisOf(s.Now).Time(), Version: saved.Version, Rejudged: rj}, nil
+	return Saved{SavedAt: store.MillisOf(s.Now).Time(), Version: saved.Version, Tag: saved.Stamp.Tag, Rejudged: &rj}, nil
 }
 
-func staleOf(stored *Override, found bool) *StaleError {
-	if !found {
-		return &StaleError{}
+// state is aniListID's override, or, with found false, the zero one under the
+// tag an entry with none has.
+func (t *Tables) state(r *store.ReadTx, aniListID int) (o Override, found bool, err error) {
+	if o, found, err = t.Get(r, aniListID); err != nil || found {
+		return o, found, err
 	}
-	return &StaleError{SavedAt: stored.SavedAt}
+	o.Stamp.Tag, err = t.Tag(r, aniListID)
+	return o, false, err
+}
+
+// Tag is what a save or a removal of aniListID's override names now: its own
+// tag, or for an entry with none that of its last removal.
+func (t *Tables) Tag(r *store.ReadTx, aniListID int) (string, error) {
+	o, found, err := t.Get(r, aniListID)
+	if err != nil || found {
+		return o.Stamp.Tag, err
+	}
+	tag, found, err := store.One(r, store.Column[string],
+		"select tag from overrides_gone where al_id = ?", aniListID)
+	if err == nil && !found {
+		tag = store.Unsaved
+	}
+	return tag, err
 }
 
 // write puts each of puts, deletes the entries of deletes and raises the
@@ -197,14 +225,22 @@ func staleOf(stored *Override, found bool) *StaleError {
 func write(tx *store.Tx, puts []Override, deletes []int) error {
 	for i := range puts {
 		o := &puts[i]
-		if _, err := tx.Exec(`insert into overrides (al_id, record, version, saved_at) values (?, ?, ?, ?)
-			on conflict (al_id) do update set record = excluded.record, version = excluded.version, saved_at = excluded.saved_at`,
-			o.Record.AniListID, store.JSON(recordOf(&o.Record)), o.Version, store.MillisOf(o.SavedAt)); err != nil {
+		if _, err := tx.Exec(`insert into overrides (al_id, record, version, saved_at, tag, from_tag, attempt) values (?, ?, ?, ?, ?, ?, ?)
+			on conflict (al_id) do update set record = excluded.record, version = excluded.version, saved_at = excluded.saved_at,
+			tag = excluded.tag, from_tag = excluded.from_tag, attempt = excluded.attempt`,
+			o.Record.AniListID, store.JSON(recordOf(&o.Record)), o.Version, store.MillisOf(o.SavedAt),
+			o.Stamp.Tag, o.Stamp.From.Tag, o.Stamp.From.Attempt); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("delete from overrides_gone where al_id = ?", o.Record.AniListID); err != nil {
 			return err
 		}
 	}
 	for _, id := range deletes {
 		if _, err := tx.Exec("delete from overrides where al_id = ?", id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("insert into overrides_gone (al_id, tag) values (?, ?) on conflict (al_id) do update set tag = excluded.tag", id, rand.Text()); err != nil {
 			return err
 		}
 	}
@@ -219,18 +255,18 @@ func (*Tables) SetVersion(r *store.ReadTx) (uint64, error) {
 	return store.Value[uint64](r, "select overrides_version from meta")
 }
 
-// Remove deletes aniListID's override, loaded at version loaded, and
-// re-judges in tx. It refuses an id with no override with
-// ErrNoOverride and another version with a *StaleError.
-func (t *Tables) Remove(tx *store.Tx, aniListID int, loaded uint64) (Rejudged, error) {
+// Remove deletes aniListID's override, whose newest state tag names, and
+// re-judges in tx. It refuses an id with no override with ErrNoOverride and
+// another state's tag with a *StaleError.
+func (t *Tables) Remove(tx *store.Tx, aniListID int, tag string) (Rejudged, error) {
 	stored, found, err := t.Get(tx.Read(), aniListID)
 	switch {
 	case err != nil:
 		return Rejudged{}, err
 	case !found:
 		return Rejudged{}, ErrNoOverride
-	case stored.Version != loaded:
-		return Rejudged{}, staleOf(&stored, true)
+	case stored.Stamp.Tag != tag:
+		return Rejudged{}, &StaleError{SavedAt: stored.SavedAt}
 	}
 	if err := write(tx, nil, []int{aniListID}); err != nil {
 		return Rejudged{}, err

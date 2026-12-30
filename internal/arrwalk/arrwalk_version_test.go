@@ -14,7 +14,7 @@ import (
 	"github.com/cplieger/arrapi/v4"
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/seadex-scout/internal/library"
 )
 

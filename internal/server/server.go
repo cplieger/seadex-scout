@@ -1,25 +1,28 @@
-// Package server owns the two listeners. The product port (:9118) splits
-// each request at the top into the Torznab tree (a request naming a feed
-// scope) and the UI tree, which serves the product API under /api/,
-// access's routes under /api/auth/ and the web UI behind the host check.
-// The ops listener (OPS_LISTEN_ADDR) serves /healthz, /readyz and /metrics
-// alone.
+// Package server owns the app's ports. The HTTPS port and the plain one share
+// one handler behind httpserver's two gates: the Torznab tree for a request
+// that names a feed scope, the product API with access's routes under /api/,
+// and the web UI. The plain port serves a direct caller the feed's paths alone
+// and leads everything else to HTTPS. The ops listener (OPS_LISTEN_ADDR)
+// serves /healthz, /readyz and /metrics alone.
 package server
 
 import (
+	"cmp"
+	"errors"
 	"log/slog"
 	"net/http"
-	"net/netip"
+	"strings"
 	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
 	"github.com/cplieger/seadex-scout/internal/indexer"
-	"github.com/cplieger/seadex-scout/internal/live"
+	"github.com/cplieger/seadex-scout/internal/signin"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
@@ -33,78 +36,69 @@ type Config struct {
 	// Torznab is the feed's handler, which the Torznab tree's admitted
 	// requests reach.
 	Torznab http.Handler
-	// Hold, when set, is why the store could not open: the product port
-	// answers every request with its fixed text instead of the feed and the
-	// UI routes, and /readyz stays 503.
-	Hold store.Reason
 	// UI answers every app-tree path outside /api/; nil answers them 404
 	// not_found.
 	UI http.Handler
-	// Addr is the product port's address; "" is [DefaultAddr].
-	Addr string
-	// OpsAddr is OPS_LISTEN_ADDR's raw value, read through [OpsAddr].
-	OpsAddr string
-	// Auth is the account side; nil answers every path under /api/auth/
-	// and every product row that is not public 503 auth_unavailable.
-	Auth *AuthTree
-	Deps Deps
-	// Hosts is what the host check admits; nil admits IP literals and
-	// localhost alone.
-	Hosts *Hosts
-	// TrustedProxies is SEADEX_SCOUT_TRUSTED_PROXIES' prefixes.
-	TrustedProxies []netip.Prefix
+	// People is the sign-in; nil while its file cannot be read, and every call
+	// of the API then answers 503 accounts_unavailable.
+	People *signin.Service
+	// Keys is the key file's sealer, which makes the lists' cursors and the
+	// marks of a save sent again.
+	Keys *sealed.Sealer
+	// Certs are the HTTPS port's certificates, and Trusted the proxies whose
+	// word on a client is taken.
+	Certs   *httpserver.Certs
+	Trusted *httpserver.TrustedProxies
+	// Hold, when set, is why the store could not open: the feed and the web
+	// UI's paths answer its fixed text, each call that needs the store answers
+	// 503, people still sign in, and /readyz stays 503.
+	Hold store.Reason
+	// Version is this build, as the API's version call says it.
+	Version string
+	// Addr and PlainAddr are LISTEN_ADDR and PLAIN_LISTEN_ADDR, and OpsAddr is
+	// OPS_LISTEN_ADDR, each "" for its default.
+	Addr, PlainAddr, OpsAddr string
+	// Hosts are the names of ALLOWED_HOSTS, for the ops listener.
+	Hosts []string
+	Deps  Deps
 	// TorznabWriteTimeout is the Torznab tree's write deadline; 0 is the UI
 	// tree's.
 	TorznabWriteTimeout time.Duration
 }
 
-// Server is the two listeners' handlers and their binding.
+// Server is the ports' handlers and their binding.
 type Server struct {
-	log     *slog.Logger
-	hosts   *Hosts
 	handler http.Handler
 	// metrics, healthz and readyz are the ops listener's three routes.
 	metrics, healthz, readyz http.Handler
-	live                     *live.Live
-	addr                     string
-	opsAddr                  string
-	// ready holds from the start of serving to the pre-drain hook, and
-	// never in the hold state, whose stores did not open.
+	log                      *slog.Logger
+	cfg                      *Config
+	errors                   httpserver.ErrorResponder
+	names                    httpserver.CredentialNames
+	// ready holds from the start of serving to the pre-drain hook, and never
+	// in the hold state, whose store did not open.
 	ready atomic.Bool
-	hold  bool
 }
 
 // routeWriteTimeout is the UI tree's write deadline. A var so a test can
 // shorten it.
 var routeWriteTimeout = 30 * time.Second
 
-// DefaultAddr is the product port's address.
-const DefaultAddr = ":9118"
+// notReadyReason is /readyz's reason while the ports are not serving.
+const notReadyReason = "seadex-scout is not serving its web UI and Torznab ports: it is starting, stopping or held"
 
-// notReadyReason is /readyz's reason while the product port is not serving.
-const notReadyReason = "seadex-scout is not serving its web UI and Torznab port: it is starting, stopping or held"
-
-// New builds the server over the product table. It fails only when the
-// table, its bindings and access's routes do not fit, which it logs at
-// ERROR; main exits on it, because a partial route set would serve routes
-// the table lacks or lack routes it lists.
+// New builds the server over the product table. It fails only when the table
+// and its bindings do not fit, which it logs at ERROR; main exits on it,
+// because a partial route set would serve routes the table lacks or lack
+// routes it lists.
 func New(cfg *Config) (*Server, error) {
-	log := cfg.Log
-	if log == nil {
-		log = slog.Default()
-	}
-	s := &Server{log: log, addr: cfg.Addr, opsAddr: OpsAddr(cfg.OpsAddr), hosts: cfg.Hosts, live: cfg.Deps.Live, hold: cfg.Hold != ""}
-	if s.hosts == nil {
-		s.hosts = NewHosts(HostsConfig{Log: log, Hold: s.hold})
-	}
-	if s.addr == "" {
-		s.addr = DefaultAddr
-	}
-	routes, err := s.routes(cfg)
+	s := &Server{log: cmp.Or(cfg.Log, slog.Default()), cfg: cfg, errors: httpwire.ListenerResponder(wirespec.Catalog)}
+	routes, err := s.routes()
 	if err != nil {
+		s.log.Error("the product table does not bind", "err", err)
 		return nil, err
 	}
-	s.handler = s.split(cfg, routes)
+	s.handler = s.split(routes)
 	s.metrics = cfg.Deps.Metrics
 	if s.metrics == nil {
 		s.metrics = http.NotFoundHandler()
@@ -115,38 +109,60 @@ func New(cfg *Config) (*Server, error) {
 	return s, nil
 }
 
-// routes is the UI tree's mux: the product API under its prefix, access's
-// routes under theirs, and the web UI. The hold state answers every path with its fixed text instead.
-func (s *Server) routes(cfg *Config) (http.Handler, error) {
-	if s.hold {
-		return holdHandler(cfg.Hold), nil
-	}
-	api, err := newAPI(cfg, s.log)
-	if err != nil {
-		s.log.Error("the product table does not bind", "err", err)
-		return nil, err
-	}
+// routes is the UI tree's mux: the API, with the addresses password managers
+// and agents look for, and the web UI.
+func (s *Server) routes() (http.Handler, error) {
 	mux := http.NewServeMux()
-	mux.Handle(wirespec.Prefix+"/", api)
-	if err := mountAuth(mux, cfg.Auth); err != nil {
-		s.log.Error("access's routes do not match the mount table", "err", err)
-		return nil, err
+	api := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, r, &httpwire.Error{Code: wire.CodeAccountsUnavailable, Message: "the file of the people cannot be read; the log says why"})
+	}))
+	if s.cfg.People != nil {
+		a, names, err := newAPI(s.cfg, s.log)
+		if err != nil {
+			return nil, err
+		}
+		api, s.names, s.errors = a, names, httpwire.ListenerResponder(wirespec.Catalog, a)
 	}
-	mux.Handle("/", pages(cfg.UI))
+	s.names.QueryParams = append(s.names.QueryParams, indexer.KeyParam)
+	mux.Handle(wirespec.Prefix+"/", api)
+	mux.Handle("/.well-known/", api)
+	if s.cfg.Hold != "" {
+		mux.Handle("/", holdHandler(s.cfg.Hold))
+	} else {
+		mux.Handle("/", pages(s.cfg.UI))
+	}
 	return mux, nil
 }
 
-// Handler is the product port's handler, as [Listeners.Serve] serves it.
-func (s *Server) Handler() http.Handler { return s.handler }
+// Handlers are what the HTTPS port and the plain one answer, the plain one
+// leading to httpsPort.
+func (s *Server) Handlers(httpsPort int) (https, plain http.Handler, err error) {
+	gates := s.gates()
+	secure, err1 := httpserver.HTTPSGate(gates)
+	open, err2 := httpserver.HTTPGate(gates, httpsPort)
+	if err := errors.Join(err1, err2); err != nil {
+		return nil, nil, err
+	}
+	return s.port(secure), s.port(open), nil
+}
 
-// split routes each request to its tree before any middleware runs, and
-// arms that tree's write deadline.
-func (s *Server) split(cfg *Config, routes http.Handler) http.Handler {
-	torznab, ui := s.torznabTree(cfg), s.uiTree(cfg, routes)
-	torznabTimeout := cmpOr(cfg.TorznabWriteTimeout, routeWriteTimeout)
+// isFeed reports a request of the Torznab tree.
+func isFeed(r *http.Request) bool { return feedscope.For(r.Host, r.URL.Path) != "" }
+
+// split routes each request to its tree and arms that tree's write deadline.
+func (s *Server) split(routes http.Handler) http.Handler {
+	torznab := s.cfg.Torznab
+	if s.cfg.Hold != "" {
+		torznab = holdHandler(s.cfg.Hold)
+	}
+	torznab = noStore(torznab)
+	torznabTimeout := s.cfg.TorznabWriteTimeout
+	if torznabTimeout <= 0 {
+		torznabTimeout = routeWriteTimeout
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		tree, timeout := ui, routeWriteTimeout
-		if feedscope.For(r.Host, r.URL.Path) != "" {
+		tree, timeout := routes, routeWriteTimeout
+		if isFeed(r) {
 			tree, timeout = torznab, torznabTimeout
 		}
 		// A recorder or a hijacked writer has no deadline to set.
@@ -155,49 +171,81 @@ func (s *Server) split(cfg *Config, routes http.Handler) http.Handler {
 	})
 }
 
-func cmpOr(d, fallback time.Duration) time.Duration {
-	if d > 0 {
-		return d
-	}
-	return fallback
-}
-
-// torznabTree is the Torznab tree's chain, outermost first. Every answer
-// carries the API policy and no referrer, and every answer but the hold
-// state's is private, no-store (the hold text sets its own no-store): an
-// /ab feed answer embeds the AnimeBytes passkey, and every feed URL holds
-// its key. The host check runs next, on the UI's admitted set, then the
-// shared canonical-path check, so the feed's mux never redirects a request
-// with its key in the query; both refuse in Torznab's own error, which the
-// arrs read only at 200. Inside them: the hold state's text, or the feed.
-func (s *Server) torznabTree(cfg *Config) http.Handler {
-	feed := cfg.Torznab
-	if cfg.Hold != "" {
-		feed = holdHandler(cfg.Hold)
-	}
-	return httpserver.Chain(feed,
-		httpserver.SecurityHeaders(httpserver.WithCSP(csp), httpserver.WithReferrerPolicy("no-referrer")),
-		privateNoStore,
-		s.hostCheck(refuseFeedHost),
-		httpserver.CanonicalPaths(func(w http.ResponseWriter, _ *http.Request, _ int, _ errcode.Code, msg string) {
-			indexer.WriteError(w, msg)
-		}),
-	)
-}
-
-// privateNoStore marks every answer private, no-store, as the httpserver
-// gates mark theirs.
-func privateNoStore(next http.Handler) http.Handler {
+// noStore marks every answer of the feed private, no-store and sends no
+// referrer, as the gates mark those under its two paths: an /ab answer embeds
+// the AnimeBytes passkey, and a feed named by its host has no such path.
+func noStore(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
 		next.ServeHTTP(w, r)
 	})
 }
 
-// csp is the API policy, which the app tree's and the ops listener's answers
-// carry; the web UI's handler replaces it with go/httpserver's SPAPolicy on
-// its own answers. No other answer is a page, so it gets no script, style or
-// connect source: a browser that renders one as a document runs nothing.
+// gates is the one configuration of both ports' gates. What a gate refuses of
+// the feed is Torznab's own error, which the arrs read only at 200.
+func (s *Server) gates() httpserver.GateConfig {
+	surfaces := make([]httpserver.ProtocolSurface, 0, 2)
+	for _, scope := range feedscope.Names() {
+		surfaces = append(surfaces, httpserver.ProtocolSurface{
+			Prefix: "/" + scope, Credentials: []string{indexer.KeyParam},
+			Refuse: func(w http.ResponseWriter, _ *http.Request, code errcode.Code) {
+				indexer.WriteError(w, feedRefusal(code))
+			},
+		})
+	}
+	return httpserver.GateConfig{
+		Certs: s.cfg.Certs, Trusted: s.cfg.Trusted, Surfaces: surfaces, Logger: s.log,
+		CredentialNames: func() httpserver.CredentialNames { return s.names },
+		Security:        []httpserver.SecurityOption{httpserver.WithCSP(csp), httpserver.WithReferrerPolicy("same-origin")},
+		HSTS:            httpserver.HSTS{MaxAge: hstsFor},
+		Errors: func(w http.ResponseWriter, r *http.Request, status int, code errcode.Code, msg string) {
+			if isFeed(r) {
+				indexer.WriteError(w, feedRefusal(code))
+				return
+			}
+			s.errors(w, r, status, code, msg)
+		},
+	}
+}
+
+// feedRefusal words a gate's refusal for the one who set the feed's address
+// up in Sonarr or Radarr.
+func feedRefusal(code errcode.Code) string {
+	switch code {
+	case wire.CodeHostNotAllowed:
+		return "seadex-scout does not answer on this address. Use its IP address in the feed URL, or add this host name to " + wire.AllowedHostsVar + " and restart."
+	case wire.CodeAuthHTTPSRequired:
+		return "seadex-scout answers the feed over plain HTTP only to a caller from the home network itself. Use https:// and its other port, or call it from the home network."
+	}
+	return "seadex-scout refuses this feed address: " + string(code)
+}
+
+// port is the chain of one port behind gate.
+func (s *Server) port(gate httpserver.Middleware) http.Handler {
+	return httpserver.Chain(s.handler,
+		httpserver.Logging(httpserver.WithLogger(s.log), httpserver.WithSkipPaths(wirespec.Prefix+"/events"),
+			httpserver.WithSkipFunc(isFeed), httpserver.WithPathFunc(routeOf),
+			httpserver.WithClientIPFunc(func(r *http.Request) string {
+				return httpserver.ResolveClient(r, s.cfg.Trusted.Live()...).IP.String()
+			}),
+			httpserver.WithRecordRouteMetric(s.cfg.Deps.RecordHTTP)),
+		httpserver.Recoverer(httpserver.WithRecoverLogger(s.log), httpserver.WithRecoverResponder(func(w http.ResponseWriter, r *http.Request, _ int, _ errcode.Code, _ string) {
+			setAPIPolicy(w)
+			writeError(w, r, &httpwire.Error{Code: wire.CodeInternal})
+		})),
+		gate)
+}
+
+// routeOf names a request by the path of the pattern it matched, never by what
+// the caller typed.
+func routeOf(r *http.Request) string {
+	return cmp.Or(r.Pattern[strings.IndexByte(r.Pattern, ' ')+1:], "(no route)")
+}
+
+// csp is the API policy, which every answer but the web UI's own carries; the
+// web UI's handler replaces it with go/httpserver's SPAPolicy. No other answer
+// is a page, so it gets no script, style or connect source.
 const csp = "default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'"
 
 // setAPIPolicy sets w's one Content-Security-Policy to the API policy, replacing any policy already set.
@@ -209,28 +257,6 @@ func withAPIPolicy(next http.Handler) http.Handler {
 		setAPIPolicy(w)
 		next.ServeHTTP(w, r)
 	})
-}
-
-// uiTree is the UI routes' chain, outermost first. The product API and
-// access's routes each check a cross-origin write and answer no-store
-// themselves.
-func (s *Server) uiTree(cfg *Config, routes http.Handler) http.Handler {
-	return httpserver.Chain(routes,
-		clientAddress(cfg.TrustedProxies),
-		httpserver.Logging(httpserver.WithLogger(s.log), httpserver.WithSkipPaths(wirespec.Prefix+"/events"),
-			httpserver.WithClientIPFunc(func(r *http.Request) string {
-				c, _ := ClientFrom(r.Context())
-				return c.IP.String()
-			}),
-			httpserver.WithRecordRouteMetric(cfg.Deps.RecordHTTP)),
-		httpserver.Recoverer(httpserver.WithRecoverLogger(s.log), httpserver.WithRecoverResponder(func(w http.ResponseWriter, r *http.Request, _ int, _ errcode.Code, _ string) {
-			setAPIPolicy(w)
-			writeError(w, r, &httpwire.Error{Code: wire.CodeInternal})
-		})),
-		s.hostCheck(s.refuseUIHost),
-		httpserver.SecurityHeaders(httpserver.WithCSP(csp), httpserver.WithReferrerPolicy("same-origin")),
-		httpserver.CanonicalPaths(Responder()),
-	)
 }
 
 // pages answers every app-tree path outside /api/: ui, or 404 not_found

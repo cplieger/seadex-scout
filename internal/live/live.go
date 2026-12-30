@@ -1,86 +1,45 @@
-// Package live is the change feed's browser half: the event stream every
-// tab holds, its frames, and the streams' life bounded by their credential.
+// Package live is the change feed's browser half: the event stream every tab
+// holds, and its frames.
 package live
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
 	"sync"
 	"time"
 
-	"github.com/cplieger/access"
-	"github.com/cplieger/go/sse/v2"
-	"github.com/cplieger/seadex-scout/internal/healthstate"
+	"github.com/cplieger/go/sse/v3"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
-// recheckEvery is how often an open stream re-validates its principal.
-const recheckEvery = 60 * time.Second
-
-// The replay ring lets a short drop resume with no refetch; its
-// TTL must clear the hub's floor of max(3 × keepalive, 15s) + 30s.
+// The replay ring lets a short drop resume with no refetch.
 const (
 	replayFrames = 256
 	replayTTL    = 5 * time.Minute
 )
 
-// Only an owner session's stream subscribes to topicSession, the one topic
-// a frame naming security_log is published on; every other stream is
-// scoped to topicKey.
+// topicPeople is what a person's stream has beside every other one's: the
+// frames that name security_log, which no key reads.
 const (
-	topicSession = "session"
-	topicKey     = "key"
+	topicPeople = "people"
+	topicKeys   = "keys"
 )
 
-// Rechecker re-validates a stream's principal without writing activity.
-type Rechecker interface {
-	Recheck(ctx context.Context, p access.Principal) (access.Principal, error)
-}
-
-// Config is what [New] builds the feed from.
-type Config struct {
-	// Log receives the stream diagnostics; nil is slog.Default().
-	Log *slog.Logger
-	// Recheck re-validates every open stream once a minute.
-	Recheck Rechecker
-	// StoreFacts reads the store's in-memory health facts.
-	StoreFacts func() healthstate.StoreFacts
-}
-
-// Live is the event stream's hub and the registry of its open streams.
+// Live is the event stream's hub.
 type Live struct {
-	hub     *sse.Hub
-	log     *slog.Logger
-	recheck Rechecker
-	facts   func() healthstate.StoreFacts
-
-	// mu guards sessions, keys, epoch, sent and closed.
-	sessions map[string]map[*stream]struct{}
-	keys     map[int64]map[*stream]struct{}
-	epoch    string
-	sent     healthstate.StoreFacts
-	mu       sync.Mutex
-	serving  sync.WaitGroup
-	closed   bool
+	hub   *sse.Hub
+	log   *slog.Logger
+	epoch string
+	mu    sync.Mutex
 }
 
-// stream is one open GET /api/events.
-type stream struct {
-	cancel context.CancelFunc
-}
-
-// New builds the feed. It refuses a Config with no Recheck or StoreFacts.
-func New(cfg Config) (*Live, error) {
-	if cfg.Recheck == nil || cfg.StoreFacts == nil {
-		return nil, errors.New("live: Config needs Recheck and StoreFacts")
-	}
-	log := cfg.Log
+// New builds the feed; a nil log is slog.Default().
+func New(log *slog.Logger) (*Live, error) {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -88,298 +47,74 @@ func New(cfg Config) (*Live, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Live{
-		hub: hub, log: log, recheck: cfg.Recheck, facts: cfg.StoreFacts,
-		sessions: map[string]map[*stream]struct{}{}, keys: map[int64]map[*stream]struct{}{},
-	}, nil
+	return &Live{hub: hub, log: log}, nil
 }
 
-// SetEpoch names the open store's epoch, which every frame carries; no
-// frame is sent before it.
+// SetEpoch names the open store's epoch, which every frame carries; no frame
+// is sent before it.
 func (l *Live) SetEpoch(epoch string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.epoch = epoch
 }
 
-// OnSaved sends the changed frame of one write; it never blocks. A write
-// that changed no topic sends nothing. One that changed the security log
-// reaches session streams in full and every other stream, at the same rev,
-// with its remaining kinds or not at all.
+// OnSaved sends the changed frame of one write; it never blocks.
 func (l *Live) OnSaved(c store.Change) {
-	kinds := make([]wire.ChangeKind, 0, len(c.Topics))
-	for _, t := range c.Topics {
-		kinds = append(kinds, wire.ChangeKind(t))
-	}
-	if len(kinds) == 0 || c.Epoch == "" {
+	if len(c.Topics) == 0 || c.Epoch == "" {
 		return
 	}
-	ch := wire.Changed{StoreEpoch: c.Epoch, Kinds: kinds, Rev: wire.FromStore[wire.StoreSeq](c.Rev)}
-	if !slices.Contains(kinds, wire.KindSecurityLog) {
-		l.publish("", ch)
-		return
+	kinds := make([]wire.ChangeKind, len(c.Topics))
+	for i, t := range c.Topics {
+		kinds[i] = wire.ChangeKind(t)
 	}
-	l.publish(topicSession, ch)
-	rest := slices.DeleteFunc(slices.Clone(kinds), func(k wire.ChangeKind) bool { return k == wire.KindSecurityLog })
-	if len(rest) > 0 {
-		ch.Kinds = rest
-		l.publish(topicKey, ch)
-	}
+	l.publish(wire.Changed{StoreEpoch: c.Epoch, Kinds: kinds, Rev: wire.FromStore[wire.StoreSeq](c.Rev)})
 }
 
-// StoreHealthChanged sends the store_health frame when the store's health
-// facts differ from the ones the last frame followed. The read, the
-// comparison and the send hold one lock, so two callers never send for one
-// change and a late caller never sends facts older than the last frame's.
-// StoreFacts must therefore never call into l.
-func (l *Live) StoreHealthChanged() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := l.facts()
-	if now == l.sent {
-		return
-	}
-	l.sent = now
-	if l.epoch == "" {
-		return
-	}
-	l.publish("", wire.Changed{StoreEpoch: l.epoch, Kinds: []wire.ChangeKind{wire.KindStoreHealth}})
-}
-
-// Notify sends the frame of a kind whose facts live in memory, so no write
-// tells of them: run_progress for the executor's queue and its running
-// pass's step, gate_state for an upstream gate, a hold's end passing
-// included, and grabs for what the arrs said last.
-func (l *Live) Notify(kind wire.ChangeKind) {
+// Moved sends the frame of a kind whose facts lie outside the store, so no
+// write tells of them: the running check, an upstream's gate, what an arr
+// downloads, the store's own health, and what happens to an account.
+func (l *Live) Moved(kind wire.ChangeKind) {
 	l.mu.Lock()
 	epoch := l.epoch
 	l.mu.Unlock()
 	if epoch != "" {
-		l.publish("", wire.Changed{StoreEpoch: epoch, Kinds: []wire.ChangeKind{kind}})
+		l.publish(wire.Changed{StoreEpoch: epoch, Kinds: []wire.ChangeKind{kind}})
 	}
 }
 
-// publish sends c on topic; "" reaches every stream.
-func (l *Live) publish(topic string, c wire.Changed) {
+// publish sends c to every stream, or a frame that names the security log to
+// the people alone, and to the keys what else it names.
+func (l *Live) publish(c wire.Changed) {
+	if !slices.Contains(c.Kinds, wire.KindSecurityLog) {
+		l.send("", &c)
+		return
+	}
+	l.send(topicPeople, &c)
+	c.Kinds = slices.DeleteFunc(slices.Clone(c.Kinds), func(k wire.ChangeKind) bool { return k == wire.KindSecurityLog })
+	if len(c.Kinds) > 0 {
+		l.send(topicKeys, &c)
+	}
+}
+
+func (l *Live) send(topic string, c *wire.Changed) {
 	data, err := json.Marshal(c)
 	if err == nil {
-		_, err = l.hub.Publish(sse.Event{Topic: topic, Name: wirespec.EventChanged, Data: data})
+		err = l.hub.Publish(sse.Event{Topic: topic, Name: wirespec.EventChanged, Data: data})
 	}
 	if err != nil {
 		l.log.Error("live: changed frame not sent", "rev", c.Rev, "err", err)
 	}
 }
 
-// Serve streams the frames to r under p until the peer leaves, p's session
-// or key ends, its deadline passes, a recheck refuses it, or the feed shuts
-// down. p is the principal the gate admitted. Only a stream whose p is a
-// session receives the security_log kind, live or replayed; the request
-// cannot widen its scope.
-func (l *Live) Serve(w http.ResponseWriter, r *http.Request, p access.Principal) { //nolint:gocritic // hugeParam: the Principal the gate admitted
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	scope := sse.WithScope(sse.Topics(topicKey))
-	if p.IsSession() {
-		scope = sse.WithScope(sse.Topics(topicSession))
+// Serve streams the frames to r until its context ends, which access ends
+// with the session, the key or its rights, or until the feed shuts down.
+func (l *Live) Serve(w http.ResponseWriter, r *http.Request, person bool) {
+	topic := topicKeys
+	if person {
+		topic = topicPeople
 	}
-	st := &stream{cancel: cancel}
-	if !l.register(st, &p) {
-		l.hub.Serve(w, r.WithContext(ctx), scope)
-		return
-	}
-	defer l.serving.Done()
-	defer l.unregister(st, &p)
-	watched := make(chan struct{})
-	go func() {
-		defer close(watched)
-		l.watch(ctx, cancel, p)
-	}()
-	l.hub.Serve(w, r.WithContext(ctx), scope)
-	cancel()
-	<-watched
+	l.hub.Serve(w, r, sse.Topics(topic))
 }
 
-// watch ends the stream at p's deadline or at the first recheck that
-// refuses it. A deadline reached is rechecked once before it ends the
-// stream, because the owner's other requests move the idle deadline and a
-// recheck writes no activity. A recheck the auth backend could not answer
-// keeps the stream up to its absolute deadline, with one WARN per run of
-// such failures.
-func (l *Live) watch(ctx context.Context, end context.CancelFunc, p access.Principal) { //nolint:gocritic // hugeParam: the stream's principal
-	w := watcher{l: l, p: p, deadline: time.NewTimer(0)}
-	defer w.deadline.Stop()
-	tick := time.NewTicker(recheckEvery)
-	defer tick.Stop()
-	w.arm(deadlineOf(&w.p))
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-w.deadline.C:
-			if !w.atDeadline(ctx) {
-				end()
-				return
-			}
-		case <-tick.C:
-			if !w.recheck(ctx) {
-				end()
-				return
-			}
-			if !w.failing {
-				w.arm(deadlineOf(&w.p))
-			}
-		}
-	}
-}
-
-// watcher is one stream's principal and the timer at its deadline.
-type watcher struct {
-	l        *Live
-	deadline *time.Timer
-	p        access.Principal
-	failing  bool
-}
-
-// arm sets the timer to at; a zero at leaves it stopped.
-func (w *watcher) arm(at time.Time) {
-	w.deadline.Stop()
-	if !at.IsZero() {
-		w.deadline.Reset(time.Until(at))
-	}
-}
-
-// recheck re-validates the principal; false means it was refused.
-func (w *watcher) recheck(ctx context.Context) bool {
-	next, err := w.l.recheck.Recheck(ctx, w.p)
-	switch {
-	case err == nil:
-		w.p, w.failing = next, false
-		return true
-	case errors.Is(err, access.ErrAuthBackend) && ctx.Err() == nil:
-		if !w.failing {
-			w.l.log.Warn("live: stream kept open, its recheck could not reach the auth store", "principal", w.p, "err", err)
-		}
-		w.failing = true
-		return true
-	default:
-		return false
-	}
-}
-
-// atDeadline decides a deadline reached; false ends the stream.
-func (w *watcher) atDeadline(ctx context.Context) bool {
-	if passed(w.p.AbsoluteDeadline) || !w.recheck(ctx) {
-		return false
-	}
-	if w.failing {
-		w.arm(w.p.AbsoluteDeadline)
-		return true
-	}
-	at := deadlineOf(&w.p)
-	if passed(at) {
-		return false
-	}
-	w.arm(at)
-	return true
-}
-
-func passed(at time.Time) bool {
-	return !at.IsZero() && !at.After(time.Now())
-}
-
-// deadlineOf is the earlier of p's non-zero deadlines, zero for none.
-func deadlineOf(p *access.Principal) time.Time {
-	var at time.Time
-	for _, d := range []time.Time{p.IdleDeadline, p.AbsoluteDeadline} {
-		if !d.IsZero() && (at.IsZero() || d.Before(at)) {
-			at = d
-		}
-	}
-	return at
-}
-
-// register records st under the id the auth events name p by, its KeyID or
-// its SessionID; it refuses once the feed has shut down.
-func (l *Live) register(st *stream, p *access.Principal) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.closed {
-		return false
-	}
-	l.serving.Add(1)
-	switch {
-	case p.KeyID != 0:
-		add(l.keys, p.KeyID, st)
-	case p.SessionID != "":
-		add(l.sessions, p.SessionID, st)
-	}
-	return true
-}
-
-func (l *Live) unregister(st *stream, p *access.Principal) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	switch {
-	case p.KeyID != 0:
-		remove(l.keys, p.KeyID, st)
-	case p.SessionID != "":
-		remove(l.sessions, p.SessionID, st)
-	}
-}
-
-func add[K comparable](m map[K]map[*stream]struct{}, k K, st *stream) {
-	if m[k] == nil {
-		m[k] = map[*stream]struct{}{}
-	}
-	m[k][st] = struct{}{}
-}
-
-func remove[K comparable](m map[K]map[*stream]struct{}, k K, st *stream) {
-	delete(m[k], st)
-	if len(m[k]) == 0 {
-		delete(m, k)
-	}
-}
-
-// CloseSessions ends every open stream of the sessions ids name.
-func (l *Live) CloseSessions(ids []string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for _, id := range ids {
-		for st := range l.sessions[id] {
-			st.cancel()
-		}
-	}
-}
-
-// CloseKeys ends every open stream of the API keys ids name.
-func (l *Live) CloseKeys(ids []int64) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for _, id := range ids {
-		for st := range l.keys[id] {
-			st.cancel()
-		}
-	}
-}
-
-// Shutdown ends every stream and waits for each Serve to return, or for ctx.
-func (l *Live) Shutdown(ctx context.Context) error {
-	l.mu.Lock()
-	l.closed = true
-	l.mu.Unlock()
-	if err := l.hub.Shutdown(ctx); err != nil {
-		return err
-	}
-	done := make(chan struct{})
-	go func() {
-		l.serving.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
+// Shutdown ends every stream and waits for each to return, or for ctx.
+func (l *Live) Shutdown(ctx context.Context) error { return l.hub.Shutdown(ctx) }

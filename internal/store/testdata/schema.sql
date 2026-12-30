@@ -88,7 +88,8 @@ CREATE TABLE feed_titles (
 CREATE TABLE gate_disables (
   gate text not null,
   fingerprint text not null,
-  reason text not null,
+  reason integer not null check (reason in (1, 2)),
+  status integer not null,
   at integer not null,
   primary key (gate, fingerprint)
 ) strict, without rowid;
@@ -159,7 +160,14 @@ CREATE TABLE overrides (
   al_id integer primary key check (al_id > 0),
   record text not null,
   version integer not null,
-  saved_at integer not null
+  saved_at integer not null,
+  tag text not null,
+  from_tag text not null,
+  attempt text not null
+) strict;
+CREATE TABLE overrides_gone (
+  al_id integer primary key check (al_id > 0),
+  tag text not null
 ) strict;
 CREATE TABLE runs (
   id integer primary key check (id > 0),
@@ -180,7 +188,10 @@ CREATE TABLE settings (
   part text primary key,
   version integer not null,
   saved_at integer not null,
-  body text not null
+  body text not null,
+  tag text not null,
+  from_tag text not null,
+  attempt text not null
 ) strict, without rowid;
 CREATE TABLE settings_secrets (
   part text not null,

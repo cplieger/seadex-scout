@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
@@ -34,7 +35,7 @@ func (t *Tables) sealSecrets(old map[string]string, prev, next Part, edit *Secre
 		sealedValue, o, err := t.sealSecret(&f, v, written, prev, next, edit)
 		switch {
 		case errors.Is(err, errUnreadableMove):
-			errs.add(f.field, CodeInvalid, "cannot be opened with this key file; enter it again or clear it before changing where it is sent")
+			errs.add(f.field, errcode.FieldRequired)
 			continue
 		case err != nil:
 			return nil, nil, err
@@ -85,7 +86,7 @@ func (t *Tables) sealSecret(f *secretField, v string, written bool, prev, next P
 // withFieldErrors is the refusal of a save of part name whose validation
 // answered err and whose secret edit found extra: one *InvalidError holding
 // both lists, or err itself when it is another failure.
-func withFieldErrors(name PartName, err error, extra []FieldError) error {
+func withFieldErrors(name PartName, err error, extra []errcode.Field) error {
 	if err == nil {
 		return &InvalidError{Part: name, Fields: extra}
 	}

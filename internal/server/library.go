@@ -6,12 +6,11 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/copyquery"
 	"github.com/cplieger/seadex-scout/internal/grablog"
@@ -47,7 +46,7 @@ func (rd *Reads) readLibrary(ctx context.Context, r *store.ReadTx, f *wire.Libra
 		}
 		q.Alt = d.IncludeAltUpgrades
 	}
-	mark, err := rd.mark(r, userIDOf(ctx))
+	mark, err := rd.Triage.Visit(r, visitorOf(ctx))
 	if err != nil {
 		return out, err
 	}
@@ -205,7 +204,7 @@ var errLibraryCursor = &httpwire.Error{Code: wire.CodeCursorInvalid, Message: "t
 // LibraryGet answers GET /api/library: one page of the query's match.
 func (rd *Reads) LibraryGet(ctx context.Context, c httpwire.Call[none, wire.LibraryQuery, none, none]) (wire.Library, error) {
 	var at *copyquery.Row
-	place, err := rd.placeOf(c.Position)
+	place, backward, err := openPlace(rd, &c)
 	if err != nil {
 		return wire.Library{}, err
 	}
@@ -219,19 +218,19 @@ func (rd *Reads) LibraryGet(ctx context.Context, c httpwire.Call[none, wire.Libr
 	out := wire.Library{List: httpwire.List[wire.LibraryCopy]{Items: []wire.LibraryCopy{}}}
 	var page []copyquery.Row
 	err = rd.read(ctx, &out.Envelope, func(r *store.ReadTx) (rerr error) {
-		page, rerr = rd.libraryPage(ctx, r, &c, at, &out)
+		page, rerr = rd.libraryPage(ctx, r, &c, at, backward, &out)
 		return rerr
 	})
 	if err != nil || len(page) == 0 {
 		return out, err
 	}
 	if out.Offset+int64(len(page)) < out.Total {
-		if out.NextCursor, err = rd.sealPlace(c.SealNext, copyquery.Position(&page[len(page)-1])); err != nil {
+		if out.NextCursor, err = sealPlace(c.SealNext, copyquery.Position(&page[len(page)-1])); err != nil {
 			return out, err
 		}
 	}
 	if out.Offset > 0 {
-		out.PrevCursor, err = rd.sealPlace(c.SealPrev, copyquery.Position(&page[0]))
+		out.PrevCursor, err = sealPlace(c.SealPrev, copyquery.Position(&page[0]))
 	}
 	return out, err
 }
@@ -239,13 +238,13 @@ func (rd *Reads) LibraryGet(ctx context.Context, c httpwire.Call[none, wire.Libr
 // libraryPage fills out with the page of the query's match at at, read in r,
 // and answers its rows. A backward read short of the limit at the top answers
 // the first page, as releases.list does.
-func (rd *Reads) libraryPage(ctx context.Context, r *store.ReadTx, c *httpwire.Call[none, wire.LibraryQuery, none, none], at *copyquery.Row, out *wire.Library) ([]copyquery.Row, error) {
+func (rd *Reads) libraryPage(ctx context.Context, r *store.ReadTx, c *httpwire.Call[none, wire.LibraryQuery, none, none], at *copyquery.Row, backward bool, out *wire.Library) ([]copyquery.Row, error) {
 	lib, err := rd.readLibrary(ctx, r, &c.Query.LibraryFilters, c.Query.Sort)
 	if err != nil {
 		return nil, err
 	}
-	page, offset, total := copyquery.Page(lib.rows, &lib.q, at, c.Backward, c.Limit)
-	if c.Backward && offset == 0 && len(page) < c.Limit {
+	page, offset, total := copyquery.Page(lib.rows, &lib.q, at, backward, c.Limit)
+	if backward && offset == 0 && len(page) < c.Limit {
 		page, offset, total = copyquery.Page(lib.rows, &lib.q, nil, false, c.Limit)
 	}
 	out.Offset, out.Total = int64(offset), int64(total)
@@ -327,14 +326,11 @@ type exportRow struct {
 
 // libraryExport answers GET /api/library/export. The rows are read out
 // of the transaction before the first byte goes out.
-func (rd *Reads) libraryExport(w http.ResponseWriter, req *http.Request) error {
-	q, err := exportQueryOf(req.URL.Query())
-	if err != nil {
-		return err
-	}
+func (rd *Reads) libraryExport(w http.ResponseWriter, req *http.Request, c httpwire.Call[none, wire.LibraryExportQuery, none, none]) error {
+	q := &c.Query
 	withHidden := q.WithHidden != nil
 	var rows []exportRow
-	err = rd.Store.View(req.Context(), func(r *store.ReadTx) error {
+	err := rd.Store.View(req.Context(), func(r *store.ReadTx) error {
 		lib, rerr := rd.readLibrary(req.Context(), r, &q.LibraryFilters, q.Sort)
 		if rerr != nil {
 			return rerr
@@ -371,62 +367,6 @@ func exportRowOf(row *copyquery.Row, c *view.Copy, withHidden bool) exportRow {
 		out.Hidden = &hidden
 		if hidden {
 			out.HiddenReason = &c.HiddenReason
-		}
-	}
-	return out
-}
-
-// exportQueryOf reads the export's query from v by name: a Raw row's
-// producer gets the request, not the bound query. It checks only what it
-// converts; the values' vocabularies are the binder's.
-func exportQueryOf(v url.Values) (wire.LibraryExportQuery, error) {
-	one := func(name string) *string {
-		if !v.Has(name) {
-			return nil
-		}
-		s := v.Get(name)
-		return &s
-	}
-	q := wire.LibraryExportQuery{
-		Format: wire.ExportFormat(v.Get("format")),
-		Sort:   typed[wire.LibrarySort](one("sort")), WithHidden: typed[wire.Only](one("with_hidden")),
-	}
-	f := &q.LibraryFilters
-	f.Q, f.Alt, f.Special = typed[wire.SearchText](one("q")), typed[wire.Flag](one("alt")), typed[wire.Flag](one("special"))
-	f.Monitored = typed[wire.Flag](one("monitored"))
-	f.Ignored, f.Dismissed, f.Hidden = typed[wire.Only](one("ignored")), typed[wire.Only](one("dismissed")), typed[wire.Only](one("hidden"))
-	if s := one("changes"); s != nil {
-		n, err := strconv.ParseInt(*s, 10, 64)
-		if err != nil {
-			return q, &httpwire.Error{
-				Code: wire.CodeBadQuery, Message: "changes is not a sequence",
-				Fields: []errcode.Field{{Path: "changes", Code: errcode.FieldMalformed}},
-			}
-		}
-		seq := wire.StoreSeq(n)
-		f.Changes = &seq
-	}
-	f.Need, f.Seen = list[wire.NeedFilter](v["need"]), list[wire.SeenFilter](v["seen"])
-	f.Arr, f.Verdict, f.Action = list[wire.Arr](v["arr"]), list[wire.Verdict](v["verdict"]), list[wire.Action](v["action"])
-	return q, nil
-}
-
-func typed[T ~string](s *string) *T {
-	if s == nil {
-		return nil
-	}
-	v := T(*s)
-	return &v
-}
-
-func list[T ~string](in []string) []T {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make([]T, 0, len(in))
-	for _, s := range in {
-		if !slices.Contains(out, T(s)) {
-			out = append(out, T(s))
 		}
 	}
 	return out

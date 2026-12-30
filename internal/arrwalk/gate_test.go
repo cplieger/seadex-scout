@@ -17,8 +17,8 @@ import (
 	"github.com/cplieger/arrapi/v4"
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/masked"
 )
 
 func TestGateAnswer(t *testing.T) {
@@ -44,7 +44,7 @@ func TestGateAnswer(t *testing.T) {
 		{name: "401 at headers", err: httpclient.NewStatusError(401, 0), want: callgate.Answer{Kind: callgate.Refused, Status: 401}},
 		{name: "2xx not attributed", err: fmt.Errorf("%w: %w", arrapi.ErrCommandOutcomeUnknown, &arrapi.UnsupportedAPIError{Reason: arrapi.ReasonNoVersionHeader}), want: callgate.Answer{Kind: callgate.OK, Unsure: true}},
 		{name: "header-less 502 under the outcome sentinel", err: fmt.Errorf("%w: %w", arrapi.ErrCommandOutcomeUnknown, &arrapi.StatusError{Code: 502}), want: callgate.Answer{Kind: callgate.Transient, Status: 502, Unsure: true}},
-		{name: "server changed", err: &arrapi.ServerChangedError{Status: &arrapi.StatusError{Code: 502}, From: "4.0.1", To: "4.0.2"}, want: callgate.Answer{Kind: callgate.OK}},
+		{name: "server changed", err: &arrapi.ServerChangedError{Status: &arrapi.StatusError{Code: 502}, From: "4.0.1", To: "4.0.2"}, want: callgate.Answer{Kind: callgate.OK, Status: 502}},
 		{name: "unsupported", err: &arrapi.UnsupportedAPIError{Reason: arrapi.ReasonWrongApp}, want: callgate.Answer{Kind: callgate.OK}},
 		{name: "decode", err: &arrapi.DecodeError{}, want: callgate.Answer{Kind: callgate.OK}},
 		{name: "too large", err: &arrapi.ResponseTooLargeError{}, want: callgate.Answer{Kind: callgate.OK}},

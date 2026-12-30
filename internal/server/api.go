@@ -1,19 +1,22 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/access/accesswire"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/live"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/signin"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
@@ -21,41 +24,53 @@ import (
 
 type none = httpwire.None
 
-// newAPI binds the product table to its handlers behind the guard over
-// cfg.Auth.
-func newAPI(cfg *Config, log *slog.Logger) (*httpwire.API, error) {
-	keyRate, err := httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{})
+// streamsInTotal caps the open event streams of all callers together; access
+// caps those of one session or key.
+const streamsInTotal = 64
+
+// newAPI binds the product table to its handlers behind access's guard, and
+// answers the names of the credentials its rows take.
+func newAPI(cfg *Config, log *slog.Logger) (*httpwire.API, httpserver.CredentialNames, error) {
+	none := httpserver.CredentialNames{}
+	guard, err := accesswire.New(accesswire.Config{Accounts: cfg.People.Service, Audit: signin.Audit(log), Logger: log})
 	if err != nil {
-		return nil, err
+		return nil, none, err
 	}
-	table := wirespec.Product()
-	g := NewGuard(cfg.Auth, log)
-	return httpwire.New(table, bindings(&cfg.Deps, rowsOf(table), g.requirePerson, log),
-		httpwire.WithGuard(g),
-		httpwire.WithOrigins(origins(cfg.Auth)),
-		httpwire.WithCursorOwner(cursorOwner),
-		httpwire.WithKeyRate(keyRate),
+	rate, err := httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{})
+	if err != nil {
+		return nil, none, err
+	}
+	table, err := wirespec.Table(guard, rate)
+	if err != nil {
+		return nil, none, err
+	}
+	api, err := httpwire.New(table, bindings(&cfg.Deps, &binder{rows: rowsOf(table), hold: cfg.Hold}, log),
+		httpwire.WithGuard(guard),
+		httpwire.WithHold(streamCap()),
+		httpwire.WithCursorOwner(func(p httpwire.Principal) string { return cmp.Or(p.Hint(), p.Credential()) }),
+		httpwire.WithKeyRate(rate),
+		httpwire.WithSealer(cfg.Keys),
 		httpwire.WithSchema(wirespec.ProductDocument()),
 		httpwire.WithReference(wirespec.ReferencePage()),
+		httpwire.WithAppVersion(cfg.Version),
 		httpwire.WithLogger(log))
+	return api, table.CredentialNames(), err
 }
 
-// origins is t's Origins in httpwire's form, none with no account side.
-func origins(t *AuthTree) func() []string {
-	return func() []string {
-		if t == nil || t.Origins == nil {
-			return nil
+// streamCap admits streamsInTotal streams at once.
+func streamCap() func(*http.Request) (func(), *httpwire.Error) {
+	open := make(chan struct{}, streamsInTotal)
+	return func(*http.Request) (func(), *httpwire.Error) {
+		select {
+		case open <- struct{}{}:
+			return func() { <-open }, nil
+		default:
+			return nil, &httpwire.Error{Code: wire.CodeHeldLimit, Message: "too many event streams are open"}
 		}
-		listed := t.Origins()
-		out := make([]string, len(listed))
-		for i, o := range listed {
-			out[i] = o.String()
-		}
-		return out
 	}
 }
 
-// rowsOf indexes t's rows by name.
+// rowsOf indexes t's own rows by name.
 func rowsOf(t *httpwire.Table) map[string]*httpwire.Endpoint {
 	out := make(map[string]*httpwire.Endpoint, len(t.Endpoints))
 	for i := range t.Endpoints {
@@ -64,32 +79,29 @@ func rowsOf(t *httpwire.Table) map[string]*httpwire.Endpoint {
 	return out
 }
 
-// binder binds the product rows over the table's owner sets.
+// binder binds the product rows over the table's owner sets. In the hold
+// state every one of them answers that the store cannot be opened.
 type binder struct {
 	rows map[string]*httpwire.Endpoint
-	keys KeyLister
+	hold store.Reason
 }
 
 // bindJSON binds the JSON row name to h. A write acts for the admitted
-// principal, and a refusal carrying field errors answers its owner code with
+// caller, and a refusal carrying field errors answers its owner code with
 // them, which httpwire's own owner mapping drops.
 func bindJSON[P, Q, B, R any](b *binder, name string, h httpwire.Handler[P, Q, B, none, R]) httpwire.Binding {
 	ep := b.rows[name]
-	var owners []*httpwire.Owner
-	write := false
-	if ep != nil {
-		owners, write = ep.Owners, ep.Method != http.MethodGet
-	}
 	return httpwire.Bind(name, func(ctx context.Context, c httpwire.Call[P, Q, B, none]) (R, error) {
-		if write {
-			ctx = store.WithActor(ctx, actorOf(ctx, principalFrom(ctx), b.keys))
+		var zero R
+		if b.hold != "" {
+			return zero, holdRefusal(b.hold)
+		}
+		if ep.Method != http.MethodGet {
+			ctx = store.WithActor(ctx, actorOf(ctx))
 		}
 		resp, err := h(ctx, c)
-		if err == nil {
-			return resp, nil
-		}
 		if fields := refusalFields(err); len(fields) > 0 {
-			if e := ownerRefusal(owners, err); e != nil {
+			if e := ownerRefusal(ep.Owners, err); e != nil {
 				e.Fields = fields
 				return resp, e
 			}
@@ -98,23 +110,13 @@ func bindJSON[P, Q, B, R any](b *binder, name string, h httpwire.Handler[P, Q, B
 	})
 }
 
-// bindRaw binds the Raw row name to a producer whose owner refusals it
-// writes, since a producer's returned error answers internal_error.
-func bindRaw(b *binder, name string, p func(w http.ResponseWriter, r *http.Request) error) httpwire.Binding {
-	var owners []*httpwire.Owner
-	if ep := b.rows[name]; ep != nil {
-		owners = ep.Owners
-	}
-	return httpwire.BindProducer(name, func(w http.ResponseWriter, r *http.Request) error {
-		err := p(w, r)
-		if err == nil {
-			return nil
+// bindRaw binds the Raw row name to a producer.
+func bindRaw[Q any](b *binder, name string, p func(http.ResponseWriter, *http.Request, httpwire.Call[none, Q, none, none]) error) httpwire.Binding {
+	return httpwire.BindProducer(name, func(w http.ResponseWriter, r *http.Request, c httpwire.Call[none, Q, none, none]) error {
+		if b.hold != "" {
+			return holdRefusal(b.hold)
 		}
-		if e := ownerRefusal(owners, err); e != nil {
-			wirespec.Catalog.WriteError(w, r, e)
-			return nil
-		}
-		return err
+		return p(w, r, c)
 	})
 }
 
@@ -132,42 +134,18 @@ func ownerRefusal(owners []*httpwire.Owner, err error) *httpwire.Error {
 }
 
 // refusalFields is the field errors a settings or override refusal in err
-// carries, none for any other error. A field the domain names with no path
-// refuses the whole body, which the wire names by its code alone.
+// carries, none for any other error.
 func refusalFields(err error) []errcode.Field {
 	if ie, ok := errors.AsType[*settings.InvalidError](err); ok {
-		out := make([]errcode.Field, 0, len(ie.Fields))
-		for _, f := range ie.Fields {
-			if f.Path != "" {
-				out = append(out, errcode.Field{Path: f.Path, Code: domainFieldCode(f.Code)})
-			}
-		}
-		return out
+		return ie.Fields
 	}
 	if fe, ok := errors.AsType[*overrides.FileError](err); ok {
 		return fileFields(fe)
 	}
 	if oe, ok := errors.AsType[*mapping.OverrideError](err); ok {
-		return []errcode.Field{{Path: fieldPath(overrideRecord, oe.Field), Code: domainFieldCode(oe.Code)}}
+		return []errcode.Field{{Path: fieldPath(overrideRecord, oe.Field), Code: oe.Code}}
 	}
 	return nil
-}
-
-// domainFieldCode is the errcode field code a settings or override field
-// code answers on the wire, which takes errcode's eight alone.
-func domainFieldCode(code string) errcode.Code {
-	switch code {
-	case settings.CodeRequired:
-		return errcode.FieldRequired
-	case settings.CodeOutOfRange, settings.CodeTooMany, settings.CodeTooLong:
-		return errcode.FieldRange
-	case settings.CodeUnknown:
-		return errcode.FieldEnum
-	case settings.CodeDuplicate:
-		return errcode.FieldDuplicate
-	default:
-		return errcode.FieldMalformed
-	}
 }
 
 // The body fields an override refusal is named under: a save's or
@@ -185,7 +163,7 @@ func fileFields(fe *overrides.FileError) []errcode.Field {
 	}
 	out := make([]errcode.Field, len(fe.Records))
 	for i, r := range fe.Records {
-		out[i] = errcode.Field{Path: fieldPath(overrideFile+"["+strconv.Itoa(r.Index)+"]", r.Field), Code: domainFieldCode(r.Code)}
+		out[i] = errcode.Field{Path: fieldPath(overrideFile+"["+strconv.Itoa(r.Index)+"]", r.Field), Code: r.Code}
 	}
 	return out
 }
@@ -199,15 +177,16 @@ func fieldPath(at, field string) string {
 	return at
 }
 
-// bindStream binds the Stream row name to l's event stream, served to the
-// principal the guard admitted. A nil l answers 404 not_found.
-func bindStream(name string, l *live.Live) httpwire.Binding {
+// bindStream binds the Stream row name to l's event stream, whose frames of
+// the security log a person alone gets.
+func bindStream(b *binder, name string, l *live.Live) httpwire.Binding {
 	return httpwire.BindStream(name, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if l == nil {
-			wirespec.Catalog.WriteError(w, r, &httpwire.Error{Code: wire.CodeNotFound, Message: "no live feed"})
+		if b.hold != "" {
+			writeError(w, r, holdRefusal(b.hold))
 			return
 		}
-		l.Serve(w, r, principalFrom(r.Context()))
+		p, _ := accesswire.Principal(r.Context())
+		l.Serve(w, r, p.IsSession())
 	}))
 }
 

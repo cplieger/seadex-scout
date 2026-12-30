@@ -10,7 +10,7 @@ import (
 	"github.com/cplieger/arrapi/v4/radarr"
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // ClearReserve is what a connection check keeps after its budget for the

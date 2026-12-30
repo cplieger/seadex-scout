@@ -20,14 +20,12 @@ import (
 type fixture struct {
 	st *store.Store
 	h  *healthstate.Tables
-	// secondFactorOff is the Security part's switch the tables read.
-	secondFactorOff bool
 }
 
 func openStore(t *testing.T, with ...func(*store.Options)) *fixture {
 	t.Helper()
 	f := &fixture{st: storetest.Open(t, with...)}
-	f.h = healthstate.New(func(*store.ReadTx) (bool, error) { return f.secondFactorOff, nil }, func(s string) string { return s })
+	f.h = healthstate.New(func(s string) string { return s })
 	return f
 }
 
@@ -421,7 +419,7 @@ func TestStoredFailuresKeepTheRulesText(t *testing.T) {
 		App: "Sonarr " + secret, Version: "4.0 " + secret, Current: "v3 " + secret,
 	}
 	st := storetest.Open(t)
-	h := healthstate.New(nil, func(s string) string { return strings.ReplaceAll(s, secret, "[redacted]") })
+	h := healthstate.New(func(s string) string { return strings.ReplaceAll(s, secret, "[redacted]") })
 	unread := healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkPartial, Unread: []healthstate.SeriesFailure{{ArrID: 1, Failure: fail}}}
 	storetest.Write(t, st, func(tx *store.Tx) error {
 		return errors.Join(

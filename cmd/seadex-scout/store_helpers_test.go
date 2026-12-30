@@ -334,3 +334,21 @@ func otherBuildStore(t *testing.T, dir string) string {
 	}
 	return liveFile(dir)
 }
+
+// peopleFile is the path of the people's file in dir.
+func peopleFile(dir string) string { return filepath.Join(store.LiveDir(dir), "accounts.db") }
+
+// breakPeopleFile leaves a file that is no database in its place.
+func breakPeopleFile(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.WriteFile(peopleFile(dir), bytes.Repeat([]byte("not a store "), 4096), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func losePeopleFile(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.Remove(peopleFile(dir)); err != nil {
+		t.Fatal(err)
+	}
+}

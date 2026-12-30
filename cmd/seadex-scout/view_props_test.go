@@ -18,11 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/go/keyenc"
-	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/go/sqlitestore"
 	sqltest "github.com/cplieger/go/sqlitestore/storetest"
-	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/finding"
@@ -1239,9 +1239,9 @@ func TestPassesAgainstModel(t *testing.T) {
 			case "override":
 				id := rapid.SampledFrom([]int{1001, 1002, 1003}).Draw(rt, label+" movie")
 				move := rapid.Bool().Draw(rt, label+" move")
-				var rj overrides.Rejudged
+				var rj *overrides.Rejudged // a removal answers none
 				if _, found := p.storedOverride(rt, id); found && !move {
-					rj = p.removeOverride(rt, id)
+					p.removeOverride(rt, id)
 				} else {
 					rj = p.saveOverride(rt, id, movieOverride(id, map[bool]int{true: movedTMDB(id), false: id * 10}[move])).Rejudged
 				}
@@ -1249,7 +1249,7 @@ func TestPassesAgainstModel(t *testing.T) {
 				if len(m.catalogue) > 0 {
 					changed, began = m.publish(now, m.stale, len(m.copies) == 0, nil, func(view.Key) bool { return true })
 				}
-				if rj.Changed != len(began) {
+				if rj != nil && rj.Changed != len(began) {
 					rt.Errorf("%s: the override save of %d changed %d copies, want %d", label, id, rj.Changed, len(began))
 				}
 			case "dismiss":
@@ -1918,7 +1918,7 @@ func TestDismissalInvariant(t *testing.T) {
 	t.Run("Show again from the route ends a dismissal and keeps the rest", func(t *testing.T) {
 		owner := p.ownerSession(t, time.Now())
 		for _, try := range []string{"Show again", "its repeat"} {
-			if w := p.call(t, owner, http.MethodDelete, dismissalPath(kept), nil); w.Code != http.StatusNoContent {
+			if w := p.call(t, owner, http.MethodPost, dismissalPath(kept)+"/restore", nil); w.Code != http.StatusNoContent {
 				t.Fatalf("%s of %v = %d %s, want 204", try, kept, w.Code, w.Body)
 			}
 		}

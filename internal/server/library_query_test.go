@@ -2,19 +2,20 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
@@ -163,7 +164,7 @@ func TestLibraryGetPages(t *testing.T) {
 
 	t.Run("a cursor opens only for its own query and caller", func(t *testing.T) {
 		refusedAs(t, f, "/api/library?limit=2&need=upgrade&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
-		f.as, _ = f.creds.bearer(t, time.Time{}, "read")
+		f.as, _ = f.creds.bearer(t, time.Time{}, reading...)
 		refusedAs(t, f, "/api/library?limit=2&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
 	})
 }
@@ -260,7 +261,7 @@ func TestLibraryCounts(t *testing.T) {
 	if p := f.libPage(t, "verdict=have_alt"); *p.Total != *c.Matched {
 		t.Errorf("library.get total %d, library.counts matched %d", *p.Total, *c.Matched)
 	}
-	f.as, _ = f.creds.bearer(t, time.Time{}, "read")
+	f.as, _ = f.creds.bearer(t, time.Time{}, reading...)
 	if k := f.libCounts(t, "verdict=have_alt"); *k.Matched != 2 {
 		t.Errorf("a read key's matched = %d, want 2", *k.Matched)
 	}
@@ -449,7 +450,7 @@ func TestLibraryExport(t *testing.T) {
 	})
 	t.Run("a read key downloads the same bytes as a session", func(t *testing.T) {
 		session, _ := f.export(t, "verdict=have_alt&format=csv&with_hidden=1")
-		f.as, _ = f.creds.bearer(t, time.Time{}, "read")
+		f.as, _ = f.creds.bearer(t, time.Time{}, reading...)
 		key, _ := f.export(t, "verdict=have_alt&format=csv&with_hidden=1")
 		if !bytes.Equal(session, key) {
 			t.Error("a read key's file differs from the session's")
@@ -457,48 +458,9 @@ func TestLibraryExport(t *testing.T) {
 	})
 }
 
-// TestExportQueryOfReadsEveryField: each field of the export's query, set
-// in a URL, reaches the query exportQueryOf answers.
-func TestExportQueryOfReadsEveryField(t *testing.T) {
-	values := map[string]string{
-		"q": "show", "alt": "1", "special": "0", "monitored": "0", "ignored": "1", "dismissed": "1", "hidden": "1",
-		"changes": "7", "need": "upgrade", "seen": "resolved", "arr": "radarr", "verdict": "have_alt",
-		"action": "better_release", "sort": "-title", "with_hidden": "1", "format": "csv",
-	}
-	var walk func(t *testing.T, typ reflect.Type, at []int)
-	walk = func(t *testing.T, typ reflect.Type, at []int) {
-		for i := range typ.NumField() {
-			sf := typ.Field(i)
-			path := append(slices.Clone(at), i)
-			if sf.Anonymous {
-				walk(t, sf.Type, path)
-				continue
-			}
-			name, _, _ := strings.Cut(sf.Tag.Get("json"), ",")
-			t.Run(name, func(t *testing.T) {
-				v, ok := values[name]
-				if !ok {
-					t.Fatalf("no test value for %s", name)
-				}
-				q, err := exportQueryOf(url.Values{name: {v}})
-				if err != nil {
-					t.Fatalf("exportQueryOf(%s=%s): %v", name, v, err)
-				}
-				if reflect.ValueOf(q).FieldByIndex(path).IsZero() {
-					t.Errorf("%s=%s did not reach the query", name, v)
-				}
-			})
-		}
-	}
-	walk(t, reflect.TypeFor[wire.LibraryExportQuery](), nil)
-	if _, err := exportQueryOf(url.Values{"changes": {"x"}}); err == nil {
-		t.Error("changes=x parsed")
-	}
-}
-
-// TestAbsentMarkReadsAsTheHead: before the owner's mark is stored, every
-// read of it answers the sequence head, so nothing reads as new.
-func TestAbsentMarkReadsAsTheHead(t *testing.T) {
+// TestWhoCameLaterSeesNothingAsNew: before a person's first mark, what was
+// there when they were made reads as seen, and what came since as new.
+func TestWhoCameLaterSeesNothingAsNew(t *testing.T) {
 	f := newReadsFixture(t)
 	seedActivity(t, f)
 	seedCopies(t, f, []libCopy{upgrade(1, "Alpha"), upgrade(2, "Bravo")})
@@ -532,6 +494,21 @@ func TestAbsentMarkReadsAsTheHead(t *testing.T) {
 	t.Run("activity since=mark", func(t *testing.T) {
 		if p := f.activityPage(t, "since=mark"); len(p.Items) != 0 {
 			t.Errorf("rows = %v, want none above the head", kinds(&p))
+		}
+	})
+	t.Run("somebody who was there before sees it all as new", func(t *testing.T) {
+		db, err := f.st.People()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Save(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+			_, err := tx.ExecContext(ctx, "update access_users set created_at = 0")
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if p := f.libPage(t, "seen=changed"); *p.Total != 2 {
+			t.Errorf("seen=changed matches %v, want both copies", p.ids())
 		}
 	})
 }

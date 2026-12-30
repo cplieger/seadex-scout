@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/cplieger/go/sealed"
+	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
@@ -54,22 +54,22 @@ type Hooks struct {
 
 // Saved is a committed save's answer.
 type Saved struct {
-	SavedAt time.Time
+	Meta
 	// Part is the part as stored: validated and normalized.
 	Part Part
 	// Secrets are the part's stored secrets after the save, each with what
 	// the save did to it, in the fixed order.
 	Secrets []SecretOutcome
-	Version uint64
 	// Rejudged is set when the save re-judged (Rejudges true).
 	Rejudged Rejudged
 	Rejudges bool
 }
 
-// Meta is a stored part's version and saved-at time; both are zero while
-// the part has no row.
+// Meta is a stored part's version, saved-at time and stamp; the two first are
+// zero while the part has no row.
 type Meta struct {
 	SavedAt time.Time
+	Stamp   store.Stamp
 	Version uint64
 }
 
@@ -90,7 +90,7 @@ type stored struct {
 
 // read reads part name with its secrets.
 func (*Tables) read(r *store.ReadTx, name PartName) (stored, error) {
-	s := stored{part: Default(name), sealed: map[string]string{}}
+	s := stored{part: Default(name), sealed: map[string]string{}, Stamp: store.Stamp{Tag: store.Unsaved}}
 	i := partIndex(name)
 	if i < 0 {
 		return s, nil
@@ -99,10 +99,10 @@ func (*Tables) read(r *store.ReadTx, name PartName) (stored, error) {
 		var out stored
 		var at store.Millis
 		out.part, _ = newPart(i)
-		err := scan(&out.Version, &at, store.JSON(out.part))
+		err := scan(&out.Version, &at, store.JSON(out.part), &out.Stamp.Tag, &out.Stamp.From.Tag, &out.Stamp.From.Attempt)
 		out.SavedAt, out.sealed = at.Time(), s.sealed
 		return out, err
-	}, "select version, saved_at, body from settings where part = ?", string(name))
+	}, "select version, saved_at, body, tag, from_tag, attempt from settings where part = ?", string(name))
 	if err != nil {
 		return s, err
 	}
@@ -120,9 +120,10 @@ func (*Tables) read(r *store.ReadTx, name PartName) (stored, error) {
 // write stores s's part and secrets.
 func (*Tables) write(tx *store.Tx, s *stored) error {
 	name := string(s.part.PartName())
-	if _, err := tx.ExecFor([]string{store.TopicSettings}, `insert into settings (part, version, saved_at, body) values (?, ?, ?, ?)
-		on conflict (part) do update set version = excluded.version, saved_at = excluded.saved_at, body = excluded.body`,
-		name, s.Version, store.MillisOf(s.SavedAt), store.JSON(s.part)); err != nil {
+	if _, err := tx.ExecFor([]string{store.TopicSettings}, `insert into settings (part, version, saved_at, body, tag, from_tag, attempt) values (?, ?, ?, ?, ?, ?, ?)
+		on conflict (part) do update set version = excluded.version, saved_at = excluded.saved_at, body = excluded.body,
+		tag = excluded.tag, from_tag = excluded.from_tag, attempt = excluded.attempt`,
+		name, s.Version, store.MillisOf(s.SavedAt), store.JSON(s.part), s.Stamp.Tag, s.Stamp.From.Tag, s.Stamp.From.Attempt); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("delete from settings_secrets where part = ?", name); err != nil {
@@ -149,39 +150,53 @@ func (t *Tables) BindKeys(keys *sealed.Sealer) { t.keys = keys }
 // Apply.
 func (t *Tables) Bind(h Hooks) { t.hooks = h }
 
-// Save is one settings save: Part over its stored version Loaded (0 for a
-// part with no row), with what it does to the part's stored secrets.
+// Save is one settings save: Part over the state Against names, with what it
+// does to the part's stored secrets.
 type Save struct {
 	Part    Part
+	Against store.Against
 	Secrets SecretEdit
-	Loaded  uint64
 }
 
-// Apply is ApplySave of p over loaded with no secret edit.
+// Apply is ApplySave of p over its stored version loaded, 0 for a part never
+// saved, with no secret edit.
 func (t *Tables) Apply(tx *store.Tx, p Part, loaded uint64, now time.Time) (Saved, error) {
-	return t.ApplySave(tx, &Save{Part: p, Loaded: loaded}, now)
+	m, err := t.Meta(tx.Read(), p.PartName())
+	if err != nil {
+		return Saved{}, err
+	}
+	s := &Save{Part: p, Against: store.Against{Tag: m.Stamp.Tag}}
+	if m.Version != loaded {
+		s.Against.Tag = "" // no state's tag, so the save is refused once it validates
+	}
+	return t.ApplySave(tx, s, now)
 }
 
 // ApplySave writes s.Part as its part's next version in tx, refused with
-// *InvalidError when the part or the secret edit does not validate over the
-// stored part, and with *StaleError when s.Loaded is not the stored version.
-// A kept secret whose destination moves is sealed again in the same write,
-// or refuses the move when it does not open (sealSecrets); the hooks the
-// change calls run in the same tx (afterWrite).
+// *InvalidError when the part or the secret edit does not validate, and with
+// *StaleError when another save came before it. A save that is on the disk
+// already changes nothing and answers what is there now. A kept secret whose
+// destination moves is sealed again in the same write, or refuses the move
+// when it does not open (sealSecrets); the hooks the change calls run in the
+// same tx (afterWrite).
 func (t *Tables) ApplySave(tx *store.Tx, s *Save, now time.Time) (Saved, error) {
 	name := s.Part.PartName()
 	old, err := t.read(tx.Read(), name)
 	if err != nil {
 		return Saved{}, err
 	}
+	here, stale := old.Stamp.Judge(s.Against)
+	if here {
+		return t.savedAlready(&old, &s.Secrets), nil
+	}
 	prev := old.part
 	var errs fieldErrors
 	s.Secrets.check(name, &errs)
-	next, err := ValidateOver(prev, s.Part)
+	next, err := Validate(s.Part)
 	if err != nil || len(errs.list) > 0 {
 		return Saved{}, withFieldErrors(name, err, errs.list)
 	}
-	if old.Version != s.Loaded {
+	if stale {
 		return Saved{}, &StaleError{Part: name, SavedAt: old.SavedAt}
 	}
 	sealedNext, outcomes, err := t.sealSecrets(old.sealed, prev, next, &s.Secrets)
@@ -189,16 +204,32 @@ func (t *Tables) ApplySave(tx *store.Tx, s *Save, now time.Time) (Saved, error) 
 		return Saved{}, err
 	}
 	stampCadence(next, prev, now)
-	row := stored{part: next, sealed: sealedNext, Version: old.Version + 1, SavedAt: store.MillisOf(now).Time()}
+	row := stored{part: next, sealed: sealedNext, Version: old.Version + 1, SavedAt: store.MillisOf(now).Time(), Stamp: store.Next(s.Against)}
 	if werr := t.write(tx, &row); werr != nil {
 		return Saved{}, werr
 	}
 	savedLine(tx, name, row.Version, prev, next, outcomes, t.hooks.Holds)
-	saved := Saved{Part: next, Secrets: outcomes, Version: row.Version, SavedAt: row.SavedAt}
+	saved := Saved{Part: next, Secrets: outcomes, Meta: row.Meta}
 	if err := t.afterWrite(tx, prev, next, now, &saved); err != nil {
 		return Saved{}, err
 	}
 	return saved, nil
+}
+
+// savedAlready is the answer to a save that is on the disk: the part as it
+// is, and what the save did to each secret, which its edit says.
+func (t *Tables) savedAlready(s *stored, edit *SecretEdit) Saved {
+	out := Saved{Part: s.part, Meta: s.Meta}
+	for _, f := range partSecrets(s.part.PartName()) {
+		o := SecretOutcome{Name: f.name, Path: f.field, Change: SecretKept, Secret: openSecret(t.keys, &f, s.part, s.sealed[f.field])}
+		if _, set := edit.Set[f.field]; set {
+			o.Change = SecretReplaced
+		} else if slices.Contains(edit.Clear, f.field) {
+			o.Change = SecretCleared
+		}
+		out.Secrets = append(out.Secrets, o)
+	}
+	return out
 }
 
 // afterWrite runs in tx the hooks a save from prev to next calls, recording
@@ -339,9 +370,6 @@ func (t *Tables) Display(r *store.ReadTx) (Display, error) { return partOf[Displ
 
 // Indexer reads the Indexer part.
 func (t *Tables) Indexer(r *store.ReadTx) (Indexer, error) { return partOf[Indexer](t, r) }
-
-// Security reads the Security part.
-func (t *Tables) Security(r *store.ReadTx) (Security, error) { return partOf[Security](t, r) }
 
 // DefaultOf is part P's value before its first save.
 func DefaultOf[P any, PP interface {

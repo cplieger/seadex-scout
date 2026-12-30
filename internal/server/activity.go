@@ -21,7 +21,7 @@ func (rd *Reads) activity(ctx context.Context, c httpwire.Call[none, wire.Activi
 	var p activity.Page
 	err = rd.read(ctx, &out.Envelope, func(r *store.ReadTx) (err error) {
 		if c.Query.Since != nil {
-			mark, merr := rd.mark(r, userIDOf(ctx))
+			mark, merr := rd.Triage.Visit(r, visitorOf(ctx))
 			if merr != nil {
 				return merr
 			}
@@ -41,10 +41,10 @@ func (rd *Reads) activity(ctx context.Context, c httpwire.Call[none, wire.Activi
 	for i := range p.Rows {
 		out.Items = append(out.Items, rd.activityRow(&p.Rows[i]))
 	}
-	if out.NextCursor, err = rd.sealPlace(c.SealNext, placeText(p.Next())); err != nil {
+	if out.NextCursor, err = sealPlace(c.SealNext, placeText(p.Next())); err != nil {
 		return out, err
 	}
-	out.PrevCursor, err = rd.sealPlace(c.SealPrev, placeText(p.Prev()))
+	out.PrevCursor, err = sealPlace(c.SealPrev, placeText(p.Prev()))
 	return out, err
 }
 
@@ -58,17 +58,18 @@ func placeText(c *activity.Cursor) []byte {
 // activityQueryOf is c's page as the activity log reads it; the binder has
 // already held each field to its type and range.
 func (rd *Reads) activityQueryOf(c *httpwire.Call[none, wire.ActivityQuery, none, none]) (activity.Query, error) {
-	out := activity.Query{Limit: c.Limit, Backward: c.Backward}
+	out := activity.Query{Limit: c.Limit}
 	for _, k := range c.Query.Kind {
 		out.Kinds = append(out.Kinds, activity.Kind(k))
 	}
 	if c.Query.Entry != nil {
 		out.Entry = int(*c.Query.Entry)
 	}
-	place, err := rd.placeOf(c.Position)
+	place, backward, err := openPlace(rd, c)
 	if err != nil || place == nil {
 		return out, err
 	}
+	out.Backward = backward
 	at, err := activity.ParseCursor(string(place))
 	out.At = &at
 	return out, err

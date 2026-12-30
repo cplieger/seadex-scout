@@ -2,23 +2,25 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
-	"net/http/httptest"
-	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
+	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/server"
-	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -41,7 +43,9 @@ func freeAddrPair(t *testing.T) (product, ops string) {
 
 // probeClient bounds each request, so a connection a listener accepts and
 // never answers fails the poll within its deadline.
-var probeClient = &http.Client{Timeout: time.Second}
+var probeClient = &http.Client{Timeout: time.Second, Transport: &http.Transport{
+	DisableKeepAlives: true, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // the test's own certificate
+}}
 
 // waitServing polls url until it answers, failing after 10 seconds.
 func waitServing(t *testing.T, url string) *http.Response {
@@ -82,11 +86,28 @@ func pollDraining(t *testing.T, url string) (code int, body string) {
 	}
 }
 
-// listen binds cfg's server on two free loopback ports, answering the
-// listeners and the product and ops addresses.
+// listen binds cfg's server on free loopback ports, answering the listeners
+// and the HTTPS and ops addresses. Nobody has an account in it.
 func listen(t *testing.T, cfg *server.Config) (ls *server.Listeners, product, ops string) {
 	t.Helper()
 	cfg.Addr, cfg.OpsAddr = freeAddrPair(t)
+	cfg.PlainAddr = "127.0.0.1:0"
+	st, err := store.Open(t.Context(), t.TempDir(), store.Options{Build: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	people, err := st.People()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Keys = sealed.NewEphemeral()
+	re, err := openReach(t.Context(), &composeDeps{dir: t.TempDir(), clock: passes.WallClock{}}, &reachInputs{db: people, keys: cfg.Keys})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = re.close() })
+	cfg.People, cfg.Certs, cfg.Trusted = re.people, re.certs, re.trusted
 	srv, err := server.New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -111,13 +132,13 @@ func TestStartListener(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Errorf("GET /healthz on the ops listener = %d, want 200", resp.StatusCode)
 		}
-		resp = waitServing(t, "http://"+product+"/api/openapi.json")
+		resp = waitServing(t, "https://"+product+"/api/openapi.json")
 		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			t.Errorf("GET /api/openapi.json on the product port = %d, want 200", resp.StatusCode)
 		}
 		stop()
-		for _, addr := range []string{product, ops} {
+		for _, addr := range []string{product, ls.PlainAddr().String(), ops} {
 			if _, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
 				t.Errorf("%s still accepts after stop returned", addr)
 			}
@@ -146,12 +167,12 @@ func TestStartListener(t *testing.T) {
 		marks := healthmark.New()
 		ownHealth(ctx, marks)
 		marks.Ready()
-		ls, product, ops := listen(t, &server.Config{Torznab: feed, Deps: server.Deps{Health: marks.Checks()}})
+		ls, _, ops := listen(t, &server.Config{Torznab: feed, Deps: server.Deps{Health: marks.Checks()}})
 		stop := startListener(ctx, ls)
 		resp := waitServing(t, "http://"+ops+"/healthz")
 		_ = resp.Body.Close()
 		go func() {
-			if resp, err := http.Get("http://" + product + "/nyaa/api?t=caps"); err == nil {
+			if resp, err := http.Get("http://" + ls.PlainAddr().String() + "/nyaa/api?t=caps"); err == nil {
 				_ = resp.Body.Close()
 			}
 		}()
@@ -224,65 +245,60 @@ func TestLogListenerStop(t *testing.T) {
 	}
 }
 
-// TestReadListenEnv reads the listeners' three variables: the ops address
-// and the host entries pass through to the server, which parses and filters
-// them itself, and each trusted proxy entry that is not one address, a range
-// included, is dropped with one ERROR naming the variable and its position,
-// never its text, since a credential miswired into the variable would reach
-// the log. Serial: capture and Setenv.
+// TestReadListenEnv reads the listeners' variables: the addresses, and the two
+// lists as they were written, which openReach judges.
 func TestReadListenEnv(t *testing.T) {
-	rec := capture.Default(t)
+	t.Setenv(server.ListenVar, "127.0.0.1:9201")
+	t.Setenv(server.PlainListenVar, "127.0.0.1:9202")
 	t.Setenv(server.OpsListenVar, "127.0.0.1:9200")
 	t.Setenv(wire.AllowedHostsVar, "nas.lan, ab.example.com")
-	t.Setenv(string(envTrustedProxies), "172.18.0.0/16, caddy, 10.0.0.5")
+	t.Setenv(envTrustedProxies.String(), "172.18.0.0/16, 10.0.0.5")
 	got := readListenEnv()
-	if got.ops != "127.0.0.1:9200" {
-		t.Errorf("ops = %q, want OPS_LISTEN_ADDR's value 127.0.0.1:9200", got.ops)
+	want := listenEnv{
+		addr: "127.0.0.1:9201", plain: "127.0.0.1:9202", ops: "127.0.0.1:9200",
+		hosts: []string{"nas.lan", "ab.example.com"}, proxies: []string{"172.18.0.0/16", "10.0.0.5"},
 	}
-	if want := []string{"nas.lan", "ab.example.com"}; !slices.Equal(got.hosts, want) {
-		t.Errorf("hosts = %q, want %q", got.hosts, want)
-	}
-	want := []netip.Prefix{netip.MustParsePrefix("10.0.0.5/32")}
-	if !slices.Equal(got.proxies, want) {
-		t.Errorf("proxies = %v, want %v", got.proxies, want)
-	}
-	if n := rec.CountLevel(slog.LevelError, proxyRefusedLine); n != 2 {
-		t.Fatalf("ERROR lines = %d, want 2: %v", n, rec.Messages())
-	}
-	if got := rec.AttrValuesExact(proxyRefusedLine, "position"); !slices.Equal(got, []string{"1", "2"}) {
-		t.Errorf("positions = %q, want 1, the range, and 2, the name", got)
-	}
-	if _, ok := rec.AttrValue(proxyRefusedLine, "entry"); ok {
-		t.Error("the ERROR line carries the entry's text, want its position only")
-	}
-	if v, _ := rec.AttrValue(proxyRefusedLine, "variable"); v != string(envTrustedProxies) {
-		t.Errorf("variable = %q, want %s", v, envTrustedProxies)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("readListenEnv = %+v, want %+v", got, want)
 	}
 }
 
-// TestPublicURLAdmittedByTheHostCheck saves a public URL: its host answers
-// on the UI tree from the next request, and again after a restart, which
-// reads it from the store.
-func TestPublicURLAdmittedByTheHostCheck(t *testing.T) {
-	up := newUpstreamFakes(t)
-	p := newPassHarness(t, up, harnessOptions{})
-	get := func(t *testing.T) int {
-		t.Helper()
-		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil)
-		r.Host = "seadex.example.com"
-		p.c.server.Handler().ServeHTTP(w, r)
-		return w.Code
+// TestBadListEntriesAreNamedByPlace: an entry of either list that cannot be
+// used is dropped with one ERROR naming the variable and its place, never its
+// text, since a credential miswired into the variable would reach the log. The
+// others count.
+func TestBadListEntriesAreNamedByPlace(t *testing.T) {
+	const typed = "sentinel_not_an_address"
+	rec := capture.Default(t)
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{
+		trustedProxies: []string{typed, "10.0.0.5", "0.0.0.0/0"}, hosts: []string{"nas.lan", typed + "/x"},
+	})
+	for variable, want := range map[string][]string{envTrustedProxies.String(): {"1", "3"}, wire.AllowedHostsVar: {"2"}} {
+		var at []string
+		for _, r := range rec.Records() {
+			attrs := map[string]string{}
+			r.Attrs(func(a slog.Attr) bool { attrs[a.Key] = a.Value.String(); return true })
+			if r.Level == slog.LevelError && attrs["variable"] == variable {
+				at = append(at, attrs["position"])
+			}
+		}
+		if !slices.Equal(at, want) {
+			t.Errorf("%s: refused at %v, want %v", variable, at, want)
+		}
 	}
-	if code := get(t); code != http.StatusForbidden {
-		t.Fatalf("before the save: %d, want 403", code)
+	if strings.Contains(logText(t, rec), typed) {
+		t.Error("an entry's text reached the log")
 	}
-	p.saveSettings(t, &settings.Security{PublicURL: "https://seadex.example.com"})
-	if code := get(t); code != http.StatusOK {
-		t.Errorf("after the save: %d, want 200", code)
+	b := p.atHomeBrowser()
+	b.host = "nas.lan"
+	if w := b.ask(t, http.MethodGet, "/api/auth/state", ""); w.Code != http.StatusOK {
+		t.Errorf("by the name beside the bad one = %d %s, want 200", w.Code, w.Body)
 	}
-	p.reopen(t, harnessOptions{noSeed: true})
-	if code := get(t); code != http.StatusOK {
-		t.Errorf("after a restart: %d, want 200", code)
+	if got := p.c.reach.trusted.Live(); len(got) != 1 || got[0].String() != "10.0.0.5/32" {
+		t.Errorf("trusted = %v, want the one address", got)
+	}
+	d := decodeAnswer[wire.HealthDetail](t, "access", p.call(t, p.ownerSession(t, time.Now()), http.MethodGet, "/api/health/access", nil), http.StatusOK)
+	if d.Component.State == wire.HealthOK {
+		t.Errorf("the component access = %+v, want the bad entries told", d.Component)
 	}
 }

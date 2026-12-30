@@ -17,8 +17,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
+	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
@@ -51,6 +52,22 @@ func backUp(t *testing.T, dir string) string {
 
 // holdCommands are the two offline remedies every hold answer names.
 var holdCommands = []string{"seadex-scout store restore <backup>", "seadex-scout store reset seadex-scout"}
+
+// heldServer is the hold state's server over the people's file as it is.
+func heldServer(t *testing.T, d *composeDeps, held *store.OpenError) *server.Server {
+	t.Helper()
+	re, kf, err := holdReach(t.Context(), d, held)
+	t.Cleanup(func() { closeKeyFile(kf) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = re.close() })
+	srv, err := holdServer(d, held, re, kf.Sealer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return srv
+}
 
 func TestHoldState(t *testing.T) {
 	cases := map[string]struct {
@@ -88,12 +105,13 @@ func TestHoldState(t *testing.T) {
 				t.Errorf("failing health checks before Ready = %v, want the status's sentence and %q", got, sentence)
 			}
 
-			srv, err := holdServer(&d, held)
+			srv := heldServer(t, &d, held)
+			https, _, err := srv.Handlers(9119)
 			if err != nil {
 				t.Fatal(err)
 			}
 			w := httptest.NewRecorder()
-			srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:9118/library", nil))
+			https.ServeHTTP(w, httptest.NewRequest(http.MethodGet, secureURL+"/library", nil))
 			if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "60" ||
 				w.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
 				t.Errorf("GET /library = %d, Retry-After %q, Content-Type %q; want the fixed plain-text 503",

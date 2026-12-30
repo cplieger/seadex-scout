@@ -15,7 +15,7 @@ import (
 func TestUIPageCarriesTheChainsHeaders(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	w := httptest.NewRecorder()
-	p.c.server.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:9118/library", nil))
+	p.serve(t, w, httptest.NewRequest(http.MethodGet, secureURL+"/library", nil))
 	policy, err := httpserver.SPAPolicy(nil)
 	if err != nil {
 		t.Fatal(err)

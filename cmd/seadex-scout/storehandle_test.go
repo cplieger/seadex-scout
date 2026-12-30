@@ -13,12 +13,12 @@ import (
 	"testing"
 )
 
-// TestServerAndAdminHoldNoStore holds the call rule an import rule cannot:
-// internal/server and internal/admin read the store through *store.Reader
-// and hold no *store.Store: the test refuses every declaration and
-// expression in their non-test code whose type is or is built from
+// TestServerHoldsNoStore holds the call rule an import rule cannot:
+// internal/server reads the store through *store.Reader and holds no
+// *store.Store: the test refuses every declaration and expression in its
+// non-test code whose type is or is built from
 // store.Store.
-func TestServerAndAdminHoldNoStore(t *testing.T) {
+func TestServerHoldsNoStore(t *testing.T) {
 	fset := token.NewFileSet()
 	imp := importer.ForCompiler(fset, "source", nil)
 	storePkg, err := imp.Import("github.com/cplieger/seadex-scout/internal/store")
@@ -29,12 +29,8 @@ func TestServerAndAdminHoldNoStore(t *testing.T) {
 	if !ok {
 		t.Fatal("internal/store declares no Store type")
 	}
-	for _, dir := range []string{filepath.Join(repoRoot, "internal", "server"), filepath.Join(repoRoot, "internal", "admin")} {
-		t.Run(filepath.Base(dir), func(t *testing.T) {
-			for _, at := range storeHandles(t, fset, imp, dir, handle.Type()) {
-				t.Errorf("%s holds a *store.Store; take a *store.Reader or the owner package's writer", at)
-			}
-		})
+	for _, at := range storeHandles(t, fset, imp, filepath.Join(repoRoot, "internal", "server"), handle.Type()) {
+		t.Errorf("%s holds a *store.Store; take a *store.Reader or the owner package's writer", at)
 	}
 }
 

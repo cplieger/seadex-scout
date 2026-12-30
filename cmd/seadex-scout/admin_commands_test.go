@@ -3,20 +3,16 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
+	"encoding/hex"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/cplieger/access"
-	"github.com/cplieger/access/account"
-	"github.com/cplieger/go/slogx/capture"
-	"github.com/cplieger/seadex-scout/internal/admin"
+	"github.com/cplieger/go/core/slogx/capture"
 )
 
 // adminSocket serves the composed daemon's admin commands as the daemon
@@ -31,12 +27,12 @@ func (p *passHarness) adminSocket(t *testing.T) string {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	path := filepath.Join(dir, "run", "admin.sock")
-	ln, err := admin.Listen(path)
-	if err != nil {
-		t.Fatalf("admin.Listen: %v", err)
+	ln := listenAdmin(path)
+	if ln == nil {
+		t.Fatal("the admin socket does not open")
 	}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
-	done := serveAdmin(ctx, ln, adminCommands{c: &p.c})
+	done := serveAdmin(ctx, ln, p.c.reach)
 	t.Cleanup(func() {
 		cancel()
 		<-done
@@ -48,78 +44,14 @@ func (p *passHarness) adminSocket(t *testing.T) string {
 // code, stdout and stderr.
 func adminRun(t *testing.T, socket string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
-	req, err := admin.ParseArgs(args)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var out, errOut bytes.Buffer
-	code = admin.Run(t.Context(), socket, req, admin.Terminal{Out: &out, Err: &errOut})
-	if code != 0 {
-		t.Logf("admin %s stderr: %s", args[0], errOut.String())
-	}
+	code = runAdminClient(t.Context(), args, socket, &out, &errOut)
 	return code, out.String(), errOut.String()
 }
 
-func TestAdminTemporaryPassword(t *testing.T) {
-	const chosen = "the owner's new passphrase after the socket"
-	p, _ := securityHarness(t, localURL, harnessOptions{})
-	session := p.ownerSession(t, time.Now())
-	socket := p.adminSocket(t)
-
-	code, out, _ := adminRun(t, socket, "temporary-password")
-	if code != 0 {
-		t.Fatalf("exit %d", code)
-	}
-	temporary := strings.TrimSpace(out)
-	if err := p.passwordSignIn(t); err == nil {
-		t.Error("the old password still signs in")
-	}
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9118/api/bootstrap", http.NoBody)
-	session.apply(p, r)
-	if _, err := p.c.auth.Authenticator().Authenticate(r); err == nil {
-		t.Error("a session from before the issue still authenticates")
-	}
-	svc := p.c.auth.Service()
-	in, err := svc.PasswordLogin(t.Context(), lanClient, account.Credentials{Username: "owner", Password: access.NewSecret(temporary)})
-	if err != nil || in.Pending == nil || in.Pending.Next != account.NextSetCredential {
-		t.Fatalf("sign-in with the printed password = %+v, %v; want a set_credential step", in.Pending, err)
-	}
-	set, err := svc.SetCredentialPassword(t.Context(), lanClient, in.Pending.Ticket, access.NewSecret(chosen))
-	if err != nil || set.Pending == nil || set.Pending.Next != account.NextEnrol {
-		t.Fatalf("SetCredentialPassword = %+v, %v; want an enrolment, the temporary password having removed the authenticator app", set.Pending, err)
-	}
-	p.enrol(t, lanClient, set.Pending.Ticket)
-	in, err = svc.PasswordLogin(t.Context(), lanClient, account.Credentials{Username: "owner", Password: access.NewSecret(chosen)})
-	if err != nil || in.Pending == nil || in.Pending.Next != account.NextSecondFactor {
-		t.Errorf("the chosen password = %+v, %v; want the code step", in.Pending, err)
-	}
-}
-
-func TestAdminSetupToken(t *testing.T) {
-	rec := capture.Default(t)
-	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
-	socket := p.adminSocket(t)
-	startup, err := os.ReadFile(p.deps.setupToken)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	code, out, _ := adminRun(t, socket, "setup-token")
-	if code != 0 {
-		t.Fatalf("exit %d", code)
-	}
-	file, err := os.ReadFile(p.deps.setupToken)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out != string(file) || len(strings.TrimSpace(out)) != 64 {
-		t.Errorf("stdout %q, want the token the file holds (%d bytes)", out, len(file))
-	}
-
-	p.owner(t)
-	if code, out, _ := adminRun(t, socket, "setup-token"); code != 1 || out != "" {
-		t.Errorf("after setup: exit %d, stdout %q; want 1 and nothing on stdout", code, out)
-	}
+// logText is every captured line with its attributes.
+func logText(t *testing.T, rec *capture.Recorder) string {
+	t.Helper()
 	var logs strings.Builder
 	h := slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})
 	for _, r := range rec.Records() {
@@ -127,19 +59,109 @@ func TestAdminSetupToken(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, token := range []string{strings.TrimSpace(string(startup)), strings.TrimSpace(out)} {
-		if strings.Contains(logs.String(), token) {
-			t.Errorf("a setup token reached the log:\n%s", logs.String())
-		}
+	return logs.String()
+}
+
+// TestAdminTemporaryPassword: the printed password signs in once and asks for
+// one of the person's own, and the sessions of before have ended.
+func TestAdminTemporaryPassword(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	session := p.ownerSession(t, time.Now())
+	socket := p.adminSocket(t)
+	code, out, errs := adminRun(t, socket, "temporary-password", harnessOwner)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	if w := p.call(t, session, http.MethodGet, "/api/library", nil); w.Code != http.StatusUnauthorized {
+		t.Errorf("a session from before = %d %s, want 401", w.Code, w.Body)
+	}
+	s := stepOf(t, p.atHomeBrowser().ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, strings.TrimSpace(out), "")))
+	if s.Pending == nil || s.Pending.Next != "set_credential" {
+		t.Errorf("signing in with the printed password = %+v, want a password of one's own asked for", s)
+	}
+	if code, out, _ := adminRun(t, socket, "temporary-password", "bob@example.com"); code != 1 || out != "" {
+		t.Errorf("for nobody there: exit %d, stdout %q; want 1 and nothing", code, out)
 	}
 }
 
-func TestAdminWithNoAccountService(t *testing.T) {
-	cmds := adminCommands{c: &composed{}}
-	if _, err := cmds.TemporaryPassword(t.Context(), false); !errors.Is(err, admin.ErrUnavailable) {
-		t.Errorf("TemporaryPassword = %v", err)
+func TestAdminSetupToken(t *testing.T) {
+	rec := capture.Default(t)
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	socket := p.adminSocket(t)
+	code, out, errs := adminRun(t, socket, "setup-token")
+	token := strings.TrimSpace(out)
+	if code != 0 || token == "" {
+		t.Fatalf("exit %d, stdout of %d bytes: %s", code, len(out), errs)
 	}
-	if _, err := cmds.IssueSetupToken(t.Context()); !errors.Is(err, admin.ErrUnavailable) {
-		t.Errorf("IssueSetupToken = %v", err)
+	p.owner(t)
+	if code, out, _ := adminRun(t, socket, "setup-token"); code != 1 || out != "" {
+		t.Errorf("after a setup: exit %d, stdout %q; want 1 and nothing on stdout", code, out)
+	}
+	if strings.Contains(logText(t, rec), token) {
+		t.Error("the setup code reached the log")
+	}
+}
+
+// TestAdminCertificate: the fingerprints are those of the certificate the
+// HTTPS port shows, and the root changes only to the one that was staged.
+func TestAdminCertificate(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	socket := p.adminSocket(t)
+	certs := p.c.reach.certs
+	serving, root := certs.ServingFingerprint(), certs.RootFingerprint()
+	code, out, errs := adminRun(t, socket, "fingerprint")
+	if want := "certificate " + words(serving) + "\nroot        " + words(root) + "\n"; code != 0 || out != want {
+		t.Errorf("fingerprint: exit %d, %q, %q; want 0 and %q", code, out, errs, want)
+	}
+	if code, _, errs := adminRun(t, socket, "activate-root", hex.EncodeToString(root[:4])); code != 1 || !strings.Contains(errs, "stage-root") {
+		t.Errorf("activate-root with half a fingerprint: exit %d, %q; want 1 and where it comes from", code, errs)
+	}
+	code, next, errs := adminRun(t, socket, "stage-root")
+	next = strings.TrimSpace(next)
+	if code != 0 || next == words(root) || certs.RootFingerprint() != root {
+		t.Fatalf("stage-root: exit %d, %q, %q; want the next root and today's in use", code, next, errs)
+	}
+	if code, _, errs := adminRun(t, socket, "activate-root", next); code != 0 || words(certs.RootFingerprint()) != next {
+		t.Errorf("activate-root: exit %d, %q; want the staged root in use", code, errs)
+	}
+}
+
+func TestAdminArguments(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args []string
+		want int
+	}{
+		"help":                          {want: 0},
+		"no such command":               {args: []string{"reset"}, want: 2},
+		"the removed reset-password":    {args: []string{"reset-password", "--keep-keys"}, want: 2},
+		"the removed key create":        {args: []string{"key", "create", "--label", "x", "--scope", "read"}, want: 2},
+		"the removed sessions":          {args: []string{"sessions", "revoke-all"}, want: 2},
+		"temporary-password for nobody": {args: []string{"temporary-password"}, want: 2},
+		"a fingerprint of something":    {args: []string{"fingerprint", "x"}, want: 2},
+		"activate-root of nothing":      {args: []string{"activate-root"}, want: 2},
+		"no daemon behind the socket":   {args: []string{"fingerprint"}, want: 1},
+		"no daemon for a person either": {args: []string{"setup-token"}, want: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if code, _, errs := adminRun(t, filepath.Join(t.TempDir(), "none.sock"), tc.args...); code != tc.want {
+				t.Errorf("exit %d, %q; want %d", code, errs, tc.want)
+			}
+		})
+	}
+}
+
+// TestAdminWithPeopleUnreadable: the commands about people say that they
+// cannot, and the certificate's still answer.
+func TestAdminWithPeopleUnreadable(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	people := p.c.reach.people
+	p.c.reach.people = nil
+	t.Cleanup(func() { p.c.reach.people = people })
+	socket := p.adminSocket(t)
+	if code, out, errs := adminRun(t, socket, "setup-token"); code != 1 || out != "" || errs == "" {
+		t.Errorf("setup-token: exit %d, %q, %q; want 1 and why", code, out, errs)
+	}
+	if code, _, errs := adminRun(t, socket, "fingerprint"); code != 0 {
+		t.Errorf("fingerprint: exit %d, %q; want 0", code, errs)
 	}
 }

@@ -3,6 +3,7 @@
 package functional
 
 import (
+	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,7 +17,7 @@ import (
 func waitBackup(t *testing.T, dir string) string {
 	t.Helper()
 	for deadline := time.Now().Add(waitTimeout); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if made, _ := filepath.Glob(filepath.Join(dir, "backups", "seadex-scout-*.db")); len(made) > 0 {
+		if made, _ := filepath.Glob(filepath.Join(dir, "backups", "seadex-scout-2*.db")); len(made) > 0 {
 			return made[0]
 		}
 	}
@@ -68,7 +69,7 @@ func TestStoreCommands(t *testing.T) {
 	if len(restored) != 1 || restored[0].str("backup_at") != made.Format(time.RFC3339) {
 		t.Errorf("WARN lines of the restore = %v, want one of the backup made at %v", restored, made)
 	}
-	if code, _ := d.get(t, "/api/bootstrap"); code == 503 {
+	if code, _ := d.getOps(t, "/readyz"); code != http.StatusOK {
 		t.Error("the daemon does not serve the restored store")
 	}
 	d.stop(t)

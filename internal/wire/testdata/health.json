@@ -48,7 +48,7 @@
       "id": "store",
       "kind": "store",
       "state": "failing",
-      "reason": "store_corrupt"
+      "reason": "store_damaged"
     }
   ],
   "notices": [

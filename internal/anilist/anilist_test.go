@@ -605,22 +605,21 @@ func TestSanitizeUpstreamMessage(t *testing.T) {
 }
 
 // TestSanitizeUpstreamMessageRuneBoundaryCut pins the cap's UTF-8 safety: a
-// clean message whose 200-byte retained-message boundary falls inside a
+// clean message whose cut, 200 bytes less the "..." marker, falls inside a
 // multibyte rune is cut back to the rune start, stays valid UTF-8, and remains
-// bounded by the 200-byte retained cap plus the three-byte "..." ellipsis
-// (203 bytes total).
+// within 200 bytes, marker included.
 func TestSanitizeUpstreamMessageRuneBoundaryCut(t *testing.T) {
-	// 199 ASCII bytes then a 3-byte rune: the 200-byte boundary lands inside it.
-	in := strings.Repeat("a", 199) + "\u4e16\u754c"
+	// 196 ASCII bytes then a 3-byte rune: byte 197 lands inside it.
+	in := strings.Repeat("a", 196) + "\u4e16\u754c"
 	got := sanitizeUpstreamMessage(in)
 	if !utf8.ValidString(got) {
 		t.Errorf("sanitizeUpstreamMessage() = %q is not valid UTF-8", got)
 	}
-	if want := strings.Repeat("a", 199) + "..."; got != want {
+	if want := strings.Repeat("a", 196) + "..."; got != want {
 		t.Errorf("sanitizeUpstreamMessage() = %q, want the cut moved back to the rune start (%q)", got, want)
 	}
-	if len(got) > 200+len("...") {
-		t.Errorf("len = %d, want bounded by 203", len(got))
+	if len(got) > 200 {
+		t.Errorf("len = %d, want bounded by 200", len(got))
 	}
 }
 

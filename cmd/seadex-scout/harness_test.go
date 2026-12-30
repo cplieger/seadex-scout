@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -9,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -20,13 +18,12 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/account"
 	"github.com/cplieger/animap/mapread"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/sealed"
 	"github.com/cplieger/go/sqlitestore"
-	"github.com/cplieger/go/sse/v2/ssetest"
+	"github.com/cplieger/go/sse/v3/ssetest"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/indexer"
@@ -48,7 +45,9 @@ var opHarness = store.Op{Name: "test.write"}
 type harnessOptions struct {
 	beforeLines func(ctx context.Context)
 	// trustedProxies are the listener's trusted proxies.
-	trustedProxies []netip.Prefix
+	trustedProxies []string
+	// hosts are the names the app answers to.
+	hosts []string
 	// feed configures the Torznab feed over the Prowlarr fake.
 	feed bool
 	// abFeed also sets the AnimeBytes Torznab URL over the Prowlarr fake.
@@ -63,8 +62,6 @@ type harnessOptions struct {
 	noSeed bool
 	// build is the binary's build name; "" is "harness".
 	build string
-	// oidc carries the OIDC provider's calls; nil refuses every one.
-	oidc http.RoundTripper
 	// keys are the daemon's secrets; nil is harnessKeys.
 	keys *testSecrets
 	// keyWait is composeDeps.keyWait.
@@ -160,21 +157,20 @@ func wantAPIStore(t harnessT, rd *server.Reads, what string, state wire.HealthSt
 func storeDeps(t testing.TB, dir string, marks *healthmark.Status) composeDeps {
 	t.Helper()
 	return composeDeps{
-		marks:      marks,
-		clock:      passes.WallClock{},
-		schema:     newStoreSchema(time.Now),
-		dir:        dir,
-		setupToken: filepath.Join(dir, "run", "setup-token"),
-		keyPath:    filepath.Join(dir, "keys", "seadex-scout.key"),
-		open:       store.Options{Build: "harness"},
-		upstream:   upstreams{mapping: mapread.Source{Repo: mapping.DefaultRepo}, oidc: noIdP{}},
+		marks:    marks,
+		clock:    passes.WallClock{},
+		schema:   newStoreSchema(time.Now),
+		dir:      dir,
+		keyPath:  filepath.Join(dir, "keys", "seadex-scout.key"),
+		open:     store.Options{Build: "harness"},
+		upstream: upstreams{mapping: mapread.Source{Repo: mapping.DefaultRepo}},
 	}
 }
 
-// testSecrets are a test's secrets, "" for one that is not set: the five of
+// testSecrets are a test's secrets, "" for one that is not set: the four of
 // Settings and feedKey, the text of a feed key named harnessFeedKey.
 type testSecrets struct {
-	sonarrKey, radarrKey, prowlarrKey, abPasskey, feedKey, oidcSecret string
+	sonarrKey, radarrKey, prowlarrKey, abPasskey, feedKey string
 }
 
 // byName is each fixed secret's value.
@@ -182,7 +178,6 @@ func (s *testSecrets) byName() map[settings.SecretName]string {
 	return map[settings.SecretName]string{
 		settings.SecretSonarrAPIKey: s.sonarrKey, settings.SecretRadarrAPIKey: s.radarrKey,
 		settings.SecretProwlarrKey: s.prowlarrKey, settings.SecretABPasskey: s.abPasskey,
-		settings.SecretOIDCClientSecret: s.oidcSecret,
 	}
 }
 
@@ -305,7 +300,7 @@ func seedSecretRows(t *settings.Tables, now func() time.Time, keys *testSecrets)
 				if err != nil {
 					return err
 				}
-				_, err = t.ApplySave(tx, &settings.Save{Part: p, Secrets: *e, Loaded: m.Version}, now())
+				_, err = t.ApplySave(tx, &settings.Save{Part: p, Secrets: *e, Against: store.Against{Tag: m.Stamp.Tag}}, now())
 				switch {
 				case errors.Is(err, sealed.ErrNoKey):
 					return nil
@@ -409,9 +404,6 @@ func storedPart(t *settings.Tables, r *store.ReadTx, name settings.PartName) (se
 	case settings.PartDisplay:
 		p, err := t.Display(r)
 		return &p, err
-	case settings.PartSecurity:
-		p, err := t.Security(r)
-		return &p, err
 	}
 	return nil, fmt.Errorf("storedPart: no reader for %s", name)
 }
@@ -436,10 +428,6 @@ type passHarness struct {
 	deps   composeDeps
 	// ownerUser is the owner account once owner created it.
 	ownerUser *access.User
-	// totpKey is the authenticator key owner bound, zero while none;
-	// totpStep is the step of its last code spent.
-	totpKey  access.Secret
-	totpStep int64
 	// hints are the Account-Hint each session's read answered, by session
 	// token, for its writes' Account-Expect.
 	hints   map[string]string
@@ -535,15 +523,14 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 		seed = nil
 	}
 	p.deps = composeDeps{
-		seed:       seed,
-		marks:      healthmark.New(),
-		clock:      clock,
-		schema:     s,
-		dir:        p.dir,
-		setupToken: filepath.Join(p.dir, "run", "setup-token"),
-		keyPath:    filepath.Join(p.dir, "keys", "seadex-scout.key"),
-		open:       o.storeOptions(p.armed),
-		upstream:   up,
+		seed:     seed,
+		marks:    healthmark.New(),
+		clock:    clock,
+		schema:   s,
+		dir:      p.dir,
+		keyPath:  filepath.Join(p.dir, "keys", "seadex-scout.key"),
+		open:     o.storeOptions(p.armed),
+		upstream: up,
 		wrapFeed: func(w scout.FeedWriter) scout.FeedWriter {
 			p.feed = &faultyFeed{FeedWriter: w, fail: &p.feedFault}
 			return p.feed
@@ -560,10 +547,7 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 			}
 		},
 	}
-	if o.oidc != nil {
-		p.deps.upstream.oidc = o.oidc
-	}
-	p.deps.listen.proxies = o.trustedProxies
+	p.deps.listen.proxies, p.deps.listen.hosts = o.trustedProxies, o.hosts
 	p.deps.keyWait = o.keyWait
 	keys := cmp.Or(o.keys, &harnessKeys)
 	if seed != nil {
@@ -582,6 +566,12 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 	c, held, err := compose(t.Context(), &p.deps)
 	if err != nil || held != nil {
 		t.Fatalf("compose = hold %v, error %v", held, err)
+	}
+	if o.inBubble {
+		// Its watch of the routes waits on a socket, which no bubble bears.
+		if err := c.reach.trusted.Close(); err != nil {
+			t.Fatalf("closing the route watch: %v", err)
+		}
 	}
 	p.c, p.closed = c, false
 }
@@ -671,138 +661,6 @@ func (c *harnessClock) advance(d time.Duration) {
 	c.t = c.t.Add(d)
 }
 
-// harnessOwnerPassword is the harness owner's password.
-const harnessOwnerPassword = "correct horse battery staple"
-
-// owner is the owner account, set up through the composed service on the
-// first call, as an out-of-band setup token allows from any address.
-func (p *passHarness) owner(t harnessT) *access.User {
-	t.Helper()
-	if p.ownerUser != nil {
-		return p.ownerUser
-	}
-	if p.c.auth == nil {
-		t.Fatal("the account service did not compose")
-	}
-	svc := p.c.auth.Service()
-	token, err := svc.IssueSetupToken(t.Context(), account.OutOfBand("harness"), 0)
-	if err != nil {
-		t.Fatalf("IssueSetupToken: %v", err)
-	}
-	client := account.Client{Host: "192.0.2.10:9118", Secure: true}
-	in, err := svc.SetupWithPassword(t.Context(), client,
-		account.SetupPassword{Token: token, Username: "owner", Password: access.NewSecret(harnessOwnerPassword)})
-	if err != nil {
-		t.Fatalf("SetupWithPassword: %v", err)
-	}
-	signedIn := in.SignedIn
-	if in.Pending != nil {
-		signedIn = p.enrol(t, client, in.Pending.Ticket)
-	}
-	p.ownerUser = signedIn.User
-	return signedIn.User
-}
-
-// credential is what a request carries to be a principal: a session
-// cookie's value or an API key.
-type credential struct {
-	session access.Secret
-	key     access.Secret
-	// hash is the session's token hash, zero for a key.
-	hash access.Hash
-}
-
-// apply puts c on r as the shipped client sends it.
-func (c credential) apply(p *passHarness, r *http.Request) {
-	if c.key.Reveal() != "" {
-		r.Header.Set("Authorization", "Bearer "+c.key.Reveal())
-		return
-	}
-	authn := p.c.auth.Authenticator()
-	cookie := authn.Cookie()
-	r.AddCookie(&http.Cookie{Name: cookie.CookieName(), Value: c.session.Reveal()})
-}
-
-// ownerSession writes a full browser session of the owner's with
-// Store.CreateSession over HTTPS, created, signed in and last active at at.
-func (p *passHarness) ownerSession(t harnessT, at time.Time) credential {
-	t.Helper()
-	owner := p.owner(t)
-	token, hash := access.GenerateSessionToken()
-	s := access.Session{
-		CreatedAt: at, LastActivity: at, AuthTime: at, ID: access.HexSHA256(token.Reveal())[:32],
-		TokenHash: hash, AuthMethod: access.MethodPassword, UserID: owner.ID, MultiFactor: true,
-	}
-	if err := p.c.accounts.CreateSession(t.Context(), &s); err != nil {
-		t.Fatalf("CreateSession: %v", err)
-	}
-	return credential{session: token, hash: hash}
-}
-
-// ownerKey mints an API key of the owner's holding scopes through the
-// service, as the owner's session asks for it.
-func (p *passHarness) ownerKey(t harnessT, scopes ...string) credential {
-	t.Helper()
-	as := p.principal(t, p.ownerSession(t, time.Now()))
-	k, err := p.c.auth.Service().CreateAPIKey(t.Context(), account.As(as), as.User.ID, account.NewKey{Label: "script", Scopes: scopes})
-	if err != nil {
-		t.Fatalf("CreateAPIKey: %v", err)
-	}
-	return credential{key: k.Plaintext}
-}
-
-// principal is what access's Authenticator makes of c, as the gate asks it.
-func (p *passHarness) principal(t harnessT, c credential) access.Principal {
-	t.Helper()
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9118/api/bootstrap", http.NoBody)
-	c.apply(p, r)
-	return p.authenticate(t, r)
-}
-
-func (p *passHarness) authenticate(t harnessT, r *http.Request) access.Principal {
-	t.Helper()
-	ap, err := p.c.auth.Authenticator().Authenticate(r)
-	if err != nil {
-		t.Fatalf("Authenticate: %v", err)
-	}
-	return ap
-}
-
-// call sends method target with body as c through the daemon's product
-// listener over TLS, as the shipped client sends it.
-func (p *passHarness) call(t harnessT, c credential, method, target string, body []byte) *httptest.ResponseRecorder {
-	t.Helper()
-	return p.serveDaemon(p.request(t, c, method, target, body))
-}
-
-// request is call's request, for a caller that serves it on another
-// goroutine or adds a header of its own: an unsafe request is same-origin,
-// names the wire version and, from a session, the account its view was
-// read for.
-func (p *passHarness) request(t harnessT, c credential, method, target string, body []byte) *http.Request {
-	t.Helper()
-	r := httptest.NewRequestWithContext(t.Context(), method, "https://192.0.2.10:9118"+target, bytes.NewReader(body))
-	if body != nil {
-		r.Header.Set("Content-Type", "application/json")
-	}
-	if method != http.MethodGet && method != http.MethodHead {
-		r.Header.Set("Sec-Fetch-Site", "same-origin")
-		r.Header.Set("Wire-Version", harnessWireVersion)
-		if c.session.Reveal() != "" {
-			if hint := p.accountHint(t, c); hint != "" {
-				r.Header.Set("Account-Expect", hint)
-			}
-		}
-	}
-	if c.session.Reveal() != "" || c.key.Reveal() != "" {
-		c.apply(p, r)
-	}
-	return r
-}
-
-// harnessWireVersion is the Wire-Version the shipped client sends.
-var harnessWireVersion = httpwire.WireVersion(wirespec.ProductDocument())
-
 // harnessStream is one GET /api/events served through the daemon's
 // product listener, read over a real TLS connection so each frame arrives
 // as the hub flushes it.
@@ -821,7 +679,8 @@ func (p *passHarness) openStream(t harnessT, c credential) *harnessStream {
 	ended := make(chan struct{})
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer close(ended)
-		p.c.server.Handler().ServeHTTP(w, r)
+		https, _ := p.ports(t)
+		https.ServeHTTP(w, r)
 	}))
 	srv.StartTLS()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -833,7 +692,7 @@ func (p *passHarness) openStream(t harnessT, c credential) *harnessStream {
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}
-	req.Host = "192.0.2.10:9118"
+	req.Host = "192.0.2.10:9119"
 	c.apply(p, req)
 	resp, err := srv.Client().Do(req)
 	if err != nil {

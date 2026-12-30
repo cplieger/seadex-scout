@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strconv"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/triage"
@@ -134,15 +134,11 @@ func (tr *triageRoutes) setIgnored(ctx context.Context, id wire.ALID, ignored bo
 }
 
 func (tr *triageRoutes) markSeen(ctx context.Context, c httpwire.Call[none, none, wire.LastSeenSet, none]) (wire.LastSeen, error) {
-	user := userIDOf(ctx)
-	seq := wire.ToStore(c.Body.Seq)
-	m, err := tr.cmd.MarkSeen(ctx, user, seq)
+	m, err := tr.cmd.MarkSeen(ctx, visitorOf(ctx), wire.ToStore(c.Body.Seq))
 	return projectMark(&m), err
 }
 
 func (tr *triageRoutes) undoSeen(ctx context.Context, c httpwire.Call[none, none, wire.LastSeenUndo, none]) (wire.LastSeen, error) {
-	user := userIDOf(ctx)
-	of := wire.ToStore(c.Body.UndoOf)
-	m, err := tr.cmd.UndoSeen(ctx, user, of)
+	m, err := tr.cmd.UndoSeen(ctx, visitorOf(ctx).ID, wire.ToStore(c.Body.UndoOf))
 	return projectMark(&m), err
 }

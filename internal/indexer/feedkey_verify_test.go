@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/store"
 )

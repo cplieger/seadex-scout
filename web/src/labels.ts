@@ -89,7 +89,7 @@ const ERROR_CODE: Labels<ErrorCode> = {
   outcome_unknown:
     "It may have been saved. seadex-scout is restarting: check the result once it is back before you send it again.",
   store_unavailable: "seadex-scout is restarting. Try again once it is back.",
-  store_corrupt: "seadex-scout's store is damaged",
+  store_damaged: "seadex-scout's store is damaged",
   stale_version: "This changed since you loaded it. Reload to see the current version.",
   if_match_required: "This save did not say which version it changes. Reload and save again.",
   if_match_invalid: "This save named a version seadex-scout cannot read. Reload and save again.",

@@ -27,26 +27,22 @@ type OverrideBody struct {
 
 // OverrideSaved is PUT /api/overrides/{al_id}'s answer: the override's new
 // version, tag and saved-at time, the copies its re-judge changed, and seq,
-// the state_seq they carry (0 when it judged nothing).
+// the state_seq they carry (0 when it judged nothing). Both are absent in the
+// answer to a save that was on the disk already.
 type OverrideSaved struct {
 	SavedAt time.Time  `json:"saved_at"`
+	Changed *Count     `json:"changed,omitempty"`
+	Seq     *StoreSeq  `json:"seq,omitempty"`
 	Tag     string     `json:"tag"`
 	Version RowVersion `json:"version"`
-	Changed Count      `json:"changed"`
-	Seq     StoreSeq   `json:"seq"`
-}
-
-// OverrideRemoved is DELETE /api/overrides/{al_id}'s answer: the copies the
-// removal's re-judge changed and the state_seq they carry.
-type OverrideRemoved struct {
-	Changed Count    `json:"changed"`
-	Seq     StoreSeq `json:"seq"`
 }
 
 // OverridePreview is POST /api/overrides/{al_id}/preview's answer: each of
 // the entry's copies whose judgement the draft changes, by arr; none when
-// the draft changes nothing.
+// the draft changes nothing. Tag is the If-Match a save of the draft sends,
+// which for an entry that is in no library no other read says.
 type OverridePreview struct {
+	Tag    string        `json:"tag"`
 	Copies []CopyPreview `json:"copies"`
 }
 

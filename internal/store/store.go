@@ -14,15 +14,21 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cplieger/access/accessdb"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
+	"github.com/cplieger/seadex-scout/internal/signin"
 )
 
 //go:embed schema.sql
 var schema string
 
-// fileName names the app's file in the live folder.
-const fileName = "seadex-scout"
+// The files in the live folder: the app's own, and that of the people who may
+// use it. Each opens without the other.
+const (
+	fileName   = "seadex-scout"
+	peopleName = "accounts"
+)
 
 // LiveDir is the live files' folder below dir, which nothing but the app
 // opens and no backup tool copies.
@@ -43,13 +49,21 @@ const (
 	ReasonUpdateFailed Reason = "store_update_failed"
 )
 
-// OpenError is an Open failure the daemon answers with its hold state. The
-// files are left as they were, and their folder stays locked until Release,
-// so a store command run beside the daemon refuses.
+// OpenError is an Open failure of the app's file the daemon answers with its
+// hold state. The files are left as they were, and their folder stays locked
+// until Release, so a store command run beside the daemon refuses.
 type OpenError struct {
 	Err    error
 	set    *sqlitestore.Set
 	Reason Reason
+}
+
+// People is the file of who may use the app, which opens without the app's.
+func (e *OpenError) People() (*sqlitestore.DB, error) {
+	if e.set == nil {
+		return nil, e.Err
+	}
+	return e.set.DB(peopleName)
 }
 
 func (e *OpenError) Error() string { return fmt.Sprintf("store: %s: %v", e.Reason, e.Err) }
@@ -79,7 +93,7 @@ type Options struct {
 	// OnUnknown runs once, after the first write nobody knows the end of: the
 	// process must stop. It must not write.
 	OnUnknown func()
-	// OnFactsChanged runs after Damaged changed. It must not write.
+	// OnFactsChanged runs after Damaged or BackupFault changed. It must not write.
 	OnFactsChanged func()
 	// Refuse, when set, is asked at the end of each write, by its op's name;
 	// its error refuses the write as a full disk does. Tests set it.
@@ -90,9 +104,6 @@ type Options struct {
 	Now func() time.Time
 	// Build names this build.
 	Build string
-	// Known says that the app has run here before, so a missing file is an
-	// outage and no first start.
-	Known bool
 }
 
 func (o *Options) now() time.Time {
@@ -128,7 +139,10 @@ type Store struct {
 func config(dir string, o *Options) sqlitestore.Config {
 	return sqlitestore.Config{
 		Dir: LiveDir(dir), Version: o.Build,
-		Files: []sqlitestore.File{{Name: fileName, Parts: []sqlitestore.Part{appPart()}}},
+		Files: []sqlitestore.File{
+			{Name: peopleName, Parts: []sqlitestore.Part{accessdb.Part(), signin.Part}},
+			{Name: fileName, Parts: []sqlitestore.Part{appPart()}},
+		},
 	}
 }
 
@@ -146,11 +160,11 @@ func appPart() sqlitestore.Part {
 	}
 }
 
-// Open opens the store in dir and, when dir holds no store and no backup and
-// the app is not Known there, makes it. Its error matches ErrLocked when
+// Open opens the store in dir and, when dir holds nothing of a store and no
+// backup, makes it. Its error matches ErrLocked when
 // another process has the store open and is an *OpenError for every other
 // failure.
-func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint:gocritic // hugeParam: the store keeps a copy
+func Open(ctx context.Context, dir string, o Options) (*Store, error) {
 	st := &Store{opts: o, turn: make(chan struct{}, 1)}
 	st.conf = BackupConfig(dir, &st.opts)
 	st.conf.Open = func() *sqlitestore.Set { return st.set }
@@ -162,7 +176,7 @@ func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint
 		return nil, &OpenError{Reason: ReasonUnreadable, Err: err}
 	}
 	st.set, err = sqlitestore.Open(ctx, st.conf.Store)
-	if errors.Is(err, sqlitestore.ErrMissing) && !errors.Is(err, sqlitestore.ErrLogAlone) && !o.Known && st.firstStart(ctx) {
+	if errors.Is(err, sqlitestore.ErrMissing) && !errors.Is(err, sqlitestore.ErrLogAlone) && st.firstStart(ctx) {
 		st.set, err = sqlitestore.Create(ctx, st.conf.Store)
 	}
 	if err != nil {
@@ -192,9 +206,12 @@ func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint
 // firstStart reports that there is no backup: a store that is gone beside
 // its backups is an outage, never a new install.
 func (st *Store) firstStart(ctx context.Context) bool {
-	f, err := st.backups.List(ctx)
-	return err == nil && len(f.Backups) == 0
+	found, err := st.HasBackup(ctx)
+	return err == nil && !found
 }
+
+// People is the file of who may use the app, or why it does not open.
+func (st *Store) People() (*sqlitestore.DB, error) { return st.set.DB(peopleName) }
 
 func classifyOpen(err error, set *sqlitestore.Set) error {
 	switch {

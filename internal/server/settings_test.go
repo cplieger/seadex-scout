@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -102,12 +102,6 @@ func TestSettingsRead(t *testing.T) {
 		}
 		if s.Secrets != nil {
 			t.Errorf("filters secrets = %v, want none", s.Secrets)
-		}
-	})
-	t.Run("the security part's client secret is a state", func(t *testing.T) {
-		s, _ := f.part(t, "security")
-		if s.Security == nil || !maps.Equal(s.Secrets, map[string]wire.SecretEntry{"oidc.client_secret": {State: wire.SecretNotSet}}) {
-			t.Errorf("security = %+v, secrets %v", s.Security, s.Secrets)
 		}
 	})
 	t.Run("a key its gate turned off still reads set: the verdict is health's", func(t *testing.T) {

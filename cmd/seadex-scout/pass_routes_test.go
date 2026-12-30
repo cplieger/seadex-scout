@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -68,7 +68,7 @@ func (p *passHarness) callWithKey(t harnessT, c credential, method, target strin
 	t.Helper()
 	r := p.request(t, c, method, target, body)
 	r.Header.Set("Idempotency-Key", "click-1")
-	return p.serveDaemon(r)
+	return p.serveDaemon(t, r)
 }
 
 // decodeStarted decodes w, which must answer status with the pass's
@@ -108,7 +108,7 @@ func wantJobRunning(t *testing.T, what string, w *httptest.ResponseRecorder) {
 // cancelPass is DELETE /api/passes/{id} as c.
 func (p *passHarness) cancelPass(t harnessT, c credential, id uint64) *httptest.ResponseRecorder {
 	t.Helper()
-	return p.call(t, c, http.MethodDelete, fmt.Sprintf("/api/passes/%d", id), nil)
+	return p.call(t, c, http.MethodPost, fmt.Sprintf("/api/passes/%d/cancel", id), nil)
 }
 
 func wantCancelled(t *testing.T, w *httptest.ResponseRecorder, id uint64, state wire.CancelState) {
@@ -322,9 +322,9 @@ func TestPassCancelRoute(t *testing.T) {
 		a, release := p.heldQuickCheck(t, owner)
 		b := p.startPass(t, owner, wire.StartReconcile)
 		wantCancelled(t, p.cancelPass(t, owner, uint64(b.PassID)), uint64(b.PassID), wire.CancelDropped)
-		if rec, _ := p.runRow(t, uint64(b.PassID)); rec.Result != passes.ResultCancelled || !rec.Started.IsZero() || rec.CancelledBy != store.ActorOwner {
+		if rec, _ := p.runRow(t, uint64(b.PassID)); rec.Result != passes.ResultCancelled || !rec.Started.IsZero() || rec.CancelledBy != harnessOwner {
 			t.Errorf("the dropped pass's row = %s, started %v, cancelled by %q; want cancelled by %s at the cancel, never started",
-				rec.Result, rec.Started, rec.CancelledBy, store.ActorOwner)
+				rec.Result, rec.Started, rec.CancelledBy, harnessOwner)
 		}
 		wantRouteError(t, "a repeat cancel of the dropped pass", p.cancelPass(t, owner, uint64(b.PassID)), http.StatusNotFound, wire.CodePassNotFound)
 		release()
@@ -342,9 +342,9 @@ func TestPassCancelRoute(t *testing.T) {
 		unpark()
 		rec := p.awaitFinished(t, uint64(a.PassID))
 		if rec.Result != passes.ResultCancelled || reached == nil || rec.Phase != reached.Phase || rec.Step != reached.Step ||
-			rec.Started.IsZero() || rec.CancelledBy != store.ActorOwner {
+			rec.Started.IsZero() || rec.CancelledBy != harnessOwner {
 			t.Errorf("the stopped pass finished %s at %q step %+v, started %v, cancelled by %q; want cancelled by %s at the phase and step it reached (%+v)",
-				rec.Result, rec.Phase, rec.Step, rec.Started, rec.CancelledBy, store.ActorOwner, reached)
+				rec.Result, rec.Phase, rec.Step, rec.Started, rec.CancelledBy, harnessOwner, reached)
 		}
 		if after := p.copies(t); !reflect.DeepEqual(after, before) {
 			t.Errorf("the stopped pass changed the copies:\n got %+v\nwant %+v", after, before)
@@ -428,7 +428,7 @@ func TestEntryRecheckRoute(t *testing.T) {
 		}
 		held := make(chan *httptest.ResponseRecorder, 1)
 		r := p.request(t, owner, http.MethodPost, recheckTarget(1), nil)
-		go func() { held <- p.serveDaemon(r) }()
+		go func() { held <- p.serveDaemon(t, r) }()
 		other := p.recheckEntry(t, owner, 2)
 		p.awaitFinished(t, uint64(other.PassID))
 		select {

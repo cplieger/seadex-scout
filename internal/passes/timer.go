@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cplieger/go/scheduler"
+	"github.com/cplieger/go/scheduler/v3"
 )
 
 // timerJitter spreads each scheduled wake across ±10% of the interval.
@@ -56,7 +56,7 @@ func RunTimer(ctx context.Context, src *CadenceSource, ex *Executor, fullDue fun
 func runTimerLoop(ctx context.Context, c Cadence, ex *Executor, pick func(scheduled bool) (Kind, bool), fireOnStart bool) {
 	interval, scheduled := c.Interval()
 	var mu sync.Mutex
-	wake := func(scheduledWake bool) scheduler.Job {
+	wake := func(scheduledWake bool) func(context.Context) {
 		return func(context.Context) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -72,14 +72,20 @@ func runTimerLoop(ctx context.Context, c Cadence, ex *Executor, pick func(schedu
 			}
 		}
 	}
+	// A loop with no last run runs at once.
+	var last time.Time
+	if !fireOnStart {
+		last = time.Now()
+	}
+	hourly := scheduler.Scheduled(MinInterval)
 	if !scheduled {
-		scheduler.RunLoop(ctx, wake(false), scheduler.LoopOptions{Interval: MinInterval, FireOnStart: fireOnStart})
+		scheduler.RunLoop(ctx, wake(false), scheduler.LoopOptions{Cadence: hourly, Last: last})
 		return
 	}
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		scheduler.RunLoop(ctx, wake(false), scheduler.LoopOptions{Interval: MinInterval})
+		scheduler.RunLoop(ctx, wake(false), scheduler.LoopOptions{Cadence: hourly, Last: time.Now()})
 	})
-	scheduler.RunLoop(ctx, wake(true), scheduler.LoopOptions{Interval: interval, FireOnStart: fireOnStart, Jitter: timerJitter})
+	scheduler.RunLoop(ctx, wake(true), scheduler.LoopOptions{Cadence: scheduler.Scheduled(interval), Last: last, Jitter: timerJitter})
 	wg.Wait()
 }

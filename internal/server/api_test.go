@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
@@ -27,7 +27,7 @@ const codeIfMatchInvalid errcode.Code = "if_match_invalid"
 
 // wireVersion is the Wire-Version the shipped client sends: the committed
 // document's.
-var wireVersion = httpwire.WireVersion(wirespec.ProductDocument())
+var wireVersion = httpwire.APIVersion{Major: 1}.String()
 
 func decodeEnvelope(t *testing.T, body io.Reader) httpwire.Envelope {
 	t.Helper()
@@ -46,7 +46,7 @@ func TestUnknownAndWrongMethod(t *testing.T) {
 	s, _ := testServer(t, &Config{})
 	for _, target := range []string{wirespec.Prefix + "/no-such-route", wirespec.Prefix + "/v1/library"} {
 		t.Run("unknown path "+target, func(t *testing.T) {
-			w := serve(s.Handler(), http.MethodGet, "192.0.2.10:9118", target, nil)
+			w := serve(secure(t, s), http.MethodGet, "192.0.2.10:9119", target, nil)
 			env := decodeEnvelope(t, w.Body)
 			if w.Code != http.StatusNotFound || env.Code != wire.CodeNotFound {
 				t.Errorf("GET %s = %d %s, want 404 not_found", target, w.Code, env.Code)
@@ -54,7 +54,7 @@ func TestUnknownAndWrongMethod(t *testing.T) {
 		})
 	}
 	t.Run("method the table lacks", func(t *testing.T) {
-		w := serve(s.Handler(), http.MethodDelete, "192.0.2.10:9118", wirespec.Prefix+"/openapi.json", nil)
+		w := serve(secure(t, s), http.MethodDelete, "192.0.2.10:9119", wirespec.Prefix+"/openapi.json", nil)
 		env := decodeEnvelope(t, w.Body)
 		if w.Code != http.StatusMethodNotAllowed || env.Code != wire.CodeMethodNotAllowed {
 			t.Errorf("DELETE /api/openapi.json = %d %s, want 405 method_not_allowed", w.Code, env.Code)
@@ -67,7 +67,7 @@ func TestUnknownAndWrongMethod(t *testing.T) {
 
 func TestOpenAPIServedByteForByte(t *testing.T) {
 	s, _ := testServer(t, &Config{})
-	w := serve(s.Handler(), http.MethodGet, "192.0.2.10:9118", wirespec.Prefix+"/openapi.json", nil)
+	w := serve(secure(t, s), http.MethodGet, "192.0.2.10:9119", wirespec.Prefix+"/openapi.json", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /api/openapi.json = %d", w.Code)
 	}
@@ -86,7 +86,7 @@ func TestOpenAPIServedByteForByte(t *testing.T) {
 // runs nothing in it.
 func TestReferenceServedByteForByte(t *testing.T) {
 	s, _ := testServer(t, &Config{})
-	w := serve(s.Handler(), http.MethodGet, "192.0.2.10:9118", wirespec.Prefix+"/reference", nil)
+	w := serve(secure(t, s), http.MethodGet, "192.0.2.10:9119", wirespec.Prefix+"/reference", nil)
 	committed, err := os.ReadFile(filepath.Join("..", "..", "docs", "api-reference.html"))
 	if err != nil {
 		t.Fatal(err)
@@ -104,12 +104,12 @@ func TestReferenceServedByteForByte(t *testing.T) {
 // 404 under the prefix all name the document and the page people read (RFC
 // 8631).
 func TestEveryAPIAnswerLinksItsDocument(t *testing.T) {
-	s, _ := testServer(t, &Config{Auth: mustCredentials(t).tree()})
+	s, _ := testServer(t, &Config{})
 	for _, target := range []string{wirespec.Prefix + "/bootstrap", wirespec.Prefix + "/library", wirespec.Prefix + "/no-such-route"} {
 		r := httptest.NewRequest(http.MethodGet, target, nil)
-		r.Host = "192.0.2.10:9118"
+		r.Host = "192.0.2.10:9119"
 		w := httptest.NewRecorder()
-		s.Handler().ServeHTTP(w, r)
+		secure(t, s).ServeHTTP(w, r)
 		if got := w.Header().Values("Link"); !slices.Equal(got, []string{descriptionLinks}) {
 			t.Errorf("GET %s (%d) Link = %q, want only %q", target, w.Code, got, descriptionLinks)
 		}

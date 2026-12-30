@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
@@ -21,16 +22,25 @@ const (
 	codeWalkFailed     = "walk_failed"
 	codeNoFeedKey      = "no_feed_key"
 	codeSecretRejected = "secret_rejected"
-	codeStoreCorrupt   = "store_corrupt"
+	codeStoreDamaged   = "store_damaged"
 )
 
 // plainCodes are the conditions that name nothing.
 func plainCodes() []string {
 	return append([]string{
-		codePassFailed, codeNoFeedKey, codeStoreCorrupt,
+		codePassFailed, codeNoFeedKey, codeStoreDamaged,
 		string(degradation.SeaDexUnreachable), string(degradation.SeaDexWindowOversize), string(degradation.SeaDexCatalogueFetchFailing),
 		string(degradation.AniListLookupsFailing), string(degradation.MappingStale),
-	}, backup.Conditions()...)
+	}, slices.Concat(backup.Conditions(), accessCodes())...)
+}
+
+func accessCodes() []string {
+	codes := healthstate.AccessCodes()
+	out := make([]string, len(codes))
+	for i := range codes {
+		out[i] = codes[i].Name
+	}
+	return out
 }
 
 // arrCodes are the conditions that name an arr.
@@ -56,14 +66,17 @@ type Inputs struct {
 	// KeysOff are the outbound keys a gate has turned off, by setting name.
 	KeysOff []string
 	// Arrs are the enabled arrs.
-	Arrs  []string
-	Store healthstate.StoreFacts
+	Arrs []string
+	// Access is what is wrong with how people reach the app.
+	Access []health.Condition
+	Store  healthstate.StoreFacts
 }
 
 // Conditions is the condition family over in: every known series, and the
 // active ones, each also in known. A Failing component yields its series; a
 // Degraded one yields none, but for the store, whose backups fail where nobody
-// looks.
+// looks, and for access, each of whose codes has its series: which entry of a
+// list it means is the API's to say.
 func Conditions(in *Inputs) (known, active []Condition) {
 	known = seeds(knownArrs(in))
 	add := func(c Condition) {
@@ -84,6 +97,9 @@ func Conditions(in *Inputs) (known, active []Condition) {
 	}
 	if v := healthstate.Store(in.Store); v.State.Problem() {
 		add(Condition{Code: v.Reason})
+	}
+	for i := range in.Access {
+		add(Condition{Code: in.Access[i].Code})
 	}
 	return known, active
 }
@@ -135,7 +151,7 @@ func conditionOf(c *healthstate.Condition) (Condition, bool) {
 	}
 	out := Condition{Code: cmp.Or(string(c.Verdict.Condition), c.Verdict.Reason), ID: c.Arr}
 	switch kind {
-	case healthstate.KindStore, healthstate.KindCredentials, healthstate.KindProwlarr:
+	case healthstate.KindStore, healthstate.KindAccess, healthstate.KindCredentials, healthstate.KindProwlarr:
 		return Condition{}, false
 	case healthstate.KindScout:
 		return out, out.Code == codePassFailed
@@ -151,6 +167,10 @@ type Tables struct {
 	Health   *healthstate.Tables
 	Settings *settings.Tables
 	KeysOff  func() []string
+	// Access answers what is wrong with how people reach the app, and
+	// PublicURL the address they do it at; nil answers none.
+	Access    func() []health.Condition
+	PublicURL func() string
 	// Now is the clock a component's state is worked out at; nil is time.Now.
 	Now func() time.Time
 }
@@ -170,11 +190,12 @@ func (t *Tables) Read(r *store.ReadTx) (*Inputs, error) {
 	if t.KeysOff != nil {
 		in.KeysOff = t.KeysOff()
 	}
-	sec, err := t.Settings.Security(r)
-	if err != nil {
-		return nil, err
+	if t.Access != nil {
+		in.Access = t.Access()
 	}
-	in.PublicURL = sec.PublicURL
+	if t.PublicURL != nil {
+		in.PublicURL = t.PublicURL()
+	}
 	in.Arrs, err = t.enabledArrs(r)
 	return in, err
 }

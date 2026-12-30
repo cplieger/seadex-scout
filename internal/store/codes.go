@@ -17,7 +17,7 @@ type Failure struct {
 var ReadCodes = []Failure{
 	{ErrStopping, "ErrStopping", codeUnavailable},
 	{sqlitestore.ErrClosed, "ErrClosed", codeUnavailable},
-	{sqlitestore.ErrDamaged, "ErrDamaged", "store_corrupt"},
+	{sqlitestore.ErrDamaged, "ErrDamaged", "store_damaged"},
 }
 
 // Codes are the failures of a route that writes, in match order, then
@@ -25,6 +25,6 @@ var ReadCodes = []Failure{
 // internal_error.
 var Codes = append([]Failure{
 	{sqlitestore.ErrUnknown, "ErrUnknown", "outcome_unknown"},
-	{sqlitestore.ErrFull, "ErrFull", codeUnavailable},
+	{sqlitestore.ErrFull, "ErrFull", "store_full"},
 	{sqlitestore.ErrBusy, "ErrBusy", codeUnavailable},
 }, ReadCodes...)

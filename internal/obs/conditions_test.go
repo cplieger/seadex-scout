@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/measure/v3"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
@@ -37,7 +39,7 @@ func TestConditionsSeeding(t *testing.T) {
 	}
 	want := []obs.Condition{
 		plain("pass_failed"), plain("no_feed_key"),
-		plain("store_corrupt"),
+		plain("store_damaged"),
 		{Code: "walk_failed", ID: "sonarr"},
 		{Code: "walk_failed", ID: "radarr"},
 		{Code: string(degradation.SeaDexUnreachable)},
@@ -187,7 +189,7 @@ func TestConditionsFromStoreFacts(t *testing.T) {
 		want  []obs.Condition
 	}{
 		"healthy":       {},
-		"damaged":       {facts: healthstate.StoreFacts{Damaged: true}, want: []obs.Condition{plain("store_corrupt")}},
+		"damaged":       {facts: healthstate.StoreFacts{Damaged: true}, want: []obs.Condition{plain("store_damaged")}},
 		"a late backup": {facts: healthstate.StoreFacts{Backup: "backup_late"}, want: []obs.Condition{plain("backup_late")}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -208,7 +210,7 @@ type conditionStore struct {
 func newConditionStore(t *testing.T) *conditionStore {
 	t.Helper()
 	p := &conditionStore{st: storetest.Open(t), tables: &obs.Tables{Settings: &settings.Tables{}, Now: func() time.Time { return at }}}
-	p.tables.Health = healthstate.New(func(*store.ReadTx) (bool, error) { return false, nil }, func(s string) string { return s })
+	p.tables.Health = healthstate.New(func(s string) string { return s })
 	// A Connections save that turns an arr on re-judges; this store holds no
 	// copy.
 	p.tables.Settings.Bind(settings.Hooks{Rejudge: func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil }})
@@ -229,11 +231,11 @@ func TestConditionSeries(t *testing.T) {
 	var keysOff []string
 	p.tables.KeysOff = func() []string { return keysOff }
 	m.WatchConditions(p.st, p.tables)
-	corrupt := plain("store_corrupt")
+	corrupt := plain("store_damaged")
 	walk := obs.Condition{Code: "walk_failed", ID: "sonarr"}
 	fams := gather(t, m)
 	if v := mustValue(t, fams, condition, conditionLabels(corrupt)); v != 0 {
-		t.Errorf("store_corrupt before any fault = %v, want 0", v)
+		t.Errorf("store_damaged before any fault = %v, want 0", v)
 	}
 	if v, ok := value(fams, condition, conditionLabels(walk)); ok {
 		t.Errorf("a walk series for an arr nobody configured = %v, want none", v)
@@ -349,8 +351,8 @@ func TestConditionSeriesDropAnUndeclaredSecret(t *testing.T) {
 	if v, ok := value(byName, condition, conditionLabels(stray)); ok {
 		t.Errorf("%+v served at %v, want it dropped", stray, v)
 	}
-	if v := mustValue(t, byName, condition, conditionLabels(plain("store_corrupt"))); v != 0 {
-		t.Errorf("store_corrupt = %v beside the dropped sample, want 0", v)
+	if v := mustValue(t, byName, condition, conditionLabels(plain("store_damaged"))); v != 0 {
+		t.Errorf("store_damaged = %v beside the dropped sample, want 0", v)
 	}
 }
 
@@ -385,21 +387,37 @@ func TestAnArrTurnedOffLosesItsSeries(t *testing.T) {
 	wantCondition(t, m, "no arr left", plain("walk_failed"), 0)
 }
 
-// TestInfoFollowsTheSavedPublicURL: the series is there while none is set.
-func TestInfoFollowsTheSavedPublicURL(t *testing.T) {
+// TestInfoFollowsThePublicURL: the series is there while none is set.
+func TestInfoFollowsThePublicURL(t *testing.T) {
 	m, p := obs.New("v3.0.0-test"), newConditionStore(t)
+	address := ""
+	p.tables.PublicURL = func() string { return address }
 	m.WatchConditions(p.st, p.tables)
 	for i, want := range []string{"", "https://scout.example"} {
-		if want != "" {
-			storetest.Write(t, p.st, func(tx *store.Tx) error {
-				_, err := p.tables.Settings.Apply(tx, &settings.Security{PublicURL: want}, 0, at)
-				return err
-			})
-		}
+		address = want
 		samples := gather(t, m)["seadex_scout_info"].Samples
 		if len(samples) != 1 || samples[0].Value != 1 || labelsOf(&samples[0])["public_url"] != want {
 			t.Errorf("scrape %d: seadex_scout_info = %+v, want one series at 1 with public_url %q", i, samples, want)
 		}
+	}
+}
+
+// TestAccessConditionsEachHaveTheirSeries: two at once are both at 1, a
+// warning too, and no position of a list reaches a label.
+func TestAccessConditionsEachHaveTheirSeries(t *testing.T) {
+	m, p := obs.New("v3.0.0-test"), newConditionStore(t)
+	facts := healthstate.AccessFacts{}
+	p.tables.Access = func() []health.Condition { return facts.Conditions() }
+	m.WatchConditions(p.st, p.tables)
+	people, proxy := plain("accounts_unavailable"), plain("trusted_proxies_refused")
+	wantCondition(t, m, "nothing wrong", people, 0)
+	wantCondition(t, m, "nothing wrong", plain("tls_root_expiring"), 0)
+	facts = healthstate.AccessFacts{
+		AccountsSince: at, Certs: &httpserver.CertFacts{RootFinalWindowSince: at, RootNotAfter: at.AddDate(0, 0, 90)},
+		Proxies: httpserver.ProxyRefusals{Positions: []int{0, 2}, RefusedSince: at},
+	}
+	for _, c := range []obs.Condition{people, proxy, plain("tls_root_expiring")} {
+		wantCondition(t, m, "all three wrong", c, 1)
 	}
 }
 

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -35,22 +35,22 @@ func TestChangeLinesNameTheirActor(t *testing.T) {
 			t.Errorf("pass finished actors = %q, want scout on run %s's line", got, run)
 		}
 	})
-	t.Run("the owner's session writes as owner", func(t *testing.T) {
+	t.Run("the owner's session writes under their name", func(t *testing.T) {
 		owner := p.ownerSession(t, time.Now())
 		if w := p.dismiss(t, owner, finding, keys[finding]); w.Code != http.StatusOK {
 			t.Fatalf("PUT = %d %s", w.Code, w.Body)
 		}
-		if got, _ := rec.AttrValueExact("dismissed", "actor"); got != "owner" {
-			t.Errorf("dismissed actor = %q, want owner", got)
+		if got, _ := rec.AttrValueExact("dismissed", "actor"); got != harnessOwner {
+			t.Errorf("dismissed actor = %q, want %s", got, harnessOwner)
 		}
 	})
-	t.Run("an API key writes under its name", func(t *testing.T) {
-		key := p.ownerKey(t, "operate")
-		if w := p.call(t, key, http.MethodDelete, dismissalPath(finding), nil); w.Code != http.StatusNoContent {
+	t.Run("an API key writes under its name and its owner's", func(t *testing.T) {
+		key := p.ownerKey(t, working...)
+		if w := p.call(t, key, http.MethodPost, dismissalPath(finding)+"/restore", nil); w.Code != http.StatusNoContent {
 			t.Fatalf("DELETE = %d %s", w.Code, w.Body)
 		}
-		if got, _ := rec.AttrValueExact("shown again", "actor"); got != "script" {
-			t.Errorf("shown again actor = %q, want the key's name script", got)
+		if got, _ := rec.AttrValueExact("shown again", "actor"); got != "script ("+harnessOwner+")" {
+			t.Errorf("shown again actor = %q, want the key's name and its owner's", got)
 		}
 	})
 }

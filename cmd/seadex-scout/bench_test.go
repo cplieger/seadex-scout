@@ -38,7 +38,7 @@ func BenchmarkViewDuringBackup(b *testing.B) {
 	st := storetest.Open(b)
 	storetest.Write(b, st, func(tx *store.Tx) error {
 		_, err := tx.Exec(`with recursive n(i) as (select 1 union all select i + 1 from n where i < ?)
-			insert into overrides (al_id, record, version, saved_at) select i, '{"title":"Series ' || i || '"}', 1, 1 from n`, benchRows)
+			insert into overrides (al_id, record, version, saved_at, tag, from_tag, attempt) select i, '{"title":"Series ' || i || '"}', 1, 1, 'tag-' || i, '', '' from n`, benchRows)
 		return err
 	})
 

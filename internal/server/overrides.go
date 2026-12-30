@@ -20,9 +20,9 @@ import (
 type OverrideWriter interface {
 	// SaveOverride commits s, refused as overrides.Tables.Apply refuses it.
 	SaveOverride(ctx context.Context, s *overrides.Save) (overrides.Saved, error)
-	// RemoveOverride deletes aniListID's override at version loaded,
+	// RemoveOverride deletes aniListID's override in the state tag names,
 	// refused as overrides.Tables.Remove refuses it.
-	RemoveOverride(ctx context.Context, aniListID int, loaded uint64) (overrides.Rejudged, error)
+	RemoveOverride(ctx context.Context, aniListID int, tag string) error
 	// ImportOverrides commits im, refused as overrides.Tables.Import
 	// refuses it.
 	ImportOverrides(ctx context.Context, im *overrides.Import) (overrides.Imported, error)
@@ -49,7 +49,7 @@ func (or *overrideRoutes) list(ctx context.Context, _ httpwire.Call[none, none, 
 		}
 		for i := range list {
 			out.Overrides = append(out.Overrides, wire.OverrideRow{
-				ALID: wire.ALID(list[i].Record.AniListID), Override: projectOverride(&list[i]), Tag: rowTag(or.rd.Store.Epoch(), list[i].Version),
+				ALID: wire.ALID(list[i].Record.AniListID), Override: projectOverride(&list[i]), Tag: list[i].Stamp.Tag,
 			})
 		}
 		return nil
@@ -60,7 +60,7 @@ func (or *overrideRoutes) list(ctx context.Context, _ httpwire.Call[none, none, 
 // exportName is the export's attachment name, the file an import reads.
 const exportName = "overrides.json"
 
-func (or *overrideRoutes) export(w http.ResponseWriter, r *http.Request) error {
+func (or *overrideRoutes) export(w http.ResponseWriter, r *http.Request, _ httpwire.NoParts) error {
 	var b []byte
 	err := or.rd.Store.View(r.Context(), func(tx *store.ReadTx) error {
 		var err error
@@ -88,6 +88,12 @@ func (or *overrideRoutes) preview(ctx context.Context, c httpwire.Call[wire.Entr
 		return wire.OverridePreview{}, err
 	}
 	out := wire.OverridePreview{Copies: []wire.CopyPreview{}}
+	if err := or.rd.Store.View(ctx, func(r *store.ReadTx) (err error) {
+		out.Tag, err = or.rd.Overrides.Tag(r, id)
+		return err
+	}); err != nil {
+		return wire.OverridePreview{}, err
+	}
 	for _, arr := range arrs {
 		k := view.Key{Arr: string(arr), AniListID: id}
 		before, after := judgementOf(p.Before, k), judgementOf(p.After, k)
@@ -114,31 +120,22 @@ func judgementOf(copies map[view.Key]view.Copy, k view.Key) *wire.CopyJudgement 
 }
 
 func (or *overrideRoutes) save(ctx context.Context, c httpwire.Call[wire.EntryParams, none, wire.OverrideBody, none]) (wire.OverrideSaved, error) {
-	loaded, err := or.rd.tagged(c.IfMatch)
-	if err != nil {
-		return wire.OverrideSaved{}, err
-	}
 	saved, err := or.w.SaveOverride(ctx, &overrides.Save{
-		Now: or.rd.now(), Body: c.Body.Record, AniListID: int(c.Params.ALID), Loaded: loaded,
+		Now: or.rd.now(), Body: c.Body.Record, AniListID: int(c.Params.ALID),
+		Against: store.Against{Tag: c.IfMatch, Attempt: httpwire.Attempt(ctx)},
 	})
 	if err != nil {
 		return wire.OverrideSaved{}, err
 	}
-	return wire.OverrideSaved{
-		SavedAt: saved.SavedAt, Version: wire.FromStore[wire.RowVersion](saved.Version), Tag: rowTag(or.rd.Store.Epoch(), saved.Version), Changed: wire.Count(saved.Rejudged.Changed), Seq: wire.FromStore[wire.StoreSeq](saved.Rejudged.Seq),
-	}, nil
+	out := wire.OverrideSaved{SavedAt: saved.SavedAt, Version: wire.FromStore[wire.RowVersion](saved.Version), Tag: saved.Tag}
+	if rj := saved.Rejudged; rj != nil {
+		out.Changed, out.Seq = new(wire.Count(rj.Changed)), new(wire.FromStore[wire.StoreSeq](rj.Seq))
+	}
+	return out, nil
 }
 
-func (or *overrideRoutes) remove(ctx context.Context, c httpwire.Call[wire.EntryParams, none, none, none]) (wire.OverrideRemoved, error) {
-	loaded, err := or.rd.tagged(c.IfMatch)
-	if err != nil {
-		return wire.OverrideRemoved{}, err
-	}
-	rj, err := or.w.RemoveOverride(ctx, int(c.Params.ALID), loaded)
-	if err != nil {
-		return wire.OverrideRemoved{}, err
-	}
-	return wire.OverrideRemoved{Changed: wire.Count(rj.Changed), Seq: wire.FromStore[wire.StoreSeq](rj.Seq)}, nil
+func (or *overrideRoutes) remove(ctx context.Context, c httpwire.Call[wire.EntryParams, none, none, none]) (none, error) {
+	return none{}, or.w.RemoveOverride(ctx, int(c.Params.ALID), c.IfMatch)
 }
 
 func (or *overrideRoutes) importFile(ctx context.Context, c httpwire.Call[none, none, wire.OverridesImport, none]) (wire.OverridesImported, error) {

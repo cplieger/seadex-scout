@@ -1,6 +1,10 @@
 package wire
 
-import "time"
+import (
+	"time"
+
+	"github.com/cplieger/go/httpwire"
+)
 
 // PartSettings is one settings part: its version, the tag a save of it
 // sends in If-Match, and when it was saved, absent while it holds its
@@ -16,7 +20,6 @@ type PartSettings struct {
 	Filters     *FiltersSettings       `json:"filters,omitempty"`
 	Display     *DisplaySettings       `json:"display,omitempty"`
 	Indexer     *IndexerSettings       `json:"indexer,omitempty"`
-	Security    *SecuritySettings      `json:"security,omitempty"`
 	Part        string                 `json:"part"`
 	Tag         string                 `json:"tag"`
 	Version     RowVersion             `json:"version"`
@@ -44,7 +47,6 @@ type SettingsSave struct {
 	Checks      *ChecksSettings  `json:"checks,omitempty"`
 	Filters     *FiltersSettings `json:"filters,omitempty"`
 	Indexer     *IndexerSave     `json:"indexer,omitempty"`
-	Security    *SecuritySave    `json:"security,omitempty"`
 }
 
 // ConnectionsSave is the Connections part as a save sends it. Each API key
@@ -58,52 +60,23 @@ type ConnectionsSave struct {
 
 // ArrConnectionSave is one arr's connection as a save sends it.
 type ArrConnectionSave struct {
-	APIKey    *string `json:"api_key,omitempty"`
-	URL       string  `json:"url"`
-	PublicURL string  `json:"public_url"`
-	Enabled   bool    `json:"enabled"`
+	APIKey    *httpwire.Secret `json:"api_key,omitempty"`
+	URL       string           `json:"url"`
+	PublicURL string           `json:"public_url"`
+	Enabled   bool             `json:"enabled"`
 }
 
 // IndexerSave is the Indexer part as a save sends it, with its write-only
 // secrets as ConnectionsSave's.
 type IndexerSave struct {
-	ProwlarrKey    *string  `json:"prowlarr_key,omitempty"`
-	ABPasskey      *string  `json:"ab_passkey,omitempty"`
-	NyaaTorznabURL string   `json:"nyaa_torznab_url"`
-	ABTorznabURL   string   `json:"ab_torznab_url"`
-	Clear          []string `json:"clear,omitempty"`
+	ProwlarrKey    *httpwire.Secret `json:"prowlarr_key,omitempty"`
+	ABPasskey      *httpwire.Secret `json:"ab_passkey,omitempty"`
+	NyaaTorznabURL string           `json:"nyaa_torznab_url"`
+	ABTorznabURL   string           `json:"ab_torznab_url"`
+	Clear          []string         `json:"clear,omitempty"`
 }
 
-// SecuritySave is the Security part as a save sends it. ConfirmRPIDMove
-// consents to ending the passkeys registered under the relying party the
-// stored public URL gives; it is never stored.
-type SecuritySave struct {
-	// Clear lists the secret paths to clear ("oidc.client_secret").
-	Clear                  []string `json:"clear,omitempty"`
-	PublicURL              string   `json:"public_url"`
-	OIDC                   OIDCSave `json:"oidc"`
-	SessionIdleMinutes     SafeInt  `json:"session_idle_minutes"`
-	SessionAbsoluteMinutes SafeInt  `json:"session_absolute_minutes"`
-	RequireSecondFactor    bool     `json:"require_second_factor"`
-	ConfirmRPIDMove        bool     `json:"confirm_rp_id_move,omitempty"`
-}
-
-// OIDCSave is the single sign-on provider as a save sends it; its client
-// secret is write-only, as ConnectionsSave's keys.
-type OIDCSave struct {
-	ClientSecret *string `json:"client_secret,omitempty"`
-	Issuer       string  `json:"issuer"`
-	ClientID     string  `json:"client_id"`
-	Label        string  `json:"label"`
-	// MultiFactorClaim is the ID-token claim, amr or acr, whose
-	// MultiFactorValues prove a multi-factor sign-in at the provider; ""
-	// names none.
-	MultiFactorClaim  string   `json:"multi_factor_claim"`
-	MultiFactorValues []string `json:"multi_factor_values"`
-	Enabled           bool     `json:"enabled"`
-}
-
-// LogLevelSet is PUT /api/log-level's body.
+// LogLevelSet is POST /api/log-level/set's body.
 type LogLevelSet struct {
 	Level LogLevel `json:"level"`
 }
@@ -166,32 +139,4 @@ type DisplaySettings struct {
 type IndexerSettings struct {
 	NyaaTorznabURL string `json:"nyaa_torznab_url"`
 	ABTorznabURL   string `json:"ab_torznab_url"`
-}
-
-// SecuritySettings is the sign-in and exposure part.
-type SecuritySettings struct {
-	PublicURL string `json:"public_url"`
-	// OIDCError is the OIDC provider's refusal of the published
-	// configuration, "" while none; it is derived and never stored.
-	OIDCError string `json:"oidc_error"`
-	// OIDCHeld is why access holds single sign-on off under these
-	// settings, absent while it does not; it is derived and never stored.
-	OIDCHeld               OIDCHeld     `json:"oidc_held,omitempty"`
-	OIDC                   OIDCSettings `json:"oidc"`
-	SessionIdleMinutes     SafeInt      `json:"session_idle_minutes"`
-	SessionAbsoluteMinutes SafeInt      `json:"session_absolute_minutes"`
-	// RequireSecondFactor is the one switch asking every account for a
-	// second factor at sign-in.
-	RequireSecondFactor bool `json:"require_second_factor"`
-}
-
-// OIDCSettings is the single sign-on provider; its client secret's state
-// is in the part's secrets.
-type OIDCSettings struct {
-	Issuer            string   `json:"issuer"`
-	ClientID          string   `json:"client_id"`
-	Label             string   `json:"label"`
-	MultiFactorClaim  string   `json:"multi_factor_claim"`
-	MultiFactorValues []string `json:"multi_factor_values"`
-	Enabled           bool     `json:"enabled"`
 }

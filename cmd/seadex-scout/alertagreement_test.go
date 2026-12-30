@@ -159,7 +159,7 @@ func TestUIAndAlertsAgree(t *testing.T) {
 		curate(2, "Newer")
 		full(t)
 		p.wantAgreement(t, owner, "after SeaDex curated new bests")
-		decodeAnswer[wire.IgnoreSaved](t, "PUT ignore", p.call(t, owner, http.MethodPut, "/api/settings/filters/ignore/1", nil), http.StatusOK)
+		decodeAnswer[wire.IgnoreSaved](t, "PUT ignore", p.call(t, owner, http.MethodPost, "/api/entries/1/ignore", nil), http.StatusOK)
 		p.wantAgreement(t, owner, "after series 1 was ignored")
 	})
 	t.Run("SeaDex down", func(t *testing.T) {
@@ -232,7 +232,7 @@ func TestUIAndAlertsAgree(t *testing.T) {
 		p.wantAgreement(t, owner, "after Prowlarr would accept the key again")
 	})
 	t.Run("a feed whose only key is revoked", func(t *testing.T) {
-		keys := decodeAnswer[wire.FeedKeys](t, "GET feed keys", p.call(t, owner, http.MethodGet, "/api/feed/keys", nil), http.StatusOK).Keys
+		keys := decodeAnswer[wire.FeedKeys](t, "GET feed keys", p.call(t, owner, http.MethodGet, "/api/feed/keys/all", nil), http.StatusOK).Keys
 		for i := range keys {
 			decodeAnswer[wire.FeedKey](t, "revoke", p.call(t, owner, http.MethodDelete, feedKeyPath(uint64(keys[i].ID)), nil), http.StatusOK)
 		}

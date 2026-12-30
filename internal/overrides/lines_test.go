@@ -5,7 +5,7 @@ import (
 	"maps"
 	"testing"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 )
 
 type overrideLine struct {

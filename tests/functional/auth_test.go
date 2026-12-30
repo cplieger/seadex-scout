@@ -4,18 +4,17 @@ package functional
 
 import (
 	"bytes"
-	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base32"
 	"encoding/json"
 	"io"
 	"maps"
-	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,18 +23,20 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesshttp"
-	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/totp"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-const ownerPassword = "functional suite owner passphrase"
+const (
+	ownerName     = "anna@example.com"
+	ownerPassword = "functional suite made-up passphrase"
+)
 
-// authSite is the daemon as browsers reach it at its public URL, with every
-// answer they were given.
+// authSite is the daemon as browsers reach it at its own HTTPS address, with
+// every answer they were given.
 type authSite struct {
 	d       *daemon
 	env     []string
@@ -43,71 +44,27 @@ type authSite struct {
 	dir     string
 	mu      sync.Mutex
 	answers []string
-	reasons []string
 	// totpKey is the owner's authenticator key, "" until an enrolment
 	// binds one; totpStep is the step of its last code spent.
 	totpKey  string
 	totpStep int64
 }
 
-// mfaIdP is an identity provider whose tokens carry amr mfa, the
-// multi-factor evidence startAuthSite's part names.
-func mfaIdP(t *testing.T) *accesstest.IdP {
+// startAuthSite starts a daemon with no account over u's fakes.
+func startAuthSite(t *testing.T, u *upstream) *authSite {
 	t.Helper()
-	return accesstest.NewIdP(t, accesstest.IdPOptions{Claims: map[string]any{"amr": []string{"mfa"}}})
-}
-
-// startAuthSite starts a daemon with no account whose public URL is
-// https://localhost:<port>, reached through the TLS proxy stand-in
-// (tlsProxy) it lists as trusted, and whose OIDC provider is idp.
-func startAuthSite(t *testing.T, idp *accesstest.IdP) *authSite {
-	t.Helper()
-	return startAuthSiteOver(t, startUpstream(t), idp)
-}
-
-// startAuthSiteOver is startAuthSite over u's fakes.
-func startAuthSiteOver(t *testing.T, u *upstream, idp *accesstest.IdP) *authSite {
-	t.Helper()
-	addr := freeAddr(t)
-	_, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	public := "https://localhost:" + port
-	security, err := json.Marshal(map[string]any{
-		"public_url": public,
-		"oidc": map[string]any{
-			"enabled": true, "issuer": idp.Issuer(), "client_id": idp.ClientID(), "label": "IdP",
-			"multi_factor_claim": "amr", "multi_factor_values": []string{"mfa"},
-		},
-		// Over the single sign-on cap of 24 hours, so a password session
-		// outlives an OIDC one.
-		"session_absolute_minutes": 2 * 24 * 60,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
-	env := u.env(dir, "SEADEX_SCOUT_TEST_SECURITY="+string(security),
-		testSecret(settings.SecretOIDCClientSecret, idp.ClientSecret()), "SEADEX_SCOUT_TRUSTED_PROXIES=127.0.0.1/32")
-	return &authSite{d: startDaemonAt(t, env, addr), env: env, public: public, dir: dir}
+	env := u.env(dir)
+	d := startDaemon(t, env)
+	return &authSite{d: d, env: env, public: "https://" + d.addr, dir: dir}
 }
 
-// setupToken reads the token the daemon wrote for its first account.
-func (s *authSite) setupToken(t *testing.T) string {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(s.dir, "run", "setup-token"))
-	if err != nil {
-		t.Fatalf("read the setup token file: %v", err)
-	}
-	return strings.TrimSuffix(string(raw), "\n")
-}
-
-// browser is one user agent: its own cookies, every request on the
-// daemon's listener whatever host the URL names.
+// browser is one user agent, which trusts the app's own root and keeps its
+// own cookies and the Account-Hint it was last answered.
 type browser struct {
 	site   *authSite
 	client *http.Client
+	hint   string
 }
 
 func (s *authSite) browser(t *testing.T) *browser {
@@ -116,100 +73,77 @@ func (s *authSite) browser(t *testing.T) *browser {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host := strings.TrimPrefix(s.public, "https://")
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
-	transport := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if addr == host {
-			addr = s.d.addr
-		}
-		return dialer.DialContext(ctx, network, addr)
-	}}
+	root, err := os.ReadFile(filepath.Join(s.dir, "tls-public", "bundle.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(root) {
+		t.Fatal("the app's trust bundle holds no certificate")
+	}
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}, ForceAttemptHTTP2: true}
 	t.Cleanup(transport.CloseIdleConnections)
 	return &browser{site: s, client: &http.Client{
-		Jar: jar, Transport: tlsProxy{host: host, next: transport}, Timeout: 30 * time.Second,
+		Jar: jar, Transport: transport, Timeout: 30 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 }
 
-// tlsProxy stands in for the TLS proxy in front of the daemon: a request
-// for https://host leaves as plain HTTP with X-Forwarded-Proto: https, as a
-// listed proxy terminating TLS sends it. The cookie jar sees the https URL,
-// so it keeps and sends the Secure session cookie.
-type tlsProxy struct {
-	next http.RoundTripper
-	host string
-}
-
-func (p tlsProxy) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.URL.Scheme != "https" || r.URL.Host != p.host {
-		return p.next.RoundTrip(r)
-	}
-	out := r.Clone(r.Context())
-	out.URL.Scheme = "http"
-	out.Header.Set("X-Forwarded-Proto", "https")
-	resp, err := p.next.RoundTrip(out)
-	if resp != nil {
-		resp.Request = r
-	}
-	return resp, err
-}
-
-// answer is what the daemon or the IdP answered one request.
+// answer is what the daemon answered one request.
 type answer struct {
 	Header     http.Header
 	request    *http.Request
 	StatusCode int
 }
 
-// location is the answer's Location resolved against its request's URL.
-func (a answer) location() (*url.URL, error) {
-	return a.request.URL.Parse(a.Header.Get("Location"))
-}
-
-// send sends method target, a path on the public URL or an absolute URL,
-// as a browser on the app's page does: an unsafe request names the page's
-// Origin. It keeps the answer for the site's checks, and fails the test on
-// an error answer outside the app's envelope or with a reason access does
-// not list.
-func (b *browser) send(t *testing.T, method, target string, body []byte, header http.Header) (answer, []byte) {
+// send sends method path as a browser on the app's page does: an unsafe
+// request names the page's Origin and the account its view was read for. It
+// keeps the answer for the site's checks, and fails the test on an error
+// answer outside the app's envelope.
+func (b *browser) send(t *testing.T, method, path string, body []byte, header http.Header) (answer, []byte) {
 	t.Helper()
-	if strings.HasPrefix(target, "/") {
-		target = b.site.public + target
-	}
 	var rd io.Reader = http.NoBody
 	if body != nil {
 		rd = bytes.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(t.Context(), method, target, rd)
+	req, err := http.NewRequestWithContext(t.Context(), method, b.site.public+path, rd)
 	if err != nil {
 		t.Fatal(err)
 	}
-	maps.Copy(req.Header, header)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if method != http.MethodGet && strings.HasPrefix(target, b.site.public) {
+	if method != http.MethodGet {
 		req.Header.Set("Origin", b.site.public)
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		if b.hint != "" {
+			req.Header.Set("Account-Expect", b.hint)
+		}
+	}
+	maps.Copy(req.Header, header)
+	keyed := req.Header.Get("Authorization") != ""
+	if keyed {
+		req.Header.Del("Account-Expect") // which a script does not send
 	}
 	resp, err := b.client.Do(req)
 	if err != nil {
-		t.Fatalf("%s %s: %v", method, target, err)
+		t.Fatalf("%s %s: %v", method, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	got, err := io.ReadAll(resp.Body)
 	if err != nil {
-		t.Fatalf("%s %s: %v", method, target, err)
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	if hint, sent := resp.Header["Account-Hint"]; sent && !keyed {
+		b.hint = hint[0]
 	}
 	a := answer{Header: resp.Header, request: req, StatusCode: resp.StatusCode}
-	if strings.HasPrefix(target, b.site.public) {
-		b.site.keep(t, a, got)
-	}
+	b.site.keep(t, a, got)
 	return a, got
 }
 
-// keep records an answer of the daemon's, and checks an error answer is
-// the app's envelope with a remediation and, when it names a reason, one of
-// access's fixed reasons.
+// keep records an answer of the daemon's, and checks that an error answer is
+// the app's envelope with a remediation.
 func (s *authSite) keep(t *testing.T, resp answer, body []byte) {
 	t.Helper()
 	var text strings.Builder
@@ -226,15 +160,6 @@ func (s *authSite) keep(t *testing.T, resp answer, body []byte) {
 	var env httpwire.Envelope
 	if err := json.Unmarshal(body, &env); err != nil || env.Code == "" || env.Remediation == "" {
 		t.Errorf("%s %s = %d %s, want the app's error envelope", resp.request.Method, resp.request.URL.Path, resp.StatusCode, body)
-		return
-	}
-	if env.Reason != "" {
-		s.mu.Lock()
-		s.reasons = append(s.reasons, env.Reason)
-		s.mu.Unlock()
-		if !slices.Contains(accesshttp.Reasons(), env.Reason) {
-			t.Errorf("%s %s answered reason %q, which accesshttp.Reasons does not list", resp.request.Method, resp.request.URL.Path, env.Reason)
-		}
 	}
 }
 
@@ -273,8 +198,7 @@ func decodeAs[T any](t *testing.T, what string, body []byte) T {
 	return v
 }
 
-// sessionCookie is the session cookie b holds for the public URL, "" with
-// none.
+// sessionCookie is the session cookie b holds, "" with none.
 func (b *browser) sessionCookie(t *testing.T) string {
 	t.Helper()
 	u, err := url.Parse(b.site.public + "/")
@@ -282,22 +206,37 @@ func (b *browser) sessionCookie(t *testing.T) string {
 		t.Fatal(err)
 	}
 	for _, c := range b.client.Jar.Cookies(u) {
-		if c.Name == "__Host-ssc_session" {
+		if c.Name == "__Host-seadex_scout_session" {
 			return c.Value
 		}
 	}
 	return ""
 }
 
-// signIn signs b in with the owner's password.
-func (b *browser) signIn(t *testing.T) { b.signInWith(t, ownerPassword) }
+// credentials is a sign-in's body.
+func credentials(t *testing.T, user, password string) []byte {
+	t.Helper()
+	return mustJSON(t, map[string]string{"username": user, "password": password})
+}
+
+// setUp makes the owner in a new browser, which nobody at home is asked a
+// code for, and returns it signed in.
+func (s *authSite) setUp(t *testing.T) *browser {
+	t.Helper()
+	b := s.browser(t)
+	resp, body := b.send(t, http.MethodPost, "/api/auth/setup/password", credentials(t, ownerName, ownerPassword), nil)
+	resp, body = b.complete(t, resp, body)
+	if resp.StatusCode != http.StatusOK || b.sessionCookie(t) == "" {
+		t.Fatalf("setup = %d %s", resp.StatusCode, body)
+	}
+	return b
+}
 
 // signInWith signs b in as the owner with password and the owner's next
 // authenticator code.
 func (b *browser) signInWith(t *testing.T, password string) {
 	t.Helper()
-	resp, body := b.send(t, http.MethodPost, "/api/auth/login/password",
-		mustJSON(t, accesshttp.LoginRequest{Username: "owner", Password: password}), nil)
+	resp, body := b.send(t, http.MethodPost, "/api/auth/login/password", credentials(t, ownerName, password), nil)
 	resp, body = b.complete(t, resp, body)
 	if resp.StatusCode != http.StatusOK || b.sessionCookie(t) == "" {
 		t.Fatalf("password sign-in = %d %s, session cookie %q", resp.StatusCode, body, b.sessionCookie(t))
@@ -315,19 +254,26 @@ func (b *browser) complete(t *testing.T, resp answer, body []byte) (answer, []by
 		return resp, body
 	}
 	ticket := out.Pending.Ticket
+	code := func(path, code string) (answer, []byte) {
+		return b.send(t, http.MethodPost, path, mustJSON(t, map[string]string{"ticket": ticket, "code": code}), nil)
+	}
 	switch out.Pending.Next {
 	case account.NextSecondFactor:
-		return b.send(t, http.MethodPost, "/api/auth/login/code",
-			mustJSON(t, accesshttp.CodeRequest{Ticket: ticket, Code: b.site.nextCode(t)}), nil)
+		return code("/api/auth/login/code", b.site.nextCode(t))
 	case account.NextEnrol:
-		resp, begun := b.send(t, http.MethodPost, "/api/auth/pending/totp/begin", mustJSON(t, accesshttp.TicketRequest{Ticket: ticket}), nil)
+		resp, begun := b.send(t, http.MethodPost, "/api/auth/pending/totp/begin", mustJSON(t, map[string]string{"ticket": ticket}), nil)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("pending TOTP begin = %d %s", resp.StatusCode, begun)
 		}
+		u, err := url.Parse(decodeAs[struct {
+			URI string `json:"uri"`
+		}](t, "pending TOTP begin", begun).URI)
+		if err != nil {
+			t.Fatal(err)
+		}
 		s := b.site
-		s.totpKey, s.totpStep = decodeAs[accesshttp.PendingTOTPBeginResponse](t, "pending TOTP begin", begun).Text, totp.Step(time.Now())-totp.Skew
-		return b.send(t, http.MethodPost, "/api/auth/pending/totp/finish",
-			mustJSON(t, accesshttp.CodeRequest{Ticket: ticket, Code: s.code(t, s.totpStep)}), nil)
+		s.totpKey, s.totpStep = u.Query().Get("secret"), totp.Step(time.Now())-totp.Skew
+		return code("/api/auth/pending/totp/finish", s.code(t, s.totpStep))
 	default:
 	}
 	return resp, body
@@ -335,13 +281,12 @@ func (b *browser) complete(t *testing.T, resp answer, body []byte) (answer, []by
 
 // nextCode is the owner's oldest unspent authenticator code still in the
 // window. An enrolment spends the window's oldest step, so a test has two
-// more codes per 30 s; it fails when the window holds none.
+// more codes per 30 s; once the window holds none, it waits for the next.
 func (s *authSite) nextCode(t *testing.T) string {
 	t.Helper()
-	now := totp.Step(time.Now())
-	s.totpStep = max(s.totpStep+1, now-totp.Skew)
-	if s.totpStep > now+totp.Skew {
-		t.Fatal("every authenticator code in the window is spent")
+	s.totpStep = max(s.totpStep+1, totp.Step(time.Now())-totp.Skew)
+	for s.totpStep > totp.Step(time.Now())+totp.Skew {
+		time.Sleep(time.Second)
 	}
 	return s.code(t, s.totpStep)
 }
@@ -355,169 +300,61 @@ func (s *authSite) code(t *testing.T, step int64) string {
 	return totp.Code(key, step)
 }
 
-// throughIdP follows authURL at the IdP and the daemon's callback, and
-// returns the page the callback sends the browser to.
-func (b *browser) throughIdP(t *testing.T, authURL string) *url.URL {
-	t.Helper()
-	target := authURL
-	for range 4 {
-		resp, body := b.send(t, http.MethodGet, target, nil, nil)
-		if resp.StatusCode != http.StatusFound && resp.StatusCode != http.StatusSeeOther {
-			t.Fatalf("GET %s = %d %s, want a redirect", target, resp.StatusCode, body)
-		}
-		loc, err := resp.location()
-		if err != nil {
-			t.Fatalf("GET %s: %v", target, err)
-		}
-		if loc.Host == strings.TrimPrefix(b.site.public, "https://") && loc.Path != "/api/auth/oidc/callback" {
-			return loc
-		}
-		target = loc.String()
-	}
-	t.Fatalf("the OIDC flow from %s did not reach an app page", authURL)
-	return nil
-}
-
-// oidcSignIn starts an OIDC sign-in and returns the page it lands on.
-func (b *browser) oidcSignIn(t *testing.T) *url.URL {
-	t.Helper()
-	resp, body := b.send(t, http.MethodGet, "/api/auth/oidc/start/signin", nil, nil)
-	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("OIDC sign-in start = %d %s, want 302", resp.StatusCode, body)
-	}
-	return b.throughIdP(t, resp.Header.Get("Location"))
-}
-
-// oidcSessionFlow starts the link or step-up flow at start and returns the
-// page it lands on.
-func (b *browser) oidcSessionFlow(t *testing.T, start string) *url.URL {
-	t.Helper()
-	resp, body := b.send(t, http.MethodPost, start, mustJSON(t, accesshttp.RedirectRequest{Redirect: "/settings/account"}), nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("POST %s = %d %s", start, resp.StatusCode, body)
-	}
-	return b.throughIdP(t, decodeAs[accesshttp.OIDCStartResponse](t, start, body).URL)
-}
-
-// ceremony runs one passkey ceremony: begin with beginBody, the device's
-// answer to its options, and finish, whose status and body it returns.
-func (b *browser) ceremony(t *testing.T, begin, finish string, beginBody []byte, answer func([]byte) []byte) (int, []byte) {
-	t.Helper()
-	resp, body := b.send(t, http.MethodPost, begin, beginBody, nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("POST %s = %d %s", begin, resp.StatusCode, body)
-	}
-	c := decodeAs[accesshttp.CeremonyResponse](t, begin, body)
-	resp, body = b.send(t, http.MethodPost, finish, answer(c.PublicKey), http.Header{"X-Auth-Ceremony": {c.Ceremony}})
-	return resp.StatusCode, body
-}
-
-func wantMarker(t *testing.T, page *url.URL, path, key, value string) {
-	t.Helper()
-	if page.Path != path || page.Query().Get(key) != value {
-		t.Errorf("landed on %s, want %s with %s=%s", page, path, key, value)
-	}
-}
-
-// TestAuthFlows runs the owner's setup, OIDC and passkey flows over HTTP
-// against the daemon's mounted auth routes, with access's IdP and passkey
-// device as the outside parties.
+// TestAuthFlows sets the owner up over HTTPS with the app's own certificate,
+// signs them in again and takes a session through a restart.
 func TestAuthFlows(t *testing.T) {
-	idp := mfaIdP(t)
-	site := startAuthSite(t, idp)
-	owner := site.browser(t)
-	token := site.setupToken(t)
+	site := startAuthSite(t, startUpstream(t))
 
-	t.Run("setup with the file's token", func(t *testing.T) {
-		resp, body := owner.send(t, http.MethodGet, "/api/auth/state", nil, nil)
-		if st := decodeAs[accesshttp.StateResponse](t, "state", body); resp.StatusCode != http.StatusOK || !st.SetupRequired || st.OIDCProvider == "" {
-			t.Fatalf("GET /api/auth/state = %d %s, want setup required with OIDC", resp.StatusCode, body)
-		}
-		resp, body = owner.send(t, http.MethodPost, "/api/auth/setup/password",
-			mustJSON(t, accesshttp.SetupPasswordRequest{Username: "owner", Password: ownerPassword}), nil)
-		if env := decodeAs[httpwire.Envelope](t, "token-free setup", body); resp.StatusCode != http.StatusUnauthorized ||
-			env.Code != errcode.Code(access.CodeSetupTokenRequired) || owner.sessionCookie(t) != "" {
-			t.Errorf("a token-free setup = %d %s, want 401 auth_setup_token_required and no session", resp.StatusCode, body)
-		}
-		unclaimed := site.d.logs.all(func(r logRecord) bool { return strings.HasPrefix(r.msg(), "no account exists yet") })
-		if len(unclaimed) != 1 || unclaimed[0].level() != "INFO" ||
-			!strings.Contains(unclaimed[0].msg(), "docker exec <container> seadex-scout admin setup-token") ||
-			unclaimed[0].str("setup_token_file") != filepath.Join(site.dir, "run", "setup-token") {
-			t.Errorf("unclaimed lines = %v, want one INFO naming the docker exec command and the file", unclaimed)
-		}
-		resp, body = owner.send(t, http.MethodPost, "/api/auth/setup/password",
-			mustJSON(t, accesshttp.SetupPasswordRequest{Token: token, Username: "owner", Password: ownerPassword}), nil)
-		resp, body = owner.complete(t, resp, body)
-		if resp.StatusCode != http.StatusOK || owner.sessionCookie(t) == "" {
-			t.Fatalf("setup = %d %s, session cookie %q", resp.StatusCode, body, owner.sessionCookie(t))
-		}
-		resp, body = site.browser(t).send(t, http.MethodPost, "/api/auth/setup/password",
-			mustJSON(t, accesshttp.SetupPasswordRequest{Token: token, Username: "second", Password: ownerPassword}), nil)
+	t.Run("the start says how the first person gets in", func(t *testing.T) {
+		site.d.logs.wait(t, "the line on the first account", 1, func(r logRecord) bool {
+			return r.level() == "INFO" && strings.HasPrefix(r.msg(), "nobody has an account yet") &&
+				strings.Contains(r.msg(), "docker exec <container> seadex-scout admin setup-token")
+		})
+	})
+	owner := site.setUp(t)
+	t.Run("a second setup is refused", func(t *testing.T) {
+		resp, body := site.browser(t).send(t, http.MethodPost, "/api/auth/setup/password", credentials(t, "bob@example.com", ownerPassword), nil)
 		if env := decodeAs[httpwire.Envelope](t, "second setup", body); env.Code != errcode.Code(access.CodeSetupComplete) {
 			t.Errorf("a second setup = %d %s, want auth_setup_complete", resp.StatusCode, body)
 		}
 	})
-
-	t.Run("an unlinked identity is refused", func(t *testing.T) {
+	t.Run("signing in again takes the password and a code", func(t *testing.T) {
 		b := site.browser(t)
-		wantMarker(t, b.oidcSignIn(t), "/login", "auth_error", "auth_invalid_credentials")
-		if b.sessionCookie(t) != "" {
-			t.Error("an unlinked identity got a session")
+		b.signInWith(t, ownerPassword)
+		if got := b.me(t); got != http.StatusOK {
+			t.Errorf("GET /api/auth/me = %d, want 200", got)
 		}
 	})
-
-	t.Run("link, linked sign-in and step-up", func(t *testing.T) {
-		wantMarker(t, owner.oidcSessionFlow(t, "/api/auth/oidc/start/link"), "/settings/account", "oidc", "linked")
-		b := site.browser(t)
-		page := b.oidcSignIn(t)
-		if page.Query().Has("auth_error") || page.Query().Has("oidc") || b.sessionCookie(t) == "" {
-			t.Fatalf("linked sign-in landed on %s with session cookie %q", page, b.sessionCookie(t))
-		}
-		resp, body := b.send(t, http.MethodGet, "/api/auth/me", nil, nil)
-		me := decodeAs[accesshttp.MeResponse](t, "me", body)
-		if resp.StatusCode != http.StatusOK || me.User.Username != "owner" || me.Session.Method != access.MethodOIDC {
-			t.Errorf("GET /api/auth/me = %d %s, want the owner signed in by OIDC", resp.StatusCode, body)
-		}
-		if left := time.Until(me.Session.AbsoluteDeadline); left > 24*time.Hour || left < 23*time.Hour {
-			t.Errorf("a single sign-on session ends in %v, want 24 hours", left)
-		}
-		_, body = owner.send(t, http.MethodGet, "/api/auth/me", nil, nil)
-		if left := time.Until(decodeAs[accesshttp.MeResponse](t, "me", body).Session.AbsoluteDeadline); left < 25*time.Hour {
-			t.Errorf("the owner's password session ends in %v, want the Security part's longer limit", left)
-		}
-		wantMarker(t, b.oidcSessionFlow(t, "/api/auth/oidc/start/stepup"), "/settings/account", "oidc", "stepped_up")
-	})
-
-	device := accesstest.NewPasskeyDevice(t)
-	device.Origin = site.public
-	t.Run("passkey registration, sign-in and step-up", func(t *testing.T) {
-		proof := mustJSON(t, accesshttp.SecondFactorProof{Code: site.nextCode(t)})
-		status, body := owner.ceremony(t, "/api/auth/passkeys/begin", "/api/auth/passkeys/finish", proof, device.Register)
-		if status != http.StatusCreated {
-			t.Fatalf("passkey registration = %d %s", status, body)
-		}
-		b := site.browser(t)
-		status, body = b.ceremony(t, "/api/auth/login/passkey/begin", "/api/auth/login/passkey/finish", nil, device.Assert)
-		if signed := decodeAs[accesshttp.SignedInResponse](t, "passkey sign-in", body); status != http.StatusOK || signed.User.Username != "owner" || b.sessionCookie(t) == "" {
-			t.Fatalf("passkey sign-in = %d %s", status, body)
-		}
-		if status, body = b.ceremony(t, "/api/auth/stepup/passkey/begin", "/api/auth/stepup/passkey/finish", nil, device.Assert); status != http.StatusNoContent {
-			t.Errorf("passkey step-up = %d %s", status, body)
-		}
-	})
-
 	t.Run("a wrong password is refused in the app's envelope", func(t *testing.T) {
-		resp, body := site.browser(t).send(t, http.MethodPost, "/api/auth/login/password",
-			mustJSON(t, accesshttp.LoginRequest{Username: "owner", Password: "not the owner's passphrase"}), nil)
+		resp, body := site.browser(t).send(t, http.MethodPost, "/api/auth/login/password", credentials(t, ownerName, "not the made-up passphrase"), nil)
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Errorf("a wrong password = %d %s, want 401", resp.StatusCode, body)
 		}
 	})
-
+	t.Run("a key over plain HTTP is refused, and everything else there leads to HTTPS", func(t *testing.T) {
+		key := owner.mintKey(t, "plain", access.RightView)
+		code, body := site.d.plainGet(t, "/api/library", bearer(key))
+		if env := decodeAs[httpwire.Envelope](t, "a key over plain HTTP", body); code != http.StatusForbidden || env.Code != wire.CodeAuthHTTPSRequired {
+			t.Errorf("a key over plain HTTP = %d %s, want 403 auth_https_required", code, body)
+		}
+		if code, _ := site.d.plainGet(t, "/", nil); code != http.StatusPermanentRedirect {
+			t.Errorf("GET / over plain HTTP = %d, want 308", code)
+		}
+	})
+	t.Run("the session counts after a restart", func(t *testing.T) {
+		site.d.stop(t)
+		site.d = startDaemonAt(t, site.env, site.d.addr)
+		if got := owner.me(t); got != http.StatusOK {
+			t.Errorf("GET /api/auth/me after a restart = %d, want 200", got)
+		}
+	})
 	t.Run("no secret leaves", func(t *testing.T) {
-		for name, secret := range map[string]string{"setup token": token, "OIDC client secret": idp.ClientSecret(), "password": ownerPassword} {
-			if where := site.leaked(secret); len(where) > 0 {
-				t.Errorf("the %s appears in %v", name, where)
+		for name, secret := range map[string]string{"password": ownerPassword, "session": owner.sessionCookie(t)} {
+			site.mu.Lock()
+			out := site.d.logs.output()
+			site.mu.Unlock()
+			if strings.Contains(out, secret) {
+				t.Errorf("the %s appears in the daemon's output", name)
 			}
 		}
 	})

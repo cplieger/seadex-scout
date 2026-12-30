@@ -13,7 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -86,7 +87,7 @@ var errorGoldens = map[string]*httpwire.Error{
 		RetryAfter: 5 * time.Second,
 		Detail:     wire.ArrFailure{Code: wire.ArrStatus, Status: 503, Transient: true, Detail: "Service Unavailable"},
 	},
-	"error_reason": {Code: wire.CodeLastMethod, Message: "the save would leave no way to sign in", Reason: "oidc"},
+	"error_reason": {Code: wire.CodeAuthRightRequired, Message: `the settings part checks needs the right "settings"`, Reason: "settings"},
 	"error_failure": {
 		Code: wire.CodeArrUnauthorized, Message: "Sonarr refused access (403): forbidden by proxy",
 		Detail: wire.ArrFailure{Code: wire.ArrUnauthorized, Status: 403, Detail: "forbidden by proxy"},
@@ -233,7 +234,7 @@ var goldens = map[string]any{
 				},
 			},
 			{ID: "seadex", Kind: wire.ComponentSeaDex, State: wire.HealthOK, Gate: &wire.GateState{Health: wire.GateOK}},
-			{ID: "store", Kind: wire.ComponentStore, State: wire.HealthFailing, Reason: "store_corrupt"},
+			{ID: "store", Kind: wire.ComponentStore, State: wire.HealthFailing, Reason: "store_damaged"},
 		},
 		Notices: []wire.Notice{
 			{Kind: wire.NoticeStoreRestored, At: &at2, BackupAt: &at1},
@@ -276,16 +277,24 @@ var goldens = map[string]any{
 			UnreadMore: 2,
 		},
 	},
+	"health_access": wire.HealthDetail{
+		Envelope:  wire.NewEnvelope(wire.Position{Epoch: epoch, Rev: 4812, Seq: 90311}, "v3.0.0-dev.3"),
+		Component: wire.Component{ID: "access", Kind: wire.ComponentAccess, State: wire.HealthFailing, Reason: "trusted_proxies_refused"},
+		Access: &wire.AccessDetail{Conditions: []health.Condition{
+			{Code: "trusted_proxies_refused", ID: "2", Level: health.LevelProblem, Since: at1},
+			{Code: "host_list_refused", ID: "alias.0", Level: health.LevelWarning, Since: at1},
+		}},
+	},
 	"health_credentials": wire.HealthDetail{
 		Envelope:  wire.NewEnvelope(wire.Position{Epoch: epoch, Rev: 4812, Seq: 90311}, "v3.0.0-dev.3"),
 		Component: wire.Component{ID: "credentials", Kind: wire.ComponentCredentials, State: wire.HealthFailing, Reason: "credential_disabled"},
 		Credentials: &wire.CredentialsDetail{
-			FeedRefused: 3, FeedRefusedAt: &at2, OutsideSignIn: "owner", AllowedHostsRefused: []wire.Count{2, 4},
+			FeedRefused: 3, FeedRefusedAt: &at2,
 			Secrets: []wire.CredentialSecret{
-				{Verdict: wire.KeyCredentialWait, Until: &at2, Upstream: "arr:sonarr", Part: "connections", Path: "sonarr.api_key", State: wire.SecretSet},
+				{Verdict: wire.KeyCredentialWait, Status: 401, Until: &at2, Upstream: "arr:sonarr", Part: "connections", Path: "sonarr.api_key", State: wire.SecretSet},
 				{Part: "connections", Path: "radarr.api_key", State: wire.SecretUnreadable},
 				{
-					Verdict: wire.KeyCredentialDisabled, Upstream: "prowlarr:nyaa",
+					Verdict: wire.KeyCredentialDisabled, Disable: wire.DisableRepeated, Status: 403, Upstream: "prowlarr:nyaa",
 					Part: "indexer", Path: "prowlarr_key", State: wire.SecretSet, DisabledAt: &at2,
 				},
 				{Part: "indexer", Path: "ab_passkey", State: wire.SecretNotSet},
@@ -311,20 +320,6 @@ var goldens = map[string]any{
 		Connections: &wire.ConnectionsSettings{
 			Sonarr: wire.ArrConnection{URL: "http://sonarr.example:8989", Enabled: true},
 			Radarr: wire.ArrConnection{},
-		},
-	},
-	"settings_security": wire.Settings{
-		Envelope: wire.NewEnvelope(wire.Position{Epoch: epoch, Rev: 4812, Seq: 90311}, "v3.0.0-dev.3"),
-		Part:     "security", Version: 3, Tag: "9f86d081884c7d65.3", SavedAt: &at1,
-		Secrets: map[string]wire.SecretEntry{"oidc.client_secret": {State: wire.SecretSet}},
-		Security: &wire.SecuritySettings{
-			PublicURL: "https://seadex.example.com", SessionIdleMinutes: 10080, SessionAbsoluteMinutes: 43200,
-			RequireSecondFactor: true,
-			OIDCError:           "oidc: invalid configuration: the largest flow cookie's name and value pass 4096 bytes",
-			OIDC: wire.OIDCSettings{
-				Issuer: "https://id.example.com", ClientID: "seadex-scout", Label: "Authelia", Enabled: true,
-				MultiFactorClaim: "amr", MultiFactorValues: []string{"mfa"},
-			},
 		},
 	},
 	"entry_checked": wire.EntryChecked{Copies: []wire.CopyChecked{
@@ -358,9 +353,9 @@ var goldens = map[string]any{
 			{ALID: 47, Tag: "9f86d081884c7d65.3", Override: wire.Override{SavedAt: at2, Version: 3, Mapping: wire.Mapping{TmdbMovies: []wire.SafeInt{30, 149}, AniDBID: 9}}},
 		},
 	},
-	"override_saved":   wire.OverrideSaved{SavedAt: at2, Version: 4, Tag: "9f86d081884c7d65.4", Changed: 1, Seq: rejudgeSeq},
-	"override_removed": wire.OverrideRemoved{Changed: 1, Seq: rejudgeSeq},
-	"override_preview": wire.OverridePreview{Copies: []wire.CopyPreview{
+	"override_saved":       wire.OverrideSaved{SavedAt: at2, Version: 4, Tag: "9f86d081884c7d65.4", Changed: new(wire.Count(1)), Seq: &rejudgeSeq},
+	"override_saved_again": wire.OverrideSaved{SavedAt: at2, Version: 4, Tag: "9f86d081884c7d65.4"},
+	"override_preview": wire.OverridePreview{Tag: "unsaved", Copies: []wire.CopyPreview{
 		{
 			Arr: wire.ArrSonarr,
 			Before: &wire.CopyJudgement{

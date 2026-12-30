@@ -27,7 +27,7 @@ groups:
       # applies its own thresholds before it sets a series to 1.
       - alert: SeadexScoutFault
         expr: >-
-          seadex_scout_condition{code=~"pass_failed|walk_failed|no_feed_key|secret_rejected|store_corrupt|backup_failed|backup_late|backup_folder_gone|backup_old_stay"} == 1
+          seadex_scout_condition{code=~"pass_failed|walk_failed|no_feed_key|secret_rejected|store_damaged|backup_failed|backup_late|backup_folder_gone|backup_old_stay"} == 1
         for: 5m
         labels:
           severity: warning
@@ -41,7 +41,7 @@ groups:
             seadex-scout's Torznab feed has no key, so it refuses every read
             {{- else if eq $labels.code "secret_rejected" -}}
             An upstream rejected seadex-scout's {{ $labels.id }}
-            {{- else if eq $labels.code "store_corrupt" -}}
+            {{- else if eq $labels.code "store_damaged" -}}
             seadex-scout's store is damaged
             {{- else if eq $labels.code "backup_failed" -}}
             seadex-scout could not back up its store
@@ -70,7 +70,7 @@ groups:
             The last use of the {{ $labels.id }} setting was rejected, so
             the calls that need it fail. Replace its value. The Credentials
             status block in the web UI's Security settings names the upstream.
-            {{- else if eq $labels.code "store_corrupt" -}}
+            {{- else if eq $labels.code "store_damaged" -}}
             A read met damage in the store. Stop the container and take a
             backup back with `docker compose run --rm seadex-scout store
             restore <backup>`. The same command with `store backups` lists
@@ -90,6 +90,48 @@ groups:
             {{- else -}}
             seadex-scout reports the fault {{ $labels.code }}. The
             status indicator in the web UI names the component and its cause.
+            {{- end }}
+
+      # How people and programs reach the app: the file of the people, the
+      # certificate and the two lists given at the start. The checks and the
+      # feed go on meanwhile.
+      - alert: SeadexScoutAccessFault
+        expr: >-
+          seadex_scout_condition{code=~"accounts_unavailable|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ if eq $labels.code "accounts_unavailable" -}}
+            Nobody can sign in to seadex-scout
+            {{- else if eq $labels.code "tls_root_expiring" -}}
+            seadex-scout's own certificate ends within 90 days
+            {{- else if eq $labels.code "trusted_proxies_refused" -}}
+            seadex-scout ignores an entry of TRUSTED_PROXIES
+            {{- else if eq $labels.code "host_list_refused" -}}
+            seadex-scout ignores an entry of ALLOWED_HOSTS
+            {{- else -}}
+            seadex-scout reports a fault of its address: {{ $labels.code }}
+            {{- end }}
+          description: >-
+            {{ if eq $labels.code "accounts_unavailable" -}}
+            accounts.db cannot be read, so no sign-in and no API key works.
+            Checks and the feed go on. Stop the container and run `docker
+            compose run --rm seadex-scout store check`, which says what helps.
+            {{- else if eq $labels.code "tls_root_expiring" -}}
+            Every device that trusts it needs the next one before then. Make
+            one with `docker exec seadex-scout seadex-scout admin stage-root`,
+            trust it, then run `admin activate-root`.
+            {{- else if eq $labels.code "trusted_proxies_refused" -}}
+            An entry is no address or network, or it names everybody, so that
+            proxy is not trusted. Correct it and restart the container.
+            {{- else if eq $labels.code "host_list_refused" -}}
+            An entry is no host name, so seadex-scout does not answer under
+            it. Correct it and restart the container.
+            {{- else -}}
+            seadex-scout reports the fault {{ $labels.code }}. GET
+            /api/health/access says since when, and the log says why.
             {{- end }}
 
       # The app raises a condition only after its own escalation threshold,

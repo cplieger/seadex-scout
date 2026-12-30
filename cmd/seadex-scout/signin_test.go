@@ -1,0 +1,276 @@
+package main
+
+import (
+	"crypto/tls"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/sqlitestore/backup"
+	"github.com/cplieger/seadex-scout/internal/passes"
+	"github.com/cplieger/seadex-scout/internal/wire"
+)
+
+// asksForTheCode reports whether the sign-in's state asks b for the setup
+// code.
+func asksForTheCode(t *testing.T, b *browser) bool {
+	t.Helper()
+	w := b.ask(t, http.MethodGet, "/api/auth/state", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /api/auth/state = %d %s", w.Code, w.Body)
+	}
+	return strings.Contains(w.Body.String(), `"setup_token_required":true`)
+}
+
+// TestSetupAtHome: who opens the address in numbers in the home network is
+// asked for no code, and a second setup is refused.
+func TestSetupAtHome(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+	b := p.atHomeBrowser()
+	if asksForTheCode(t, b) {
+		t.Fatal("somebody at home is asked for the setup code")
+	}
+	b.setUp(t, "")
+	if w := b.ask(t, http.MethodGet, "/api/library", ""); w.Code != http.StatusOK {
+		t.Errorf("the library after the setup = %d %s, want 200", w.Code, w.Body)
+	}
+	w := p.atHomeBrowser().ask(t, http.MethodPost, "/api/auth/setup/password", passwordBody("bob@example.com", madeUpPassword, ""))
+	if w.Code != http.StatusConflict {
+		t.Errorf("a second setup = %d %s, want 409", w.Code, w.Body)
+	}
+}
+
+// TestSetupAsksForTheCode: everybody but a direct caller at home gives the
+// code the command on the server prints, and so does everybody while the app
+// holds what somebody made before.
+func TestSetupAsksForTheCode(t *testing.T) {
+	proxied := harnessOptions{trustedProxies: []string{"192.168.1.2"}}
+	for name, tc := range map[string]struct {
+		o       harnessOptions
+		browser func(*browser)
+		before  func(*testing.T, *passHarness)
+	}{
+		"by a name":            {o: harnessOptions{hosts: []string{"scout.lan"}}, browser: func(b *browser) { b.host = "scout.lan" }},
+		"from outside":         {browser: func(b *browser) { b.peer = "198.51.100.8:1234" }},
+		"through their proxy":  {o: proxied, browser: func(b *browser) { b.peer, b.proto = "192.168.1.2:1234", "https" }},
+		"with a map corrected": {before: func(t *testing.T, p *passHarness) { p.saveOverride(t, 1, movieOverride(1, 11)) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.o.noSeed = true
+			p := newPassHarness(t, newUpstreamFakes(t), tc.o)
+			if tc.before != nil {
+				tc.before(t, p)
+			}
+			b := p.atHomeBrowser()
+			if tc.browser != nil {
+				tc.browser(b)
+			}
+			if !asksForTheCode(t, b) {
+				t.Fatal("no setup code is asked for")
+			}
+			if w := b.ask(t, http.MethodPost, "/api/auth/setup/password", passwordBody(harnessOwner, madeUpPassword, "")); w.Code != http.StatusUnauthorized && w.Code != http.StatusForbidden {
+				t.Errorf("a setup without the code = %d %s, want it refused", w.Code, w.Body)
+			}
+			code, out, errs := adminRun(t, p.adminSocket(t), "setup-token")
+			if code != 0 {
+				t.Fatalf("setup-token: exit %d, %s", code, errs)
+			}
+			b.setUp(t, strings.TrimSpace(out))
+		})
+	}
+}
+
+// TestSignInAfterARestart: a session and a key count on after a restart, and
+// signing in again asks for the second factor.
+func TestSignInAfterARestart(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+	b := p.atHomeBrowser()
+	authenticator := b.setUp(t, "")
+	key := p.ownerKey(t, reading...)
+	p.reopen(t, harnessOptions{noSeed: true})
+	if w := b.ask(t, http.MethodGet, "/api/library", ""); w.Code != http.StatusOK {
+		t.Errorf("the session of before = %d %s, want 200", w.Code, w.Body)
+	}
+	if w := p.call(t, key, http.MethodGet, "/api/library", nil); w.Code != http.StatusOK {
+		t.Errorf("the key of before = %d %s, want 200", w.Code, w.Body)
+	}
+	again := p.atHomeBrowser()
+	s := stepOf(t, again.ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, madeUpPassword, "")))
+	if s.Pending == nil || s.Pending.Next != "second_factor" {
+		t.Fatalf("after the password: %+v, want the second factor asked for", s)
+	}
+	s = stepOf(t, again.ask(t, http.MethodPost, "/api/auth/login/code", `{"ticket":"`+s.Pending.Ticket+`","code":"`+totpCode(t, authenticator, 1)+`"}`))
+	if s.SignedIn == nil {
+		t.Errorf("after the code: %+v, want to be signed in", s)
+	}
+}
+
+// TestRightTakenAway: a right counts from the next call on, and the refusal
+// names the one that is missing.
+func TestRightTakenAway(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	key := p.ownerKey(t, working...)
+	recheck := func() *httptest.ResponseRecorder {
+		return p.call(t, key, http.MethodPost, "/api/entries/1/ignore", nil)
+	}
+	if w := recheck(); w.Code != http.StatusOK {
+		t.Fatalf("with the right = %d %s, want 200", w.Code, w.Body)
+	}
+	owner := p.principal(t, p.ownerSession(t, time.Now()))
+	if err := p.c.reach.people.SetAPIKeyRights(t.Context(), owner, key.keyID, reading); err != nil {
+		t.Fatal(err)
+	}
+	w := recheck()
+	if env := envelopeOf(w); w.Code != http.StatusForbidden || env.Code != wire.CodeAuthRightRequired || !strings.Contains(env.Message, "triage") {
+		t.Errorf("without it = %d %s, want 403 auth_right_required naming triage", w.Code, w.Body)
+	}
+}
+
+// TestSignInNeedsHTTPS signs the owner in over TLS and behind a trusted proxy
+// that says https, and in each way that is plain HTTP: those are refused with
+// no cookie set, the last with a word on where to go.
+func TestSignInNeedsHTTPS(t *testing.T) {
+	const proxy = "192.168.1.2:1234"
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true, trustedProxies: []string{"192.168.1.2"}})
+	authenticator := p.atHomeBrowser().setUp(t, "")
+	skew := int64(-1) // each code counts once, and the setup spent this one
+	for _, tc := range []struct {
+		name  string
+		peer  string
+		proto string
+		tls   bool
+		want  int
+	}{
+		{name: "over TLS", peer: "198.51.100.8:1234", tls: true, want: http.StatusOK},
+		{name: "behind a trusted proxy saying https", peer: proxy, proto: "https", want: http.StatusOK},
+		{name: "behind a trusted proxy over TLS saying http", peer: proxy, proto: "http", tls: true, want: http.StatusForbidden},
+		{name: "behind a trusted proxy saying nothing", peer: proxy, want: http.StatusForbidden},
+		{name: "from a stranger saying https", peer: "198.51.100.7:1234", proto: "https", want: http.StatusForbidden},
+		{name: "over plain HTTP", peer: homePeer, want: http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			post := func(path, body string) *httptest.ResponseRecorder {
+				r := httptest.NewRequest(http.MethodPost, plainURL+path, strings.NewReader(body))
+				r.RemoteAddr = tc.peer
+				r.Header.Set("Content-Type", "application/json")
+				r.Header.Set("Sec-Fetch-Site", "same-origin")
+				if tc.proto != "" {
+					r.Header.Set("X-Forwarded-Proto", tc.proto)
+					r.Header.Set("X-Forwarded-For", "192.168.1.30")
+				}
+				if tc.tls {
+					r.TLS = &tls.ConnectionState{}
+				}
+				return p.serveDaemon(t, r)
+			}
+			w := post("/api/auth/login/password", passwordBody(harnessOwner, madeUpPassword, ""))
+			if tc.want == http.StatusOK {
+				skew++
+				w = post("/api/auth/login/code", `{"ticket":"`+stepOf(t, w).Pending.Ticket+`","code":"`+totpCode(t, authenticator, skew)+`"}`)
+			}
+			var got *http.Cookie
+			for _, c := range w.Result().Cookies() {
+				if strings.HasSuffix(c.Name, "seadex_scout_session") {
+					got = c
+				}
+			}
+			if tc.want != http.StatusOK {
+				if w.Code != tc.want || got != nil {
+					t.Errorf("sign-in = %d %s, cookie %+v; want %d and no cookie", w.Code, w.Body, got, tc.want)
+				}
+				return
+			}
+			if w.Code != http.StatusOK {
+				t.Fatalf("sign-in = %d %s", w.Code, w.Body)
+			}
+			if got == nil || got.Name != "__Host-seadex_scout_session" || !got.Secure || !got.HttpOnly || got.Path != "/" || got.Domain != "" {
+				t.Errorf("session cookie = %+v, want __Host-seadex_scout_session, Secure, HttpOnly, Path=/, no Domain", got)
+			}
+		})
+	}
+}
+
+// TestSignInFromAnotherSite: a sign-in that another site's page sends, or
+// that does not say where it comes from, is refused before the password is
+// looked at.
+func TestSignInFromAnotherSite(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	p.owner(t)
+	for name, site := range map[string]string{"another site": "cross-site", "no word on it": ""} {
+		t.Run(name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, secureURL+"/api/auth/login/password", strings.NewReader(passwordBody(harnessOwner, madeUpPassword, "")))
+			r.Header.Set("Content-Type", "application/json")
+			if site != "" {
+				r.Header.Set("Sec-Fetch-Site", site)
+			}
+			if w := p.serveDaemon(t, r); w.Code != http.StatusForbidden || len(w.Result().Cookies()) != 0 {
+				t.Errorf("= %d %s, want 403 and no cookie", w.Code, w.Body)
+			}
+		})
+	}
+}
+
+// TestPeopleUnreadableGoesOn: with the people's file no database, the start
+// says so once, checks and the feed go on, and signing in answers that it is
+// not possible.
+func TestPeopleUnreadableGoesOn(t *testing.T) {
+	keys := harnessKeys
+	keys.feedKey = "test-key"
+	o := harnessOptions{feed: true, keys: &keys}
+	p := newPassHarness(t, newUpstreamFakes(t), o)
+	p.owner(t)
+	p.close(t)
+	breakPeopleFile(t, p.dir)
+	rec := capture.Default(t)
+	p.compose(t, o)
+	if n := rec.CountLevel(slog.LevelError, "nobody can sign in"); n != 1 {
+		t.Errorf("ERROR lines = %d, want one: %v", n, rec.Messages())
+	}
+	w := p.atHomeBrowser().ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, madeUpPassword, ""))
+	if env := envelopeOf(w); w.Code != http.StatusServiceUnavailable || env.Code != wire.CodeAccountsUnavailable {
+		t.Errorf("signing in = %d %s, want 503 accounts_unavailable", w.Code, w.Body)
+	}
+	p.rssRead(t, keys.feedKey)
+	if rep := p.run(t.Context(), passes.KindFull); rep.Failed {
+		t.Errorf("a full check = %+v, want it to run", rep)
+	}
+}
+
+// TestRestoreKeepsTodaysPeople: a restore on the server brings back the
+// findings and keeps who may use the app today; on an empty app the people of
+// the backup come back and nothing secret of theirs does.
+func TestRestoreKeepsTodaysPeople(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+	b := p.atHomeBrowser()
+	b.setUp(t, "")
+	p.saveOverride(t, 1, movieOverride(1, 11))
+	made, err := p.c.db.db.Backups().Run(t.Context(), backup.ByHand, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.removeOverride(t, 1)
+	key := p.ownerKey(t, reading...)
+	p.close(t)
+	names := []string{"restore"} // one file of findings and settings, one of people
+	for _, b := range made {
+		names = append(names, b.Name)
+	}
+	if code := runStoreCommand(names, p.dir, io.Discard, t.Output()); code != 0 {
+		t.Fatalf("store restore exits %d, want 0", code)
+	}
+	p.compose(t, harnessOptions{noSeed: true})
+	if _, found := p.storedOverride(t, 1); !found {
+		t.Error("the override of the backup did not come back")
+	}
+	if w := p.call(t, key, http.MethodGet, "/api/library", nil); w.Code != http.StatusOK {
+		t.Errorf("a key made after the backup = %d %s, want 200", w.Code, w.Body)
+	}
+	if w := b.ask(t, http.MethodGet, "/api/library", ""); w.Code != http.StatusOK {
+		t.Errorf("today's session = %d %s, want 200", w.Code, w.Body)
+	}
+}

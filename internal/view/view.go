@@ -323,3 +323,9 @@ func (j *Judged) RecommendedGroup() string {
 	}
 	return first.Group
 }
+
+// SeqAt is where the change sequence stood at at: the newest one a copy that
+// had its state then carries, 0 for none.
+func (*Tables) SeqAt(r *store.ReadTx, at time.Time) (uint64, error) {
+	return store.Value[uint64](r, "select coalesce(max(json_extract(body, '$.state_seq')), 0) from copies where json_extract(body, '$.state_since') <= ?", store.MillisOf(at))
+}

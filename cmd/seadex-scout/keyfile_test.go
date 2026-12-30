@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -15,30 +13,28 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/sealed"
-	"github.com/cplieger/go/slogx/capture"
-	"github.com/cplieger/seadex-scout/internal/accounts"
-	"github.com/cplieger/seadex-scout/internal/boltstore"
+	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/signin"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-// keyPair is the accounts key pair the composed daemon's store holds, opened
-// under its key file.
-func (p *passHarness) keyPair(t *testing.T) accounts.Secrets {
+// sealedKey is the one key of the people's file, as it lies there: sealed
+// under the key file.
+func (p *passHarness) sealedKey(t *testing.T) string {
 	t.Helper()
-	var sec accounts.Secrets
-	var found bool
-	err := p.c.db.accounts.db.View(t.Context(), func(r *boltstore.ReadTx) (err error) {
-		sec, found, err = p.c.db.accounts.tables.Secrets(r, p.c.keyFile.Sealer())
-		return err
-	})
-	if err != nil || !found {
-		t.Fatalf("the accounts key pair reads found %t, %v", found, err)
+	db, err := p.c.db.db.People()
+	if err != nil {
+		t.Fatal(err)
 	}
-	return sec
+	key, err := signin.SealedKey(t.Context(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
 }
 
 func mode(t *testing.T, path string) fs.FileMode {
@@ -52,8 +48,8 @@ func mode(t *testing.T, path string) fs.FileMode {
 
 // TestFirstStartCreatesTheKeyFile: a first start with nothing at the key path
 // creates the key file at 0600 in a 0700 directory, logs its path with the
-// copy step, and seals the accounts key pair under it: the store file holds
-// the sealed failure key and the generation, and no byte of either key.
+// copy step, and seals the key of the people's file under it, which a restart
+// keeps.
 func TestFirstStartCreatesTheKeyFile(t *testing.T) {
 	rec := capture.Default(t)
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
@@ -70,32 +66,24 @@ func TestFirstStartCreatesTheKeyFile(t *testing.T) {
 	if v, _ := rec.AttrValue("key file created", "path"); v != path {
 		t.Errorf("the creation line's path = %q, want %q", v, path)
 	}
-	if p.c.auth == nil {
-		t.Fatal("the account service did not compose over the new key file")
+	if p.c.reach.people == nil {
+		t.Fatal("nobody can sign in over the new key file")
 	}
-	first := p.keyPair(t)
+	first := p.sealedKey(t)
+	if first == "" {
+		t.Error("the people's file holds no sealed key")
+	}
 	p.reopen(t, harnessOptions{})
-	if again := p.keyPair(t); !bytes.Equal(again.FailureKey, first.FailureKey) || !bytes.Equal(again.DeviceKey, first.DeviceKey) {
-		t.Error("a restart with the same key file changed the accounts key pair")
+	if again := p.sealedKey(t); again != first {
+		t.Error("a restart with the same key file changed the key of the people's file")
 	}
 	if n := rec.Count("key file created"); n != 1 {
 		t.Errorf("creation lines after a restart = %d, want 1: the restart made a new key", n)
 	}
-	p.close(t)
-	data, err := os.ReadFile(filepath.Join(p.deps.dir, "accounts.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(data, []byte(`"device_generation":"`)) || !bytes.Contains(data, []byte(`"failure_key":"`)) {
-		t.Error("the store file holds no sealed failure key and generation")
-	}
-	if bytes.Contains(data, first.DeviceKey) || bytes.Contains(data, first.FailureKey) {
-		t.Error("the store file holds a byte-for-byte copy of the device key or the failure key")
-	}
 }
 
-// TestMissingKeyFileIsAnOutage: a start whose store holds the accounts key
-// pair and whose key file is gone makes no new key file, logs one ERROR
+// TestMissingKeyFileIsAnOutage: a start over a people's file with its key
+// sealed and whose key file is gone makes no new key file, logs one ERROR
 // naming the path, answers sign-in 503 and still serves Torznab; every
 // stored secret reads unreadable, so the next check walks no arr.
 func TestMissingKeyFileIsAnOutage(t *testing.T) {
@@ -118,13 +106,13 @@ func TestMissingKeyFileIsAnOutage(t *testing.T) {
 	if v, _ := rec.AttrValue("key file missing", "path"); v != p.deps.keyPath {
 		t.Errorf("the ERROR line's path = %q, want %q", v, p.deps.keyPath)
 	}
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://192.0.2.10:9118/api/auth/login/password",
-		strings.NewReader(`{"username":"owner","password":"correct horse battery staple"}`))
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://192.0.2.10:9119/api/auth/login/password",
+		strings.NewReader(passwordBody(harnessOwner, madeUpPassword, "")))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
-	w := p.serveDaemon(r)
-	if env := envelopeOf(w); w.Code != http.StatusServiceUnavailable || env.Code != wire.CodeAuthUnavailable {
-		t.Errorf("sign-in = %d %s, want 503 auth_unavailable", w.Code, w.Body)
+	w := p.serveDaemon(t, r)
+	if env := envelopeOf(w); w.Code != http.StatusServiceUnavailable || env.Code != wire.CodeAccountsUnavailable {
+		t.Errorf("sign-in = %d %s, want 503 accounts_unavailable", w.Code, w.Body)
 	}
 	p.rssRead(t, keys.feedKey)
 	if s := p.c.secrets.held().Secrets[settings.SecretSonarrAPIKey]; s.State != settings.SecretUnreadable || !s.Value.IsZero() {
@@ -137,17 +125,31 @@ func TestMissingKeyFileIsAnOutage(t *testing.T) {
 	}
 }
 
-// TestMissingKeyFileBesideOnlyAKey: a stored key alone, with no accounts
-// file, keeps a start from making a new key file.
-func TestMissingKeyFileBesideOnlyAKey(t *testing.T) {
-	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
-	p.close(t)
-	if err := errors.Join(os.Remove(p.deps.keyPath), os.Remove(filepath.Join(p.deps.dir, accountsFile))); err != nil {
-		t.Fatal(err)
-	}
-	p.compose(t, harnessOptions{noSeed: true})
-	if _, err := os.Stat(p.deps.keyPath); !os.IsNotExist(err) {
-		t.Errorf("after the start the key path reads %v, want nothing there", err)
+// TestMissingKeyFileBesideEitherSealedValue: what one of the two files alone
+// holds sealed keeps a start from making a new key file, which would open
+// neither.
+func TestMissingKeyFileBesideEitherSealedValue(t *testing.T) {
+	for name, tc := range map[string]struct {
+		keys *testSecrets
+		lose string
+	}{
+		"the people's key alone": {keys: &testSecrets{}},
+		"a stored key alone":     {keys: &harnessKeys, lose: "accounts.db"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{keys: tc.keys})
+			p.close(t)
+			if err := os.Remove(p.deps.keyPath); err != nil {
+				t.Fatal(err)
+			}
+			if tc.lose != "" {
+				losePeopleFile(t, p.dir)
+			}
+			p.compose(t, harnessOptions{noSeed: true})
+			if _, err := os.Stat(p.deps.keyPath); !os.IsNotExist(err) {
+				t.Errorf("after the start the key path reads %v, want nothing there", err)
+			}
+		})
 	}
 }
 
@@ -174,8 +176,8 @@ func TestHeldKeyFileIsAnOutage(t *testing.T) {
 	if !rec.HasAttr("key file", "path", p.deps.keyPath) {
 		t.Errorf("no key file line names %s: %v", p.deps.keyPath, rec.Messages())
 	}
-	if p.c.auth != nil {
-		t.Error("the account service composed with no key")
+	if p.c.reach.people != nil {
+		t.Error("people can sign in with no key")
 	}
 }
 
@@ -184,21 +186,21 @@ func TestHeldKeyFileIsAnOutage(t *testing.T) {
 func TestStoreResetKeepsTheOwner(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
-	before := p.keyPair(t)
+	before := p.sealedKey(t)
 	p.close(t)
 	if code := runStoreCommand([]string{"reset", "seadex-scout"}, p.deps.dir, io.Discard, t.Output()); code != 0 {
 		t.Fatalf("store reset exit = %d, want 0", code)
 	}
 	p.compose(t, harnessOptions{})
-	if after := p.keyPair(t); !bytes.Equal(after.DeviceKey, before.DeviceKey) || !bytes.Equal(after.FailureKey, before.FailureKey) {
-		t.Error("the first start after a reset drew new account keys")
+	if after := p.sealedKey(t); after != before {
+		t.Error("the first start after a reset made a new key for the people's file")
 	}
 	if w := p.call(t, owner, http.MethodGet, "/api/library", nil); w.Code != http.StatusOK {
 		t.Errorf("the owner's session after a reset = %d %s, want 200", w.Code, w.Body)
 	}
 }
 
-// TestKeyPath: SEADEX_SCOUT_KEY_PATH is edge-trimmed, defaults to a keys
+// TestKeyPath: KEY_PATH is edge-trimmed, defaults to a keys
 // folder beside the store file, logs no warning about where the key sits,
 // and a relative path ends the start with an error naming the variable.
 func TestKeyPath(t *testing.T) {
@@ -212,7 +214,7 @@ func TestKeyPath(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			rec := capture.Default(t)
-			t.Setenv(string(envKeyPath), c.env)
+			t.Setenv(envKeyPath.String(), c.env)
 			got, err := readKeyPath()
 			if err != nil || got != c.want {
 				t.Errorf("readKeyPath = %q, %v; want %q", got, err, c.want)
@@ -223,10 +225,10 @@ func TestKeyPath(t *testing.T) {
 		})
 	}
 	t.Run("relative", func(t *testing.T) {
-		t.Setenv(string(envKeyPath), "keys/seadex-scout.key")
+		t.Setenv(envKeyPath.String(), "keys/seadex-scout.key")
 		marks := healthmark.New()
 		t.Cleanup(marks.Close)
-		if _, err := daemonDeps(marks, daemonClock()); err == nil || !strings.Contains(err.Error(), string(envKeyPath)) {
+		if _, err := daemonDeps(marks, daemonClock()); err == nil || !strings.Contains(err.Error(), envKeyPath.String()) {
 			t.Errorf("daemonDeps = %v, want an error naming %s", err, envKeyPath)
 		}
 	})

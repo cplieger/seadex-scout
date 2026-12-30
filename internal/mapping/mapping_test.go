@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/animap/mapread"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 )
 
 // TestRecord_routes pins the user's rule on the record: a TMDB movie id is a

@@ -1,59 +1,142 @@
-# The product table's rows: name, method, path, access, and the Person
-# mark of a row whose class admits a key but some requests do not
-# (field). A person row is person-only whole. The auth routes join from
-# access's descriptors; the ops listener's rows are their own table.
-meta.openapi GET /api/openapi.json public
-meta.reference GET /api/reference public
-bootstrap.get GET /api/bootstrap read
-library.get GET /api/library read
-library.counts GET /api/library/counts read
-library.export GET /api/library/export read
-entries.get GET /api/entries/{al_id} read
-entries.grabs GET /api/entries/{al_id}/grabs read
-findings.get GET /api/findings/{finding} read
-activity.list GET /api/activity read
-feed.get GET /api/feed read
-releases.list GET /api/releases read
-health.list GET /api/health read
-health.get GET /api/health/{component} read
-tags.list GET /api/tags read
-arr_tags.list GET /api/arr-tags read
-overrides.list GET /api/overrides read
-overrides.export GET /api/overrides/export read
-overrides.preview POST /api/overrides/{al_id}/preview read
-grab_batches.get GET /api/grabs/batches/{id} read
-arr_commands.get GET /api/arr/{arr}/commands/{command_id} read
-events.stream GET /api/events read
-covers.get GET /api/covers/{arr}/{id}/{file} read
-passes.start POST /api/passes operate
-passes.cancel DELETE /api/passes/{id} operate
-entries.recheck POST /api/entries/{al_id}/recheck operate
-entries.verify POST /api/entries/{al_id}/verify operate
-arr.rescan POST /api/arr/{arr}/items/{id}/rescan operate
-arr.search POST /api/arr/{arr}/items/{id}/search operate
-arr.release_search POST /api/arr/{arr}/copies/{al_id}/release-search operate
-arr.grab POST /api/arr/{arr}/copies/{al_id}/grab operate
-grab_batches.start POST /api/grabs/batches operate
-grab_batches.cancel DELETE /api/grabs/batches/{id} operate
-dismissals.set PUT /api/triage/dismissals/{al_id}/{arr} operate
-dismissals.clear DELETE /api/triage/dismissals/{al_id}/{arr} operate
-dismissals.bulk_set POST /api/triage/dismissals operate
-dismissals.bulk_clear POST /api/triage/dismissals/restore operate
-ignore.set PUT /api/settings/filters/ignore/{al_id} operate
-ignore.clear DELETE /api/settings/filters/ignore/{al_id} operate
-last_seen.set PUT /api/me/last-seen operate
-last_seen.undo POST /api/me/last-seen/undo operate
-store.verify POST /api/store/verify admin
-settings.get GET /api/settings/{part} admin
-settings.save PUT /api/settings/{part} admin field
-settings.test_connection POST /api/settings/connections/{arr}/test admin field
-settings.log_level PUT /api/log-level admin
-display.save PUT /api/me/display admin
-overrides.save PUT /api/overrides/{al_id} admin
-overrides.delete DELETE /api/overrides/{al_id} admin
-overrides.import POST /api/overrides/import admin
-feed_keys.list GET /api/feed/keys admin
-feed_keys.create POST /api/feed/keys admin
-feed_keys.rename PATCH /api/feed/keys/{id} admin
-feed_keys.revoke DELETE /api/feed/keys/{id} admin
-store.backup GET /api/store/backup person
+# Every row of the product table: name, method, path, who may call it, and the
+# right it asks for. "public" asks for no sign-in, "both" takes a person or an
+# API key and "person" a person alone; with "+fresh" the person signed in or
+# confirmed it a moment ago. A row of settings.get and settings.save asks for
+# view here, and inside for the right of the part it names. The rows under
+# "not mounted" are access's, which the app does not offer.
+
+# The app's own rows.
+bootstrap.get            GET    /api/bootstrap                      both view
+library.list             GET    /api/library                        both view
+library.counts           GET    /api/library/counts                 both view
+library.export           GET    /api/library/export                 both view
+entries.get              GET    /api/entries/{al_id}                both view
+entries.grabs            GET    /api/entries/{al_id}/grabs          both view
+findings.get             GET    /api/findings/{finding}             both view
+activity.list            GET    /api/activity                       both view
+feed.get                 GET    /api/feed                           both view
+releases.list            GET    /api/releases                       both view
+health.get               GET    /api/health                         both view
+health.component.get     GET    /api/health/{component}             both view
+tags.all                 GET    /api/tags/all                       both view
+arr_tags.all             GET    /api/arr-tags/all                   both view
+events.stream            GET    /api/events                         both view
+last_seen.mark           POST   /api/me/last-seen/mark              both view
+last_seen.undo           POST   /api/me/last-seen/undo              both view
+overrides.all            GET    /api/overrides/all                  both view
+overrides.export         GET    /api/overrides/export               both view
+overrides.preview        POST   /api/overrides/{al_id}/preview      both view
+settings.get             GET    /api/settings/{part}                both view
+settings.save            PUT    /api/settings/{part}                both view
+passes.start             POST   /api/passes                         both triage
+passes.cancel            POST   /api/passes/{id}/cancel             both triage
+entries.recheck          POST   /api/entries/{al_id}/recheck        both triage
+entries.verify           POST   /api/entries/{al_id}/verify         both triage
+entries.ignore           POST   /api/entries/{al_id}/ignore         both triage
+entries.unignore         POST   /api/entries/{al_id}/unignore       both triage
+copies.dismiss           POST   /api/copies/{al_id}/{arr}/dismiss   both triage
+copies.restore           POST   /api/copies/{al_id}/{arr}/restore   both triage
+copies.dismiss_many      POST   /api/copies/dismiss-many            both triage
+copies.restore_many      POST   /api/copies/restore-many            both triage
+overrides.save           PUT    /api/overrides/{al_id}              both triage
+overrides.delete         DELETE /api/overrides/{al_id}              both triage
+overrides.import         POST   /api/overrides/import               both triage
+display.save             PUT    /api/me/display                     both settings
+log_level.set            POST   /api/log-level/set                  both settings
+store.verify             POST   /api/store/verify                   both settings
+connections.test         POST   /api/connections/{arr}/test         both connections
+feed_keys.all            GET    /api/feed/keys/all                  both connections
+feed_keys.create         POST   /api/feed/keys                      both connections
+feed_keys.rename         POST   /api/feed/keys/{id}/rename          both connections
+feed_keys.delete         DELETE /api/feed/keys/{id}                 both connections
+store.backup             GET    /api/store/backup                   person+fresh users
+document.get             GET    /api/openapi.json                   public -
+document.reference       GET    /api/reference                      public -
+document.version         GET    /api/version                        public -
+document.api_catalog     GET    /.well-known/api-catalog            public -
+
+# The sign-in's rows, which are access's own.
+auth.state                           GET    /api/auth/state                                public -
+auth.setup.password                  POST   /api/auth/setup/password                       public -
+auth.login.password                  POST   /api/auth/login/password                       public -
+auth.login.code                      POST   /api/auth/login/code                           public -
+auth.login.second_passkey.begin      POST   /api/auth/login/second-passkey/begin           public -
+auth.login.second_passkey.finish     POST   /api/auth/login/second-passkey/finish          public -
+auth.login.recovery_code             POST   /api/auth/login/recovery-code                  public -
+auth.login.set_password              POST   /api/auth/login/set-password                   public -
+auth.login.set_passkey.begin         POST   /api/auth/login/set-passkey/begin              public -
+auth.login.set_passkey.finish        POST   /api/auth/login/set-passkey/finish             public -
+auth.pending.totp.begin              POST   /api/auth/pending/totp/begin                   public -
+auth.pending.totp.finish             POST   /api/auth/pending/totp/finish                  public -
+auth.pending.passkey.begin           POST   /api/auth/pending/passkey/begin                public -
+auth.pending.passkey.finish          POST   /api/auth/pending/passkey/finish               public -
+auth.login.passkey.begin             POST   /api/auth/login/passkey/begin                  public -
+auth.login.passkey.finish            POST   /api/auth/login/passkey/finish                 public -
+auth.logout                          POST   /api/auth/logout                               public -
+auth.invite.password                 POST   /api/auth/invite/password                      public -
+auth.me                              GET    /api/auth/me                                   person -
+auth.profile.set_display_name        POST   /api/auth/profile/set-display-name             person -
+auth.stepup.password                 POST   /api/auth/stepup/password                      person -
+auth.stepup.passkey.begin            POST   /api/auth/stepup/passkey/begin                 person -
+auth.stepup.passkey.finish           POST   /api/auth/stepup/passkey/finish                person -
+auth.stepup.code                     POST   /api/auth/stepup/code                          person -
+auth.password.set                    POST   /api/auth/password/set                         person+fresh -
+auth.password.remove                 POST   /api/auth/password/remove                      person+fresh -
+auth.totp.begin                      POST   /api/auth/totp/begin                           person+fresh -
+auth.totp.finish                     POST   /api/auth/totp/finish                          person+fresh -
+auth.recovery_code                   POST   /api/auth/recovery-code                        person+fresh -
+auth.totp.remove                     POST   /api/auth/totp/remove                          person -
+auth.passkeys                        GET    /api/auth/passkeys                             person -
+auth.passkeys.begin                  POST   /api/auth/passkeys/begin                       person+fresh -
+auth.passkeys.finish                 POST   /api/auth/passkeys/finish                      person+fresh -
+auth.passkeys.rename                 POST   /api/auth/passkeys/{id}/rename                 person -
+auth.passkeys.remove                 POST   /api/auth/passkeys/{id}/remove                 person+fresh -
+auth.webauthn.signals                GET    /api/auth/webauthn/signals                     person -
+auth.sessions                        GET    /api/auth/sessions                             person -
+auth.sessions.rename                 POST   /api/auth/sessions/{id}/rename                 person -
+auth.sessions.delete                 DELETE /api/auth/sessions/{id}                        person -
+auth.session.renew                   POST   /api/auth/session/renew                        person -
+auth.sessions.revoke_others          POST   /api/auth/sessions/revoke-others               person+fresh -
+auth.apikeys                         GET    /api/auth/apikeys                              both api_keys
+auth.apikeys.create                  POST   /api/auth/apikeys                              both+fresh api_keys
+auth.apikeys.rename                  POST   /api/auth/apikeys/{id}/rename                  both api_keys
+auth.apikeys.rights                  POST   /api/auth/apikeys/{id}/rights                  person+fresh -
+auth.apikeys.pause                   POST   /api/auth/apikeys/{id}/pause                   person -
+auth.apikeys.resume                  POST   /api/auth/apikeys/{id}/resume                  person+fresh -
+auth.apikeys.rotate                  POST   /api/auth/apikeys/{id}/rotate                  person+fresh -
+auth.apikeys.delete                  DELETE /api/auth/apikeys/{id}                         both api_keys
+auth.rights                          GET    /api/auth/rights                               person -
+auth.users                           GET    /api/auth/users                                both users
+auth.users.create                    POST   /api/auth/users                                both+fresh users
+auth.users.update                    POST   /api/auth/users/{id}/update                    both+fresh users
+auth.users.set_owner                 POST   /api/auth/users/{id}/set-owner                 person+fresh -
+auth.users.temporary_password        POST   /api/auth/users/{id}/temporary-password        person+fresh -
+auth.users.delete                    DELETE /api/auth/users/{id}                           both+fresh users
+auth.invites.create                  POST   /api/auth/invites                              both+fresh users
+auth.admin.apikeys                   GET    /api/auth/admin/apikeys                        both users
+auth.admin.apikeys.delete            DELETE /api/auth/admin/apikeys/{id}                   both users
+auth.invites.delete                  DELETE /api/auth/invites/{id}                         both+fresh users
+auth.tokens                          GET    /api/auth/tokens                               both users
+auth.security_log                    GET    /api/auth/security-log                         both users
+auth.well_known.change_password      GET    /.well-known/change-password                   public -
+auth.well_known.passkey_endpoints    GET    /.well-known/passkey-endpoints                 public -
+
+# not mounted
+- auth.oidc.start.signin
+- auth.oidc.start.link
+- auth.oidc.start.stepup
+- auth.oidc.start.confirm
+- auth.oidc.start.recover
+- auth.oidc.start.invite
+- auth.oidc.callback
+- auth.oidc.pending
+- auth.oidc.pending.create_account
+- auth.oidc.pending.link_by_admin
+- auth.oidc.link
+- auth.oidc.link.delete
+- auth.register.password
+- auth.register.passkey.begin
+- auth.register.passkey.finish
+- auth.sso.readiness
+- auth.sso.apply
+- auth.users.oidc.delete

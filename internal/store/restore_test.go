@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -55,7 +55,7 @@ func (r *restoring) close(t *testing.T, st *store.Store) {
 	}
 }
 
-func (r *restoring) restore(t *testing.T, withoutToday bool) *store.Store {
+func (r *restoring) restore(t *testing.T, withoutToday ...string) *store.Store {
 	t.Helper()
 	b, err := backup.New(store.BackupConfig(r.dir, &r.o))
 	if err != nil {
@@ -86,7 +86,7 @@ func wantKeys(t *testing.T, st *store.Store, secrets int, names ...string) {
 func TestRestore(t *testing.T) {
 	t.Run("data comes back, today's feed keys and secrets stay, and it is told once", func(t *testing.T) {
 		rec, r := capture.Default(t), newRestoring(t)
-		st := r.restore(t, false)
+		st := r.restore(t)
 		wantKeys(t, st, 1, "before", "after")
 		for table, want := range map[string]int{
 			"overrides": 1, "settings": 1, "catalogue": 0, "map_entries": 0, "health": 0, "catalogue_fetch": 1, "map_release": 1,
@@ -112,7 +112,7 @@ func TestRestore(t *testing.T) {
 	})
 	t.Run("a start that fails tells the restore again", func(t *testing.T) {
 		rec, r := capture.Default(t), newRestoring(t)
-		st, mine := r.restore(t, false), errors.New("mine")
+		st, mine := r.restore(t), errors.New("mine")
 		if err := st.Start(t.Context(), func(*store.Tx) error { return mine }); !errors.Is(err, mine) {
 			t.Fatalf("Start = %v", err)
 		}
@@ -125,21 +125,21 @@ func TestRestore(t *testing.T) {
 		if err := os.WriteFile(live(r.dir), []byte("damaged"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		wantKeys(t, r.restore(t, true), 0, "before")
+		wantKeys(t, r.restore(t, "seadex-scout"), 0, "before")
 	})
 	t.Run("after a reset the backup's feed keys come back", func(t *testing.T) {
 		r := newRestoring(t)
 		if err := sqlitestore.Reset(t.Context(), store.BackupConfig(r.dir, &r.o).Store, "seadex-scout"); err != nil {
 			t.Fatal(err)
 		}
-		wantKeys(t, r.restore(t, false), 0, "before")
+		wantKeys(t, r.restore(t), 0, "before")
 	})
 	t.Run("a feed key only the backup has does not come in", func(t *testing.T) {
 		r := newRestoring(t)
 		st := r.open(t)
 		storetest.Write(t, st, func(tx *store.Tx) error { _, err := tx.Exec("delete from feed_keys where name = 'before'"); return err })
 		r.close(t, st)
-		wantKeys(t, r.restore(t, false), 1, "after")
+		wantKeys(t, r.restore(t), 1, "after")
 	})
 }
 
@@ -147,7 +147,7 @@ func TestRestore(t *testing.T) {
 // revoked since stays revoked.
 func TestGoingBack(t *testing.T) {
 	r := newRestoring(t)
-	st := r.restore(t, false)
+	st := r.restore(t)
 	storetest.Write(t, st, func(tx *store.Tx) error {
 		_, err := tx.Exec("update feed_keys set revoked_at = 5 where name = 'before'")
 		return errors.Join(err, saveKey("since")(tx))

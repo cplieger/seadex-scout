@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
 	"github.com/cplieger/seadex-scout/internal/gates"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
@@ -117,21 +117,21 @@ func TestSignInRefusalsLeaveCredentialsOK(t *testing.T) {
 	}
 	before, foundBefore := condition()
 	attempt := func() *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodPost, "https://192.0.2.10:9118/api/auth/login/password",
-			strings.NewReader(`{"username":"owner","password":"not the password"}`))
+		r := httptest.NewRequest(http.MethodPost, "https://192.0.2.10:9119/api/auth/login/password",
+			strings.NewReader(passwordBody(harnessOwner, "not the password", "")))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Sec-Fetch-Site", "same-origin")
 		r.RemoteAddr = "198.51.100.8:1234"
 		r.TLS = &tls.ConnectionState{}
-		return p.serveDaemon(r)
+		return p.serveDaemon(t, r)
 	}
 	for i := 1; i <= 10; i++ {
 		if w := attempt(); w.Code != http.StatusUnauthorized {
 			t.Fatalf("failed sign-in %d = %d %s, want 401", i, w.Code, w.Body)
 		}
 	}
-	if w := attempt(); w.Code != http.StatusTooManyRequests || envelopeOf(w).Code != "auth_rate_limited" {
-		t.Fatalf("the eleventh failed sign-in = %d %s, want 429 auth_rate_limited", w.Code, w.Body)
+	if w := attempt(); w.Code != http.StatusTooManyRequests || envelopeOf(w).Code != "rate_limited" {
+		t.Fatalf("the eleventh failed sign-in = %d %s, want 429 rate_limited", w.Code, w.Body)
 	}
 	refusals := func() int {
 		n := 0
@@ -156,47 +156,5 @@ func TestSignInRefusalsLeaveCredentialsOK(t *testing.T) {
 	if foundAfter != foundBefore || after != before || (foundAfter && after.Verdict.State != healthstate.OK) {
 		t.Errorf("credentials after the refusals = %+v (stored %t), want it unwritten from %+v (stored %t) and OK",
 			after, foundAfter, before, foundBefore)
-	}
-}
-
-// TestCredentialsReadTheStoredSwitch: every credentials judgement reads the
-// Security part's switch, so one the health facts never heard of, as after a
-// restore, counts at the next observation of any kind.
-func TestCredentialsReadTheStoredSwitch(t *testing.T) {
-	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
-	f := openFeed(t)
-	observe := func(at time.Time) {
-		t.Helper()
-		if err := observeFeed(t.Context(), &f.ss, f.db.db, f.feed.facts, at); err != nil {
-			t.Fatal(err)
-		}
-	}
-	outside := func() string {
-		t.Helper()
-		var username string
-		err := f.db.db.View(t.Context(), func(r *store.ReadTx) (err error) {
-			username, err = f.ss.health.OutsideSignIn(r)
-			return err
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return username
-	}
-
-	f.save(t, securityOff(""))
-	observe(now.Add(time.Minute))
-	if got := f.condition(t, healthstate.KindCredentials); got != (healthstate.Verdict{State: healthstate.Degraded, Reason: "second_factor_off"}) {
-		t.Errorf("credentials with the stored switch off = %+v, want Degraded second_factor_off", got)
-	}
-	outsideSignIn(f.db.db, f.ss.health, func() time.Time { return now.Add(2 * time.Minute) })("owner")
-	if got := f.condition(t, healthstate.KindCredentials); got != (healthstate.Verdict{State: healthstate.Degraded, Reason: "second_factor_off_public"}) || outside() != "owner" {
-		t.Errorf("credentials after an outside sign-in = %+v naming %q, want Degraded second_factor_off_public naming owner", got, outside())
-	}
-	on := settings.DefaultOf[settings.Security]()
-	f.save(t, &on)
-	observe(now.Add(4 * time.Minute))
-	if got := f.condition(t, healthstate.KindCredentials); got.State != healthstate.OK || outside() != "" {
-		t.Errorf("credentials with the stored switch on = %+v naming %q, want OK naming no account", got, outside())
 	}
 }

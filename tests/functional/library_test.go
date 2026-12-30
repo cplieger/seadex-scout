@@ -9,10 +9,10 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/seadex-scout/internal/fakeup"
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -207,15 +207,14 @@ func overviewItems(all, fresh, hiddenOrKept countsRead) []overviewItem {
 func TestLibraryCountsMatchTheirLinks(t *testing.T) {
 	u := startUpstream(t)
 	u.serveOverviewLibrary(t, overviewEntries, time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC))
-	site := startAuthSiteOver(t, u, mfaIdP(t))
+	site := startAuthSite(t, u)
 	owner := site.setUp(t)
-	public := strings.TrimPrefix(site.public, "https://")
-	owner.savePart(t, public, "connections", wire.ConnectionsSave{Sonarr: wire.ArrConnectionSave{APIKey: new(sonarrKey), URL: u.Sonarr.URL(), Enabled: true}})
+	owner.savePart(t, "connections", map[string]any{"sonarr": arrSave(u.Sonarr.URL(), sonarrKey), "radarr": arrOff})
 	site.fullCheck(t)
 
 	mark := owner.library(t, "limit=1").Seq
-	if resp, body := owner.product(t, http.MethodPut, "/api/me/last-seen", mustJSON(t, wire.LastSeenSet{Seq: wire.StoreSeq(mark)})); resp.StatusCode != http.StatusOK {
-		t.Fatalf("PUT /api/me/last-seen = %d %s", resp.StatusCode, body)
+	if resp, body := owner.send(t, http.MethodPost, "/api/me/last-seen/mark", mustJSON(t, map[string]any{"seq": mark}), nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/me/last-seen/mark = %d %s", resp.StatusCode, body)
 	}
 
 	// After the mark: 101 now holds the best, 102 gets a newer best, 108
@@ -225,9 +224,9 @@ func TestLibraryCountsMatchTheirLinks(t *testing.T) {
 	after[1].best = newBestGroup
 	after = append(after, libraryEntry{id: addedEntry, group: otherGroup, best: bestGroup})
 	u.serveOverviewLibrary(t, after, time.Now())
-	owner.savePart(t, public, "filters", wire.FiltersSettings{
-		ExcludeTags: map[string][]string{}, ArrTagsInclude: []string{}, ArrTagsExclude: []string{},
-		Ignore: []wire.SafeInt{ignoredEntry}, ExcludeSpecials: true,
+	owner.savePart(t, "filters", map[string]any{
+		"exclude_tags": map[string][]string{}, "arr_tags_include": []string{}, "arr_tags_exclude": []string{}, "ignore": []int{ignoredEntry},
+		"exclude_specials": true, "animebytes": false, "exclude_remux": false, "require_dual_audio": false,
 	})
 	site.fullCheck(t)
 
@@ -240,9 +239,9 @@ func TestLibraryCountsMatchTheirLinks(t *testing.T) {
 	if dismissed == nil {
 		t.Fatalf("entry %d's copy is not an upgrade to dismiss", dismissedEntry)
 	}
-	path := fmt.Sprintf("/api/triage/dismissals/%d/%s", dismissed.ALID, dismissed.Arr)
-	if resp, body := owner.product(t, http.MethodPut, path, mustJSON(t, wire.DismissalSet{ReleaseKey: wire.ReleaseKey(dismissed.ReleaseKey)})); resp.StatusCode != http.StatusOK {
-		t.Fatalf("PUT %s = %d %s", path, resp.StatusCode, body)
+	path := fmt.Sprintf("/api/copies/%d/%s/dismiss", dismissed.ALID, dismissed.Arr)
+	if resp, body := owner.send(t, http.MethodPost, path, mustJSON(t, wire.DismissalSet{ReleaseKey: wire.ReleaseKey(dismissed.ReleaseKey)}), nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST %s = %d %s", path, resp.StatusCode, body)
 	}
 
 	all := owner.counts(t, "")
@@ -291,7 +290,7 @@ func TestLibraryCountsMatchTheirLinks(t *testing.T) {
 	})
 
 	t.Run("a read key reads the session's counts and rows", func(t *testing.T) {
-		key, _ := owner.mintScoped(t, "reader", "read")
+		key, _ := owner.mintScoped(t, "reader", access.RightView)
 		script := site.browser(t)
 		for _, q := range []string{"", "need=upgrade&seen=new", "seen=added"} {
 			resp, body := script.send(t, http.MethodGet, "/api/library/counts?"+q, nil, bearer(key))

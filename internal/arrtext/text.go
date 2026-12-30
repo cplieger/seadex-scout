@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/core/textsafe"
 )
 
 const (
@@ -50,9 +50,9 @@ func (r *Redactor) Text(s string, extra ...string) string {
 	if len(extra) > 0 {
 		secrets = append(slices.Clip(secrets), extra...)
 	}
-	text, _ := textsafe.RedactSingleLineCapped(cutURLs(s), maxBytes, cutMark, secrets...)
+	text, _ := textsafe.SanitizeSingleLineCapped(cutURLs(s), maxBytes, cutMark, secrets...)
 	if recut := cutURLs(text); recut != text {
-		text, _ = textsafe.RedactSingleLineCapped(recut, maxBytes, cutMark)
+		text, _ = textsafe.SanitizeSingleLineCapped(recut, maxBytes, cutMark)
 	}
 	if holds(text, secrets) {
 		if holds(redactedMark, secrets) {

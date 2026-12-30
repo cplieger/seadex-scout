@@ -37,42 +37,38 @@ func wantMode(t *testing.T, path string, want fs.FileMode) {
 	}
 }
 
-// TestAnothersRunDirLeavesTheSocketsUnserved: a run directory another uid
-// owns is refused. The daemon starts and serves anyway, both sockets and the
-// setup token file stay unwritten, and each socket's ERROR names filesafe's
-// refusal as its kind.
-func TestAnothersRunDirLeavesTheSocketsUnserved(t *testing.T) {
+// TestAnothersRunDirLeavesTheSocketUnserved: a run directory another uid owns
+// is refused. The daemon starts and serves anyway, with no trigger socket and
+// one ERROR about it.
+func TestAnothersRunDirLeavesTheSocketUnserved(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("chown to another uid needs root")
 	}
 	d, run, mode := runDirSite(t, func(dir string) error { return os.Chown(dir, 65534, 65534) })
-	for _, msg := range []string{"the trigger socket is unavailable", "the admin socket is unavailable"} {
-		r := d.logs.wait(t, msg, 1, func(r logRecord) bool { return r.level() == "ERROR" && strings.HasPrefix(r.msg(), msg) })
-		if k := r.str("error_kind"); k != "filesafe.ErrNotOwned" || r.str("error") != "" {
-			t.Errorf("%s: %v, want error_kind filesafe.ErrNotOwned and no error text", msg, r)
-		}
-	}
-	for _, name := range []string{"trigger.sock", "admin.sock", "setup-token"} {
-		if _, err := os.Lstat(filepath.Join(run, name)); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("%s: %v, want none", name, err)
-		}
-	}
+	d.wantNoTrigger(t, run)
 	wantMode(t, run, mode)
 	d.stop(t)
 }
 
-// TestOpenRunDirIsWarnedOf: a run directory open to other uids is left as it
-// is with a WARN of who can reach it, and what the daemon puts in it is open
-// to its own uid alone.
-func TestOpenRunDirIsWarnedOf(t *testing.T) {
-	d, run, mode := runDirSite(t, func(dir string) error { return os.Chmod(dir, 0o777) })
-	r := d.logs.wait(t, "the run directory's WARN", 1, withMsg("filesafe: private directory is not shown owner-only"))
-	if r.level() != "WARN" || !strings.Contains(r.str("reach"), "everyone") {
-		t.Errorf("the run directory's line = %v, want a WARN naming everyone", r)
+// wantNoTrigger fails unless d said once that run takes no trigger socket and
+// put none there.
+func (d *daemon) wantNoTrigger(t *testing.T, run string) {
+	t.Helper()
+	const msg = "the trigger socket is unavailable"
+	r := d.logs.wait(t, msg, 1, func(r logRecord) bool { return r.level() == "ERROR" && strings.HasPrefix(r.msg(), msg) })
+	if r.str("error_kind") == "" || r.str("error") != "" {
+		t.Errorf("%s: %v, want the refusal's kind and no error text", msg, r)
 	}
-	wantMode(t, filepath.Join(run, "trigger.sock"), fs.ModeSocket|0o600)
-	wantMode(t, filepath.Join(run, "admin.sock"), fs.ModeSocket|0o600)
-	wantMode(t, filepath.Join(run, "setup-token"), 0o600)
+	if _, err := os.Lstat(filepath.Join(run, "trigger.sock")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("trigger.sock: %v, want none", err)
+	}
+}
+
+// TestOpenRunDirIsRefused: a run directory other uids can write to is left as
+// it is and takes no socket.
+func TestOpenRunDirIsRefused(t *testing.T) {
+	d, run, mode := runDirSite(t, func(dir string) error { return os.Chmod(dir, 0o777) })
+	d.wantNoTrigger(t, run)
 	wantMode(t, run, mode)
 	d.stop(t)
 }

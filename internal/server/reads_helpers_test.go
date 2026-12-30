@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/go/sealed"
 	"github.com/cplieger/seadex-scout/internal/activity"
 	"github.com/cplieger/seadex-scout/internal/alerting"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
@@ -50,19 +50,16 @@ func newReadsFixture(t *testing.T) *readsFixture {
 	t.Helper()
 	same := func(s string) string { return s }
 	now := func() time.Time { return readsT0 }
-	f := &readsFixture{creds: mustCredentials(t)}
-	f.st = storetest.Open(t)
+	f := &readsFixture{st: storetest.Open(t)}
+	f.creds = newCredentials(t, f.st)
 	rd := &Reads{
 		Build: "v3.0.0-test", Now: now, Store: f.st, Requests: feedRequests{},
 		Inputs: &inputs.Tables{}, View: &view.Tables{}, Settings: &settings.Tables{}, FeedKeys: &feedkeys.Tables{}, Overrides: &overrides.Tables{},
 		Runs: passes.New(now, same), Grabs: grablog.New(same, now),
 	}
 	rd.Triage = triage.New(rd.View)
-	rd.Alerts = alerting.New(alerting.Sources{View: rd.View, Settings: rd.Settings, Inputs: rd.Inputs})
-	rd.Health = healthstate.New(func(r *store.ReadTx) (bool, error) {
-		sec, err := rd.Settings.Security(r)
-		return sec.SecondFactorOff, err
-	}, same)
+	rd.Alerts = alerting.New(alerting.Sources{View: rd.View, Inputs: rd.Inputs})
+	rd.Health = healthstate.New(same)
 	rd.Activity = activity.New(rd.Runs, rd.Grabs)
 	rd.Settings.BindKeys(sealed.NewEphemeral())
 	rd.Settings.Bind(settings.Hooks{
@@ -75,10 +72,10 @@ func newReadsFixture(t *testing.T) *readsFixture {
 	return f
 }
 
-// server is testServer over cfg with the fixture's account side.
+// server is testServer over cfg with the fixture's sign-in.
 func (f *readsFixture) server(t *testing.T, cfg *Config) *Server {
 	t.Helper()
-	cfg.Auth = f.creds.tree()
+	cfg.People = f.creds.people
 	srv, _ := testServer(t, cfg)
 	return srv
 }
@@ -121,13 +118,14 @@ func answerErr(w *httptest.ResponseRecorder) error {
 	return nil
 }
 
-// serve serves r over TLS as f.as and fails t when an error answer is not
+// serve serves r over HTTPS as f.as and fails t when an error answer is not
 // the error envelope.
 func (f *readsFixture) serve(t *testing.T, r *http.Request) *httptest.ResponseRecorder {
 	t.Helper()
 	f.prepare(r)
+	f.resolve(t, r)
 	w := httptest.NewRecorder()
-	f.srv.Handler().ServeHTTP(w, r)
+	secure(t, f.srv).ServeHTTP(w, r)
 	if err := answerErr(w); err != nil {
 		t.Errorf("%s %s: %v", r.Method, r.URL.Path, err)
 	}
@@ -146,7 +144,7 @@ func (f *readsFixture) prepare(r *http.Request) {
 func (f *readsFixture) get(t *testing.T, target string, out any) *httptest.ResponseRecorder {
 	t.Helper()
 	r := httptest.NewRequest(http.MethodGet, target, nil)
-	r.Host = "192.0.2.10:9118"
+	r.Host = "192.0.2.10:9119"
 	w := f.serve(t, r)
 	if w.Code == http.StatusOK && out != nil {
 		if err := decodeStrict(w.Body.Bytes(), out); err != nil {

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/slogx/capture"
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/seadex-scout/internal/arrcmd"
 	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/logattr"

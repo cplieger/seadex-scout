@@ -7,35 +7,28 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/arrapi/v4/radarr"
 	"github.com/cplieger/arrapi/v4/sonarr"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/core/keylock"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/keylock"
-	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/sealed"
 	"github.com/cplieger/go/sqlitestore/backup"
-	"github.com/cplieger/seadex-scout/internal/accounts"
 	"github.com/cplieger/seadex-scout/internal/activity"
-	"github.com/cplieger/seadex-scout/internal/admin"
 	"github.com/cplieger/seadex-scout/internal/alerting"
 	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/arrcmd"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
-	"github.com/cplieger/seadex-scout/internal/boltstore"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
 	"github.com/cplieger/seadex-scout/internal/gates"
@@ -57,12 +50,12 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadexapi"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/signin"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/webui"
 	"github.com/cplieger/seadex-scout/internal/wire"
-	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
 // Outbound HTTP timeouts, sized to each upstream's payload.
@@ -109,10 +102,10 @@ func newStoreSchema(now func() time.Time) storeSchema {
 	}
 	s.triage = triage.New(s.view)
 	s.runs = passes.New(now, s.arrText.redact)
-	s.health = healthstate.New(s.secondFactorOff, s.arrText.redact)
+	s.health = healthstate.New(s.arrText.redact)
 	s.grabs = grablog.New(s.arrText.redact, now)
 	s.batches = arrcmd.New(s.grabs, now, s.arrText.redact)
-	s.alerts = alerting.New(alerting.Sources{View: s.view, Settings: s.settings, Inputs: s.inputs})
+	s.alerts = alerting.New(alerting.Sources{View: s.view, Inputs: s.inputs})
 	return s
 }
 
@@ -138,13 +131,6 @@ func dismissalGate(a *alerting.Tables, st *scout.StoreState) func(*store.Tx, vie
 	}
 }
 
-// secondFactorOff is the credentials component's read of the Security
-// part's switch.
-func (s *storeSchema) secondFactorOff(r *store.ReadTx) (bool, error) {
-	sec, err := s.settings.Security(r)
-	return sec.SecondFactorOff, err
-}
-
 // grabItem is the watch's feed join over feed's items.
 func grabItem(feed *indexer.Tables) func(*store.ReadTx, string, *grablog.Download) (string, error) {
 	return func(r *store.ReadTx, arr string, d *grablog.Download) (string, error) {
@@ -156,48 +142,6 @@ func grabItem(feed *indexer.Tables) func(*store.ReadTx, string, *grablog.Downloa
 // attempts before the batches that look at them.
 func startTransaction(ctx context.Context, st *store.Store, s *storeSchema) error {
 	return st.Start(store.WithActor(ctx, store.ActorScout), s.runs.CloseInterrupted, s.grabs.Interrupt, s.batches.CloseInterrupted)
-}
-
-// accountsFile is the accounts' file in the data folder.
-const accountsFile = "accounts.db"
-
-// accountStore is the file the accounts lie in, apart from the app's own.
-type accountStore struct {
-	db     *boltstore.Store
-	tables *accounts.Tables
-}
-
-// openAccounts opens the accounts' file; onSaved runs after each write.
-func openAccounts(dir, build string, onSaved func()) (accountStore, error) {
-	s, err := boltstore.NewSchema()
-	if err != nil {
-		return accountStore{}, err
-	}
-	t, err := accounts.Declare(s)
-	if err != nil {
-		return accountStore{}, err
-	}
-	db, err := boltstore.Open(filepath.Join(dir, accountsFile), s, boltstore.Options{Build: build, OnCommit: func(bolttable.Change) { onSaved() }})
-	if oerr, ok := errors.AsType[*boltstore.OpenError](err); ok {
-		_ = oerr.Release()
-	}
-	return accountStore{db: db, tables: t}, err
-}
-
-// ensureSecrets creates the accounts key pair under keys on a file without
-// one, in its own transaction.
-func (a *accountStore) ensureSecrets(ctx context.Context, keys *sealed.Sealer) error {
-	return a.db.Write(ctx, accounts.OpSecrets, func(tx *boltstore.Tx) error { return a.tables.EnsureSecrets(tx, keys) })
-}
-
-var opSeen = store.Op{Name: "accounts.seen"}
-
-// newAccounts is the account store over a, whose creation hook writes the
-// new owner's first seen mark into st.
-func newAccounts(a *accountStore, st *store.Store, s *storeSchema) *accounts.Store {
-	return accounts.New(a.db, a.tables, func(ctx context.Context, userID string, now time.Time) error {
-		return st.Write(ctx, opSeen, func(tx *store.Tx) error { return s.triage.InitSeen(tx, userID, now) })
-	})
 }
 
 // buildVersion is the release tag the image build stamps with -X; an image
@@ -222,9 +166,6 @@ type upstreams struct {
 	// transport, when non-nil, carries every SeaDex, AniList and animap
 	// request; nil keeps net/http's default.
 	transport http.RoundTripper
-	// oidc, when non-nil, carries every OIDC discovery, JWKS and token
-	// request; nil keeps net/http's default.
-	oidc http.RoundTripper
 	// prowlarr, when non-nil, carries every Prowlarr request; nil keeps
 	// net/http's default.
 	prowlarr http.RoundTripper
@@ -257,16 +198,20 @@ type composeDeps struct {
 	// dir is the folder everything the daemon keeps lies in.
 	dir string
 	// keyPath is the key file's path.
-	keyPath string
-	// setupToken is the file the setup token is written to while no
-	// account exists.
-	setupToken string
-	listen     listenEnv
-	open       store.Options
-	upstream   upstreams
+	keyPath  string
+	listen   listenEnv
+	open     store.Options
+	upstream upstreams
 	// keyWait bounds the wait for another holder's key file lease; zero is
 	// keyFileWait.
 	keyWait time.Duration
+}
+
+func (d *composeDeps) runSeed(ctx context.Context, st *store.Store) error {
+	if d.seed == nil {
+		return nil
+	}
+	return d.seed(ctx, st)
 }
 
 // daemonDeps is the daemon's composeDeps: the environment's secrets and
@@ -278,14 +223,13 @@ func daemonDeps(marks *healthmark.Status, clock passes.Clock) (composeDeps, erro
 		return composeDeps{}, err
 	}
 	d := composeDeps{
-		keyPath:    keyPath,
-		marks:      marks,
-		clock:      clock,
-		listen:     readListenEnv(),
-		schema:     newStoreSchema(clock.Now),
-		dir:        defaultDataDir,
-		setupToken: defaultSetupTokenPath,
-		open:       store.Options{Build: buildName()},
+		keyPath: keyPath,
+		marks:   marks,
+		clock:   clock,
+		listen:  readListenEnv(),
+		schema:  newStoreSchema(clock.Now),
+		dir:     defaultDataDir,
+		open:    store.Options{Build: buildName()},
 		upstream: upstreams{
 			seadex:  seadex.DefaultBaseURL,
 			anilist: anilist.DefaultURL,
@@ -344,13 +288,8 @@ type composed struct {
 	db      openedStore
 	indexer builtIndexer
 	locks   lockSets
-	// accounts is the account store over db.
-	accounts *accounts.Store
-	// auth is the account composition over accounts, nil when it did not
-	// start; cleanup shuts it down.
-	auth *accounts.Auth
-	// hosts is what the listener's host check admits.
-	hosts *server.Hosts
+	// reach is how people and programs reach the app.
+	reach *reach
 	// live is the change feed the listener streams; the listener's
 	// shutdown ends its streams.
 	live *live.Live
@@ -453,7 +392,7 @@ func (h *liveHooks) onSaved(c store.Change) {
 
 func (h *liveHooks) onHealth() {
 	if l := h.l.Load(); l != nil {
-		l.StoreHealthChanged()
+		l.Moved(wire.KindStoreHealth)
 	}
 }
 
@@ -461,7 +400,7 @@ func (h *liveHooks) onHealth() {
 func (h *liveHooks) notify(kind wire.ChangeKind) func() {
 	return func() {
 		if l := h.l.Load(); l != nil {
-			l.Notify(kind)
+			l.Moved(kind)
 		}
 	}
 }
@@ -491,36 +430,6 @@ func stopOnUnknownCommit(d *composeDeps, cancel context.CancelCauseFunc) (happen
 	return happened
 }
 
-// authRecheck re-validates a stream's principal through the account
-// service. auth is set once, before the listener starts; with no service
-// every recheck reads as the auth backend being down, which keeps a stream
-// open until its deadline.
-type authRecheck struct {
-	auth *accounts.Auth
-}
-
-func (a *authRecheck) Recheck(ctx context.Context, p access.Principal) (access.Principal, error) { //nolint:gocritic // hugeParam: live.Rechecker's signature
-	if a.auth == nil {
-		return p, access.ErrAuthBackend
-	}
-	return a.auth.Authenticator().Recheck(ctx, p)
-}
-
-// newLive is the change feed over db, its epoch set and its health facts
-// read once, so its first store_health frame follows a real change.
-func newLive(db *store.Store, recheck live.Rechecker) (*live.Live, error) {
-	l, err := live.New(live.Config{
-		Log: slog.Default(), Recheck: recheck,
-		StoreFacts: func() healthstate.StoreFacts { return healthstate.StoreFactsOf(db) },
-	})
-	if err != nil {
-		return nil, err
-	}
-	l.SetEpoch(db.Epoch())
-	l.StoreHealthChanged()
-	return l, nil
-}
-
 // compose runs the start steps: the key file, the store open or its hold
 // state, the start transaction, the seed, the settings read, the work loops,
 // the feed, the scout, the pass executor, the listener and the saves' hooks.
@@ -547,13 +456,11 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	if err != nil || held != nil {
 		return composed{}, held, err
 	}
-	keys := settleKeys(ctx, &db, d.schema.settings, d.keyPath, kf, kerr)
+	keys := settleKeys(ctx, db.db, d.schema.settings, d.keyPath, kf, kerr)
 	d.schema.settings.BindKeys(keys)
-	if d.seed != nil {
-		if err = d.seed(ctx, db.db); err != nil {
-			_ = db.Close()
-			return composed{}, nil, err
-		}
+	if err = d.runSeed(ctx, db.db); err != nil {
+		_ = db.Close()
+		return composed{}, nil, err
 	}
 	secrets := newHeldSecrets(storedSecrets(ctx, db.db, d.schema.settings))
 	d.schema.arrText.bind(secrets)
@@ -573,29 +480,29 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	calls := indexer.NewScopeCalls()
 	fetch := newFetchConfig(ctx, &parts, heldKeys(secrets), d.clock.Now, gs, prowlarr, calls)
 	ups := indexer.Upstreams{Live: fetch.upstream, Calls: calls, Redact: secrets.text}
-	bi := buildIndexer(&db, &d.schema, &ups, prowlarr, d.clock.Now, d.listen.proxies)
+	var re *reach // opened below, before a port serves
+	bi := buildIndexer(&db, &d.schema, &ups, prowlarr, d.clock.Now, func() []netip.Prefix { return re.trusted.Live() })
 	b := buildScout(ctx, d, db, bi.feed, &parts, gs, al, fetch, &ups, prowlarr)
 	cadence := fetch.cadence
 	report := reportPass(b.scout, func(ctx context.Context) { checkStore(ctx, db.db) })
 	c := composed{
-		started:  d.clock.Now(),
-		clock:    d.clock,
-		db:       db,
-		scout:    b.scout,
-		report:   report,
-		pass:     runPass(report),
-		cleanup:  b.cleanup,
-		metrics:  metrics,
-		fetch:    fetch,
-		cadence:  cadence,
-		schema:   d.schema,
-		indexer:  bi,
-		locks:    newLockSets(),
-		accounts: newAccounts(&db.accounts, db.db, &d.schema),
-		keyFile:  kf,
-		loops:    loops,
-		gates:    gs,
-		secrets:  secrets,
+		started: d.clock.Now(),
+		clock:   d.clock,
+		db:      db,
+		scout:   b.scout,
+		report:  report,
+		pass:    runPass(report),
+		cleanup: b.cleanup,
+		metrics: metrics,
+		fetch:   fetch,
+		cadence: cadence,
+		schema:  d.schema,
+		indexer: bi,
+		locks:   newLockSets(),
+		keyFile: kf,
+		loops:   loops,
+		gates:   gs,
+		secrets: secrets,
 	}
 	if d.wrapPass != nil {
 		c.pass = d.wrapPass(c.pass)
@@ -625,38 +532,41 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	reads.History = func(ctx context.Context, arr string, item int) ([]grablog.Download, error) {
 		return c.watch.ItemHistory(ctx, fetch.watched(), arr, item)
 	}
-	if err = watchMetrics(metrics, &d.schema, db.db, bi.facts, gr.keysOff, d.clock.Now); err != nil {
+	tables := &obs.Tables{Health: d.schema.health, Settings: d.schema.settings, KeysOff: gr.keysOff, Now: d.clock.Now}
+	if err = watchMetrics(metrics, tables, &d.schema, db.db, bi.facts, d.clock.Now); err != nil {
 		b.cleanup()
 		bi.cleanup()
 		_ = db.Close()
 		return composed{}, nil, err
 	}
-	recheck := &authRecheck{}
-	if c.live, err = newLive(db.db, recheck); err != nil {
+	fail := func(err error) (composed, *store.OpenError, error) {
 		b.cleanup()
 		bi.cleanup()
 		_ = db.Close()
 		return composed{}, nil, err
 	}
+	if c.live, err = live.New(slog.Default()); err != nil {
+		return fail(err)
+	}
+	c.live.SetEpoch(db.db.Epoch())
 	lh.l.Store(c.live)
-	authErrs := server.AuthErrorWriter(slog.Default())
-	c.hosts = server.NewHosts(server.HostsConfig{Log: slog.Default(), Allowed: d.listen.hosts, PublicURL: parts.security.PublicURL})
-	reads.Hosts = c.hosts
-	auth := composeAuth(ctx, d, &authInputs{
-		db: &db, accounts: c.accounts, security: &parts.security, errors: authErrs,
-		closers: []accounts.Closer{c.live}, keys: keys, oidcSecret: secrets.get(settings.SecretOIDCClientSecret),
-	})
-	recheck.auth = auth
-	if auth != nil {
-		reads.OIDCError = auth.OIDCError
+	people, perr := db.db.People()
+	if re, err = openReach(ctx, d, &reachInputs{
+		db: people, err: perr, keys: keys, copy: madeByPeople(db.db),
+		onEvent: func(account.Event) { c.live.Moved(wire.KindSecurityLog) },
+	}); err != nil {
+		return fail(err)
 	}
-	c.auth, c.cleanup = auth, func() {
-		shutdownAuth(auth)
+	c.reach, reads.Access, tables.Access = re, re.conditions, re.conditions
+	c.cleanup = func() {
+		if cerr := c.reach.close(); cerr != nil {
+			slog.Error("the sign-in did not stop cleanly", "error", cerr)
+		}
 		b.cleanup()
 	}
 	srv, err := buildServer(d, &bi, &listenerParts{
-		reads: reads, metrics: metrics, hosts: c.hosts, auth: authTree(auth, authErrs), live: c.live,
-		passes: ex, entries: c.locks.entries, ignores: &c, saves: &c, keyRW: &c, overrides: &c, keys: c.accounts,
+		reads: reads, metrics: metrics, reach: c.reach, keys: keys, live: c.live,
+		passes: ex, entries: c.locks.entries, ignores: &c, saves: &c, keyRW: &c, overrides: &c,
 		verify:     entryVerifier{scout: b.scout, state: db.state},
 		preview:    overridePreviewer{scout: b.scout, state: db.state},
 		dismissals: d.schema.triage.Commands(db.db, d.clock.Now),
@@ -675,8 +585,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	return c, nil, nil
 }
 
-func watchMetrics(m *obs.Metrics, s *storeSchema, db *store.Store, facts *indexer.Facts, keysOff func() []string, now func() time.Time) error {
-	t := &obs.Tables{Health: s.health, Settings: s.settings, KeysOff: keysOff, Now: now}
+func watchMetrics(m *obs.Metrics, t *obs.Tables, s *storeSchema, db *store.Store, facts *indexer.Facts, now func() time.Time) error {
 	m.WatchConditions(db, t)
 	if err := m.WatchFeed(db, t, func() map[string]time.Time { return feedReads(facts) }); err != nil {
 		return err
@@ -684,41 +593,25 @@ func watchMetrics(m *obs.Metrics, s *storeSchema, db *store.Store, facts *indexe
 	return m.Register(s.alerts.Collector(db, now))
 }
 
-// openedStore is the daemon's two open files and the scout's state over its
-// own.
+// openedStore is the daemon's open store and the scout's state over it.
 type openedStore struct {
-	accounts accountStore
-	db       *store.Store
-	state    *scout.StoreState
+	db    *store.Store
+	state *scout.StoreState
 }
 
-// Close closes both files.
-func (o *openedStore) Close() error { return errors.Join(o.db.Close(), o.accounts.db.Close()) }
+// Close closes the store.
+func (o *openedStore) Close() error { return o.db.Close() }
 
 // openStore opens the store in dir with opts and runs the start
 // transaction, whose failure is logged and does not stop the daemon. The
 // caller closes what it answers.
-func openStore(ctx context.Context, s *storeSchema, dir string, opts store.Options) (openedStore, error) { //nolint:gocritic // hugeParam: store.Options by value, like store.Open
-	// The accounts are made at the first start, so a store that is gone beside
-	// them was there before.
-	_, aerr := os.Stat(filepath.Join(dir, accountsFile))
-	opts.Known = aerr == nil
+func openStore(ctx context.Context, s *storeSchema, dir string, opts store.Options) (openedStore, error) {
 	db, err := store.Open(ctx, dir, opts)
 	if err != nil {
 		return openedStore{}, err
 	}
 	for name, prune := range map[string]store.RetainFunc{"runs": passes.Prune, "grab attempts": grablog.Prune, "grab batches": arrcmd.Prune} {
 		db.Retain(name, prune)
-	}
-	people, err := openAccounts(dir, opts.Build, func() {
-		// The accounts have no revision of the store's: a frame without one
-		// says to read the security log again.
-		if opts.OnSaved != nil {
-			opts.OnSaved(store.Change{Epoch: db.Epoch(), Topics: []string{string(wire.KindSecurityLog)}})
-		}
-	})
-	if err != nil {
-		return openedStore{}, errors.Join(err, db.Close())
 	}
 	if err := startTransaction(ctx, db, s); err != nil {
 		slog.Error("start transaction failed; the next start closes what it left open", "error", err)
@@ -728,52 +621,56 @@ func openStore(ctx context.Context, s *storeSchema, dir string, opts store.Optio
 		Settings: s.settings, Overrides: s.overrides, Alerts: alertLedger(s.alerts),
 	})
 	s.triage.Bind(triage.Hooks{Gate: dismissalGate(s.alerts, state)})
-	return openedStore{db: db, state: state, accounts: people}, nil
+	return openedStore{db: db, state: state}, nil
 }
 
-// settleKeys settles the key file once the store is open: on a first start
-// (nothing at path, no accounts secrets row and no sealed settings secret)
-// it creates the key file,
-// and it never makes a new key otherwise, since a new key opens none of the
-// stored values. A key file that did not open is one ERROR naming path, and
-// the returned Sealer then holds no key. Then it creates the accounts key
-// pair under the key.
-func settleKeys(ctx context.Context, db *openedStore, t *settings.Tables, path string, kf *sealed.KeyFile, openErr error) *sealed.Sealer {
+// settleKeys settles the key file once the store is open: on a first start,
+// with nothing at path and no value sealed in either file, it creates the key
+// file, and it never makes a new key otherwise, since a new key opens none of
+// the stored values. A key file that did not open is one ERROR naming path,
+// and the returned Sealer then holds no key.
+func settleKeys(ctx context.Context, db *store.Store, t *settings.Tables, path string, kf *sealed.KeyFile, openErr error) *sealed.Sealer {
 	keys := kf.Sealer()
 	if openErr != nil {
 		slog.Error("key file unreadable; sign-in and every stored secret are unavailable until it is fixed", "path", path, "error", openErr)
 		return keys
 	}
-	if keys.KeyIDs().Current == "" {
-		var held, sealedPart bool
-		err := errors.Join(
-			db.accounts.db.View(ctx, func(r *bolttable.ReadTx) (err error) {
-				held, err = db.accounts.tables.HasSecrets(r)
-				return err
-			}),
-			db.db.View(ctx, func(r *store.ReadTx) (err error) {
-				sealedPart, err = t.HasSealed(r)
-				return err
-			}),
-		)
-		switch {
-		case err != nil:
-			slog.Error("key file missing and the store's sealed values unreadable; no key file is made", "path", path, "error", err)
-			return keys
-		case held || sealedPart:
-			slog.Error("key file missing beside a store holding sealed values; restore it from your copy", "path", path, "error", sealed.ErrNoKey)
-			return keys
-		}
+	if keys.KeyIDs().Current != "" {
+		return keys
+	}
+	held, err := holdsSealed(ctx, db, t)
+	switch {
+	case err != nil:
+		slog.Error("key file missing and the sealed values unreadable; no key file is made", "path", path, "error", err)
+	case held:
+		slog.Error("key file missing beside sealed values; restore it from your copy", "path", path, "error", sealed.ErrNoKey)
+	default:
 		if err := kf.Create(ctx); err != nil {
 			slog.Error("key file not created; sign-in is unavailable until it is", "path", path, "error", err)
 			return keys
 		}
 		slog.Info("key file created; copy it to a separate place now, because losing every copy loses every stored secret", "path", path)
 	}
-	if err := db.accounts.ensureSecrets(ctx, keys); err != nil {
-		slog.Error("accounts key pair not created", "error", err)
-	}
 	return keys
+}
+
+// holdsSealed reports whether the people's file or the settings hold a value
+// that only their key file opens.
+func holdsSealed(ctx context.Context, db *store.Store, t *settings.Tables) (bool, error) {
+	people, err := db.People()
+	if err != nil {
+		return false, err
+	}
+	key, err := signin.SealedKey(ctx, people)
+	if err != nil || key != "" {
+		return key != "", err
+	}
+	var held bool
+	err = db.View(ctx, func(r *store.ReadTx) (err error) {
+		held, err = t.HasSealed(r)
+		return err
+	})
+	return held, err
 }
 
 // keyFileWait is how long a start waits for another process's key file
@@ -1101,7 +998,7 @@ var _ indexer.KeyVerifier = (*feedkeys.Verifier)(nil)
 // items by; trusted are the listener's trusted proxies, which the feed
 // resolves its callers over as the UI tree does. Its cleanup releases
 // prowlarr's idle connections, the one Prowlarr client.
-func buildIndexer(db *openedStore, s *storeSchema, ups *indexer.Upstreams, prowlarr *http.Client, now func() time.Time, trusted []netip.Prefix) builtIndexer {
+func buildIndexer(db *openedStore, s *storeSchema, ups *indexer.Upstreams, prowlarr *http.Client, now func() time.Time, trusted func() []netip.Prefix) builtIndexer {
 	feed := &indexer.Feed{}
 	facts := indexer.NewFacts()
 	srv := indexer.New(&indexer.Config{
@@ -1150,8 +1047,8 @@ func newReads(s *storeSchema, db *store.Store, src *readSources) *server.Reads {
 type listenerParts struct {
 	reads      *server.Reads
 	metrics    *obs.Metrics
-	hosts      *server.Hosts
-	auth       *server.AuthTree
+	reach      *reach
+	keys       *sealed.Sealer
 	live       *live.Live
 	passes     server.Passes
 	dismissals *triage.Commands
@@ -1160,14 +1057,12 @@ type listenerParts struct {
 	keyRW      server.FeedKeyWriter
 	overrides  server.OverrideWriter
 	entries    *keylock.Set[int]
-	keys       server.KeyLister
 	verify     server.EntryVerifier
 	preview    server.OverridePreviewer
 	conn       server.ConnectionTester
 }
 
-// buildServer is the listeners' server over bi's feed and p, admitting what
-// p.hosts names, with the web UI at "/" answering its refusals in the API's
+// buildServer is the listeners' server over bi's feed and p, with the web UI at "/" answering its refusals in the API's
 // envelope.
 func buildServer(d *composeDeps, bi *builtIndexer, p *listenerParts) (*server.Server, error) {
 	ui, err := webui.Handler(server.Responder(), slog.Default())
@@ -1175,11 +1070,10 @@ func buildServer(d *composeDeps, bi *builtIndexer, p *listenerParts) (*server.Se
 		slog.Error("the web UI's embedded bundle does not read", "error", err)
 		return nil, err
 	}
-	cfg := listenerConfig(d)
+	cfg := listenerConfig(d, p.reach, p.keys)
 	cfg.UI = ui
-	cfg.Hosts, cfg.Auth = p.hosts, p.auth
 	cfg.Deps.Reads, cfg.Deps.Live = p.reads, p.live
-	cfg.Deps.Passes, cfg.Deps.EntryLocks, cfg.Deps.Ignores, cfg.Deps.Keys = p.passes, p.entries, p.ignores, p.keys
+	cfg.Deps.Passes, cfg.Deps.EntryLocks, cfg.Deps.Ignores = p.passes, p.entries, p.ignores
 	cfg.Deps.Verifier, cfg.Deps.Dismissals, cfg.Deps.Connections = p.verify, p.dismissals, p.conn
 	cfg.Deps.Settings, cfg.Deps.FeedKeys, cfg.Deps.LogLevel = p.saves, p.keyRW, logLevel
 	cfg.Deps.Overrides, cfg.Deps.Previewer = p.overrides, p.preview
@@ -1188,117 +1082,11 @@ func buildServer(d *composeDeps, bi *builtIndexer, p *listenerParts) (*server.Se
 	return server.New(&cfg)
 }
 
-// authInputs are what the account composition is built over.
-type authInputs struct {
-	db       *openedStore
-	accounts *accounts.Store
-	security *settings.Security
-	errors   access.ErrorWriter
-	// keys is the key file's Sealer, which opens the accounts key pair.
-	keys *sealed.Sealer
-	// oidcSecret is the OIDC client secret held at start.
-	oidcSecret masked.Secret
-	// closers are told of every ended session and revoked key.
-	closers []accounts.Closer
-}
-
-// composeAuth is the account composition over in, or nil, with an ERROR,
-// when it cannot be built; sign-in then answers 503 auth_unavailable and the
-// rest of the daemon runs.
-func composeAuth(ctx context.Context, d *composeDeps, in *authInputs) *accounts.Auth {
-	var keys accounts.Secrets
-	var found bool
-	err := in.db.accounts.db.View(ctx, func(r *bolttable.ReadTx) error {
-		var rerr error
-		keys, found, rerr = in.db.accounts.tables.Secrets(r, in.keys)
-		return rerr
-	})
-	if err == nil && !found {
-		err = errors.New("the accounts key pair is not stored")
-	}
-	if err == nil {
-		var auth *accounts.Auth
-		auth, err = accounts.Compose(ctx, &accounts.Deps{
-			Store: in.accounts, Errors: in.errors, ClientFrom: server.ClientFrom,
-			Logger: slog.Default(), SignInPath: server.SignInPath, Trusted: d.listen.proxies,
-			Scopes: wirespec.Scopes, Secrets: keys,
-			SetupTokenPath: d.setupToken, Security: *in.security,
-			OIDCClient: oidcClient(&d.upstream), OIDCClientSecret: in.oidcSecret,
-			Closers: in.closers, OutsideSignIn: outsideSignIn(in.db.db, d.schema.health, d.clock.Now),
-		})
-		if err == nil {
-			return auth
-		}
-	}
-	slog.Error("sign-in is unavailable: the account service did not start", "error", err)
-	return nil
-}
-
-// oidcTimeout bounds each OIDC discovery, JWKS and token call.
-const oidcTimeout = 10 * time.Second
-
-// oidcClient is the OIDC provider's outbound client over up's OIDC
-// transport.
-func oidcClient(up *upstreams) *http.Client {
-	c := httpclient.New(oidcTimeout)
-	if up.oidc != nil {
-		c.Transport = up.oidc
-	}
-	return c
-}
-
-// authShutdownTimeout bounds the account service's stop: its sweep and a
-// running write of the new account's seen mark.
-const authShutdownTimeout = 10 * time.Second
-
-func shutdownAuth(auth *accounts.Auth) {
-	if auth == nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), authShutdownTimeout)
-	defer cancel()
-	if err := auth.Shutdown(ctx); err != nil {
-		slog.Error("the account service did not stop cleanly", "error", err)
-	}
-}
-
-// adminCommands are the admin socket's commands over the composed daemon.
-type adminCommands struct{ c *composed }
-
-var _ admin.Commands = adminCommands{}
-
-func (a adminCommands) TemporaryPassword(ctx context.Context, keepKeys bool) (account.IssuedTemporaryPassword, error) {
-	if a.c.auth == nil {
-		return account.IssuedTemporaryPassword{}, admin.ErrUnavailable
-	}
-	return a.c.auth.IssueTemporaryPassword(ctx, keepKeys)
-}
-
-func (a adminCommands) IssueSetupToken(ctx context.Context) (access.Secret, error) {
-	if a.c.auth == nil {
-		return access.Secret{}, admin.ErrUnavailable
-	}
-	return a.c.auth.IssueSetupToken(ctx)
-}
-
-// authTree is auth's routes and guard inputs for the listener, nil with no
-// composition.
-func authTree(auth *accounts.Auth, errs access.ErrorWriter) *server.AuthTree {
-	if auth == nil {
-		return nil
-	}
-	return &server.AuthTree{
-		Routes: auth.Routes(), Errors: errs, Authenticator: auth.Authenticator(),
-		Audit: auth.Audit, RecentAuth: auth.RecentAuth(), Origins: auth.Service().Origins,
-	}
-}
-
 // listenerConfig is the listeners' configuration in both modes.
-func listenerConfig(d *composeDeps) server.Config {
+func listenerConfig(d *composeDeps, re *reach, keys *sealed.Sealer) server.Config {
 	return server.Config{
-		Addr:                d.listen.addr,
-		OpsAddr:             d.listen.ops,
-		TrustedProxies:      d.listen.proxies,
+		Addr: d.listen.addr, PlainAddr: d.listen.plain, OpsAddr: d.listen.ops, Hosts: d.listen.hosts,
+		People: re.people, Keys: keys, Certs: re.certs, Trusted: re.trusted, Version: d.open.Build,
 		TorznabWriteTimeout: indexer.WriteTimeout(),
 		Deps:                server.Deps{Health: d.marks.Checks()},
 	}
@@ -1422,15 +1210,13 @@ var opObserveFeed = store.Op{Name: "feed.observe"}
 
 // runFeedWatch judges the feed at once and then on each tick of c's feed
 // loop until ctx ends, so a state that ends with time alone ends within a
-// minute. The backups run outside any write, so their state is looked at here
-// too.
+// minute.
 func runFeedWatch(ctx context.Context, c *composed) {
 	lp := c.loops.feed
 	for {
 		if err := observeFeed(ctx, &c.schema, c.db.db, c.indexer.facts, c.clock.Now()); err != nil && ctx.Err() == nil {
 			slog.Warn("the feed's health could not be stored; the next minute tries again", "error", err)
 		}
-		c.live.StoreHealthChanged()
 		lp.Beat()
 		select {
 		case <-ctx.Done():
@@ -1739,11 +1525,24 @@ func openOrHold(ctx context.Context, d *composeDeps) (openedStore, *store.OpenEr
 	return openedStore{}, nil, err
 }
 
-// holdServer is the listener in the hold state for oerr.
-func holdServer(d *composeDeps, oerr *store.OpenError) (*server.Server, error) {
-	cfg := listenerConfig(d)
+// holdReach opens how people reach the app in the hold state for oerr, over
+// the key file as it is: none is made while the store cannot say whether it
+// keeps something sealed. A first setup asks everybody for the code.
+func holdReach(ctx context.Context, d *composeDeps, oerr *store.OpenError) (*reach, *sealed.KeyFile, error) {
+	kctx, cancel := context.WithTimeout(ctx, cmp.Or(d.keyWait, keyFileWait))
+	defer cancel()
+	kf, kerr := sealed.OpenKeyFile(kctx, d.keyPath)
+	people, perr := oerr.People()
+	re, err := openReach(ctx, d, &reachInputs{
+		db: people, err: errors.Join(kerr, perr), keys: kf.Sealer(), copy: func(context.Context) bool { return true },
+	})
+	return re, kf, err
+}
+
+// holdServer is the listeners in the hold state for oerr.
+func holdServer(d *composeDeps, oerr *store.OpenError, re *reach, keys *sealed.Sealer) (*server.Server, error) {
+	cfg := listenerConfig(d, re, keys)
 	cfg.Hold = oerr.Reason
-	cfg.Hosts = server.NewHosts(server.HostsConfig{Log: slog.Default(), Allowed: d.listen.hosts, Hold: true})
 	cfg.Deps.Metrics = obs.NewHold(d.open.Build).Handler()
 	return server.New(&cfg)
 }

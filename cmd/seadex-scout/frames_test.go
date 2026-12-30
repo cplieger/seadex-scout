@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/animap/mapread"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/seadex-scout/internal/arrcmd"
 	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -48,6 +48,7 @@ var toldBy = map[string][]wire.ChangeKind{
 	"settings":         {wire.KindSettings},
 	"settings_secrets": {wire.KindSettings},
 	"overrides":        {wire.KindOverrides},
+	"overrides_gone":   {wire.KindOverrides}, // the tag a new override names
 	"feed_keys":        {wire.KindFeedKeys},
 	healthRead:         {wire.KindHealth},
 	grabsRead:          {wire.KindGrabs},
@@ -55,8 +56,8 @@ var toldBy = map[string][]wire.ChangeKind{
 
 // together are the tables whose rows never move without those of another of
 // their kind: a part's secrets with the part, a copy's items with the copy, an
-// attempt with the grabs as read.
-var together = map[string]bool{"settings_secrets": true, "copy_items": true, "grab_attempts": true}
+// attempt with the grabs as read, a removed override's tag with the override.
+var together = map[string]bool{"settings_secrets": true, "copy_items": true, "grab_attempts": true, "overrides_gone": true}
 
 // What the pages show of health is each component's state and of the grabs
 // what the arrs said last, so these stand for the health table, whose other
@@ -139,9 +140,6 @@ func TestFramesNameEveryChange(t *testing.T) {
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{feed: true})
 	owner := p.ownerSession(t, time.Now())
-	waitFor(t, "the owner's first mark", func() bool {
-		return strings.Contains(p.rows(t, "seen"), "\n") && len(p.rows(t, "seen")) > len("seen:\n\n")
-	})
 	call := func(method, target, body string, status int) []byte {
 		t.Helper()
 		w := p.call(t, owner, method, target, []byte(body))
@@ -194,19 +192,19 @@ func TestFramesNameEveryChange(t *testing.T) {
 			c := p.copies(t)[dismissed]
 			decodeAnswer[wire.Dismissal](t, "dismiss", p.dismiss(t, owner, dismissed, c.ReleaseKey()), http.StatusOK)
 		}},
-		{name: "Show again", do: func() { call(http.MethodDelete, dismissalPath(dismissed), "", http.StatusNoContent) }},
+		{name: "Show again", do: func() { call(http.MethodPost, dismissalPath(dismissed)+"/restore", "", http.StatusNoContent) }},
 		{name: "Mark all seen", do: func() {
-			call(http.MethodPut, "/api/me/last-seen", fmt.Sprintf(`{"seq":%d}`, p.seqHead(t)), http.StatusOK)
+			call(http.MethodPost, "/api/me/last-seen/mark", fmt.Sprintf(`{"seq":%d}`, p.seqHead(t)), http.StatusOK)
 		}},
-		{name: "an ignored entry", do: func() { call(http.MethodPut, "/api/settings/filters/ignore/3", "", http.StatusOK) }},
-		{name: "an entry no longer ignored", do: func() { call(http.MethodDelete, "/api/settings/filters/ignore/3", "", http.StatusOK) }},
+		{name: "an ignored entry", do: func() { call(http.MethodPost, "/api/entries/3/ignore", "", http.StatusOK) }},
+		{name: "an entry no longer ignored", do: func() { call(http.MethodPost, "/api/entries/3/unignore", "", http.StatusOK) }},
 		{name: "a Filters save", do: func() { p.saveSettings(t, &settings.Filters{RequireDualAudio: true}) }},
 		{name: "a new Sonarr key", do: func() {
 			var conn settings.Connections
 			p.read(t, func(r *store.ReadTx) (err error) { conn, err = p.c.schema.settings.Connections(r); return err })
 			_, path, _ := settings.SecretField(settings.SecretSonarrAPIKey)
 			edit := settings.SecretEdit{Set: map[string]masked.Secret{path: masked.NewSecret("another-key")}}
-			if _, err := p.c.saveSettings(t.Context(), &conn, edit, p.settingsMeta(t, settings.PartConnections).Version, &saveBy{actor: p.ownerActor(t)}); err != nil {
+			if _, err := p.c.SaveSettings(t.Context(), p.settingsSave(t, &conn, edit)); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -218,7 +216,7 @@ func TestFramesNameEveryChange(t *testing.T) {
 			}
 		}},
 		{name: "a feed key's new name", do: func() {
-			call(http.MethodPatch, feedKeyPath(uint64(key.ID)), string(nameBody("Anime")), http.StatusOK)
+			call(http.MethodPost, feedKeyPath(uint64(key.ID))+"/rename", string(nameBody("Anime")), http.StatusOK)
 		}},
 		{name: "a revoked feed key", do: func() { call(http.MethodDelete, feedKeyPath(uint64(key.ID)), "", http.StatusOK) }},
 		{name: "an arr that fails", do: func() {
@@ -369,7 +367,7 @@ func TestFullGetPosition(t *testing.T) {
 
 	targets := []string{
 		"/bootstrap", "/library", "/library/counts", "/entries/1", "/entries/1/grabs", "/health", "/health/arr:sonarr", "/activity", "/releases", "/feed",
-		"/tags", "/arr-tags", "/feed/keys", "/settings/filters", "/overrides",
+		"/tags/all", "/arr-tags/all", "/feed/keys/all", "/settings/filters", "/overrides/all",
 	}
 	everyGet := func(t *testing.T) {
 		t.Helper()

@@ -14,7 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
@@ -49,7 +50,7 @@ var wantEnums = map[string][]string{
 	"HealthState": {"ok", "degraded", "failing", "unknown", "not_configured"},
 	"ComponentKind": {
 		"scout", "arr", "arr_watch", "seadex", "anilist", "mapping", "indexer", "prowlarr",
-		"store", "credentials",
+		"store", "credentials", "access",
 	},
 	"PassKind":         {"reconcile", "tick", "reevaluate", "entry"},
 	"StartKind":        {"tick", "reconcile", "reevaluate"},
@@ -82,11 +83,6 @@ var wantEnums = map[string][]string{
 	"LogLevel":      {"debug", "info", "warn", "error"},
 	"ProwlarrClass": {"credentials", "rate_limited", "malformed", "rejected", "unavailable"},
 	"HarvestLatch":  {"malformed", "rejected", "no_progress"},
-	"SecurityLogKind": {
-		"public_url_changed", "oidc_provider_changed", "second_factor_changed",
-		"session_limits_changed",
-	},
-	"OIDCHeld": {"oidc_multi_factor_unset"},
 	"ArrFailureCode": {
 		"arr_changed", "arr_unsupported", "arr_unauthorized", "arr_status", "arr_bad_answer",
 		"arr_timeout", "arr_unreachable", "arr_episodes_failed", "arr_not_sent",
@@ -100,6 +96,7 @@ var wantEnums = map[string][]string{
 	"GateHealth":     {"ok", "degraded", "disabled"},
 	"GateCode":       {"held", "slowed", "unreachable", "credential_wait", "credential_disabled", "paced"},
 	"KeyVerdict":     {"accepted", "credential_wait", "credential_disabled"},
+	"GateDisable":    {"refused", "repeated"},
 	"SinceMark":      {"mark"},
 	"ActivityFilter": {"pass", "grab"},
 	"ReleaseStatus": {
@@ -123,20 +120,20 @@ var wantEnums = map[string][]string{
 	"ArrAPI":            {"v3", "v5"},
 	// Code is the error codes internal/wire declares, which are no enum.
 	"Code": {
-		"store_unavailable", "store_corrupt", "stale_version", "wire_mismatch",
+		"store_unavailable", "store_damaged", "stale_version", "wire_mismatch",
 		"if_match_required",
 		"bad_body", "bad_query", "cursor_invalid", "body_too_large", "not_found", "method_not_allowed",
-		"internal_error", "host_not_allowed", "ui_unbuilt", "precondition_failed", "auth_required",
-		"auth_session_expired", "auth_key_invalid", "person_required", "auth_scope_required",
-		"auth_unavailable", "auth_second_factor_required", "settings_invalid", "cooldown_active",
-		"queue_full", "held_limit", "job_running", "last_method", "rp_id_moves", "pass_not_found", "pass_publishing", "offer_expired",
+		"internal_error", "host_not_allowed", "ui_unbuilt", "auth_required",
+		"auth_session_expired", "auth_key_invalid",
+		"cooldown_active",
+		"queue_full", "held_limit", "job_running", "pass_not_found", "pass_publishing", "offer_expired",
 		"bad_offer", "bad_release", "bad_release_key", "duplicate_item", "feed_key_name_taken", "feed_key_invalid",
-		"overrides_invalid", "overrides_too_large", "arr_rejected",
+		"overrides_invalid", "overrides_too_large", "override_not_found", "invalid_body", "auth_right_required", "accounts_unavailable", "arr_rejected",
 		"arr_refused", "arr_search_busy", "batch_running", "batch_too_large", "copy_changed",
 		"finding_changed", "grab_in_progress", "no_grab_scope", "no_search_scope",
 		"nothing_to_dismiss", "outcome_unknown", "release_unavailable", "arr_changed",
 		"arr_unsupported", "arr_unauthorized", "arr_status", "arr_bad_answer", "arr_timeout",
-		"arr_unreachable", "arr_not_sent", "auth_last_method", "auth_recent_auth_required", "auth_https_required", "auth_bad_request",
+		"arr_unreachable", "arr_not_sent", "auth_recent_auth_required", "auth_https_required",
 		"auth_invalid_credentials",
 	},
 }
@@ -149,6 +146,9 @@ func TestEnumsHoldExactlyTheirCodes(t *testing.T) {
 	for _, typ := range wirespec.Enums() {
 		name := typ.Name()
 		registered[name] = true
+		if typ == reflect.TypeFor[health.Level]() {
+			continue // the conditions kit's, with its own test
+		}
 		if typ.PkgPath() != wirePkg {
 			t.Errorf("enum %s is registered from %s, want %s", name, typ.PkgPath(), wirePkg)
 		}

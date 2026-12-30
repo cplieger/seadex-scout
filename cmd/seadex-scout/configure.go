@@ -1,11 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/netip"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -14,14 +14,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/access/account"
 	"github.com/cplieger/arrapi/v4/radarr"
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/envx"
+	"github.com/cplieger/go/core/envx"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpserver/v3"
-	"github.com/cplieger/go/masked"
-	"github.com/cplieger/seadex-scout/internal/accounts"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
@@ -40,18 +38,17 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-// The daemon's fixed paths under /config. Vars only so the functional and
+// The daemon's fixed paths and the default ones. Vars only so the functional and
 // e2e builds' applyTestHooks can move them.
 var (
 	defaultDataDir           = "/config"
 	defaultTriggerSocketPath = "/config/run/trigger.sock"
-	defaultAdminSocketPath   = "/config/run/admin.sock"
-	defaultSetupTokenPath    = "/config/run/setup-token" //nolint:gosec // G101: the file's path, not a credential
+	defaultAdminSocketPath   = "/run/seadex-scout/admin.sock"
 	defaultKeyPath           = "/config/keys/seadex-scout.key"
 )
 
 // envKeyPath names the key file's path; unset, it is defaultKeyPath.
-const envKeyPath envx.Key = "SEADEX_SCOUT_KEY_PATH"
+var envKeyPath = envx.K("KEY_PATH")
 
 // readKeyPath reads the key file's path once at start, edge-trimmed. A path
 // that is not absolute is an error naming the variable.
@@ -66,59 +63,51 @@ func readKeyPath() (string, error) {
 	return path, nil
 }
 
+// The variables of the ports and the admin socket.
+var (
+	envListen      = envx.K(server.ListenVar)
+	envPlainListen = envx.K(server.PlainListenVar)
+	envOpsListen   = envx.K(server.OpsListenVar)
+	envAllowed     = envx.K(wire.AllowedHostsVar)
+	envAdminSocket = envx.K("ADMIN_SOCKET")
+)
+
+// adminSocketPath is the admin socket of the daemon and of its client.
+func adminSocketPath() string {
+	return cmp.Or(strings.TrimSpace(envx.String(envAdminSocket)), defaultAdminSocketPath)
+}
+
 // healthProbeAddr is the ops listener's address, as the daemon reads it.
-func healthProbeAddr() string { return server.OpsAddr(envx.String(server.OpsListenVar)) }
+func healthProbeAddr() string { return server.OpsAddr(envx.String(envOpsListen)) }
 
 // envTrustedProxies lists the reverse proxies whose X-Forwarded-For names
 // the client.
-const envTrustedProxies envx.Key = "SEADEX_SCOUT_TRUSTED_PROXIES"
+var envTrustedProxies = envx.K("TRUSTED_PROXIES")
 
-const proxyRefusedLine = "ignored a trusted proxy entry that is not one IP address"
-
-// listenEnv is the listeners' environment, read once at start.
+// listenEnv is the listeners' environment, read once at start. An address left
+// empty is the server's own, and an entry of the two lists that is none is
+// named by its position when they are opened (openReach).
 type listenEnv struct {
-	// addr is the product port's address; "" is the server's own.
-	addr string
-	// ops is OPS_LISTEN_ADDR's raw value, which the server parses.
-	ops     string
-	hosts   []string
-	proxies []netip.Prefix
+	addr, plain, ops string
+	hosts, proxies   []string
 }
 
-// readListenEnv reads the ops listener's address and the host check's extra
-// host names, which the server parses and filters itself, and the trusted
-// proxies. A proxy entry that is not one address, a range included, is
-// dropped with an ERROR naming its position, never its text, which may be a
-// miswired credential: dropping one stops reading that proxy's
-// X-Forwarded-For and X-Forwarded-Proto, so requests through it read as plain
-// HTTP.
 func readListenEnv() listenEnv {
-	var proxies []netip.Prefix
-	for i, e := range strings.Split(envx.String(envTrustedProxies), ",") {
-		p, invalid := httpserver.ParseCIDRs([]string{e})
-		proxies = append(proxies, p...)
-		if len(invalid) > 0 {
-			slog.Error(proxyRefusedLine,
-				"variable", string(envTrustedProxies), "position", i+1)
-		}
-	}
 	return listenEnv{
-		ops:     envx.String(server.OpsListenVar),
-		hosts:   httpserver.SplitHostSetting(envx.String(wire.AllowedHostsVar)),
-		proxies: proxies,
+		addr: envx.String(envListen), plain: envx.String(envPlainListen), ops: envx.String(envOpsListen),
+		hosts:   httpserver.SplitHostSetting(envx.String(envAllowed)),
+		proxies: httpserver.SplitHostSetting(envx.String(envTrustedProxies)),
 	}
 }
 
 // fetchParts are the settings parts a pass's fetch half, the feed's
-// upstreams and the listener's public URL are built from, as the start read
-// gives them.
+// upstreams are built from, as the start read gives them.
 type fetchParts struct {
 	// connectionsAt is when connections was saved.
 	connectionsAt time.Time
 	connections   settings.Connections
 	indexer       settings.Indexer
 	filters       settings.Filters
-	security      settings.Security
 	checks        settings.Checks
 	// connectionsVersion and filtersVersion are the parts' stored versions.
 	connectionsVersion, filtersVersion uint64
@@ -130,7 +119,6 @@ var unreadEffect = map[settings.PartName]string{
 	settings.PartFilters:     "every check fails",
 	settings.PartChecks:      "the default schedule applies",
 	settings.PartIndexer:     "every check fails and the Torznab feed is not served",
-	settings.PartSecurity:    "every check fails and the host check admits no public URL, so the web UI, /healthz and /metrics refuse that name",
 }
 
 // readFetchParts reads the parts in one read; a part with no row is its
@@ -150,12 +138,11 @@ func readFetchParts(ctx context.Context, db *store.Store, t *settings.Tables) fe
 		readPart(settings.PartChecks, &f.checks, t.Checks, r)
 		readPart(settings.PartFilters, &f.filters, t.Filters, r)
 		readPart(settings.PartIndexer, &f.indexer, t.Indexer, r)
-		readPart(settings.PartSecurity, &f.security, t.Security, r)
 		return nil
 	})
 	if err != nil {
 		f = fetchParts{}
-		for _, name := range []settings.PartName{settings.PartConnections, settings.PartChecks, settings.PartFilters, settings.PartIndexer, settings.PartSecurity} {
+		for _, name := range []settings.PartName{settings.PartConnections, settings.PartChecks, settings.PartFilters, settings.PartIndexer} {
 			unreadPart(name, err)
 		}
 	}
@@ -698,52 +685,14 @@ func bindSaves(s *storeSchema, sc *scout.Scout, st *scout.StoreState, h *healths
 	})
 }
 
-// saveBy is who makes a settings save, and what a Security save confirmed.
-type saveBy struct {
-	// guard, when set, refuses the save from the stored part, the
-	// validated one and its secret edit, before any write.
-	guard func(stored, next settings.Part, secrets *settings.SecretEdit) error
-	// actor is who a Security save's security log entries name.
-	actor account.Actor
-	// confirmRPIDMove consents to ending the passkeys registered under the
-	// relying party the stored public URL gives.
-	confirmRPIDMove bool
-}
-
-// user is the saving principal's user, whose sign-in methods a Security
-// save must leave working; 0 for an actor with no principal.
-func (b *saveBy) user() int64 {
-	if p, ok := b.actor.Principal(); ok && p.User != nil {
-		return p.User.ID
-	}
-	return 0
-}
-
-// saveSettings commits p as its part's next version, refused with a
-// *settings.StaleError unless loaded is the stored version and with a
-// *settings.InvalidError when p does not validate. A Security save is also
-// refused with an *accounts.LastMethodError or an *accounts.RPIDMoveError,
-// decided in its own transaction, which also appends its security log
-// entries and ends the sessions a raised limit would revive. A Security part
-// is published as it commits, and the committed part is in force once
-// saveSettings returns.
-func (c *composed) saveSettings(ctx context.Context, p settings.Part, edit settings.SecretEdit, loaded uint64, by *saveBy) (settings.Saved, error) {
-	p, cand, err := c.prepareSecurity(ctx, p, by)
-	if err != nil {
-		return settings.Saved{}, err
-	}
+// SaveSettings commits s as settings.Tables.ApplySave does; the committed part
+// is in force once it returns.
+func (c *composed) SaveSettings(ctx context.Context, s *settings.Save) (settings.Saved, error) {
 	var saved settings.Saved
-	save := func(accounts account.Tx) error {
-		return c.db.db.Write(ctx, settings.OpSave, func(tx *store.Tx) (err error) {
-			saved, err = c.applySave(ctx, tx, &partSave{part: p, secrets: edit, loaded: loaded, by: *by, cand: cand, accounts: accounts})
-			return err
-		})
-	}
-	if cand != nil {
-		err = c.accounts.Update(ctx, save)
-	} else {
-		err = save(nil)
-	}
+	err := c.db.db.Write(ctx, settings.OpSave, func(tx *store.Tx) (err error) {
+		saved, err = c.applySave(tx, s)
+		return err
+	})
 	if err != nil {
 		return settings.Saved{}, err
 	}
@@ -753,6 +702,8 @@ func (c *composed) saveSettings(ctx context.Context, p settings.Part, edit setti
 	}
 	return saved, nil
 }
+
+var _ server.SettingsWriter = (*composed)(nil)
 
 // applySaved puts the saves so far committed in force. A pass writes what the
 // feed offers each copy, so it queues a re-evaluate when that changed; where
@@ -779,7 +730,7 @@ func (c *composed) SetIgnored(ctx context.Context, aniListID int, ignored bool) 
 			return err
 		}
 		if slices.Contains(f.Ignore, aniListID) == ignored {
-			saved = settings.Saved{Part: &f, Version: meta.Version, SavedAt: meta.SavedAt}
+			saved = settings.Saved{Part: &f, Meta: meta}
 			return nil
 		}
 		if ignored {
@@ -787,7 +738,7 @@ func (c *composed) SetIgnored(ctx context.Context, aniListID int, ignored bool) 
 		} else {
 			f.Ignore = slices.DeleteFunc(f.Ignore, func(id int) bool { return id == aniListID })
 		}
-		saved, err = c.applySave(ctx, tx, &partSave{part: &f, loaded: meta.Version})
+		saved, err = c.applySave(tx, &settings.Save{Part: &f, Against: store.Against{Tag: meta.Stamp.Tag}})
 		return err
 	})
 	if err == nil {
@@ -797,15 +748,6 @@ func (c *composed) SetIgnored(ctx context.Context, aniListID int, ignored bool) 
 }
 
 var _ server.Ignores = (*composed)(nil)
-
-// SaveSettings is saveSettings for a route, acting for s.By.
-func (c *composed) SaveSettings(ctx context.Context, s *server.PartSave) (settings.Saved, error) {
-	return c.saveSettings(ctx, s.Part, s.Secrets, s.Loaded, &saveBy{
-		guard: s.Guard, actor: account.As(s.By), confirmRPIDMove: s.ConfirmRPIDMove,
-	})
-}
-
-var _ server.SettingsWriter = (*composed)(nil)
 
 // CreateFeedKey stores k as a new feed key.
 func (c *composed) CreateFeedKey(ctx context.Context, k *feedkeys.New, read server.FeedKeyRead) error {
@@ -840,132 +782,19 @@ func (c *composed) RevokeFeedKey(ctx context.Context, id uint64, read server.Fee
 
 var _ server.FeedKeyWriter = (*composed)(nil)
 
-// partSave is one settings save's request inside its transaction.
-type partSave struct {
-	part    settings.Part
-	secrets settings.SecretEdit
-	cand    *accounts.SecuritySave
-	// accounts is the write of the accounts a Security save is part of.
-	accounts account.Tx
-	by       saveBy
-	loaded   uint64
-}
-
-// applySave writes s in tx and registers what follows its commit. A
-// Security save reads the stored part first, since its row is the
-// candidate once written, then checks and logs after the write.
-func (c *composed) applySave(ctx context.Context, tx *store.Tx, s *partSave) (settings.Saved, error) {
-	var prior settings.Security
-	if s.cand != nil {
-		var err error
-		if prior, err = c.schema.settings.Security(tx.Read()); err != nil {
-			return settings.Saved{}, err
-		}
-	}
-	if err := c.guardSave(tx, s); err != nil {
-		return settings.Saved{}, err
-	}
-	saved, err := c.schema.settings.ApplySave(tx, &settings.Save{Part: s.part, Secrets: s.secrets, Loaded: s.loaded}, c.clock.Now())
+// applySave writes s in tx and registers what follows its commit.
+func (c *composed) applySave(tx *store.Tx, s *settings.Save) (settings.Saved, error) {
+	saved, err := c.schema.settings.ApplySave(tx, s, c.clock.Now())
 	if err != nil {
 		return settings.Saved{}, err
 	}
-	if s.cand != nil {
-		if err := c.securityWritten(ctx, s, &prior); err != nil {
-			return settings.Saved{}, err
-		}
-	}
-	if _, ok := saved.Part.(*settings.Security); ok {
-		if err := c.schema.health.ObserveSecondFactor(tx, c.clock.Now()); err != nil {
-			return settings.Saved{}, err
-		}
-	}
-	cand := s.cand
 	tx.AfterCommit(func() {
 		// The held copy first, so its Redactor holds a new key before the
 		// fetch configuration can send it.
 		c.secrets.commit(saved.Secrets)
 		c.fetch.committed(saved.Part, saved.Version, saved.Secrets)
-		if p, ok := saved.Part.(*settings.Security); ok {
-			c.publishSecurity(p, saved.Version, cand)
-		}
 	})
 	return saved, nil
-}
-
-// securityWritten is a Security save's work after its row is written over
-// prior: the account checks and the security log entries.
-func (c *composed) securityWritten(ctx context.Context, s *partSave, prior *settings.Security) error {
-	if err := c.auth.CheckSecurity(ctx, s.accounts, s.by.user(), prior, s.cand, s.by.confirmRPIDMove); err != nil {
-		return err
-	}
-	return c.auth.LogSecurity(ctx, s.accounts, &s.by.actor, prior, s.cand)
-}
-
-// guardSave runs s's guard, if any, on the stored part and s's part
-// validated over it, which refuses an invalid part as Apply would.
-func (c *composed) guardSave(tx *store.Tx, s *partSave) error {
-	if s.by.guard == nil {
-		return nil
-	}
-	stored, err := c.schema.settings.Part(tx.Read(), s.part.PartName())
-	if err != nil {
-		return err
-	}
-	next, err := settings.ValidateOver(stored, s.part)
-	if err != nil {
-		return err
-	}
-	return s.by.guard(stored, next, &s.secrets)
-}
-
-// prepareSecurity is a Security save's work before its commit: p validated
-// over the part as stored now and the candidate the account composition
-// publishes after it, prepared over that part for by's principal. Any other
-// part, or a Security part with no composition, comes back as given.
-func (c *composed) prepareSecurity(ctx context.Context, p settings.Part, by *saveBy) (settings.Part, *accounts.SecuritySave, error) {
-	if _, ok := p.(*settings.Security); !ok || c.auth == nil {
-		return p, nil, nil
-	}
-	var prior settings.Security
-	err := c.db.db.View(ctx, func(r *store.ReadTx) (err error) {
-		prior, err = c.schema.settings.Security(r)
-		return err
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	v, err := settings.ValidateOver(&prior, p)
-	if err != nil {
-		return nil, nil, err
-	}
-	principal, _ := by.actor.Principal()
-	valid, _ := v.(*settings.Security)
-	cand, err := c.auth.PrepareSecurity(ctx, valid, &prior, principal)
-	return v, cand, err
-}
-
-// outsideSignIn is the account composition's report of username signing in
-// from outside the LAN, written to the credentials component in its own
-// write; healthstate decides whether it counts.
-func outsideSignIn(db *store.Store, h *healthstate.Tables, now func() time.Time) func(username string) {
-	return func(username string) {
-		err := db.Write(context.Background(), healthstate.OpOutsideSignIn, func(tx *store.Tx) error {
-			return h.ObserveOutsideSignIn(tx, username, now())
-		})
-		if err != nil {
-			slog.Warn("a sign-in from outside the LAN was not recorded", "error", err)
-		}
-	}
-}
-
-// publishSecurity is the one list of what a committed Security save swaps:
-// the account composition's rules, relying party, session timeouts and OIDC
-// spec, then the host check's admitted names.
-func (c *composed) publishSecurity(sec *settings.Security, version uint64, cand *accounts.SecuritySave) {
-	if cand != nil {
-		c.auth.PublishSecurity(cand, c.secrets.get(settings.SecretOIDCClientSecret))
-	}
-	c.hosts.SetPublicURL(sec.PublicURL, version)
 }
 
 // SaveOverride commits s as its entry's override, under the entry's lock.
@@ -983,20 +812,18 @@ func (c *composed) SaveOverride(ctx context.Context, s *overrides.Save) (overrid
 	return saved, err
 }
 
-// RemoveOverride deletes aniListID's override loaded at version loaded,
-// under the entry's lock.
-func (c *composed) RemoveOverride(ctx context.Context, aniListID int, loaded uint64) (overrides.Rejudged, error) {
+// RemoveOverride deletes aniListID's override in the state tag names, under
+// the entry's lock.
+func (c *composed) RemoveOverride(ctx context.Context, aniListID int, tag string) error {
 	unlock, err := c.locks.entries.Lock(ctx, aniListID)
 	if err != nil {
-		return overrides.Rejudged{}, err
+		return err
 	}
 	defer unlock()
-	var rj overrides.Rejudged
-	err = c.db.db.Write(ctx, overrides.OpRemove, func(tx *store.Tx) (err error) {
-		rj, err = c.schema.overrides.Remove(tx, aniListID, loaded)
+	return c.db.db.Write(ctx, overrides.OpRemove, func(tx *store.Tx) error {
+		_, err := c.schema.overrides.Remove(tx, aniListID, tag)
 		return err
 	})
-	return rj, err
 }
 
 // ImportOverrides commits im under the lock of every entry it may write:

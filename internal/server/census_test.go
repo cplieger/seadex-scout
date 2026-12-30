@@ -29,7 +29,7 @@ func TestTagsRead(t *testing.T) {
 		}, readsT0)
 	})
 	var got wire.Tags
-	if w := f.get(t, "/api/tags", &got); w.Code != http.StatusOK {
+	if w := f.get(t, "/api/tags/all", &got); w.Code != http.StatusOK {
 		t.Fatalf("GET /api/tags = %d %s", w.Code, w.Body)
 	}
 	var order []string
@@ -79,7 +79,7 @@ func TestTagsRead(t *testing.T) {
 			return err
 		})
 		var again wire.Tags
-		if w := f.get(t, "/api/tags", &again); w.Code != http.StatusOK {
+		if w := f.get(t, "/api/tags/all", &again); w.Code != http.StatusOK {
 			t.Fatalf("GET /api/tags = %d %s", w.Code, w.Body)
 		}
 		for _, tg := range again.Tags {
@@ -113,7 +113,7 @@ func TestArrTagsRead(t *testing.T) {
 	read := func(t *testing.T) []wire.ArrTag {
 		t.Helper()
 		var got wire.ArrTags
-		if w := f.get(t, "/api/arr-tags", &got); w.Code != http.StatusOK {
+		if w := f.get(t, "/api/arr-tags/all", &got); w.Code != http.StatusOK {
 			t.Fatalf("GET /api/arr-tags = %d %s", w.Code, w.Body)
 		}
 		return got.Tags
@@ -168,7 +168,7 @@ func TestArrTagsReadSanitizesLabels(t *testing.T) {
 		return nil
 	})
 	var got wire.ArrTags
-	if w := f.get(t, "/api/arr-tags", &got); w.Code != http.StatusOK {
+	if w := f.get(t, "/api/arr-tags/all", &got); w.Code != http.StatusOK {
 		t.Fatalf("GET /api/arr-tags = %d %s", w.Code, w.Body)
 	}
 	want := []wire.ArrTag{{Label: "hdr", Arrs: []wire.Arr{wire.ArrSonarr, wire.ArrRadarr}}}
@@ -196,9 +196,9 @@ func TestFeedKeysRead(t *testing.T) {
 	})
 	f.rd.Requests = feedRequests{uses: map[uint64]time.Time{used: t2, revoked: t1.Add(time.Minute)}}
 	var got wire.FeedKeys
-	w := f.get(t, "/api/feed/keys", &got)
+	w := f.get(t, "/api/feed/keys/all", &got)
 	if w.Code != http.StatusOK {
-		t.Fatalf("GET /api/feed/keys = %d %s", w.Code, w.Body)
+		t.Fatalf("GET /api/feed/keys/all = %d %s", w.Code, w.Body)
 	}
 	if len(got.Keys) != 3 {
 		t.Fatalf("keys = %+v, want 3", got.Keys)

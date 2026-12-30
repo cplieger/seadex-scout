@@ -13,21 +13,22 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/cplieger/go/envx"
-	"github.com/cplieger/go/filesafe"
+	"github.com/cplieger/go/core/envx"
+	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/slogx"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
 // The log variables, read once at start.
-const (
-	envLogLevel  envx.Key = "LOG_LEVEL"
-	envLogFormat envx.Key = "LOG_FORMAT"
+var (
+	envLogLevel  = envx.K("LOG_LEVEL")
+	envLogFormat = envx.K("LOG_FORMAT")
 )
 
 // logLevel is the installed default logger's level, which
-// settings.logLevel sets until restart. Like slog's default logger it is
+// log_level.set sets until restart. Like slog's default logger it is
 // process state: installLogger and configureLogger replace it.
 var logLevel = new(slog.LevelVar)
 
@@ -61,10 +62,10 @@ func setupLogging(out io.Writer) {
 	format, formatOK := slogx.ParseFormat(envx.String(envLogFormat), slogx.JSON)
 	configureLogger(out, level, format)
 	if !levelOK {
-		slog.Warn("unrecognized LOG_LEVEL; defaulting to info", "variable", string(envLogLevel))
+		slog.Warn("unrecognized LOG_LEVEL; defaulting to info", "variable", envLogLevel.String())
 	}
 	if !formatOK {
-		slog.Warn("unrecognized LOG_FORMAT; defaulting to json", "variable", string(envLogFormat))
+		slog.Warn("unrecognized LOG_FORMAT; defaulting to json", "variable", envLogFormat.String())
 	}
 }
 
@@ -127,20 +128,10 @@ type namedSentinel struct {
 // ownerSentinels is every sentinel the product table's owners declare, as
 // <owner>.<name>, in a fixed order so one error always logs one kind.
 var ownerSentinels = sync.OnceValue(func() []namedSentinel {
-	t := wirespec.Product()
-	owners := slices.Clone(t.Owners)
-	for _, ep := range t.Endpoints {
-		owners = append(owners, ep.Owners...)
-	}
 	var out []namedSentinel
-	seen := map[string]bool{}
-	for _, o := range owners {
+	for _, o := range wirespec.Owners() {
 		for name, err := range o.Sentinels {
-			kind := o.Name + "." + name
-			if !seen[kind] {
-				seen[kind] = true
-				out = append(out, namedSentinel{err: err, kind: kind})
-			}
+			out = append(out, namedSentinel{err: err, kind: o.Name + "." + name})
 		}
 	}
 	slices.SortFunc(out, func(a, b namedSentinel) int { return strings.Compare(a.kind, b.kind) })
@@ -194,6 +185,9 @@ func errorKind(err error) string {
 	}
 	if se, ok := errors.AsType[*httpclient.StatusError](err); ok {
 		return "upstream_status_" + strconv.Itoa(se.Code)
+	}
+	if re, ok := errors.AsType[*httpserver.RootRefusalError](err); ok {
+		return re.Error() // its fixed text, which names no path
 	}
 	if pe, ok := errors.AsType[*fs.PathError](err); ok {
 		if reason := slogx.Reason(pe.Err); reason != "" {

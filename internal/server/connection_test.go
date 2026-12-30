@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/go/masked"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/logattr"
@@ -64,11 +64,10 @@ func (failingHandler) Handle(context.Context, slog.Record) error {
 // not refused.
 func TestConnectionTestLineGuardsTheSend(t *testing.T) {
 	const key = "0123456789abcdef0123456789abcdef"
-	allow := func(context.Context, string) error { return nil }
 	t.Run("a secret in the path is not shown", func(t *testing.T) {
 		var buf bytes.Buffer
 		stub := &stubTester{onTest: func() {}, conn: arrwalk.Connection{Version: "4.0.20.3014", API: arrapi.APIv3}}
-		cr := newConnectionRoutes(&Reads{Held: redacting(key)}, stub, allow, slog.New(slog.NewJSONHandler(&buf, nil)))
+		cr := newConnectionRoutes(&Reads{Held: redacting(key)}, stub, slog.New(slog.NewJSONHandler(&buf, nil)))
 		_, _ = cr.test(t.Context(), testOf("http://other:8989/"+key))
 		if strings.Contains(buf.String(), key) || !strings.Contains(buf.String(), `"url":"http://other:8989"`) {
 			t.Errorf("the line = %s, want the url as scheme, host and port alone", buf.String())
@@ -78,7 +77,7 @@ func TestConnectionTestLineGuardsTheSend(t *testing.T) {
 		sent := false
 		stub := &stubTester{onTest: func() { sent = true }}
 		log := slog.New(failingHandler{slog.DiscardHandler})
-		cr := newConnectionRoutes(&Reads{Held: redacting()}, stub, allow, log)
+		cr := newConnectionRoutes(&Reads{Held: redacting()}, stub, log)
 		if _, err := cr.test(t.Context(), testOf("http://other:8989")); err == nil || sent {
 			t.Errorf("the test with an unwritable line = %v, sent %t; want an error and nothing sent", err, sent)
 		}
@@ -86,7 +85,7 @@ func TestConnectionTestLineGuardsTheSend(t *testing.T) {
 	t.Run("no key answers 404 before the line and the cooldown", func(t *testing.T) {
 		var buf bytes.Buffer
 		stub := &stubTester{onTest: func() { t.Error("a test with no key ran its check") }, unkeyed: true}
-		cr := newConnectionRoutes(&Reads{Held: redacting()}, stub, allow, slog.New(slog.NewJSONHandler(&buf, nil)))
+		cr := newConnectionRoutes(&Reads{Held: redacting()}, stub, slog.New(slog.NewJSONHandler(&buf, nil)))
 		for range 2 {
 			_, err := cr.test(t.Context(), testOf(""))
 			if e, ok := errors.AsType[*httpwire.Error](err); !ok || e.Code != wire.CodeNotFound {
@@ -124,7 +123,7 @@ func TestConnectionTestLogsFirst(t *testing.T) {
 						t.Error("the check ran before the test's line was written")
 					}
 				}
-				cr := newConnectionRoutes(&Reads{Held: redacting()}, stub, func(context.Context, string) error { return nil }, log)
+				cr := newConnectionRoutes(&Reads{Held: redacting()}, stub, log)
 				_, _ = cr.test(t.Context(), testOf("http://other:8989"))
 				var line map[string]any
 				if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
@@ -158,7 +157,7 @@ func TestConnectionTestLineAddress(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			var buf bytes.Buffer
 			stub := &stubTester{onTest: func() {}, conn: arrwalk.Connection{Version: "4.0.20.3014", API: arrapi.APIv3}}
-			cr := newConnectionRoutes(&Reads{Held: redacting(c.held)}, stub, func(context.Context, string) error { return nil },
+			cr := newConnectionRoutes(&Reads{Held: redacting(c.held)}, stub,
 				slog.New(slog.NewJSONHandler(&buf, nil)))
 			_, _ = cr.test(t.Context(), testOf(c.address))
 			var line map[string]any

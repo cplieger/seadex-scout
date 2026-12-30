@@ -1,35 +1,19 @@
 package server
 
-import (
-	"bytes"
+import "github.com/cplieger/go/httpwire"
 
-	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/seadex-scout/internal/wire"
-)
-
-// errCursorOtherOpen refuses a cursor sealed under another store open: the
-// store's change sequence starts again from a restored file, so a place
-// read under another open names other rows.
-var errCursorOtherOpen = &httpwire.Error{Code: wire.CodeCursorInvalid, Message: "the cursor was read before the store was last opened"}
-
-// placeOf is the place a List call's cursor sealed, nil on the first page,
-// refused cursor_invalid when the cursor was sealed under another open.
-func (rd *Reads) placeOf(position []byte) ([]byte, error) {
-	if position == nil {
-		return nil, nil
-	}
-	place, ok := bytes.CutPrefix(position, []byte(openToken(rd.Store.Epoch())))
-	if !ok {
-		return nil, errCursorOtherOpen
-	}
-	return place, nil
+// openPlace is the place c's cursor names and the way it reads, nil on the
+// first page. A cursor is bound to the store's open: the change sequence
+// starts again from a restored file, so a place read under another open names
+// other rows.
+func openPlace[P, Q, B, H any](rd *Reads, c *httpwire.Call[P, Q, B, H]) (place []byte, backward bool, err error) {
+	return c.OpenCursor([]byte(rd.Store.Epoch()))
 }
 
-// sealPlace is the cursor seal answers for place under the store's open,
-// empty for a nil place.
-func (rd *Reads) sealPlace(seal func([]byte) (string, error), place []byte) (string, error) {
+// sealPlace is the cursor seal answers for place, empty for a nil place.
+func sealPlace(seal func([]byte) (string, error), place []byte) (string, error) {
 	if place == nil {
 		return "", nil
 	}
-	return seal(append([]byte(openToken(rd.Store.Epoch())), place...))
+	return seal(place)
 }

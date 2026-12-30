@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -24,7 +24,7 @@ func (p *passHarness) feedRead(t harnessT, key string) string {
 	w := httptest.NewRecorder()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
 		"http://192.0.2.10:9118/nyaa/api?t=tvsearch&cat=5000,5070&limit=100&apikey="+url.QueryEscape(key), nil)
-	p.c.server.Handler().ServeHTTP(w, r)
+	p.serve(t, w, r)
 	body := w.Body.String()
 	if w.Code == http.StatusOK && strings.Contains(body, "<rss") {
 		return "feed"
@@ -62,7 +62,7 @@ func TestFeedKeyRoutes(t *testing.T) {
 	}
 	list := func(t *testing.T) (wire.FeedKeys, string) {
 		t.Helper()
-		w := p.call(t, owner, http.MethodGet, "/api/feed/keys", nil)
+		w := p.call(t, owner, http.MethodGet, "/api/feed/keys/all", nil)
 		return decodeAnswer[wire.FeedKeys](t, "GET /api/feed/keys", w, http.StatusOK), w.Body.String()
 	}
 	wantCode := func(t *testing.T, what string, w *httptest.ResponseRecorder, status int, code errcode.Code) {
@@ -112,7 +112,7 @@ func TestFeedKeyRoutes(t *testing.T) {
 
 	t.Run("a name in use by another usable key is refused", func(t *testing.T) {
 		wantCode(t, "create sonarr", create(t, "sonarr"), http.StatusConflict, wire.CodeFeedKeyNameTaken)
-		wantCode(t, "rename Radarr to SONARR", p.call(t, owner, http.MethodPatch, feedKeyPath(uint64(radarr.ID)), nameBody(" SONARR ")),
+		wantCode(t, "rename Radarr to SONARR", p.call(t, owner, http.MethodPost, feedKeyPath(uint64(radarr.ID))+"/rename", nameBody(" SONARR ")),
 			http.StatusConflict, wire.CodeFeedKeyNameTaken)
 	})
 
@@ -122,18 +122,18 @@ func TestFeedKeyRoutes(t *testing.T) {
 	})
 
 	t.Run("a rename keeps the key reading", func(t *testing.T) {
-		got := decodeAnswer[wire.FeedKey](t, "rename Radarr", p.call(t, owner, http.MethodPatch, feedKeyPath(uint64(radarr.ID)), nameBody("Prowlarr")), http.StatusOK)
+		got := decodeAnswer[wire.FeedKey](t, "rename Radarr", p.call(t, owner, http.MethodPost, feedKeyPath(uint64(radarr.ID))+"/rename", nameBody("Prowlarr")), http.StatusOK)
 		if got.ID != radarr.ID || got.Name != "Prowlarr" || got.Prefix != radarr.Prefix {
 			t.Errorf("renamed %+v, want key %d named Prowlarr", got, radarr.ID)
 		}
-		decodeAnswer[wire.FeedKey](t, "rename to its own name", p.call(t, owner, http.MethodPatch, feedKeyPath(uint64(radarr.ID)), nameBody("Prowlarr")), http.StatusOK)
+		decodeAnswer[wire.FeedKey](t, "rename to its own name", p.call(t, owner, http.MethodPost, feedKeyPath(uint64(radarr.ID))+"/rename", nameBody("Prowlarr")), http.StatusOK)
 		if code := p.feedRead(t, radarr.Key); code != "feed" {
 			t.Errorf("a feed read with the renamed key = %s, want the feed", code)
 		}
 	})
 
 	t.Run("an unknown key answers not_found", func(t *testing.T) {
-		wantCode(t, "rename key 999", p.call(t, owner, http.MethodPatch, feedKeyPath(999), nameBody("x")), http.StatusNotFound, wire.CodeNotFound)
+		wantCode(t, "rename key 999", p.call(t, owner, http.MethodPost, feedKeyPath(999)+"/rename", nameBody("x")), http.StatusNotFound, wire.CodeNotFound)
 		wantCode(t, "revoke key 999", p.call(t, owner, http.MethodDelete, feedKeyPath(999), nil), http.StatusNotFound, wire.CodeNotFound)
 	})
 
@@ -159,7 +159,7 @@ func TestFeedKeyRoutes(t *testing.T) {
 	})
 
 	t.Run("a UI API key is refused by the feed", func(t *testing.T) {
-		k := p.ownerKey(t, "read")
+		k := p.ownerKey(t, reading...)
 		if code := p.feedRead(t, k.key.Reveal()); code != "100" {
 			t.Errorf("a feed read with an owner API key = %s, want the bad-key answer (100)", code)
 		}

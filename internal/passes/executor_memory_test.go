@@ -8,13 +8,13 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
-func ownerCtx(t *testing.T) context.Context { return store.WithActor(t.Context(), store.ActorOwner) }
+func ownerCtx(t *testing.T) context.Context { return store.WithActor(t.Context(), "anna") }
 
 // progress records the executor's Work at each call of its progress hook.
 type progress struct {
@@ -161,7 +161,7 @@ func TestExecutor_CancelInMemory(t *testing.T) {
 				t.Errorf("the cancel committed %d revisions, want 1", got)
 			}
 			rec := f.record(t, queued.ID)
-			if rec.Result != passes.ResultCancelled || rec.CancelledBy != store.ActorOwner || !rec.Started.IsZero() {
+			if rec.Result != passes.ResultCancelled || rec.CancelledBy != "anna" || !rec.Started.IsZero() {
 				t.Errorf("row = %+v, want cancelled by owner, never started", rec)
 			}
 			if w := ex.Work(); len(w.Queued) != 0 {
@@ -195,7 +195,7 @@ func TestExecutor_CancelInMemory(t *testing.T) {
 			}
 			rec := f.record(t, tk.ID)
 			if rec.Result != passes.ResultCancelled || rec.Phase != passes.PhaseWalkingSonarr ||
-				rec.Step != (passes.Step{N: 2, Of: 8}) || rec.CancelledBy != store.ActorOwner {
+				rec.Step != (passes.Step{N: 2, Of: 8}) || rec.CancelledBy != "anna" {
 				t.Errorf("row = %s at %s %v by %q, want cancelled at walking_sonarr, step 2 of 8, by owner",
 					rec.Result, rec.Phase, rec.Step, rec.CancelledBy)
 			}

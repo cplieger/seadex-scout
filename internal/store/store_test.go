@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/sqlitestore"
 	libtest "github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -76,11 +76,27 @@ func TestOpen(t *testing.T) {
 			t.Errorf("Open = %v, want ErrMissing", oerr)
 		}
 	})
-	t.Run("a store that is gone from an app that ran here is no first start", func(t *testing.T) {
-		oerr := held(t, t.TempDir(), store.Options{Known: true}, store.ReasonUnreadable)
+	t.Run("a file that is gone beside that of the people is no first start, and the people's still opens", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := errors.Join(open(t, dir, store.Options{}).Close(), os.Remove(live(dir)), os.RemoveAll(live(dir)+"-wal")); err != nil {
+			t.Fatal(err)
+		}
+		oerr := held(t, dir, store.Options{}, store.ReasonUnreadable)
 		defer func() { _ = oerr.Release() }()
-		if !errors.Is(oerr, sqlitestore.ErrMissing) {
-			t.Errorf("Open = %v, want ErrMissing", oerr)
+		if _, err := oerr.People(); err != nil || !errors.Is(oerr, sqlitestore.ErrMissing) {
+			t.Errorf("Open = %v, and the people's file %v; want ErrMissing and nil", oerr, err)
+		}
+	})
+	t.Run("a damaged file of the people leaves the app's open", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := open(t, dir, store.Options{}).Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(store.LiveDir(dir), "accounts.db"), []byte("damaged"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := open(t, dir, store.Options{}).People(); err == nil {
+			t.Error("the damaged file opened")
 		}
 	})
 	t.Run("a damaged file is left as it is", func(t *testing.T) {
@@ -161,7 +177,7 @@ func TestWrite(t *testing.T) {
 	t.Run("a write knows its op, and its lines come after it, with who it was for", func(t *testing.T) {
 		rec := capture.Default(t)
 		st := storetest.Open(t)
-		ctx := store.WithActor(store.WithRun(store.WithActor(t.Context(), store.ActorScout), 7), store.ActorOwner)
+		ctx := store.WithActor(store.WithRun(store.WithActor(t.Context(), store.ActorScout), 7), "anna")
 		err := st.Write(ctx, opTest, func(tx *store.Tx) error {
 			tx.Line(slog.LevelInfo, "saved", "k", "v")
 			if tx.Op() != opTest || rec.Count("saved") != 0 {
@@ -172,7 +188,7 @@ func TestWrite(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for attr, want := range map[capture.AttrName]string{"actor": "owner", "run_id": "7", "k": "v"} {
+		for attr, want := range map[capture.AttrName]string{"actor": "anna", "run_id": "7", "k": "v"} {
 			if got, _ := rec.AttrValueExact("saved", attr); got != want {
 				t.Errorf("%s = %q, want %q", attr, got, want)
 			}
@@ -285,8 +301,8 @@ func TestCodes(t *testing.T) {
 		return ""
 	}
 	for err, want := range map[error]string{
-		store.ErrUnknown: "outcome_unknown", store.ErrStopping: "store_unavailable", store.ErrFull: "store_unavailable",
-		sqlitestore.ErrBusy: "store_unavailable", sqlitestore.ErrClosed: "store_unavailable", store.ErrDamaged: "store_corrupt",
+		store.ErrUnknown: "outcome_unknown", store.ErrStopping: "store_unavailable", store.ErrFull: "store_full",
+		sqlitestore.ErrBusy: "store_unavailable", sqlitestore.ErrClosed: "store_unavailable", store.ErrDamaged: "store_damaged",
 		context.Canceled: "",
 	} {
 		if got := code(err); got != want {

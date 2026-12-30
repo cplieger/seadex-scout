@@ -48,10 +48,10 @@ func TestText(t *testing.T) {
 			want: "Unable to reach https://tracker.example… now",
 		},
 		{
-			name:    "a mark and its neighbours that spell a secret give the mark alone",
+			name:    "a neighbour that would spell a secret with the mark goes with it",
 			secrets: []string{"k3y", "]z"},
 			in:      "key k3yz",
-			want:    "[redacted]",
+			want:    "key [redacted]",
 		},
 		{
 			name:    "a secret that takes the white space ending a URL leaves no path",
@@ -60,10 +60,10 @@ func TestText(t *testing.T) {
 			want:    "failed https://[redacted]… now",
 		},
 		{
-			name:    "a secret the mark holds gives an empty text",
+			name:    "a secret the mark holds gets another mark",
 			secrets: []string{"redacted"},
 			in:      "key redacted refused",
-			want:    "",
+			want:    "key *** refused",
 		},
 		{
 			name: "userinfo goes and the port stays",
@@ -132,8 +132,8 @@ func TestText(t *testing.T) {
 		{
 			name:    "a cut does not leave a secret's prefix",
 			secrets: []string{"0123456789"},
-			in:      strings.Repeat("a", 296) + "01234" + strings.Repeat("b", 10),
-			want:    strings.Repeat("a", 296) + "…",
+			in:      strings.Repeat("a", 296) + "0123456789" + strings.Repeat("b", 10),
+			want:    strings.Repeat("a", 296) + "[…",
 		},
 	}
 	for _, tc := range cases {

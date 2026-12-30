@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -306,29 +307,29 @@ type daemon struct {
 	logs    *logLines
 	exited  chan struct{}
 	exitErr error
-	// addr is the product port's address, ops the ops listener's.
-	addr string
-	ops  string
+	// addr is the HTTPS port's address, plain the plain one's and ops the ops
+	// listener's.
+	addr, plain, ops string
 }
 
-// startDaemon starts the daemon with env on two free loopback ports and
-// waits until it has started and both listeners are bound. The test's cleanup kills
+// startDaemon starts the daemon with env on three free loopback ports and
+// waits until it has started and its listeners are bound. The test's cleanup kills
 // a daemon the test did not stop.
 func startDaemon(t *testing.T, env []string) *daemon {
 	t.Helper()
 	return startDaemonAt(t, env, freeAddr(t))
 }
 
-// startDaemonAt is startDaemon with its product port on addr.
+// startDaemonAt is startDaemon with its HTTPS port on addr.
 func startDaemonAt(t *testing.T, env []string, addr string) *daemon {
 	t.Helper()
-	d := &daemon{logs: newLogLines(), exited: make(chan struct{}), addr: addr, ops: freeAddr(t)}
-	// freeAddr closes its listener, so the kernel may hand back addr's port.
-	for d.ops == addr {
-		d.ops = freeAddr(t)
+	d := &daemon{logs: newLogLines(), exited: make(chan struct{}), addr: addr, plain: freeAddr(t), ops: freeAddr(t)}
+	// freeAddr closes its listener, so the kernel may hand back a port of these.
+	for d.plain == addr || d.ops == addr || d.ops == d.plain {
+		d.plain, d.ops = freeAddr(t), freeAddr(t)
 	}
 	d.cmd = exec.Command(binary)
-	d.cmd.Env = append(env, "SEADEX_SCOUT_TEST_LISTEN="+d.addr, "OPS_LISTEN_ADDR="+d.ops)
+	d.cmd.Env = append(env, "LISTEN_ADDR="+d.addr, "PLAIN_LISTEN_ADDR="+d.plain, "OPS_LISTEN_ADDR="+d.ops)
 	pr, pw := io.Pipe()
 	d.cmd.Stdout, d.cmd.Stderr = pw, pw
 	go d.logs.read(pr)
@@ -349,7 +350,7 @@ func startDaemonAt(t *testing.T, env []string, addr string) *daemon {
 		}
 	})
 	d.logs.wait(t, "started line", 1, withMsg("seadex-scout started"))
-	d.logs.wait(t, "listening line", 1, withMsg("seadex-scout web UI and Torznab feed listening"))
+	d.logs.wait(t, "listening line", 1, withMsg("seadex-scout Torznab feed listening over plain HTTP"))
 	d.logs.wait(t, "ops listening line", 1, withMsg("seadex-scout /healthz, /readyz and /metrics listening"))
 	return d
 }
@@ -385,25 +386,27 @@ func (d *daemon) waitPass(t *testing.T, kind passes.Kind, n int) logRecord {
 	})
 }
 
-// get answers GET path's status and body on the product port.
-func (d *daemon) get(t *testing.T, path string) (int, []byte) {
+// plainGet answers GET path's status and body on the plain port, with header
+// added.
+func (d *daemon) plainGet(t *testing.T, path string, header http.Header) (int, []byte) {
 	t.Helper()
-	return getAt(t, d.addr, path)
+	return getAt(t, d.plain, path, header)
 }
 
 // getOps answers GET path's status and body on the ops listener.
 func (d *daemon) getOps(t *testing.T, path string) (int, []byte) {
 	t.Helper()
-	return getAt(t, d.ops, path)
+	return getAt(t, d.ops, path, nil)
 }
 
-func getAt(t *testing.T, addr, path string) (int, []byte) {
+func getAt(t *testing.T, addr, path string, header http.Header) (int, []byte) {
 	t.Helper()
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	maps.Copy(req.Header, header)
 	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatalf("GET %s: %v", path, err)

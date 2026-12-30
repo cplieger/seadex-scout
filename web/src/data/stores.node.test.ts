@@ -329,12 +329,12 @@ describe("each store loads its endpoint's wire golden", () => {
     serveLibrary();
     const s = createLibraryStore();
     await s.load();
-    server().refuse(ENDPOINTS["library.get"], "store_corrupt");
-    server().refuse(ENDPOINTS["library.counts"], "store_corrupt");
+    server().refuse(ENDPOINTS["library.get"], "store_damaged");
+    server().refuse(ENDPOINTS["library.counts"], "store_damaged");
     const r = await s.load();
     expect(r.ok).toBe(false);
-    expect(r.page.ok || r.page.failure !== "http" ? null : r.page.code).toBe("store_corrupt");
-    expect(r.counts.ok || r.counts.failure !== "http" ? null : r.counts.code).toBe("store_corrupt");
+    expect(r.page.ok || r.page.failure !== "http" ? null : r.page.code).toBe("store_damaged");
+    expect(r.counts.ok || r.counts.failure !== "http" ? null : r.counts.code).toBe("store_damaged");
     expect(s.copies.size).toBe(2);
     expect(s.page.value?.total).toBe(120);
     expect(s.counts.value?.matched).toBe(41);

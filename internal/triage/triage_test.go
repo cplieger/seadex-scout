@@ -270,33 +270,57 @@ func TestSeenMark(t *testing.T) {
 		return m
 	}
 	later := now.Add(time.Hour)
+	// start is a mark at the head, set at now.
+	start := func(t *testing.T, f *fixture) {
+		t.Helper()
+		f.mustWrite(t, func(tx *store.Tx) error {
+			_, err := tx.Exec("insert into seen (user_id, seq, at, prev_seq, prev_at) select ?, seq, ?, 0, 0 from meta", owner, store.MillisOf(now))
+			return err
+		})
+	}
 
-	t.Run("a new account's mark is the head at its creation", func(t *testing.T) {
+	anna := triage.Visitor{ID: owner, Since: now}
+	// changed is a copy that got its state at at, under the next sequence value.
+	changed := func(t *testing.T, f *fixture, id int, at time.Time) {
+		t.Helper()
+		f.mustWrite(t, func(tx *store.Tx) error {
+			_, err := f.v.Put(tx, view.Key{Arr: "sonarr", AniListID: id}, &view.Copy{Shape: view.ShapeHidden, HiddenReason: "filtered", Title: "One Piece"}, view.PutOptions{Now: at})
+			return err
+		})
+	}
+
+	t.Run("somebody new starts where the app stood when they were made", func(t *testing.T) {
 		f := openStore(t)
-		stamp(t, f, 4)
-		f.mustWrite(t, func(tx *store.Tx) error { return f.tr.InitSeen(tx, owner, now) })
-		if m := seen(t, f); m.Seq != 4 || !m.At.Equal(now) {
-			t.Errorf("mark = %+v, want seq 4 at %v", m, now)
+		changed(t, f, 1, now.Add(-time.Hour))
+		changed(t, f, 2, later)
+		var m triage.Mark
+		storetest.Read(t, f.st, func(r *store.ReadTx) (err error) { m, err = f.tr.Visit(r, anna); return err })
+		if m.Seq != 1 || !m.At.Equal(now) {
+			t.Errorf("mark = %+v, want seq 1 at %v: the copy that changed since reads as new", m, now)
+		}
+		if n := storetest.Count(t, f.st, "seen", ""); n != 0 {
+			t.Errorf("a read stored %d marks", n)
 		}
 	})
 
-	t.Run("a mark the owner set before the creation's write stays", func(t *testing.T) {
+	t.Run("the first mark of all is undone to where they started", func(t *testing.T) {
 		f := openStore(t)
-		stamp(t, f, 3)
-		f.mustWrite(t, func(tx *store.Tx) error { _, err := f.tr.MarkSeen(tx, owner, 2, later); return err })
-		stamp(t, f, 5)
-		f.mustWrite(t, func(tx *store.Tx) error { return f.tr.InitSeen(tx, owner, now) })
-		if m := seen(t, f); m.Seq != 2 || !m.At.Equal(later) {
-			t.Errorf("mark = %+v, want the owner's seq 2 at %v", m, later)
+		changed(t, f, 1, now.Add(-time.Hour))
+		changed(t, f, 2, later)
+		f.mustWrite(t, func(tx *store.Tx) error { _, err := f.tr.MarkSeen(tx, anna, 2, later); return err })
+		var got triage.Mark
+		f.mustWrite(t, func(tx *store.Tx) (err error) { got, err = f.tr.UndoSeen(tx, owner, 2); return err })
+		if got.Seq != 1 || !got.At.Equal(now) {
+			t.Errorf("UndoSeen = %+v, want seq 1 at %v", got, now)
 		}
 	})
 
 	t.Run("a cursor above the head stores the head", func(t *testing.T) {
 		f := openStore(t)
-		f.mustWrite(t, func(tx *store.Tx) error { return f.tr.InitSeen(tx, owner, now) })
+		start(t, f)
 		stamp(t, f, 6)
 		var got triage.Mark
-		f.mustWrite(t, func(tx *store.Tx) (err error) { got, err = f.tr.MarkSeen(tx, owner, 40, later); return err })
+		f.mustWrite(t, func(tx *store.Tx) (err error) { got, err = f.tr.MarkSeen(tx, anna, 40, later); return err })
 		if got.Seq != 6 || seen(t, f).Seq != 6 {
 			t.Errorf("MarkSeen(40) at head 6 answered %+v, stored %+v; want seq 6", got, seen(t, f))
 		}
@@ -305,9 +329,9 @@ func TestSeenMark(t *testing.T) {
 	t.Run("an older cursor never moves the mark back", func(t *testing.T) {
 		f := openStore(t)
 		stamp(t, f, 6)
-		f.mustWrite(t, func(tx *store.Tx) error { return f.tr.InitSeen(tx, owner, now) })
+		start(t, f)
 		var got triage.Mark
-		f.mustWrite(t, func(tx *store.Tx) (err error) { got, err = f.tr.MarkSeen(tx, owner, 3, later); return err })
+		f.mustWrite(t, func(tx *store.Tx) (err error) { got, err = f.tr.MarkSeen(tx, anna, 3, later); return err })
 		if got.Seq != 6 || !got.At.Equal(now) {
 			t.Errorf("MarkSeen(3) over mark 6 answered %+v, want the stored seq 6 at %v", got, now)
 		}
@@ -316,9 +340,9 @@ func TestSeenMark(t *testing.T) {
 	t.Run("Undo restores the replaced mark once", func(t *testing.T) {
 		f := openStore(t)
 		stamp(t, f, 2)
-		f.mustWrite(t, func(tx *store.Tx) error { return f.tr.InitSeen(tx, owner, now) })
+		start(t, f)
 		stamp(t, f, 5)
-		f.mustWrite(t, func(tx *store.Tx) error { _, err := f.tr.MarkSeen(tx, owner, 7, later); return err })
+		f.mustWrite(t, func(tx *store.Tx) error { _, err := f.tr.MarkSeen(tx, anna, 7, later); return err })
 		var got triage.Mark
 		f.mustWrite(t, func(tx *store.Tx) (err error) { got, err = f.tr.UndoSeen(tx, owner, 7); return err })
 		if got.Seq != 2 || !got.At.Equal(now) || seen(t, f).Seq != 2 {
@@ -335,10 +359,10 @@ func TestSeenMark(t *testing.T) {
 
 	t.Run("Undo after another tab marked is refused", func(t *testing.T) {
 		f := openStore(t)
-		f.mustWrite(t, func(tx *store.Tx) error { return f.tr.InitSeen(tx, owner, now) })
+		start(t, f)
 		stamp(t, f, 9)
-		f.mustWrite(t, func(tx *store.Tx) error { _, err := f.tr.MarkSeen(tx, owner, 5, later); return err })
-		f.mustWrite(t, func(tx *store.Tx) error { _, err := f.tr.MarkSeen(tx, owner, 8, later); return err })
+		f.mustWrite(t, func(tx *store.Tx) error { _, err := f.tr.MarkSeen(tx, anna, 5, later); return err })
+		f.mustWrite(t, func(tx *store.Tx) error { _, err := f.tr.MarkSeen(tx, anna, 8, later); return err })
 		err := f.write(t, func(tx *store.Tx) error { _, err := f.tr.UndoSeen(tx, owner, 5); return err })
 		if !errors.Is(err, triage.ErrStaleVersion) {
 			t.Errorf("Undo of a replaced mark = %v, want ErrStaleVersion", err)

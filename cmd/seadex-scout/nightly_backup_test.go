@@ -3,12 +3,13 @@ package main
 import (
 	"context"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -72,7 +73,14 @@ func TestNightlyBackup(t *testing.T) {
 			if state != wire.HealthOK {
 				return
 			}
-			if n := len(p.backups(t).Backups); n != backups {
+			// The people's file has backups of its own beside these.
+			n := 0
+			for _, b := range p.backups(t).Backups {
+				if !strings.HasPrefix(b.Name, "seadex-scout-accounts-") {
+					n++
+				}
+			}
+			if n != backups {
 				t.Errorf("%s: %d backups, want %d", what, n, backups)
 			}
 		}

@@ -13,11 +13,11 @@ export const EVENT_DECODERS: { readonly [K in EventName]: Decoder<globalThis.Ext
   changed: decodeChanged,
 };
 
-export function decodeEventFrame(event: string, data: unknown): EventFrame {
+export function decodeEventFrame(event: string, data: unknown): EventFrame | undefined {
   switch (event) {
     case "changed":
       return { event: "changed", data: decodeChanged(data) };
     default:
-      throw new globalThis.TypeError(`unknown event ${globalThis.JSON.stringify(event)}`);
+      return undefined;
   }
 }

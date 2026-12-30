@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
 	"github.com/cplieger/seadex-scout/internal/degradation"
@@ -55,7 +55,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{t: t, st: storetest.Open(t), copies: &view.Tables{}, feedItems: map[string]string{}, now: t0}
-	f.health = healthstate.New(nil, func(s string) string { return s })
+	f.health = healthstate.New(func(s string) string { return s })
 	f.restart()
 	return f
 }
@@ -193,7 +193,8 @@ func TestTick(t *testing.T) {
 			if out := f.grab("OUT"); out.State != grablog.Ignored || out.Message != "removed by hand" {
 				t.Errorf("the ignored download = %+v, want ignored, removed by hand", out)
 			}
-			if want := f.now.Add(-7 * 24 * time.Hour); !a.asked.Equal(want) {
+			// arrapi asks a second early and drops what is older itself.
+			if want := f.now.Add(-7*24*time.Hour - time.Second); !a.asked.Equal(want) {
 				t.Errorf("the history was asked from %v, want a week before the tick, %v", a.asked, want)
 			}
 

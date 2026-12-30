@@ -3,6 +3,7 @@ package wirespec
 import (
 	"reflect"
 
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -53,14 +54,14 @@ func Enums() []reflect.Type {
 		reflect.TypeFor[wire.LogLevel](),
 		reflect.TypeFor[wire.ProwlarrClass](),
 		reflect.TypeFor[wire.HarvestLatch](),
-		reflect.TypeFor[wire.SecurityLogKind](),
-		reflect.TypeFor[wire.OIDCHeld](),
 		reflect.TypeFor[wire.ArrFailureCode](),
 		reflect.TypeFor[wire.UnreachableCause](),
 		reflect.TypeFor[wire.ArrFailureReason](),
 		reflect.TypeFor[wire.GateHealth](),
 		reflect.TypeFor[wire.GateCode](),
 		reflect.TypeFor[wire.KeyVerdict](),
+		reflect.TypeFor[wire.GateDisable](),
+		reflect.TypeFor[health.Level](),
 		reflect.TypeFor[wire.SinceMark](),
 		reflect.TypeFor[wire.ActivityFilter](),
 		reflect.TypeFor[wire.ReleaseStatus](),

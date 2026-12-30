@@ -8,11 +8,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"slices"
 	"testing"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 )
 
 // TestFeedNamesTheCallerBehindATrustedProxy: with the listener's trusted
@@ -25,13 +24,14 @@ func TestFeedNamesTheCallerBehindATrustedProxy(t *testing.T) {
 	keys := harnessKeys
 	keys.feedKey = "test-feed-key"
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{
-		feed: true, keys: &keys, trustedProxies: []netip.Prefix{netip.MustParsePrefix(proxy + "/32")},
+		feed: true, keys: &keys, trustedProxies: []string{proxy},
 	})
 	logs.take()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://192.0.2.10:9118/nyaa/api?t=caps&apikey=wrong", nil)
 	r.RemoteAddr = proxy + ":40000"
 	r.Header.Set("X-Forwarded-For", client)
-	p.c.server.Handler().ServeHTTP(httptest.NewRecorder(), r)
+	r.Header.Set("X-Forwarded-Proto", "https")
+	p.serve(t, httptest.NewRecorder(), r)
 
 	named := 0
 	for sc := bufio.NewScanner(bytes.NewReader(logs.take())); sc.Scan(); {
@@ -65,7 +65,7 @@ func TestFeedRSSAnswerCarriesTheTreeHeaders(t *testing.T) {
 	firstFullCheck(t, p, &f)
 	curateNewer(t, p)
 	w := httptest.NewRecorder()
-	p.c.server.Handler().ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+	p.serve(t, w, httptest.NewRequestWithContext(t.Context(), http.MethodGet,
 		"http://192.0.2.10:9118/nyaa/api?t=search&cat=2000&apikey="+keys.feedKey, nil))
 	res := w.Result()
 	var rss struct {

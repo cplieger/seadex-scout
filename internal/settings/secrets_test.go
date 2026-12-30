@@ -10,7 +10,7 @@ import (
 func TestSecretNames(t *testing.T) {
 	t.Run("the fixed names", func(t *testing.T) {
 		want := []settings.SecretName{
-			"sonarr_api_key", "radarr_api_key", "prowlarr_key", "ab_passkey", "oidc_client_secret",
+			"sonarr_api_key", "radarr_api_key", "prowlarr_key", "ab_passkey",
 		}
 		if got := settings.SecretNames(); !slices.Equal(got, want) {
 			t.Errorf("SecretNames() = %v, want %v", got, want)

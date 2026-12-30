@@ -27,9 +27,9 @@ import (
 	"github.com/cplieger/arrapi/v4/radarr"
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/slogx"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/slogx"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
 	"github.com/cplieger/seadex-scout/internal/gates"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
@@ -63,16 +63,7 @@ func TestValidateInvocation(t *testing.T) {
 		{"two poll flags", []string{"poll", "--full", "--reevaluate"}, true},
 		{"a poll flag on another subcommand", []string{"daemon", "--full"}, true},
 		{"trailing argument after health", []string{"health", "typo"}, true},
-		{"admin temporary-password", []string{"admin", "temporary-password"}, false},
-		{"admin temporary-password keeping keys", []string{"admin", "temporary-password", "--keep-keys"}, false},
-		{"the removed admin reset-password", []string{"admin", "reset-password"}, true},
-		{"the removed admin reset-password keeping keys", []string{"admin", "reset-password", "--keep-keys"}, true},
-		{"the removed admin enable-password-login", []string{"admin", "enable-password-login"}, true},
-		{"the removed admin key create", []string{"admin", "key", "create", "--label", "x", "--scope", "read"}, true},
-		{"admin setup-token", []string{"admin", "setup-token"}, false},
-		{"admin alone", []string{"admin"}, true},
-		{"admin temporary-password naming a user", []string{"admin", "temporary-password", "owner"}, true},
-		{"the retired admin sessions revoke-all", []string{"admin", "sessions", "revoke-all"}, true},
+		{"an admin command, which the admin client judges", []string{"admin", "temporary-password", "anna@example.com"}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -991,7 +982,6 @@ func TestMain(m *testing.M) {
 		}
 		defaultDataDir, defaultKeyPath = dir, filepath.Join(dir, "keys", "key")
 		defaultTriggerSocketPath, defaultAdminSocketPath = filepath.Join(dir, "trigger.sock"), filepath.Join(dir, "admin.sock")
-		defaultSetupTokenPath = filepath.Join(dir, "setup-token")
 		os.Args = append([]string{"seadex-scout"}, strings.Fields(args)...)
 		main()
 		os.Exit(0)
@@ -1121,8 +1111,8 @@ func TestReportIsAnUnknownSubcommand(t *testing.T) {
 	}
 }
 
-// TestAdminResetPasswordIsUnknown: `admin reset-password` exits 2 as an
-// invalid invocation naming the valid invocations, before any socket call.
+// TestAdminResetPasswordIsUnknown: `admin reset-password` exits 2 and names the
+// commands there are, before any socket call.
 func TestAdminResetPasswordIsUnknown(t *testing.T) {
 	self, err := os.Executable()
 	if err != nil {
@@ -1135,11 +1125,9 @@ func TestAdminResetPasswordIsUnknown(t *testing.T) {
 	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 {
 		t.Fatalf("seadex-scout admin reset-password: %v, want exit 2; output:\n%s", err, out)
 	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(lines) != 1 {
-		t.Fatalf("output is %d lines, want 1:\n%s", len(lines), out)
+	if !strings.Contains(string(out), "temporary-password") {
+		t.Errorf("the output names no temporary-password:\n%s", out)
 	}
-	invalidInvocationLine(t, lines[0])
 }
 
 // invalidInvocationLine decodes line, failing t unless it is the ERROR

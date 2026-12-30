@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
@@ -174,7 +174,7 @@ func TestMetricsOnTheOpsListener(t *testing.T) {
 			t.Errorf("/metrics serves %s; the store's one series is %s", s.name, seriesStoreOpen)
 		}
 	}
-	pg.want(t, "before the first scrape", seriesCondition, map[string]string{"code": "store_corrupt"}, 0)
+	pg.want(t, "before the first scrape", seriesCondition, map[string]string{"code": "store_damaged"}, 0)
 	pg.want(t, "before the first scrape", seriesCondition, map[string]string{"code": "walk_failed", "id": "sonarr"}, 0)
 	pg.want(t, "before the first scrape", seriesCondition, map[string]string{"code": "library-walk-empty", "id": "radarr"}, 0)
 	for _, n := range settings.SecretNames() {
@@ -336,15 +336,13 @@ func TestHoldStateMetrics(t *testing.T) {
 	dir := t.TempDir()
 	marks := healthmark.New()
 	t.Cleanup(marks.Close)
-	d := storeDeps(t, garbageStore(t, dir), marks)
+	garbageStore(t, dir)
+	d := storeDeps(t, dir, marks)
 	c, oerr, err := compose(t.Context(), &d)
 	if err != nil || oerr == nil {
 		t.Fatalf("compose over a garbage file = %+v, %v; want the hold state", c, err)
 	}
-	srv, err := holdServer(&d, oerr)
-	if err != nil {
-		t.Fatal(err)
-	}
+	srv := heldServer(t, &d, oerr)
 	pg := scrapeHandler(t, srv.OpsHandler())
 	pg.want(t, "the hold state", seriesStoreOpen, nil, 0)
 	names := map[string]bool{}
@@ -365,17 +363,16 @@ func TestHoldStateAdmitsAnAllowedHost(t *testing.T) {
 	dir := t.TempDir()
 	marks := healthmark.New()
 	t.Cleanup(marks.Close)
-	d := storeDeps(t, garbageStore(t, dir), marks)
+	garbageStore(t, dir)
+	d := storeDeps(t, dir, marks)
 	d.listen.hosts = []string{"seadex-scout"}
 	d.listen.addr, d.listen.ops = freeAddrPair(t)
+	d.listen.plain = "127.0.0.1:0"
 	_, oerr, err := compose(t.Context(), &d)
 	if err != nil || oerr == nil {
 		t.Fatalf("compose over a garbage file = %v, %v; want the hold state", oerr, err)
 	}
-	srv, err := holdServer(&d, oerr)
-	if err != nil {
-		t.Fatal(err)
-	}
+	srv := heldServer(t, &d, oerr)
 	ls, err := srv.Listen(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -422,11 +419,12 @@ func TestHTTPTrafficMetrics(t *testing.T) {
 	}
 	authRoute := map[string]string{"method": "GET", "route": "/api/auth/state", "code": "200", "refusal": ""}
 	p.scrape(t).want(t, "an access route under its own template", seriesHTTPRequests, authRoute, 1)
-	if w := p.gated(t, owner, http.MethodPut, "/api/log-level", []byte(`{"level":"debug"}`), http.Header{"Sec-Fetch-Site": {"cross-site"}}); w.Code != http.StatusForbidden {
+	if w := p.gated(t, owner, http.MethodPost, "/api/log-level/set", []byte(`{"level":"debug"}`), http.Header{"Sec-Fetch-Site": {"cross-site"}}); w.Code != http.StatusForbidden {
 		t.Fatalf("a cross-site write = %d %s, want 403", w.Code, w.Body)
 	}
 	pg := p.scrape(t)
-	refused := map[string]string{"method": "PUT", "route": "/api/log-level", "code": "403", "refusal": ""}
+	// Refused at the door, before a route is looked for.
+	refused := map[string]string{"method": "POST", "route": "unmatched", "code": "403", "refusal": "cross_origin_refused"}
 	pg.want(t, "a refused cross-site write", seriesHTTPRequests, refused, 1)
 	if w := p.gated(t, owner, http.MethodGet, "/api/no-such-row", nil, nil); w.Code != http.StatusNotFound {
 		t.Fatalf("GET /api/no-such-row = %d %s, want 404", w.Code, w.Body)

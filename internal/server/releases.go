@@ -100,12 +100,12 @@ func lineStatus(c *wire.ReleaseCopy, unreadable bool) wire.ReleaseStatus {
 
 func (rd *Reads) releases(ctx context.Context, c httpwire.Call[none, wire.ReleasesQuery, none, none]) (wire.Releases, error) {
 	f := releaseFilterOf(&c.Query)
-	place, err := rd.placeOf(c.Position)
+	place, backward, err := openPlace(rd, &c)
 	if err != nil {
 		return wire.Releases{}, err
 	}
 	page := indexer.ReleaseQuery{Now: rd.now(), Limit: c.Limit}
-	if c.Backward {
+	if backward {
 		page.After = place
 	} else {
 		page.Before = place
@@ -123,12 +123,12 @@ func (rd *Reads) releases(ctx context.Context, c httpwire.Call[none, wire.Releas
 		return out, err
 	}
 	if p.Offset+len(p.Rows) < p.Total {
-		if out.NextCursor, err = rd.sealPlace(c.SealNext, p.Older); err != nil {
+		if out.NextCursor, err = sealPlace(c.SealNext, p.Older); err != nil {
 			return out, err
 		}
 	}
 	if p.Offset > 0 {
-		out.PrevCursor, err = rd.sealPlace(c.SealPrev, p.Newer)
+		out.PrevCursor, err = sealPlace(c.SealPrev, p.Newer)
 	}
 	return out, err
 }

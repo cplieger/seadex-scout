@@ -7,9 +7,10 @@ import (
 	"testing"
 
 	"github.com/cplieger/arrapi/v4/sonarr"
-	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/sealed"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -21,8 +22,12 @@ const (
 	radarrKey = "radarr-key-fedcba9876543210"
 )
 
+// save makes s, over the part never saved where s names no state.
 func (f *fixture) save(t *testing.T, s *settings.Save) (settings.Saved, error) {
 	t.Helper()
+	if s.Against.Tag == "" {
+		s.Against.Tag = store.Unsaved
+	}
 	var saved settings.Saved
 	err := f.st.Write(t.Context(), settings.OpSave, func(tx *store.Tx) error {
 		var err error
@@ -61,6 +66,9 @@ func conn(sonarrURL, radarrURL string) *settings.Connections {
 	}
 }
 
+// over is a save over the state saved left.
+func over(saved *settings.Saved) store.Against { return store.Against{Tag: saved.Stamp.Tag} }
+
 func outcomes(saved settings.Saved) map[string]settings.SecretChange {
 	out := map[string]settings.SecretChange{}
 	for _, o := range saved.Secrets {
@@ -69,12 +77,12 @@ func outcomes(saved settings.Saved) map[string]settings.SecretChange {
 	return out
 }
 
-func fieldPaths(err error) map[string]string {
+func fieldPaths(err error) map[string]errcode.Code {
 	ie, ok := errors.AsType[*settings.InvalidError](err)
 	if !ok {
 		return nil
 	}
-	out := map[string]string{}
+	out := map[string]errcode.Code{}
 	for _, f := range ie.Fields {
 		out[f.Path] = f.Code
 	}
@@ -103,7 +111,7 @@ func TestSecretSaves(t *testing.T) {
 		}
 	})
 
-	t.Run("the indexer and security secrets are rows of their parts", func(t *testing.T) {
+	t.Run("the indexer secrets are rows of their part", func(t *testing.T) {
 		f := openSettings(t)
 		f.mustSave(t, &settings.Save{
 			Part:    &settings.Indexer{NyaaTorznabURL: "http://prowlarr:9696/1/api"},
@@ -118,7 +126,7 @@ func TestSecretSaves(t *testing.T) {
 	t.Run("a save that omits a secret keeps it", func(t *testing.T) {
 		f := openSettings(t)
 		first := f.mustSave(t, &settings.Save{Part: conn("http://sonarr:8989", ""), Secrets: settings.SecretEdit{Set: set("sonarr.api_key", sonarrKey)}})
-		saved := f.mustSave(t, &settings.Save{Part: &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989"}}, Loaded: first.Version})
+		saved := f.mustSave(t, &settings.Save{Part: &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989"}}, Against: over(&first)})
 		if got := outcomes(saved); got["sonarr.api_key"] != settings.SecretKept || got["radarr.api_key"] != settings.SecretKept {
 			t.Errorf("outcomes = %v, want both kept", got)
 		}
@@ -131,7 +139,7 @@ func TestSecretSaves(t *testing.T) {
 		f := openSettings(t)
 		first := f.mustSave(t, &settings.Save{Part: conn("http://sonarr:8989", ""), Secrets: settings.SecretEdit{Set: set("sonarr.api_key", sonarrKey)}})
 		saved := f.mustSave(t, &settings.Save{
-			Part: conn("http://sonarr:8989", ""), Loaded: first.Version,
+			Part: conn("http://sonarr:8989", ""), Against: over(&first),
 			Secrets: settings.SecretEdit{Clear: []string{"sonarr.api_key"}},
 		})
 		if got := outcomes(saved); got["sonarr.api_key"] != settings.SecretCleared {
@@ -164,15 +172,15 @@ func TestSecretSaves(t *testing.T) {
 		f := openSettings(t)
 		_, err := f.save(t, &settings.Save{Part: conn("ftp://sonarr", ""), Secrets: settings.SecretEdit{
 			Set:   set("sonarr.api_key", "", "radarr.api_key", radarrKey, "prowlarr_key", "pk"),
-			Clear: []string{"radarr.api_key", "oidc.client_secret", "sonarr.url"},
+			Clear: []string{"radarr.api_key", "prowlarr_key", "sonarr.url"},
 		}})
-		want := map[string]string{
-			"sonarr.url":     settings.CodeInvalidURL,
-			"sonarr.api_key": settings.CodeRequired,
-			"radarr.api_key": settings.CodeDuplicate,
-			"prowlarr_key":   settings.CodeUnknown,
-			"clear[1]":       settings.CodeUnknown,
-			"clear[2]":       settings.CodeUnknown,
+		want := map[string]errcode.Code{
+			"sonarr.url":     errcode.FieldMalformed,
+			"sonarr.api_key": errcode.FieldRequired,
+			"radarr.api_key": errcode.FieldDuplicate,
+			"prowlarr_key":   errcode.FieldUnknown,
+			"clear[1]":       errcode.FieldEnum,
+			"clear[2]":       errcode.FieldEnum,
 		}
 		if got := fieldPaths(err); !maps.Equal(got, want) {
 			t.Errorf("field errors = %v, want %v", got, want)
@@ -187,16 +195,19 @@ func TestSecretSaves(t *testing.T) {
 
 	t.Run("a value that would not be sent as entered is refused on its path and writes nothing", func(t *testing.T) {
 		f := openSettings(t)
-		for name, c := range map[string]struct{ value, code string }{
-			"a line ending":            {sonarrKey + "\n", settings.CodeMalformed},
-			"a space at the end":       {sonarrKey + " ", settings.CodeMalformed},
-			"a space at the start":     {" " + sonarrKey, settings.CodeMalformed},
-			"a control character":      {"key\x00" + sonarrKey, settings.CodeMalformed},
-			"bytes that are not UTF-8": {"key\xff", settings.CodeMalformed},
-			"over 4096 bytes":          {strings.Repeat("k", 4097), settings.CodeTooLong},
+		for name, c := range map[string]struct {
+			value string
+			code  errcode.Code
+		}{
+			"a line ending":            {sonarrKey + "\n", errcode.FieldMalformed},
+			"a space at the end":       {sonarrKey + " ", errcode.FieldMalformed},
+			"a space at the start":     {" " + sonarrKey, errcode.FieldMalformed},
+			"a control character":      {"key\x00" + sonarrKey, errcode.FieldMalformed},
+			"bytes that are not UTF-8": {"key\xff", errcode.FieldMalformed},
+			"over 4096 bytes":          {strings.Repeat("k", 4097), errcode.FieldRange},
 		} {
 			_, err := f.save(t, &settings.Save{Part: conn("http://sonarr:8989", ""), Secrets: settings.SecretEdit{Set: set("sonarr.api_key", c.value)}})
-			if got := fieldPaths(err); !maps.Equal(got, map[string]string{"sonarr.api_key": c.code}) {
+			if got := fieldPaths(err); !maps.Equal(got, map[string]errcode.Code{"sonarr.api_key": c.code}) {
 				t.Errorf("%s: field errors = %v, want sonarr.api_key %s", name, got, c.code)
 			}
 			if err != nil && strings.Contains(err.Error(), sonarrKey) {
@@ -211,24 +222,20 @@ func TestSecretSaves(t *testing.T) {
 		if got := f.secrets(t); got[settings.SecretSonarrAPIKey].Value.Reveal() != long {
 			t.Error("a key of 4096 bytes was not stored as entered")
 		}
-		f.mustSave(t, &settings.Save{Part: settings.Default(settings.PartSecurity), Secrets: settings.SecretEdit{Set: set("oidc.client_secret", "a secret with inner spaces")}})
-		if got := f.secrets(t); got[settings.SecretOIDCClientSecret].Value.Reveal() != "a secret with inner spaces" {
-			t.Error("a client secret with inner spaces was not stored as entered")
-		}
 	})
 
 	t.Run("an outbound key takes exactly the bytes arrapi takes", func(t *testing.T) {
 		f := openSettings(t)
-		var loaded uint64
+		var loaded store.Against
 		for b := byte(0x20); b < 0x7f; b++ {
 			key := "key" + string(b) + "key"
 			_, apiErr := sonarr.New("http://sonarr:8989", masked.NewSecret(key))
-			saved, err := f.save(t, &settings.Save{Part: conn("http://sonarr:8989", ""), Loaded: loaded, Secrets: settings.SecretEdit{Set: set("sonarr.api_key", key)}})
+			saved, err := f.save(t, &settings.Save{Part: conn("http://sonarr:8989", ""), Against: loaded, Secrets: settings.SecretEdit{Set: set("sonarr.api_key", key)}})
 			switch {
 			case apiErr == nil && err != nil:
 				t.Errorf("a key holding %q, which arrapi takes: Settings refuses it: %v", b, err)
 			case apiErr == nil:
-				loaded = saved.Version
+				loaded = over(&saved)
 			case fieldPaths(err)["sonarr.api_key"] == "":
 				t.Errorf("a key holding %q, which arrapi refuses: Settings answers %v, want a field refusal", b, err)
 			}
@@ -238,7 +245,7 @@ func TestSecretSaves(t *testing.T) {
 	t.Run("a retarget seals the kept secret for its new URL", func(t *testing.T) {
 		f := openSettings(t)
 		first := f.mustSave(t, &settings.Save{Part: conn("http://sonarr:8989", ""), Secrets: settings.SecretEdit{Set: set("sonarr.api_key", sonarrKey)}})
-		saved := f.mustSave(t, &settings.Save{Part: conn("http://elsewhere:8989", ""), Loaded: first.Version})
+		saved := f.mustSave(t, &settings.Save{Part: conn("http://elsewhere:8989", ""), Against: over(&first)})
 		if got := outcomes(saved); got["sonarr.api_key"] != settings.SecretKept {
 			t.Errorf("outcomes = %v, want sonarr kept", got)
 		}
@@ -255,12 +262,12 @@ func TestSecretSaves(t *testing.T) {
 		if s := f.secrets(t)[settings.SecretSonarrAPIKey]; s.State != settings.SecretUnreadable || !s.Value.IsZero() {
 			t.Fatalf("sonarr under another key file = %v, want unreadable", s.State)
 		}
-		_, err := f.save(t, &settings.Save{Part: conn("http://elsewhere:8989", ""), Loaded: first.Version})
-		if got := fieldPaths(err); !maps.Equal(got, map[string]string{"sonarr.api_key": settings.CodeInvalid}) {
-			t.Errorf("field errors = %v, want sonarr.api_key invalid", got)
+		_, err := f.save(t, &settings.Save{Part: conn("http://elsewhere:8989", ""), Against: over(&first)})
+		if got := fieldPaths(err); !maps.Equal(got, map[string]errcode.Code{"sonarr.api_key": errcode.FieldRequired}) {
+			t.Errorf("field errors = %v, want sonarr.api_key required", got)
 		}
 		saved := f.mustSave(t, &settings.Save{
-			Part: conn("http://elsewhere:8989", ""), Loaded: first.Version,
+			Part: conn("http://elsewhere:8989", ""), Against: over(&first),
 			Secrets: settings.SecretEdit{Set: set("sonarr.api_key", sonarrKey)},
 		})
 		if got := outcomes(saved); got["sonarr.api_key"] != settings.SecretReplaced {
@@ -273,7 +280,7 @@ func TestSecretSaves(t *testing.T) {
 		first := f.mustSave(t, &settings.Save{Part: conn("http://sonarr:8989", ""), Secrets: settings.SecretEdit{Set: set("sonarr.api_key", sonarrKey)}})
 		rec := capture.Default(t)
 		f.mustSave(t, &settings.Save{
-			Part: conn("http://sonarr:8989", ""), Loaded: first.Version,
+			Part: conn("http://sonarr:8989", ""), Against: over(&first),
 			Secrets: settings.SecretEdit{Set: set("radarr.api_key", radarrKey), Clear: []string{"sonarr.api_key"}},
 		})
 		wantSaved(t, rec, map[string]string{
@@ -321,10 +328,9 @@ func TestSecretSaves(t *testing.T) {
 func TestSecretsBesideAnUnreadablePart(t *testing.T) {
 	f := openSettings(t)
 	f.mustSave(t, &settings.Save{Part: conn("http://sonarr:8989", ""), Secrets: settings.SecretEdit{Set: set("sonarr.api_key", sonarrKey)}})
-	sec := settings.DefaultOf[settings.Security]()
-	f.mustSave(t, &settings.Save{Part: &sec, Secrets: settings.SecretEdit{Set: set("oidc.client_secret", "made-up-client-secret")}})
+	f.mustSave(t, &settings.Save{Part: &settings.Indexer{}, Secrets: settings.SecretEdit{Set: set("ab_passkey", "made-up-passkey")}})
 	if err := f.st.Write(t.Context(), settings.OpSave, func(tx *store.Tx) error {
-		_, err := tx.Exec("update settings set body = '{' where part = 'security'")
+		_, err := tx.Exec("update settings set body = '{' where part = 'indexer'")
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -340,7 +346,7 @@ func TestSecretsBesideAnUnreadablePart(t *testing.T) {
 	if s := got[settings.SecretSonarrAPIKey]; s.State != settings.SecretSet || s.Value.Reveal() != sonarrKey {
 		t.Errorf("the Sonarr key = %q, want set to its key", s.State)
 	}
-	if s := got[settings.SecretOIDCClientSecret]; s.State != settings.SecretUnreadable || !s.Value.IsZero() {
-		t.Errorf("the client secret = %q, want unreadable", s.State)
+	if s := got[settings.SecretABPasskey]; s.State != settings.SecretUnreadable || !s.Value.IsZero() {
+		t.Errorf("the passkey = %q, want unreadable", s.State)
 	}
 }

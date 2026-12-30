@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/core/textsafe"
 )
 
 // Surface is one recommendation surface a tag can be excluded from. The zero

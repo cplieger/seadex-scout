@@ -137,11 +137,11 @@ func (c *Commands) bulk(ctx context.Context, n int, msg string, apply func(tx *s
 	return out, nil
 }
 
-// MarkSeen is Tables.MarkSeen for userID in its own transaction.
-func (c *Commands) MarkSeen(ctx context.Context, userID string, seq uint64) (Mark, error) {
+// MarkSeen is Tables.MarkSeen for v in its own transaction.
+func (c *Commands) MarkSeen(ctx context.Context, v Visitor, seq uint64) (Mark, error) {
 	var m Mark
 	err := c.st.Write(ctx, OpSeen, func(tx *store.Tx) (err error) {
-		m, err = c.t.MarkSeen(tx, userID, seq, c.now())
+		m, err = c.t.MarkSeen(tx, v, seq, c.now())
 		return err
 	})
 	return m, err

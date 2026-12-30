@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/settings"
 )
 
@@ -70,12 +70,12 @@ func TestArrTextStaysOutOfTheLog(t *testing.T) {
 				if err := json.Unmarshal([]byte(line), &r); err != nil {
 					t.Fatalf("%v in %q", err, line)
 				}
-				if r["msg"] == "arrapi retries exhausted" && r["error"] == "status" && r["status"] == 503.0 {
+				if r["msg"] == "arrapi retries exhausted" && r["error"] == "transient" && r["status"] == 503.0 {
 					exhausted = true
 				}
 			}
 			if !exhausted {
-				t.Errorf("no arrapi retries exhausted record with error class status and status 503:\n%s", out.String())
+				t.Errorf("no arrapi retries exhausted record with its class and status 503:\n%s", out.String())
 			}
 		})
 	}

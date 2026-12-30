@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/scheduler/trigger"
+	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/go/scheduler/v3/trigger"
 	"github.com/cplieger/seadex-scout/internal/passes"
 )
 
@@ -35,7 +35,7 @@ func recv[T any](t *testing.T, ch <-chan T, what string) T {
 // it until the test ends. Not parallel: trigger.Listen swaps the process umask.
 func serve(t *testing.T, ex *passes.Executor) string {
 	t.Helper()
-	sock := filepath.Join(t.TempDir(), "run", "trigger.sock")
+	sock := filepath.Join(shortDir(t), "run", "trigger.sock")
 	ln, err := passes.ListenTrigger(sock)
 	if err != nil {
 		t.Fatalf("ListenTrigger(%q) = %v", sock, err)
@@ -58,8 +58,20 @@ type submitted struct {
 	ev  trigger.Event
 }
 
+// shortDir is a directory whose sockets' paths fit a socket's address, which
+// one named after its test may not.
+func shortDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
 func TestListenTriggerIsOwnerOnly(t *testing.T) {
-	sock := filepath.Join(t.TempDir(), "run", "trigger.sock")
+	sock := filepath.Join(shortDir(t), "run", "trigger.sock")
 	ln, err := passes.ListenTrigger(sock)
 	if err != nil {
 		t.Fatalf("ListenTrigger(%q) = %v", sock, err)
@@ -134,7 +146,7 @@ func TestListenTriggerRefusesAnUnsafeDir(t *testing.T) {
 // runDir is an owner-only directory to put a socket in.
 func runDir(t *testing.T) string {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "run")
+	dir := filepath.Join(shortDir(t), "run")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

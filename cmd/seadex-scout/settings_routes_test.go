@@ -2,24 +2,24 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/core/slogx"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/go/slogx"
-	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/gates"
@@ -28,7 +28,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
-	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
 // putVersioned sends PUT target with body as c, naming the tag of version
@@ -36,16 +35,30 @@ import (
 func (p *passHarness) putVersioned(t harnessT, c credential, target string, version uint64, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	r := p.request(t, c, http.MethodPut, target, []byte(body))
-	r.Header.Set("If-Match", strconv.Quote(p.tagAt(version)))
-	return p.serveDaemon(r)
+	r.Header.Set("If-Match", strconv.Quote(p.tagOf(t, target, version)))
+	return p.serveDaemon(t, r)
 }
 
-// tagAt is the If-Match tag of a row at version in the harness's store
-// open, written out here so TestStaleTag's read tags check the server's.
-func (p *passHarness) tagAt(version uint64) string {
-	epoch := p.c.db.db.Epoch()
-	sum := sha256.Sum256(append([]byte("httpwire tag\x00"), epoch[:]...))
-	return hex.EncodeToString(sum[:8]) + "." + strconv.FormatUint(version, 10)
+// tagOf is the tag of what target saves while that is at version, and one of
+// another state when it is not.
+func (p *passHarness) tagOf(t harnessT, target string, version uint64) string {
+	t.Helper()
+	tag, name := "another-state", path.Base(target)
+	p.read(t, func(r *store.ReadTx) error {
+		if id, err := strconv.Atoi(name); err == nil {
+			o, _, err := p.deps.schema.overrides.Get(r, id)
+			if err == nil && o.Version == version {
+				tag, err = p.deps.schema.overrides.Tag(r, id)
+			}
+			return err
+		}
+		m, err := p.deps.schema.settings.Meta(r, settings.PartName(name))
+		if err == nil && m.Version == version {
+			tag = m.Stamp.Tag
+		}
+		return err
+	})
+	return tag
 }
 
 // getPart is GET /api/settings/{name} as c.
@@ -57,7 +70,10 @@ func (p *passHarness) getPart(t harnessT, c credential, name settings.PartName) 
 // partBody is a settings save's body carrying v as the part named name.
 func partBody(t harnessT, name settings.PartName, v any) string {
 	t.Helper()
-	b, err := json.Marshal(map[string]any{string(name): v})
+	// A secret prints as a mark everywhere but here, where a form sends it.
+	b, err := json.Marshal(map[string]any{string(name): v}, json.WithMarshalers(json.MarshalFunc(func(s httpwire.Secret) ([]byte, error) {
+		return json.Marshal(s.Reveal())
+	})), jsonv1.DefaultOptionsV1())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +82,7 @@ func partBody(t harnessT, name settings.PartName, v any) string {
 
 func asJSON(t harnessT, v any) string {
 	t.Helper()
-	b, err := json.Marshal(v)
+	b, err := json.Marshal(v, json.Deterministic(true))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,17 +100,6 @@ func indexerSave(x *wire.IndexerSettings) wire.IndexerSave {
 	return wire.IndexerSave{NyaaTorznabURL: x.NyaaTorznabURL, ABTorznabURL: x.ABTorznabURL}
 }
 
-func securitySave(s *wire.SecuritySettings) wire.SecuritySave {
-	return wire.SecuritySave{
-		PublicURL: s.PublicURL, SessionIdleMinutes: s.SessionIdleMinutes, SessionAbsoluteMinutes: s.SessionAbsoluteMinutes,
-		RequireSecondFactor: s.RequireSecondFactor,
-		OIDC: wire.OIDCSave{
-			Issuer: s.OIDC.Issuer, ClientID: s.OIDC.ClientID, Label: s.OIDC.Label, Enabled: s.OIDC.Enabled,
-			MultiFactorClaim: s.OIDC.MultiFactorClaim, MultiFactorValues: s.OIDC.MultiFactorValues,
-		},
-	}
-}
-
 // settingsEdit is one save of a part through its route: the body it sends,
 // edited from the part a GET answered.
 type settingsEdit struct {
@@ -103,8 +108,7 @@ type settingsEdit struct {
 	body   func(t harnessT, got *wire.PartSettings) string
 }
 
-// settingsEdits change one field of each savable part. The Connections,
-// Indexer and Security edits change a field an API key may not write.
+// settingsEdits change one field of each savable part.
 func settingsEdits(up *upstreamFakes) []settingsEdit {
 	return []settingsEdit{
 		{settings.PartConnections, "/api/settings/connections", func(t harnessT, got *wire.PartSettings) string {
@@ -124,11 +128,6 @@ func settingsEdits(up *upstreamFakes) []settingsEdit {
 			x := indexerSave(got.Indexer)
 			x.NyaaTorznabURL = up.prowlarr.URL + "/2/api"
 			return partBody(t, settings.PartIndexer, x)
-		}},
-		{settings.PartSecurity, "/api/settings/security", func(t harnessT, got *wire.PartSettings) string {
-			s := securitySave(got.Security)
-			s.SessionIdleMinutes = 30
-			return partBody(t, settings.PartSecurity, s)
 		}},
 		{settings.PartDisplay, "/api/me/display", func(t harnessT, got *wire.PartSettings) string {
 			d := *got.Display
@@ -187,65 +186,14 @@ func TestSettingsSaveRejudgeAnswer(t *testing.T) {
 	wantRejudgeStamped(t, "the Filters save", before, p.copies(t), int(*saved.Changed), uint64(*saved.Seq))
 }
 
-func TestSettingsRoutesKeyGuards(t *testing.T) {
+// TestAKeySavesEachPart: a key with the part's right saves what a person does,
+// the address a stored key is sent to included.
+func TestAKeySavesEachPart(t *testing.T) {
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
-	owner := p.ownerSession(t, time.Now())
-	key := p.ownerKey(t, wirespec.ScopeAdmin)
-	guarded := map[settings.PartName]struct {
-		reason string
-		field  string
-	}{
-		settings.PartConnections: {wirespec.PersonSecretRetarget, "sonarr.url"},
-		settings.PartIndexer:     {wirespec.PersonSecretRetarget, "nyaa_torznab_url"},
-		settings.PartSecurity:    {wirespec.PersonSecurityPart, ""},
-	}
+	owner, key := p.ownerSession(t, time.Now()), p.ownerKey(t, allOfThe...)
 	for _, e := range settingsEdits(up) {
-		want, isGuarded := guarded[e.name]
-		if !isGuarded {
-			continue
-		}
-		t.Run("an admin key's "+string(e.name)+" save is refused", func(t *testing.T) {
-			before := p.getPart(t, owner, e.name)
-			w := p.putVersioned(t, key, e.target, uint64(before.Version), e.body(t, &before.PartSettings))
-			env := decodeAnswer[httpwire.Envelope](t, "the key's save", w, http.StatusForbidden)
-			var fields []string
-			for _, f := range env.Fields {
-				fields = append(fields, f.Path)
-			}
-			if env.Code != wire.CodePersonRequired || env.Reason != want.reason || strings.Join(fields, " ") != want.field {
-				t.Errorf("the key's save answered %s, want person_required %s naming %q", w.Body, want.reason, want.field)
-			}
-			if after := p.getPart(t, owner, e.name); asJSON(t, after.PartSettings) != asJSON(t, before.PartSettings) {
-				t.Errorf("the refused save changed the part: %s, want %s", asJSON(t, after.PartSettings), asJSON(t, before.PartSettings))
-			}
-		})
-		t.Run("the owner's "+string(e.name)+" save commits", func(t *testing.T) {
-			before := p.getPart(t, owner, e.name)
-			saved := decodeAnswer[wire.SettingsSaved](t, "the session's save", p.putVersioned(t, owner, e.target, uint64(before.Version), e.body(t, &before.PartSettings)), http.StatusOK)
-			if saved.Version != before.Version+1 {
-				t.Errorf("the session's save answered version %d, want %d", saved.Version, before.Version+1)
-			}
-		})
-	}
-	unguarded := []settingsEdit{
-		{settings.PartConnections, "/api/settings/connections", func(t harnessT, got *wire.PartSettings) string {
-			c := connectionsSave(got.Connections)
-			c.Radarr.Enabled = !c.Radarr.Enabled
-			c.Sonarr.PublicURL = "https://sonarr.example.com"
-			return partBody(t, settings.PartConnections, c)
-		}},
-		{settings.PartIndexer, "/api/settings/indexer", func(t harnessT, got *wire.PartSettings) string {
-			return partBody(t, settings.PartIndexer, indexerSave(got.Indexer))
-		}},
-	}
-	for _, e := range settingsEdits(up) {
-		if _, isGuarded := guarded[e.name]; !isGuarded {
-			unguarded = append(unguarded, e)
-		}
-	}
-	for _, e := range unguarded {
-		t.Run("an admin key's unguarded "+string(e.name)+" save commits", func(t *testing.T) {
+		t.Run(string(e.name), func(t *testing.T) {
 			before := p.getPart(t, owner, e.name)
 			saved := decodeAnswer[wire.SettingsSaved](t, "the key's save", p.putVersioned(t, key, e.target, uint64(before.Version), e.body(t, &before.PartSettings)), http.StatusOK)
 			if saved.Version != before.Version+1 {
@@ -264,6 +212,9 @@ func TestSettingsRoutesRefusals(t *testing.T) {
 			before := p.getPart(t, owner, e.name)
 			body := e.body(t, &before.PartSettings)
 			decodeAnswer[wire.SettingsSaved](t, "the first save", p.putVersioned(t, owner, e.target, uint64(before.Version), body), http.StatusOK)
+			// Somebody else's save in between: without it the first save sent
+			// again is one that got no answer.
+			decodeAnswer[wire.SettingsSaved](t, "the save in between", p.putVersioned(t, owner, e.target, uint64(before.Version)+1, body), http.StatusOK)
 			mid := p.getPart(t, owner, e.name)
 			wantRouteError(t, "the save against the old version", p.putVersioned(t, owner, e.target, uint64(before.Version), body), http.StatusPreconditionFailed, wire.CodeStaleVersion)
 			if after := p.getPart(t, owner, e.name); asJSON(t, after.PartSettings) != asJSON(t, mid.PartSettings) {
@@ -271,12 +222,12 @@ func TestSettingsRoutesRefusals(t *testing.T) {
 			}
 		})
 	}
-	t.Run("an invalid part answers settings_invalid naming the field", func(t *testing.T) {
+	t.Run("an invalid part answers invalid_body naming the field", func(t *testing.T) {
 		before := p.getPart(t, owner, settings.PartChecks)
 		w := p.putVersioned(t, owner, "/api/settings/checks", uint64(before.Version), partBody(t, settings.PartChecks, wire.ChecksSettings{QuickIntervalMinutes: 10}))
-		env := decodeAnswer[httpwire.Envelope](t, "the invalid save", w, http.StatusUnprocessableEntity)
-		if env.Code != wire.CodeSettingsInvalid || len(env.Fields) != 1 || env.Fields[0].Path != "quick_interval_minutes" {
-			t.Errorf("the invalid save answered %s, want settings_invalid naming quick_interval_minutes", w.Body)
+		env := decodeAnswer[httpwire.Envelope](t, "the invalid save", w, http.StatusBadRequest)
+		if env.Code != wire.CodeInvalidBody || len(env.Fields) != 1 || env.Fields[0].Path != "quick_interval_minutes" {
+			t.Errorf("the invalid save answered %s, want invalid_body naming quick_interval_minutes", w.Body)
 		}
 		if after := p.getPart(t, owner, settings.PartChecks); after.Version != before.Version {
 			t.Errorf("the invalid save left version %d, want %d", after.Version, before.Version)
@@ -317,7 +268,7 @@ func TestSettingsSecretsCrossAsStates(t *testing.T) {
 	up.rotateSonarrKey(rotated)
 
 	c := connectionsSave(before.Connections)
-	c.Sonarr.APIKey = new(rotated)
+	c.Sonarr.APIKey = new(httpwire.NewSecret(rotated))
 	w := p.putVersioned(t, owner, "/api/settings/connections", uint64(before.Version), partBody(t, settings.PartConnections, c))
 	if strings.Contains(w.Body.String(), rotated) || strings.Contains(w.Body.String(), harnessKeys.sonarrKey) {
 		t.Errorf("the save answered a key's value: %s", w.Body)
@@ -360,7 +311,7 @@ func TestAKeySavedAgainKeepsItsRecord(t *testing.T) {
 	}
 	got := p.getPart(t, owner, settings.PartConnections)
 	c := connectionsSave(got.Connections)
-	c.Sonarr.APIKey = new(harnessKeys.sonarrKey)
+	c.Sonarr.APIKey = new(httpwire.NewSecret(harnessKeys.sonarrKey))
 	w := p.putVersioned(t, owner, "/api/settings/connections", uint64(got.Version), partBody(t, settings.PartConnections, c))
 	decodeAnswer[wire.SettingsSaved](t, "the Connections save", w, http.StatusOK)
 	at, err := p.c.gates.DisabledAt(t.Context(), gates.Sonarr, harnessKeys.outbound().sonarr)
@@ -406,7 +357,7 @@ func TestLogLevelSaveTakesEffectOnTheNextLine(t *testing.T) {
 	owner := p.ownerSession(t, time.Now())
 	set := func(level string) {
 		t.Helper()
-		if w := p.call(t, owner, http.MethodPut, "/api/log-level", []byte(`{"level":"`+level+`"}`)); w.Code != http.StatusNoContent {
+		if w := p.call(t, owner, http.MethodPost, "/api/log-level/set", []byte(`{"level":"`+level+`"}`)); w.Code != http.StatusNoContent {
 			t.Fatalf("PUT log-level %s = %d %s, want 204", level, w.Code, w.Body)
 		}
 	}
@@ -436,7 +387,7 @@ func TestStoreRoutes(t *testing.T) {
 	p.putVersioned(t, owner, "/api/settings/checks", uint64(checks.Version), partBody(t, settings.PartChecks, wire.ChecksSettings{QuickIntervalMinutes: 60}))
 
 	t.Run("verify answers no fault on a sound store", func(t *testing.T) {
-		for name, c := range map[string]credential{"the session": owner, "an admin key": p.ownerKey(t, wirespec.ScopeAdmin)} {
+		for name, c := range map[string]credential{"the session": owner, "an admin key": p.ownerKey(t, allOfThe...)} {
 			got := decodeAnswer[wire.StoreVerify](t, "verify as "+name, p.call(t, c, http.MethodPost, "/api/store/verify", nil), http.StatusOK)
 			if len(got.Faults) != 0 {
 				t.Errorf("verify as %s = %+v, want no fault", name, got.Faults)
@@ -504,7 +455,7 @@ func TestRejudgingWriteNamesOneOp(t *testing.T) {
 		p.saveOverride(t, 1001, movieOverride(1001, movedTMDB(1001)))
 		o, _ := p.storedOverride(t, 1001)
 		storetest.LoseTrack(t, p.armed.db, storetest.Lost)
-		if _, err := p.c.RemoveOverride(t.Context(), 1001, o.Version); !errors.Is(err, store.ErrUnknown) {
+		if err := p.c.RemoveOverride(t.Context(), 1001, o.Stamp.Tag); !errors.Is(err, store.ErrUnknown) {
 			t.Fatalf("the removal whose end nobody knows = %v, want ErrUnknown", err)
 		}
 		wantOneWriteFailed(t, rec, overrides.OpRemove)

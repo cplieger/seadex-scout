@@ -84,7 +84,7 @@ func TestHealthSubcommand(t *testing.T) {
 	if code, out := run(t, binary, probeEnv, nil, "health"); code != 0 {
 		t.Errorf("health against the running daemon: exit %d, want 0; output:\n%s", code, out)
 	}
-	if code, out := run(t, binary, append(cliEnv(dir), "OPS_LISTEN_ADDR="+d.addr), nil, "health"); code != 1 {
+	if code, out := run(t, binary, append(cliEnv(dir), "OPS_LISTEN_ADDR="+d.plain), nil, "health"); code != 1 {
 		t.Errorf("health against the product port: exit %d, want 1, since /healthz is not served there; output:\n%s", code, out)
 	}
 	d.stop(t)
@@ -114,21 +114,14 @@ func startFailure(t *testing.T, out string) logRecord {
 // its text or the address.
 func TestHeldPortEndsTheStart(t *testing.T) {
 	u := startUpstream(t)
-	for _, tc := range []struct{ name, setting string }{
-		{"the product port", "the web UI and Torznab port"},
-		{"the ops listener", "OPS_LISTEN_ADDR"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, setting := range []string{"LISTEN_ADDR", "PLAIN_LISTEN_ADDR", "OPS_LISTEN_ADDR"} {
+		t.Run(setting, func(t *testing.T) {
 			held, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = held.Close() })
-			product, ops := held.Addr().String(), freeAddr(t)
-			if tc.setting == "OPS_LISTEN_ADDR" {
-				product, ops = freeAddr(t), held.Addr().String()
-			}
-			env := u.env(t.TempDir(), "SEADEX_SCOUT_TEST_LISTEN="+product, "OPS_LISTEN_ADDR="+ops)
+			env := u.env(t.TempDir(), "LISTEN_ADDR="+freeAddr(t), "PLAIN_LISTEN_ADDR="+freeAddr(t), "OPS_LISTEN_ADDR="+freeAddr(t), setting+"="+held.Addr().String())
 			code, out := run(t, binary, env, nil)
 			if code != 1 {
 				t.Fatalf("exit %d with %s held, want 1; output:\n%s", code, held.Addr(), out)
@@ -149,7 +142,7 @@ func TestHeldPortEndsTheStart(t *testing.T) {
 func TestOpsPortOnTheProductPortRefusesStart(t *testing.T) {
 	u := startUpstream(t)
 	addr := freeAddr(t)
-	env := u.env(t.TempDir(), "SEADEX_SCOUT_TEST_LISTEN="+addr, "OPS_LISTEN_ADDR="+addr)
+	env := u.env(t.TempDir(), "LISTEN_ADDR="+addr, "PLAIN_LISTEN_ADDR=127.0.0.1:0", "OPS_LISTEN_ADDR="+addr)
 	code, out := run(t, binary, env, nil)
 	if code != 1 {
 		t.Fatalf("exit %d, want 1; output:\n%s", code, out)

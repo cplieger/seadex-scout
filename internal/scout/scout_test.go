@@ -16,8 +16,8 @@ import (
 	"github.com/cplieger/arrapi/v4/radarr"
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
@@ -877,7 +877,7 @@ func newStoreState(t *testing.T, with ...func(*store.Options)) *StoreState {
 	v := &view.Tables{}
 	st := NewStoreState(storetest.Open(t, with...), StoreTables{
 		Inputs: &inputs.Tables{}, View: v, Triage: triage.New(v), Settings: &settings.Tables{}, Overrides: &overrides.Tables{},
-		Health: healthstate.New(func(*store.ReadTx) (bool, error) { return false, nil }, text), Runs: passes.New(time.Now, text),
+		Health: healthstate.New(text), Runs: passes.New(time.Now, text),
 	})
 	enableBothArrs(t, st)
 	return st

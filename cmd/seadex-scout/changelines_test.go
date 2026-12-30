@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/arrcmd"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
@@ -208,7 +208,7 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		if w := p.dismiss(t, owner, finding, releaseKey); w.Code != http.StatusOK {
 			t.Fatalf("PUT = %d %s", w.Code, w.Body)
 		}
-		if w := p.call(t, owner, http.MethodDelete, dismissalPath(finding), nil); w.Code != http.StatusNoContent {
+		if w := p.call(t, owner, http.MethodPost, dismissalPath(finding)+"/restore", nil); w.Code != http.StatusNoContent {
 			t.Fatalf("DELETE = %d %s", w.Code, w.Body)
 		}
 		if w := p.dismiss(t, owner, finding, releaseKey); w.Code != http.StatusOK {
@@ -286,13 +286,13 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		releaseKey := judged.ReleaseKey()
 		owner := p.ownerSession(t, time.Now())
 		lines.take()
-		filters := p.settingsMeta(t, settings.PartFilters).Version
+		save := p.settingsSave(t, &settings.Filters{RequireDualAudio: true}, settings.SecretEdit{})
 
 		storetest.LoseTrack(t, p.armed.db, storetest.Lost)
 		if w := p.dismiss(t, owner, finding, releaseKey); w.Code != http.StatusBadGateway {
 			t.Errorf("PUT whose end nobody knows = %d %s, want 502", w.Code, w.Body)
 		}
-		if _, err := p.c.saveSettings(t.Context(), &settings.Filters{RequireDualAudio: true}, settings.SecretEdit{}, filters, &saveBy{}); !errors.Is(err, store.ErrStopping) {
+		if _, err := p.c.SaveSettings(t.Context(), save); !errors.Is(err, store.ErrStopping) {
 			t.Errorf("settings save after the unknown end = %v, want ErrStopping", err)
 		}
 		if _, err := p.c.SaveOverride(t.Context(), &overrides.Save{AniListID: 1001, Body: []byte(movieOverride(1001, movedTMDB(1001))), Now: p.clock.now()}); !errors.Is(err, store.ErrStopping) {

@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/go/scheduler/trigger"
-	"github.com/cplieger/go/slogx"
+	"github.com/cplieger/go/core/slogx"
+	"github.com/cplieger/go/scheduler/v3/trigger"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 

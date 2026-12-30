@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/cplieger/go/core/keylock"
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/go/keylock"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )

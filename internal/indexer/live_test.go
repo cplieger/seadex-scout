@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
@@ -28,7 +28,7 @@ func on(c UpstreamConfig, calls ...*ScopeCalls) Upstreams {
 
 // plainRedact replaces extra alone and cuts to 200 bytes.
 func plainRedact(s string, extra ...string) string {
-	out, _ := textsafe.RedactSingleLineCapped(s, 200, "...", extra...)
+	out, _ := textsafe.SanitizeSingleLineCapped(s, 200, "...", extra...)
 	return out
 }
 

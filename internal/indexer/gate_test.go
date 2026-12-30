@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 )
 
 // scopeGate is a Prowlarr scope's gate over base, its switch GateAnswer,

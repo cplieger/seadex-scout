@@ -20,7 +20,7 @@ import (
 	"github.com/cplieger/arrapi/v4/radarr"
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/release"
@@ -340,7 +340,7 @@ func (w *Walker) walkSonarr(ctx context.Context, pass SonarrPass, series []sonar
 		return sideResult{fetchFailures: fan.failures}, err
 	}
 	if fan.changed != nil {
-		return sideResult{fetchFailures: fan.failures}, fmt.Errorf("sonarr changed version during the walk; the next walk reads it again: %w", fan.changed)
+		return sideResult{fetchFailures: fan.failures}, changedError(fan.changed)
 	}
 	items := make([]library.Item, 0, len(fan.results))
 	for _, item := range fan.results {
@@ -1160,4 +1160,13 @@ func nonEmpty(vals ...string) []string {
 		}
 	}
 	return out
+}
+
+// changedError names both versions, which arrapi's own text leaves out.
+func changedError(err error) error {
+	versions := ""
+	if e, ok := errors.AsType[*arrapi.ServerChangedError](err); ok && e.To != "" {
+		versions = " from " + logattr.Text(e.From) + " to " + logattr.Text(e.To)
+	}
+	return fmt.Errorf("sonarr changed version%s during the walk; the next walk reads it again: %w", versions, err)
 }

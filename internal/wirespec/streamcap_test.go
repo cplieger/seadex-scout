@@ -3,6 +3,7 @@ package wirespec_test
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/go/httpwire"
@@ -13,7 +14,7 @@ import (
 // The guard lists held_limit by Access, so the Stream rows, whose open
 // streams it caps, must be exactly the rows of a passive Access.
 func TestStreamRowsArePassive(t *testing.T) {
-	for _, ep := range derived(t).Endpoints {
+	for _, ep := range own(t) {
 		if stream := ep.Kind == httpwire.Stream; stream != ep.Access.Passive {
 			t.Errorf("%s: Stream %v but passive %v", ep.Name, stream, ep.Access.Passive)
 		}
@@ -29,7 +30,7 @@ func TestOnlyTheStreamAnswersHeldLimit(t *testing.T) {
 	var doc struct {
 		Paths map[string]map[string]struct {
 			Responses map[string]struct {
-				Codes map[string]json.RawMessage `json:"x-error-codes"`
+				Codes json.RawMessage `json:"x-error-codes"`
 			} `json:"responses"`
 		} `json:"paths"`
 	}
@@ -38,7 +39,7 @@ func TestOnlyTheStreamAnswersHeldLimit(t *testing.T) {
 	}
 	for path, ops := range doc.Paths {
 		for method, op := range ops {
-			_, has := op.Responses["429"].Codes[string(wire.CodeHeldLimit)]
+			has := strings.Contains(string(op.Responses["429"].Codes), `"`+string(wire.CodeHeldLimit)+`"`)
 			if want := path == wirespec.Prefix+"/events" && method == "get"; has != want {
 				t.Errorf("the document's %s %s lists held_limit at 429 %v, want %v", method, path, has, want)
 			}

@@ -3,7 +3,7 @@ package wire
 import (
 	"fmt"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // Verdict is a copy's judgement against SeaDex.
@@ -271,6 +271,7 @@ const (
 	ComponentProwlarr    ComponentKind = "prowlarr"
 	ComponentStore       ComponentKind = "store"
 	ComponentCredentials ComponentKind = "credentials"
+	ComponentAccess      ComponentKind = "access"
 )
 
 // Values lists the ComponentKind members in wire order.
@@ -286,6 +287,7 @@ func (ComponentKind) Values() []string {
 		string(ComponentProwlarr),
 		string(ComponentStore),
 		string(ComponentCredentials),
+		string(ComponentAccess),
 	}
 }
 
@@ -690,38 +692,6 @@ func (HarvestLatch) Values() []string {
 	}
 }
 
-// SecurityLogKind is a security log entry kind the app appends; the
-// library's own kinds cross as their codes.
-type SecurityLogKind string
-
-// SecurityLogKind values.
-const (
-	SecurityPublicURLChanged     SecurityLogKind = "public_url_changed"
-	SecurityOIDCProviderChanged  SecurityLogKind = "oidc_provider_changed"
-	SecuritySecondFactorChanged  SecurityLogKind = "second_factor_changed"
-	SecuritySessionLimitsChanged SecurityLogKind = "session_limits_changed"
-)
-
-// Values lists the SecurityLogKind members in wire order.
-func (SecurityLogKind) Values() []string {
-	return []string{
-		string(SecurityPublicURLChanged),
-		string(SecurityOIDCProviderChanged),
-		string(SecuritySecondFactorChanged),
-		string(SecuritySessionLimitsChanged),
-	}
-}
-
-// OIDCHeld is why access holds single sign-on off under the Security part.
-type OIDCHeld string
-
-// OIDCHeldMultiFactorUnset is access's reason oidc_multi_factor_unset: a
-// second factor is required and no multi-factor claim is named.
-const OIDCHeldMultiFactorUnset OIDCHeld = "oidc_multi_factor_unset"
-
-// Values lists the OIDCHeld members in wire order.
-func (OIDCHeld) Values() []string { return []string{string(OIDCHeldMultiFactorUnset)} }
-
 // ArrFailureCode is the class of a failed arr call. Each value but
 // ArrEpisodesFailed is also an error code, since an answer failing with that
 // class carries it as code; ArrEpisodesFailed names a walk's own stop, which
@@ -883,85 +853,90 @@ func (KeyVerdict) Values() []string {
 	return []string{string(KeyAccepted), string(KeyCredentialWait), string(KeyCredentialDisabled)}
 }
 
-// The host check's two sources, which its refusal's remediation names:
-// AllowedHostsVar, the variable listing the extra host names it admits, and
-// PublicURLPlace, where the public URL it admits is set.
+// GateDisable is why a gate turned a key off: one refusal that named the key,
+// or three in a row that did not.
+type GateDisable string
+
+// GateDisable values.
 const (
-	AllowedHostsVar = "SEADEX_SCOUT_ALLOWED_HOSTS"
-	PublicURLPlace  = "the public URL in Settings"
+	DisableRefused  GateDisable = "refused"
+	DisableRepeated GateDisable = "repeated"
 )
+
+// Values lists the GateDisable members in wire order.
+func (GateDisable) Values() []string {
+	return []string{string(DisableRefused), string(DisableRepeated)}
+}
+
+// AllowedHostsVar is the variable that lists the names the app answers to,
+// which a refusal of another name says.
+const AllowedHostsVar = "ALLOWED_HOSTS"
 
 // The error answers' codes, the values a client branches on. The auth codes
 // are access's, which the app's gate answers in its own envelope.
 const (
-	CodeStoreUnavailable   errcode.Code = "store_unavailable"
-	CodeStoreCorrupt       errcode.Code = "store_corrupt"
-	CodeStaleVersion       errcode.Code = "stale_version"
-	CodeWireMismatch       errcode.Code = "wire_mismatch"
-	CodeBadBody            errcode.Code = "bad_body"
-	CodeBadQuery           errcode.Code = "bad_query"
-	CodeCursorInvalid      errcode.Code = "cursor_invalid"
-	CodeBodyTooLarge       errcode.Code = "body_too_large"
-	CodeNotFound           errcode.Code = "not_found"
-	CodeMethodNotAllowed   errcode.Code = "method_not_allowed"
-	CodeInternal           errcode.Code = "internal_error"
-	CodeHostNotAllowed     errcode.Code = "host_not_allowed"
-	CodeUIUnbuilt          errcode.Code = "ui_unbuilt"
-	CodePreconditionFailed errcode.Code = "precondition_failed"
-	CodeAuthRequired       errcode.Code = "auth_required"
-	CodeAuthSessionExpired errcode.Code = "auth_session_expired"
-	CodeAuthKeyInvalid     errcode.Code = "auth_key_invalid"
-	CodePersonRequired     errcode.Code = "person_required"
-	CodeAuthScopeRequired  errcode.Code = "auth_scope_required"
-	CodeAuthUnavailable    errcode.Code = "auth_unavailable"
-	CodeSettingsInvalid    errcode.Code = "settings_invalid"
-	CodeCooldownActive     errcode.Code = "cooldown_active"
-	CodeQueueFull          errcode.Code = "queue_full"
-	CodeHeldLimit          errcode.Code = "held_limit"
-	CodeJobRunning         errcode.Code = "job_running"
-	CodeLastMethod         errcode.Code = "last_method"
-	CodeRPIDMoves          errcode.Code = "rp_id_moves"
-	CodeIfMatchRequired    errcode.Code = "if_match_required"
-	CodePassNotFound       errcode.Code = "pass_not_found"
-	CodePassPublishing     errcode.Code = "pass_publishing"
-	CodeOfferExpired       errcode.Code = "offer_expired"
-	CodeBadOffer           errcode.Code = "bad_offer"
-	CodeBadRelease         errcode.Code = "bad_release"
-	CodeBadReleaseKey      errcode.Code = "bad_release_key"
-	CodeDuplicateItem      errcode.Code = "duplicate_item"
-	CodeFeedKeyNameTaken   errcode.Code = "feed_key_name_taken"
-	CodeFeedKeyInvalid     errcode.Code = "feed_key_invalid"
-	CodeOverridesInvalid   errcode.Code = "overrides_invalid"
-	CodeOverridesTooLarge  errcode.Code = "overrides_too_large"
-	CodeArrRejected        errcode.Code = "arr_rejected"
-	CodeArrRefused         errcode.Code = "arr_refused"
-	CodeArrSearchBusy      errcode.Code = "arr_search_busy"
-	CodeBatchRunning       errcode.Code = "batch_running"
-	CodeBatchTooLarge      errcode.Code = "batch_too_large"
-	CodeCopyChanged        errcode.Code = "copy_changed"
-	CodeFindingChanged     errcode.Code = "finding_changed"
-	CodeGrabInProgress     errcode.Code = "grab_in_progress"
-	CodeNoGrabScope        errcode.Code = "no_grab_scope"
-	CodeNoSearchScope      errcode.Code = "no_search_scope"
-	CodeNothingToDismiss   errcode.Code = "nothing_to_dismiss"
-	CodeOutcomeUnknown     errcode.Code = "outcome_unknown"
-	CodeReleaseUnavailable errcode.Code = "release_unavailable"
-	CodeArrChanged         errcode.Code = errcode.Code(ArrChanged)
-	CodeArrUnsupported     errcode.Code = errcode.Code(ArrUnsupported)
-	CodeArrUnauthorized    errcode.Code = errcode.Code(ArrUnauthorized)
-	CodeArrStatus          errcode.Code = errcode.Code(ArrStatus)
-	CodeArrBadAnswer       errcode.Code = errcode.Code(ArrBadAnswer)
-	CodeArrTimeout         errcode.Code = errcode.Code(ArrTimeout)
-	CodeArrUnreachable     errcode.Code = errcode.Code(ArrUnreachable)
-	CodeArrNotSent         errcode.Code = errcode.Code(ArrNotSent)
+	CodeStoreUnavailable    errcode.Code = "store_unavailable"
+	CodeStaleVersion        errcode.Code = "stale_version"
+	CodeCursorInvalid       errcode.Code = "cursor_invalid"
+	CodeWireMismatch        errcode.Code = "wire_mismatch"
+	CodeBadBody             errcode.Code = "bad_body"
+	CodeBadQuery            errcode.Code = "bad_query"
+	CodeBodyTooLarge        errcode.Code = "body_too_large"
+	CodeNotFound            errcode.Code = "not_found"
+	CodeMethodNotAllowed    errcode.Code = "method_not_allowed"
+	CodeInternal            errcode.Code = "internal_error"
+	CodeHostNotAllowed      errcode.Code = "host_not_allowed"
+	CodeUIUnbuilt           errcode.Code = "ui_unbuilt"
+	CodeAuthRequired        errcode.Code = "auth_required"
+	CodeAuthSessionExpired  errcode.Code = "auth_session_expired"
+	CodeAuthKeyInvalid      errcode.Code = "auth_key_invalid"
+	CodeCooldownActive      errcode.Code = "cooldown_active"
+	CodeQueueFull           errcode.Code = "queue_full"
+	CodeHeldLimit           errcode.Code = "held_limit"
+	CodeJobRunning          errcode.Code = "job_running"
+	CodeIfMatchRequired     errcode.Code = "if_match_required"
+	CodePassNotFound        errcode.Code = "pass_not_found"
+	CodePassPublishing      errcode.Code = "pass_publishing"
+	CodeOfferExpired        errcode.Code = "offer_expired"
+	CodeBadOffer            errcode.Code = "bad_offer"
+	CodeBadRelease          errcode.Code = "bad_release"
+	CodeBadReleaseKey       errcode.Code = "bad_release_key"
+	CodeDuplicateItem       errcode.Code = "duplicate_item"
+	CodeFeedKeyNameTaken    errcode.Code = "feed_key_name_taken"
+	CodeFeedKeyInvalid      errcode.Code = "feed_key_invalid"
+	CodeOverridesInvalid    errcode.Code = "overrides_invalid"
+	CodeOverrideNotFound    errcode.Code = "override_not_found"
+	CodeInvalidBody         errcode.Code = "invalid_body"
+	CodeStoreDamaged        errcode.Code = "store_damaged"
+	CodeAuthRightRequired   errcode.Code = "auth_right_required"
+	CodeAccountsUnavailable errcode.Code = "accounts_unavailable"
+	CodeOverridesTooLarge   errcode.Code = "overrides_too_large"
+	CodeArrRejected         errcode.Code = "arr_rejected"
+	CodeArrRefused          errcode.Code = "arr_refused"
+	CodeArrSearchBusy       errcode.Code = "arr_search_busy"
+	CodeBatchRunning        errcode.Code = "batch_running"
+	CodeBatchTooLarge       errcode.Code = "batch_too_large"
+	CodeCopyChanged         errcode.Code = "copy_changed"
+	CodeFindingChanged      errcode.Code = "finding_changed"
+	CodeGrabInProgress      errcode.Code = "grab_in_progress"
+	CodeNoGrabScope         errcode.Code = "no_grab_scope"
+	CodeNoSearchScope       errcode.Code = "no_search_scope"
+	CodeNothingToDismiss    errcode.Code = "nothing_to_dismiss"
+	CodeOutcomeUnknown      errcode.Code = "outcome_unknown"
+	CodeReleaseUnavailable  errcode.Code = "release_unavailable"
+	CodeArrChanged          errcode.Code = errcode.Code(ArrChanged)
+	CodeArrUnsupported      errcode.Code = errcode.Code(ArrUnsupported)
+	CodeArrUnauthorized     errcode.Code = errcode.Code(ArrUnauthorized)
+	CodeArrStatus           errcode.Code = errcode.Code(ArrStatus)
+	CodeArrBadAnswer        errcode.Code = errcode.Code(ArrBadAnswer)
+	CodeArrTimeout          errcode.Code = errcode.Code(ArrTimeout)
+	CodeArrUnreachable      errcode.Code = errcode.Code(ArrUnreachable)
+	CodeArrNotSent          errcode.Code = errcode.Code(ArrNotSent)
 )
 
-// access's codes that the gate or a Security save answers too.
+// access's codes that the gate answers too.
 const (
-	CodeAuthSecondFactorRequired errcode.Code = "auth_second_factor_required"
-	CodeAuthLastMethod           errcode.Code = "auth_last_method"
-	CodeAuthRecentAuthRequired   errcode.Code = "auth_recent_auth_required"
-	CodeAuthHTTPSRequired        errcode.Code = "auth_https_required"
-	CodeAuthBadRequest           errcode.Code = "auth_bad_request"
-	CodeAuthInvalidCredentials   errcode.Code = "auth_invalid_credentials" //nolint:gosec // G101: an error code, not a credential
+	CodeAuthRecentAuthRequired errcode.Code = "auth_recent_auth_required"
+	CodeAuthHTTPSRequired      errcode.Code = "auth_https_required"
+	CodeAuthInvalidCredentials errcode.Code = "auth_invalid_credentials" //nolint:gosec // G101: an error code, not a credential
 )

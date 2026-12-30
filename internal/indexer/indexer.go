@@ -165,9 +165,9 @@ type Config struct {
 	// time.Now.
 	Now func() time.Time
 	Upstreams
-	// TrustedProxies are the reverse proxies whose X-Forwarded-For names the
+	// TrustedProxies answers the reverse proxies whose X-Forwarded-For names the
 	// caller, the set the UI tree resolves its callers over.
-	TrustedProxies []netip.Prefix
+	TrustedProxies func() []netip.Prefix
 }
 
 // wiring builds the upstreams one captured configuration queries, for the
@@ -237,7 +237,7 @@ type Indexer struct {
 	// wire builds each request's upstream from its captured configuration.
 	wire *wiring
 	// trusted is Config.TrustedProxies (clientIP).
-	trusted []netip.Prefix
+	trusted func() []netip.Prefix
 }
 
 // New builds the Torznab feed server from cfg, log, and the HTTP client its

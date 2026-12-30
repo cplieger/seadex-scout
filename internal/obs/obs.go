@@ -59,7 +59,7 @@ func New(version string) *Metrics {
 			measure.WithValues("code", slices.Concat(plainCodes(), arrCodes, []string{codeSecretRejected})...),
 			measure.WithValues("id", ids()...)),
 		info: measure.NewGaugeDesc("seadex_scout_info",
-			"Always 1, labelled with the public URL in Settings, empty while none is set.", measure.UnitNone, []string{"public_url"}),
+			"Always 1, labelled with the public address of the app, empty while none is set.", measure.UnitNone, []string{"public_url"}),
 		requests: measure.NewLabeledCounter("seadex_scout_http_requests_total",
 			"Requests the web UI port answered outside the Torznab feed and the event stream, by route, status and gate refusal.", measure.UnitCount,
 			[]string{"method", "route", "code", "refusal"}),

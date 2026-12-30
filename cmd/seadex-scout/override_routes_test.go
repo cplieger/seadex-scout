@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -41,7 +41,7 @@ func TestOverrideRoutes(t *testing.T) {
 
 	t.Run("a save re-judges the entry's copies in its own transaction", func(t *testing.T) {
 		saved := decodeAnswer[wire.OverrideSaved](t, "PUT "+target, p.putVersioned(t, owner, target, 0, body), http.StatusOK)
-		if saved.Version != 1 || saved.Seq == 0 || listed(t) {
+		if saved.Version != 1 || saved.Seq == nil || *saved.Seq == 0 || listed(t) {
 			t.Errorf("saved = %+v, want version 1 and the movie's copy routed away by the re-judge", saved)
 		}
 		if o, found := p.storedOverride(t, movie.AniListID); !found || o.Version != 1 {
@@ -51,13 +51,13 @@ func TestOverrideRoutes(t *testing.T) {
 
 	t.Run("of two saves loaded at one version, one answers 409 stale_version", func(t *testing.T) {
 		const id = 4242
-		next := `{"record":` + movieOverride(id, 5) + `}`
 		codes := make([]int, 2)
 		var wg sync.WaitGroup
 		for i := range codes {
+			next := `{"record":` + movieOverride(id, 5+i) + `}` // two people's
 			r := p.request(t, owner, http.MethodPut, "/api/overrides/"+strconv.Itoa(id), []byte(next))
-			r.Header.Set("If-Match", strconv.Quote(p.tagAt(0)))
-			wg.Go(func() { codes[i] = p.serveDaemon(r).Code })
+			r.Header.Set("If-Match", strconv.Quote(p.tagOf(t, r.URL.Path, 0)))
+			wg.Go(func() { codes[i] = p.serveDaemon(t, r).Code })
 		}
 		wg.Wait()
 		slices.Sort(codes)
@@ -68,10 +68,9 @@ func TestOverrideRoutes(t *testing.T) {
 
 	t.Run("a removal re-judges, and the import puts the override back", func(t *testing.T) {
 		r := p.request(t, owner, http.MethodDelete, target, nil)
-		r.Header.Set("If-Match", strconv.Quote(p.tagAt(1)))
-		removed := decodeAnswer[wire.OverrideRemoved](t, "DELETE "+target, p.serveDaemon(r), http.StatusOK)
-		if removed.Changed != 1 || removed.Seq == 0 || !listed(t) {
-			t.Errorf("removed = %+v, want the movie's copy judged again", removed)
+		r.Header.Set("If-Match", strconv.Quote(p.tagOf(t, r.URL.Path, 1)))
+		if w := p.serveDaemon(t, r); w.Code != http.StatusNoContent || !listed(t) {
+			t.Errorf("DELETE %s = %d %s, copy listed %t; want 204 and the movie's copy judged again", target, w.Code, w.Body, listed(t))
 		}
 		file := `[` + movieOverride(movie.AniListID, movedTMDB(movie.AniListID)) + `]`
 		w := p.call(t, owner, http.MethodPost, "/api/overrides/import", []byte(`{"overrides":`+file+`,"replace":false,"dry_run":false}`))
@@ -105,10 +104,9 @@ func TestOverrideImportRefusals(t *testing.T) {
 		refused = append(refused, f.Path+" "+string(f.Code))
 	}
 	slices.Sort(refused)
-	malformed := string(errcode.FieldMalformed)
 	want := []string{
-		"overrides[1].imdb_ids " + malformed, "overrides[2].type " + malformed,
-		"overrides[3].anilist_id " + malformed, "overrides[4] " + malformed,
+		"overrides[1].imdb_ids " + string(errcode.FieldUnknown), "overrides[2].type " + string(errcode.FieldUnknown),
+		"overrides[3].anilist_id " + string(errcode.FieldRequired), "overrides[4] " + string(errcode.FieldMalformed),
 	}
 	if !slices.Equal(refused, want) {
 		t.Errorf("the import refused %v, want %v", refused, want)

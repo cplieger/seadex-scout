@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/scheduler/trigger"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/scheduler/v3/trigger"
 	"github.com/cplieger/seadex-scout/internal/gates"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/library"
@@ -432,10 +432,6 @@ func TestABrokenPartFailsTheCheck(t *testing.T) {
 			line: "settings part unreadable; every check fails until it is restored",
 		},
 		settings.PartIndexer: {line: "settings part unreadable; every check fails and the Torznab feed is not served until it is restored"},
-		settings.PartSecurity: {
-			save: &settings.Security{PublicURL: "https://seadex.example.com"},
-			line: "settings part unreadable; every check fails and the host check admits no public URL, so the web UI, /healthz and /metrics refuse that name until it is restored",
-		},
 	} {
 		t.Run(string(part), func(t *testing.T) {
 			up := newUpstreamFakes(t)

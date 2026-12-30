@@ -116,11 +116,10 @@ func TestAlertGating(t *testing.T) {
 		}
 	})
 
-	t.Run("a title, arr URL or public URL change keeps the labels", func(t *testing.T) {
+	t.Run("a title or arr URL change keeps the labels", func(t *testing.T) {
 		up.mu.Lock()
 		up.findSeries(1).Title = "Series 1 Renamed"
 		up.mu.Unlock()
-		p.saveSettings(t, &settings.Security{PublicURL: "https://seadex.example.com"})
 		p.saveSettings(t, &settings.Connections{
 			Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL, PublicURL: "https://sonarr.example.com"},
 			Radarr: settings.Arr{Enabled: true, URL: up.radarr.URL},
@@ -151,7 +150,6 @@ func TestAlertGating(t *testing.T) {
 		if told.ResolvedAt == nil || !told.ResolvedAt.Equal(p.clock.now().Truncate(time.Millisecond)) {
 			t.Errorf("the finding resolved at %v, want now", told.ResolvedAt)
 		}
-		p.scrape(t).want(t, "after a public URL was saved", seriesInfo, map[string]string{"public_url": "https://seadex.example.com"}, 1)
 		p.clock.advance(12*time.Hour - time.Minute)
 		if s, ok := series(t, s1); !ok || s.value != 0 {
 			t.Errorf("a minute before 12 hours: %+v (present %t), want 0", s, ok)
@@ -194,7 +192,7 @@ func TestAlertGating(t *testing.T) {
 		}
 	})
 
-	ignore := fmt.Sprintf("/api/settings/filters/ignore/%d", m1.AniListID)
+	ignore := fmt.Sprintf("/api/entries/%d", m1.AniListID)
 	var ignoredAt time.Time
 	t.Run("an ignore resolves the entry's finding and an unignore exports none", func(t *testing.T) {
 		curate(m1.AniListID, "Newer", 9101)
@@ -203,16 +201,13 @@ func TestAlertGating(t *testing.T) {
 		if !ok || s.value != 1 {
 			t.Fatalf("movie 1001's new finding = %+v (present %t), want 1", s, ok)
 		}
-		if want := "https://seadex.example.com/entry/1001#radarr"; s.labels["entry_url"] != want {
-			t.Errorf("entry_url = %q, want %q from the saved public URL", s.labels["entry_url"], want)
-		}
-		decodeAnswer[wire.IgnoreSaved](t, "PUT ignore", p.call(t, owner, http.MethodPut, ignore, nil), http.StatusOK)
+		decodeAnswer[wire.IgnoreSaved](t, "PUT ignore", p.call(t, owner, http.MethodPost, ignore+"/ignore", nil), http.StatusOK)
 		ignoredAt = p.clock.now()
 		if s, ok := series(t, m1); !ok || s.value != 0 {
 			t.Errorf("after the ignore: %+v (present %t), want 0", s, ok)
 		}
 		before := p.rows(t, "alerts")
-		decodeAnswer[wire.IgnoreSaved](t, "DELETE ignore", p.call(t, owner, http.MethodDelete, ignore, nil), http.StatusOK)
+		decodeAnswer[wire.IgnoreSaved](t, "DELETE ignore", p.call(t, owner, http.MethodPost, ignore+"/unignore", nil), http.StatusOK)
 		if after := p.rows(t, "alerts"); after != before {
 			t.Errorf("the alert ledger after the unignore:\n%s\nwant it unchanged:\n%s", after, before)
 		}
@@ -238,7 +233,7 @@ func TestAlertGating(t *testing.T) {
 		before := p.rows(t, "alerts")
 		c2 := p.copies(t)[s2]
 		decodeAnswer[wire.Dismissal](t, "PUT dismissal", p.dismiss(t, owner, s2, c2.ReleaseKey()), http.StatusOK)
-		if w := p.call(t, owner, http.MethodDelete, dismissalPath(s2), nil); w.Code != http.StatusNoContent {
+		if w := p.call(t, owner, http.MethodPost, dismissalPath(s2)+"/restore", nil); w.Code != http.StatusNoContent {
 			t.Fatalf("Show again = %d %s, want 204", w.Code, w.Body)
 		}
 		if after := p.rows(t, "alerts"); after != before {

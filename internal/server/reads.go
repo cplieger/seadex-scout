@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/activity"
 	"github.com/cplieger/seadex-scout/internal/alerting"
@@ -39,7 +40,7 @@ type Store interface {
 }
 
 // Reads is what the read endpoints answer from. Every field but Feed,
-// Held, Hosts, Deadline and Now must be set before a read is served.
+// Held, Access, PublicURL, Deadline and Now must be set before a read is served.
 type Reads struct {
 	Store  Store
 	Inputs *inputs.Tables
@@ -64,9 +65,10 @@ type Reads struct {
 	Activity *activity.Log
 	// Held reads the secrets the app holds now; nil holds none.
 	Held func() Held
-	// Hosts is the UI host check, whose ignored allowed entries turn
-	// Credentials Degraded host_setting_refused; nil ignores none.
-	Hosts *Hosts
+	// Access answers what is wrong with how people reach the app, and
+	// PublicURL the address they do it at; nil answers none.
+	Access    func() []health.Condition
+	PublicURL func() string
 	// Work reads the executor's in-memory queue and running pass; nil
 	// answers no work.
 	Work func() passes.Work
@@ -76,9 +78,6 @@ type Reads struct {
 	// Deadline is when a missing pass turns the scan stalled, given the
 	// newest stored runs; nil or a zero answer leaves deadline_at out.
 	Deadline func(*passes.Latest) time.Time
-	// OIDCError is the OIDC provider's refusal of the published Security
-	// configuration, "" while none; nil answers "".
-	OIDCError func() string
 	// Now is the reads' clock; nil is time.Now.
 	Now func() time.Time
 	// Build names this build in every answer's envelope.
@@ -137,22 +136,11 @@ func (rd *Reads) read(ctx context.Context, env *wire.Envelope, fn func(r *store.
 	})
 }
 
-// mark is user's stored mark; before one is stored it is the sequence
-// head, so nothing reads as new.
-func (rd *Reads) mark(r *store.ReadTx, user string) (triage.Mark, error) {
-	m, found, err := rd.Triage.Seen(r, user)
-	if err != nil || found {
-		return m, err
-	}
-	m.Seq, err = r.SeqHead()
-	return m, err
-}
-
 func (rd *Reads) bootstrap(ctx context.Context, _ httpwire.Call[none, none, none, none]) (wire.Bootstrap, error) {
 	var out wire.Bootstrap
-	user := userIDOf(ctx)
+	who := visitorOf(ctx)
 	err := rd.read(ctx, &out.Envelope, func(r *store.ReadTx) error {
-		mark, err := rd.mark(r, user)
+		mark, err := rd.Triage.Visit(r, who)
 		if err != nil {
 			return err
 		}
@@ -165,11 +153,9 @@ func (rd *Reads) bootstrap(ctx context.Context, _ httpwire.Call[none, none, none
 			Columns:            append([]string{}, d.Columns...),
 			IncludeAltUpgrades: d.IncludeAltUpgrades, ShortcutsOff: d.ShortcutsOff,
 		}
-		sec, err := rd.Settings.Security(r)
-		if err != nil {
-			return err
+		if rd.PublicURL != nil {
+			out.PublicOrigin = rd.PublicURL()
 		}
-		out.PublicOrigin = sec.PublicURL
 		if rd.Deadline != nil {
 			l, err := rd.Runs.Latest(r)
 			if err != nil {
@@ -303,7 +289,9 @@ func (rd *Reads) entryRecords(r *store.ReadTx, id int, out *wire.Entry) (bool, e
 	if err != nil {
 		return false, err
 	}
-	out.OverrideTag = rowTag(rd.Store.Epoch(), o.Version)
+	if out.OverrideTag, err = rd.Overrides.Tag(r, id); err != nil {
+		return false, err
+	}
 	if found {
 		w := projectOverride(&o)
 		out.Override = &w

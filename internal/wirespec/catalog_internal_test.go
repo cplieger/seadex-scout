@@ -3,9 +3,11 @@ package wirespec
 import (
 	"maps"
 	"reflect"
+	"strings"
 	"testing"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/access/accesswire"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -20,9 +22,9 @@ func TestOnlyArrFailuresCarryTheDetail(t *testing.T) {
 		wire.CodeArrBadAnswer: arrFailure, wire.CodeArrRefused: arrFailure, wire.CodeArrNotSent: arrFailure,
 	}
 	got := map[errcode.Code]reflect.Type{}
-	for _, set := range []map[errcode.Code]httpwire.Spec{appCodes, authCodes} {
+	for _, set := range []map[errcode.Code]httpwire.Spec{appCodes, accesswire.Specs(), accesswire.RouteSpecs()} {
 		for code := range set {
-			if d, ok := Catalog.Detail(code); ok {
+			if d, ok := Catalog.Detail(code); ok && Catalog.Adapter(code) == "" && !strings.HasPrefix(string(code), "auth_") {
 				got[code] = d
 			}
 		}
@@ -32,12 +34,12 @@ func TestOnlyArrFailuresCarryTheDetail(t *testing.T) {
 	}
 }
 
-// host_not_allowed answers httpserver's sentence over the variable and the
-// public URL, the host check's two sources.
+// host_not_allowed answers httpserver's sentence over the variable that lists
+// the names.
 func TestHostNotAllowedIsHttpserversSentence(t *testing.T) {
-	want := httpserver.HostRefusalSpecs("SEADEX_SCOUT_ALLOWED_HOSTS", httpserver.WithHostSource("the public URL in Settings", nil))[wire.CodeHostNotAllowed]
+	want := httpserver.HostRefusalSpecs("ALLOWED_HOSTS")[wire.CodeHostNotAllowed]
 	got, ok := Catalog.Lookup(wire.CodeHostNotAllowed)
-	if !ok || got != want {
+	if !ok || got.Remediation != want.Remediation || got.Status != want.Status {
 		t.Errorf("host_not_allowed = %+v, want httpserver's %+v", got, want)
 	}
 }

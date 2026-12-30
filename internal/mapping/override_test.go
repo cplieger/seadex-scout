@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/cplieger/go/core/errcode"
 )
 
 // overrideRefusals are ParseOverride's refusals of one record, the editor's,
@@ -12,21 +14,21 @@ import (
 var overrideRefusals = map[string]struct {
 	body  string
 	field string
-	code  string
+	code  errcode.Code
 }{
-	"a key spelled in another case":  {body: `{"AniList_ID":5}`, field: "", code: OverrideMalformed},
-	"type beside a stated season":    {body: `{"anilist_id":5,"type":"TV","tvdb_id":10,"season_kind":"absent"}`, field: "", code: OverrideMalformed},
-	"the retired imdb_ids":           {body: `{"anilist_id":5,"tmdb_movies":[9],"imdb_ids":["tt1"]}`, field: "", code: OverrideMalformed},
-	"animap's parts":                 {body: `{"anilist_id":5,"parts":[{"anidb_id":1}]}`, field: "", code: OverrideMalformed},
-	"a repeated key":                 {body: `{"anilist_id":5,"tvdb_id":1,"season_kind":"absent","tvdb_id":2}`, field: "tvdb_id", code: OverrideMalformed},
-	"a repeated anilist_id":          {body: `{"anilist_id":5,"anilist_id":6}`, field: "anilist_id", code: OverrideMalformed},
-	"a missing anilist_id":           {body: `{"tvdb_id":10,"season_tvdb":1}`, field: "anilist_id", code: OverrideInvalid},
-	"a non-positive anilist_id":      {body: `{"anilist_id":-3}`, field: "anilist_id", code: OverrideInvalid},
-	"an anilist_id that is a string": {body: `{"anilist_id":"5"}`, field: "anilist_id", code: OverrideMalformed},
-	"not an object":                  {body: `[{"anilist_id":5}]`, field: "", code: OverrideMalformed},
-	"null":                           {body: `null`, field: "", code: OverrideMalformed},
-	"data after the object":          {body: `{"anilist_id":5} {}`, field: "", code: OverrideMalformed},
-	"a truncated object":             {body: `{"anilist_id":5,`, field: "", code: OverrideMalformed},
+	"a key spelled in another case":  {body: `{"AniList_ID":5}`, field: "", code: errcode.FieldUnknown},
+	"type beside a stated season":    {body: `{"anilist_id":5,"type":"TV","tvdb_id":10,"season_kind":"absent"}`, field: "type", code: errcode.FieldUnknown},
+	"the retired imdb_ids":           {body: `{"anilist_id":5,"tmdb_movies":[9],"imdb_ids":["tt1"]}`, field: "imdb_ids", code: errcode.FieldUnknown},
+	"animap's parts":                 {body: `{"anilist_id":5,"parts":[{"anidb_id":1}]}`, field: "", code: errcode.FieldUnknown},
+	"a repeated key":                 {body: `{"anilist_id":5,"tvdb_id":1,"season_kind":"absent","tvdb_id":2}`, field: "tvdb_id", code: errcode.FieldDuplicate},
+	"a repeated anilist_id":          {body: `{"anilist_id":5,"anilist_id":6}`, field: "anilist_id", code: errcode.FieldDuplicate},
+	"a missing anilist_id":           {body: `{"tvdb_id":10,"season_tvdb":1}`, field: "anilist_id", code: errcode.FieldRequired},
+	"a non-positive anilist_id":      {body: `{"anilist_id":-3}`, field: "anilist_id", code: errcode.FieldRequired},
+	"an anilist_id that is a string": {body: `{"anilist_id":"5"}`, field: "anilist_id", code: errcode.FieldMalformed},
+	"not an object":                  {body: `[{"anilist_id":5}]`, field: "", code: errcode.FieldMalformed},
+	"null":                           {body: `null`, field: "", code: errcode.FieldMalformed},
+	"data after the object":          {body: `{"anilist_id":5} {}`, field: "", code: errcode.FieldMalformed},
+	"a truncated object":             {body: `{"anilist_id":5,`, field: "", code: errcode.FieldMalformed},
 }
 
 func TestParseOverrideRefusals(t *testing.T) {
@@ -37,8 +39,8 @@ func TestParseOverrideRefusals(t *testing.T) {
 			if !ok {
 				t.Fatalf("ParseOverride = %v, want an *OverrideError", err)
 			}
-			if oe.Field != tc.field || oe.Code != tc.code || oe.Message == "" {
-				t.Errorf("OverrideError = %+v, want field %q code %q and a message", oe, tc.field, tc.code)
+			if oe.Field != tc.field || oe.Code != tc.code {
+				t.Errorf("OverrideError = %+v, want field %q code %q", oe, tc.field, tc.code)
 			}
 		})
 	}
@@ -93,8 +95,8 @@ func TestParseOverride(t *testing.T) {
 	t.Run("an over-long body is refused", func(t *testing.T) {
 		body := append([]byte(`{"anilist_id":5,"tvdb_id":1`), make([]byte, maxOverrideRecordBytes)...)
 		_, err := ParseOverride(append(body, '}'))
-		if oe, ok := errors.AsType[*OverrideError](err); !ok || oe.Code != OverrideMalformed {
-			t.Errorf("ParseOverride = %v, want a malformed refusal of the record", err)
+		if oe, ok := errors.AsType[*OverrideError](err); !ok || oe.Code != errcode.FieldRange {
+			t.Errorf("ParseOverride = %v, want a range refusal of the record", err)
 		}
 	})
 }

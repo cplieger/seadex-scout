@@ -46,7 +46,7 @@ func (w *feedKeyWrites) call(t *testing.T, method, target string, body []byte, e
 	if ending {
 		w.end.Store(&cancel)
 	}
-	got := w.p.serveDaemon(w.p.request(t, w.owner, method, target, body).WithContext(ctx))
+	got := w.p.serveDaemon(t, w.p.request(t, w.owner, method, target, body).WithContext(ctx))
 	if w.end.Swap(nil) != nil {
 		t.Errorf("%s %s committed no feed key write", method, target)
 	}
@@ -81,7 +81,7 @@ func TestFeedKeyWritesKeepTheirCommit(t *testing.T) {
 		if code := w.p.feedRead(t, created.Key); code != "feed" {
 			t.Errorf("a feed read with the created key = %s, want the feed", code)
 		}
-		renamed := decodeAnswer[wire.FeedKey](t, "rename", w.call(t, http.MethodPatch, feedKeyPath(uint64(created.ID)), nameBody("Radarr"), true), http.StatusOK)
+		renamed := decodeAnswer[wire.FeedKey](t, "rename", w.call(t, http.MethodPost, feedKeyPath(uint64(created.ID))+"/rename", nameBody("Radarr"), true), http.StatusOK)
 		if renamed.ID != created.ID || renamed.Name != "Radarr" || w.stored(t, uint64(created.ID)).Name != "Radarr" {
 			t.Errorf("renamed %+v, want key %d named Radarr", renamed, created.ID)
 		}
@@ -104,7 +104,7 @@ func TestFeedKeyWritesKeepTheirCommit(t *testing.T) {
 				t.Errorf("%s answered last_used %v, want the request's %v", what, got.LastUsed, used)
 			}
 		}
-		renamed := decodeAnswer[wire.FeedKey](t, "rename", w.call(t, http.MethodPatch, feedKeyPath(uint64(k.ID)), nameBody("Sonarr 4K"), true), http.StatusOK)
+		renamed := decodeAnswer[wire.FeedKey](t, "rename", w.call(t, http.MethodPost, feedKeyPath(uint64(k.ID))+"/rename", nameBody("Sonarr 4K"), true), http.StatusOK)
 		wantUsed(t, "rename", &renamed)
 		revoked := decodeAnswer[wire.FeedKey](t, "revoke", w.call(t, http.MethodDelete, feedKeyPath(uint64(k.ID)), nil, false), http.StatusOK)
 		wantUsed(t, "revoke", &revoked)

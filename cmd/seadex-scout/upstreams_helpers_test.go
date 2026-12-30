@@ -277,7 +277,6 @@ func (u *upstreamFakes) gate(name string, next http.HandlerFunc) http.HandlerFun
 func (u *upstreamFakes) upstreams() upstreams {
 	return upstreams{
 		transport: u.animap.Client().Transport,
-		oidc:      noIdP{},
 		seadex:    u.seadex.URL,
 		anilist:   u.anilist.URL,
 		mapping:   mapread.Source{Repo: mapping.DefaultRepo, Base: u.animap.URL},
@@ -314,7 +313,6 @@ func (u *upstreamFakes) memoryUpstreams() upstreams {
 			memoryAnimap:  u.gate(fakeAnimap, u.serveAnimap),
 		},
 		prowlarr: memoryTransport{memoryProwlarr: u.gate(fakeProwlarr, u.serveProwlarr)},
-		oidc:     noIdP{},
 		seadex:   "http://" + memorySeaDex,
 		anilist:  "http://" + memoryAniList,
 		mapping:  mapread.Source{Repo: mapping.DefaultRepo, Base: "https://" + memoryAnimap},

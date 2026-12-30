@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -11,17 +12,22 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/access/accesswire/accesswiretest"
 	"github.com/cplieger/arrapi/v4"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/keylock"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/httpwire/httpwiretest"
-	"github.com/cplieger/go/keylock"
-	"github.com/cplieger/go/masked"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
+	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/scout"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/signin"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
@@ -79,7 +85,7 @@ func (g ignoreTables) SetIgnored(ctx context.Context, id int, ignored bool) (set
 			return err
 		}
 		if slices.Contains(filters.Ignore, id) == ignored {
-			saved = settings.Saved{Part: &filters, Version: meta.Version, SavedAt: meta.SavedAt}
+			saved = settings.Saved{Part: &filters, Meta: meta}
 			return nil
 		}
 		if ignored {
@@ -116,6 +122,12 @@ func (connectedTester) TestConnection(context.Context, ArrTarget, string, time.D
 // copy, the shape a dismissal body takes.
 const radarrKey = "0123456789abcdef0123456789abcdef"
 
+// removed is the entry whose override the contract takes away.
+const removed = 77
+
+// codeSessionRequired is access's refusal of a key on a row for people alone.
+const codeSessionRequired errcode.Code = "person_required"
+
 // contractAPI is the product API over every handler, on the reads
 // fixture's store with its library seeded, each writer committing through
 // the store's tables; dropped is the id of a queued pass the cases cancel.
@@ -129,19 +141,30 @@ func contractAPI(t *testing.T) (f *readsFixture, api *httpwire.API, dropped uint
 		_, err := f.rd.View.Put(tx, view.Key{Arr: "radarr", AniListID: frieren}, c, view.PutOptions{Now: readsT0})
 		return err
 	})
+	f.write(t, func(tx *store.Tx) error {
+		_, err := f.rd.Overrides.Apply(tx, &overrides.Save{
+			Now: readsT0, AniListID: removed, Body: []byte(`{"anilist_id":77,"tmdb_movies":[1]}`), Against: store.Against{Tag: store.Unsaved},
+		})
+		return err
+	})
+	// The owner looked before anything of the library was there.
+	f.write(t, func(tx *store.Tx) error {
+		_, err := f.rd.Triage.MarkSeen(tx, f.creds.ownerVisit(), 1, readsT0)
+		return err
+	})
 	f.gate(t, readsT0, frierenKey)
 	ex := passes.NewExecutor(func(context.Context, passes.Request) passes.Outcome { return passes.Outcome{} }, f.st, f.rd.Runs)
 	queued, err := ex.Start(passes.Request{Kind: passes.KindReevaluate, Source: passes.SourceUI})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &Config{Auth: f.creds.tree(), Deps: Deps{
+	cfg := &Config{People: f.creds.people, Keys: sealed.NewEphemeral(), Deps: Deps{
 		Reads: f.rd, Passes: ex, Verifier: sameVerifier{}, EntryLocks: keylock.New(cmp.Compare[int]),
 		Dismissals: f.rd.Triage.Commands(f.st, f.rd.now), Ignores: ignoreTables{f},
 		Overrides: tableWriter{f}, Previewer: fixturePreview{&overridesFixture{}},
 		Settings: applyWriter{f}, FeedKeys: feedKeyTables{f}, LogLevel: new(slog.LevelVar), Connections: connectedTester{},
 	}}
-	api, err = newAPI(cfg, slog.New(slog.DiscardHandler))
+	api, _, err = newAPI(cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,16 +201,16 @@ type productCase struct {
 func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 	t.Helper()
 	owner := f.creds.ownerCaller(t)
-	readKey, _ := f.creds.bearer(t, time.Time{}, wirespec.ScopeRead)
-	operateKey, _ := f.creds.bearer(t, time.Time{}, wirespec.ScopeOperate)
-	adminKey, _ := f.creds.bearer(t, time.Time{}, wirespec.ScopeAdmin)
+	readKey, _ := f.creds.bearer(t, time.Time{}, reading...)
+	workKey, _ := f.creds.bearer(t, time.Time{}, working...)
+	allKey, _ := f.creds.bearer(t, time.Time{}, allOfThe...)
 	al := strconv.Itoa(frieren)
 	var out []productCase
 	add := func(row string, want errcode.Code, as caller, method, target, ifMatch, body string) {
 		var r *http.Request
 		if method == http.MethodGet {
 			r = httptest.NewRequest(method, target, nil)
-			r.Host = "192.0.2.10:9118"
+			r.Host = "192.0.2.10:9119"
 		} else {
 			r = unsafeRequest(method, target, ifMatch, body)
 		}
@@ -195,6 +218,7 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 		if as != nil {
 			as(r)
 		}
+		f.resolve(t, r)
 		out = append(out, productCase{row: row, want: want, req: r})
 	}
 	get := func(row string, want errcode.Code, as caller, target string) {
@@ -202,8 +226,10 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 	}
 
 	for _, open := range []struct{ row, target string }{
-		{"meta.openapi", "/api/openapi.json"},
-		{"meta.reference", "/api/reference"},
+		{"document.get", "/api/openapi.json"},
+		{"document.reference", "/api/reference"},
+		{"document.version", "/api/version"},
+		{"document.api_catalog", "/.well-known/api-catalog"},
 	} {
 		get(open.row, "", nil, open.target)
 		keyed := httptest.NewRequest(http.MethodGet, open.target, nil)
@@ -213,12 +239,12 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 
 	for _, read := range []struct{ row, target string }{
 		{"bootstrap.get", "/api/bootstrap"},
-		{"library.get", "/api/library"},
+		{"library.list", "/api/library"},
 		{"feed.get", "/api/feed"},
-		{"health.list", "/api/health"},
-		{"tags.list", "/api/tags"},
-		{"arr_tags.list", "/api/arr-tags"},
-		{"overrides.list", "/api/overrides"},
+		{"health.get", "/api/health"},
+		{"tags.all", "/api/tags/all"},
+		{"arr_tags.all", "/api/arr-tags/all"},
+		{"overrides.all", "/api/overrides/all"},
 		{"overrides.export", "/api/overrides/export"},
 	} {
 		get(read.row, "", readKey, read.target)
@@ -240,75 +266,75 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 	get("library.export", wire.CodeBadQuery, owner, "/api/library/export")
 	get("releases.list", "", owner, "/api/releases")
 	get("releases.list", wire.CodeBadQuery, owner, "/api/releases?status=nope")
-	get("health.get", "", owner, "/api/health/store")
-	get("health.get", wire.CodeNotFound, owner, "/api/health/arr:nope")
+	get("health.component.get", "", owner, "/api/health/store")
+	get("health.component.get", wire.CodeNotFound, owner, "/api/health/arr:nope")
 	get("settings.get", "", owner, "/api/settings/checks")
 	get("settings.get", wire.CodeNotFound, owner, "/api/settings/nope")
-	get("feed_keys.list", "", adminKey, "/api/feed/keys")
-	get("feed_keys.list", wire.CodeAuthScopeRequired, readKey, "/api/feed/keys")
+	get("feed_keys.all", "", allKey, "/api/feed/keys/all")
+	get("feed_keys.all", wire.CodeAuthRightRequired, readKey, "/api/feed/keys/all")
 
 	add("feed_keys.create", "", owner, http.MethodPost, "/api/feed/keys", "", `{"name":"laptop"}`)
 	add("feed_keys.create", wire.CodeFeedKeyNameTaken, owner, http.MethodPost, "/api/feed/keys", "", `{"name":"Laptop"}`)
-	add("feed_keys.rename", "", owner, http.MethodPatch, "/api/feed/keys/1", "", `{"name":"desk"}`)
-	add("feed_keys.rename", wire.CodeNotFound, owner, http.MethodPatch, "/api/feed/keys/9", "", `{"name":"desk"}`)
-	add("feed_keys.revoke", "", owner, http.MethodDelete, "/api/feed/keys/1", "", "")
-	add("feed_keys.revoke", wire.CodeNotFound, owner, http.MethodDelete, "/api/feed/keys/9", "", "")
+	add("feed_keys.rename", "", owner, http.MethodPost, "/api/feed/keys/1/rename", "", `{"name":"desk"}`)
+	add("feed_keys.rename", wire.CodeNotFound, owner, http.MethodPost, "/api/feed/keys/9/rename", "", `{"name":"desk"}`)
+	add("feed_keys.delete", "", owner, http.MethodDelete, "/api/feed/keys/1", "", "")
+	add("feed_keys.delete", wire.CodeNotFound, owner, http.MethodDelete, "/api/feed/keys/9", "", "")
 
 	add("passes.start", "", owner, http.MethodPost, "/api/passes", "", `{"kind":"tick"}`)
 	add("passes.start", wire.CodeJobRunning, owner, http.MethodPost, "/api/passes", "", `{"kind":"tick"}`)
-	add("passes.cancel", "", owner, http.MethodDelete, "/api/passes/"+strconv.FormatUint(dropped, 10), "", "")
-	add("passes.cancel", wire.CodePassNotFound, owner, http.MethodDelete, "/api/passes/999", "", "")
+	add("passes.cancel", "", owner, http.MethodPost, "/api/passes/"+strconv.FormatUint(dropped, 10)+"/cancel", "", "")
+	add("passes.cancel", wire.CodePassNotFound, owner, http.MethodPost, "/api/passes/999/cancel", "", "")
 	add("entries.recheck", "", owner, http.MethodPost, "/api/entries/"+al+"/recheck", "", "")
 	add("entries.recheck", wire.CodeNotFound, owner, http.MethodPost, "/api/entries/9/recheck", "", "")
 	add("entries.verify", "", owner, http.MethodPost, "/api/entries/"+al+"/verify", "", "")
 	add("entries.verify", wire.CodeNotFound, owner, http.MethodPost, "/api/entries/9/verify", "", "")
 
-	dismissal := "/api/triage/dismissals/" + al + "/radarr"
+	one := "/api/copies/" + al + "/radarr"
 	key := `{"release_key":"` + radarrKey + `"}`
 	item := `{"release_key":"` + radarrKey + `","arr":"radarr","al_id":` + al + `}`
 	restore := `{"arr":"radarr","al_id":` + al + `}`
-	add("dismissals.set", "", owner, http.MethodPut, dismissal, "", key)
-	add("dismissals.set", wire.CodeNotFound, owner, http.MethodPut, "/api/triage/dismissals/9/radarr", "", key)
-	add("dismissals.clear", "", owner, http.MethodDelete, dismissal, "", "")
-	add("dismissals.clear", wire.CodeAuthScopeRequired, readKey, http.MethodDelete, dismissal, "", "")
-	add("dismissals.bulk_set", "", owner, http.MethodPost, "/api/triage/dismissals", "", `{"items":[`+item+`]}`)
-	add("dismissals.bulk_set", wire.CodeDuplicateItem, owner, http.MethodPost, "/api/triage/dismissals", "", `{"items":[`+item+`,`+item+`]}`)
-	add("dismissals.bulk_clear", "", owner, http.MethodPost, "/api/triage/dismissals/restore", "", `{"items":[`+restore+`]}`)
-	add("dismissals.bulk_clear", wire.CodeDuplicateItem, owner, http.MethodPost, "/api/triage/dismissals/restore", "", `{"items":[`+restore+`,`+restore+`]}`)
-	ignore := "/api/settings/filters/ignore/" + al
-	add("ignore.set", "", owner, http.MethodPut, ignore, "", "")
-	add("ignore.set", wire.CodeAuthScopeRequired, readKey, http.MethodPut, ignore, "", "")
-	add("ignore.clear", "", owner, http.MethodDelete, ignore, "", "")
-	add("ignore.clear", wire.CodeAuthScopeRequired, readKey, http.MethodDelete, ignore, "", "")
-	add("last_seen.set", "", owner, http.MethodPut, "/api/me/last-seen", "", `{"seq":1}`)
-	add("last_seen.set", codeInvalidBody, owner, http.MethodPut, "/api/me/last-seen", "", `{"seq":"1"}`)
-	add("last_seen.set", "", owner, http.MethodPut, "/api/me/last-seen", "", `{"seq":2}`)
+	add("copies.dismiss", "", owner, http.MethodPost, one+"/dismiss", "", key)
+	add("copies.dismiss", wire.CodeNotFound, owner, http.MethodPost, "/api/copies/9/radarr/dismiss", "", key)
+	add("copies.restore", "", owner, http.MethodPost, one+"/restore", "", "")
+	add("copies.restore", wire.CodeAuthRightRequired, readKey, http.MethodPost, one+"/restore", "", "")
+	add("copies.dismiss_many", "", workKey, http.MethodPost, "/api/copies/dismiss-many", "", `{"items":[`+item+`]}`)
+	add("copies.dismiss_many", wire.CodeDuplicateItem, owner, http.MethodPost, "/api/copies/dismiss-many", "", `{"items":[`+item+`,`+item+`]}`)
+	add("copies.restore_many", "", owner, http.MethodPost, "/api/copies/restore-many", "", `{"items":[`+restore+`]}`)
+	add("copies.restore_many", wire.CodeDuplicateItem, owner, http.MethodPost, "/api/copies/restore-many", "", `{"items":[`+restore+`,`+restore+`]}`)
+	add("entries.ignore", "", owner, http.MethodPost, "/api/entries/"+al+"/ignore", "", "")
+	add("entries.ignore", wire.CodeAuthRightRequired, readKey, http.MethodPost, "/api/entries/"+al+"/ignore", "", "")
+	add("entries.unignore", "", owner, http.MethodPost, "/api/entries/"+al+"/unignore", "", "")
+	add("entries.unignore", wire.CodeAuthRightRequired, readKey, http.MethodPost, "/api/entries/"+al+"/unignore", "", "")
+	add("last_seen.mark", "", readKey, http.MethodPost, "/api/me/last-seen/mark", "", `{"seq":1}`)
+	add("last_seen.mark", codeInvalidBody, owner, http.MethodPost, "/api/me/last-seen/mark", "", `{"seq":"1"}`)
+	add("last_seen.mark", "", owner, http.MethodPost, "/api/me/last-seen/mark", "", `{"seq":2}`)
 	add("last_seen.undo", wire.CodeStaleVersion, owner, http.MethodPost, "/api/me/last-seen/undo", "", `{"undo_of":999}`)
 	add("last_seen.undo", "", owner, http.MethodPost, "/api/me/last-seen/undo", "", `{"undo_of":2}`)
 
 	add("settings.save", "", owner, http.MethodPut, "/api/settings/checks", f.tag(0), checksBody)
-	add("settings.save", wire.CodeStaleVersion, owner, http.MethodPut, "/api/settings/checks", f.tag(0), checksBody)
-	add("settings.test_connection", "", adminKey, http.MethodPost, "/api/settings/connections/sonarr/test", "", `{}`)
-	add("settings.test_connection", wire.CodePersonRequired, adminKey, http.MethodPost, "/api/settings/connections/radarr/test", "", `{"url":"http://other.test"}`)
-	add("settings.log_level", "", owner, http.MethodPut, "/api/log-level", "", `{"level":"debug"}`)
-	add("settings.log_level", codeInvalidBody, owner, http.MethodPut, "/api/log-level", "", `{"level":"loud"}`)
+	add("settings.save", wire.CodeStaleVersion, owner, http.MethodPut, "/api/settings/checks", f.tag(0), `{"checks":{"quick_interval_minutes":90,"trigger_only":false}}`)
+	add("connections.test", "", allKey, http.MethodPost, "/api/connections/sonarr/test", "", `{}`)
+	add("connections.test", codeInvalidBody, allKey, http.MethodPost, "/api/connections/radarr/test", "", `{"url":"http://user:made-up@other.test"}`)
+	add("connections.test", "", allKey, http.MethodPost, "/api/connections/radarr/test", "", `{"url":"http://other.test"}`)
+	add("log_level.set", "", owner, http.MethodPost, "/api/log-level/set", "", `{"level":"debug"}`)
+	add("log_level.set", codeInvalidBody, owner, http.MethodPost, "/api/log-level/set", "", `{"level":"loud"}`)
 	display := `{"columns":[],"include_alt_upgrades":false,"shortcuts_off":false}`
 	add("display.save", "", owner, http.MethodPut, "/api/me/display", f.tag(0), display)
 	add("display.save", wire.CodeIfMatchRequired, owner, http.MethodPut, "/api/me/display", "", display)
 	add("store.verify", "", owner, http.MethodPost, "/api/store/verify", "", "")
-	add("store.verify", wire.CodeAuthScopeRequired, operateKey, http.MethodPost, "/api/store/verify", "", "")
-	add("store.verify", "", adminKey, http.MethodPost, "/api/store/verify", "", "")
+	add("store.verify", wire.CodeAuthRightRequired, workKey, http.MethodPost, "/api/store/verify", "", "")
+	add("store.verify", "", allKey, http.MethodPost, "/api/store/verify", "", "")
 	get("store.backup", "", owner, "/api/store/backup")
-	get("store.backup", wire.CodePersonRequired, adminKey, "/api/store/backup")
+	get("store.backup", codeSessionRequired, allKey, "/api/store/backup")
 
 	override := "/api/overrides/" + al
 	record := `{"record":{"anilist_id":` + al + `,"tvdb_id":424536,"season_tvdb":1}}`
 	add("overrides.preview", "", owner, http.MethodPost, override+"/preview", "", record)
 	add("overrides.preview", wire.CodeOverridesInvalid, owner, http.MethodPost, override+"/preview", "", `{"record":{"anilist_id":1}}`)
 	add("overrides.save", "", owner, http.MethodPut, override, f.tag(1), record)
-	add("overrides.save", wire.CodeStaleVersion, owner, http.MethodPut, override, f.tag(1), record)
-	add("overrides.delete", wire.CodeNotFound, owner, http.MethodDelete, "/api/overrides/9", f.tag(1), "")
-	add("overrides.delete", "", owner, http.MethodDelete, override, f.tag(2), "")
+	add("overrides.save", wire.CodeStaleVersion, owner, http.MethodPut, override, f.tag(1), `{"record":{"anilist_id":`+al+`}}`)
+	add("overrides.delete", wire.CodeOverrideNotFound, owner, http.MethodDelete, "/api/overrides/9", f.tag(0), "")
+	add("overrides.delete", "", owner, http.MethodDelete, "/api/overrides/"+strconv.Itoa(removed), f.tag(1), "")
 	add("overrides.import", "", owner, http.MethodPost, "/api/overrides/import", "", importJSON(`[`+akiraRecord+`]`, false, false))
 	add("overrides.import", wire.CodeOverridesInvalid, owner, http.MethodPost, "/api/overrides/import", "", importJSON(`{"anilist_id":1}`, false, false))
 	return out
@@ -324,7 +350,7 @@ func TestProductContract(t *testing.T) {
 		allowed, refused := map[string]bool{}, map[string]bool{}
 		for _, c := range productCases(t, f, dropped) {
 			w := httptest.NewRecorder()
-			api.ServeHTTP(w, c.req)
+			api.ServeHTTP(w, pastGate(t, api, c.req))
 			if c.want == "" {
 				allowed[c.row] = true
 				if w.Code < 200 || w.Code > 299 {
@@ -337,8 +363,8 @@ func TestProductContract(t *testing.T) {
 				t.Errorf("%s %s %s = %d %s, want %s", c.row, c.req.Method, c.req.URL, w.Code, w.Body, c.want)
 			}
 		}
-		for _, ep := range wirespec.Product().Endpoints {
-			if ep.Kind != httpwire.Stream && (!allowed[ep.Name] || !refused[ep.Name]) {
+		for _, ep := range api.Table().Endpoints {
+			if ep.Adapter != "access" && ep.Kind != httpwire.Stream && (!allowed[ep.Name] || !refused[ep.Name]) {
 				t.Errorf("row %q: allowed case %t, refusal %t; want both", ep.Name, allowed[ep.Name], refused[ep.Name])
 			}
 		}
@@ -347,8 +373,79 @@ func TestProductContract(t *testing.T) {
 		f, api, dropped := contractAPI(t)
 		var cases []httpwiretest.Case
 		for _, c := range productCases(t, f, dropped) {
-			cases = append(cases, httpwiretest.Case{Row: c.row, Request: c.req})
+			cases = append(cases, httpwiretest.Case{Row: c.row, Request: pastGate(t, api, c.req)})
 		}
 		httpwiretest.Contract(t, api, cases)
 	})
+}
+
+// TestWhoMayCallEachRow serves every row of the app once per person and key of
+// access's own test accounts, each let in or refused as its right says.
+func TestWhoMayCallEachRow(t *testing.T) {
+	guard := accesswiretest.Guard(t, signin.Rights())
+	rate, err := httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{Burst: 1000, Interval: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	table, err := wirespec.Table(guard, rate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpwiretest.AccessMatrix(t, table, guard, accesswiretest.Credentials(t, signin.Rights()), accesswiretest.Expect,
+		httpwire.WithSealer(sealed.NewEphemeral()), httpwire.WithSchema(wirespec.ProductDocument()),
+		httpwire.WithKeyRate(rate), httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() }))
+}
+
+// TestWritesSentAgain holds the saves that a client sends again by itself to
+// httpwire's rules for them, across a restart too. A correction is read only
+// inside its entry, which Resend cannot follow: TestOverrideSentAgain has it.
+func TestWritesSentAgain(t *testing.T) {
+	keys := sealed.NewEphemeral()
+	fixture := func(t *testing.T) (*readsFixture, func() *httpwire.API) {
+		f := newReadsFixture(t)
+		return f, func() *httpwire.API {
+			api, _, err := newAPI(&Config{People: f.creds.people, Keys: keys, Deps: Deps{
+				Reads: f.rd, Overrides: tableWriter{f}, Previewer: fixturePreview{&overridesFixture{}}, Settings: applyWriter{f},
+			}}, slog.New(slog.DiscardHandler))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return api
+		}
+	}
+	const display = `{"columns":["%s"],"include_alt_upgrades":false,"shortcuts_off":false}`
+	for name, c := range map[string]struct {
+		write, read, body, change string
+	}{
+		"settings.save": {"/api/settings/checks", "/api/settings/checks", checksBody, `{"checks":{"quick_interval_minutes":90,"trigger_only":false}}`},
+		"display.save":  {"/api/me/display", "/api/settings/display", fmt.Sprintf(display, "title"), fmt.Sprintf(display, "size")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, start := fixture(t)
+			owner := f.creds.ownerCaller(t)
+			key, _ := f.creds.bearer(t, time.Time{}, allOfThe...)
+			request := func(method, target, body string) *http.Request {
+				r := unsafeRequest(method, target, "", body)
+				if method == http.MethodGet {
+					r = httptest.NewRequest(method, target, nil)
+				}
+				overTLS(r)
+				owner(r)
+				return pastGate(t, start(), r)
+			}
+			w := &httpwiretest.Rewrite{
+				Start: start, Write: request(http.MethodPut, c.write, c.body), Change: request(http.MethodPut, c.write, c.change),
+				Other: func(r *http.Request) *http.Request {
+					out := r.Clone(r.Context())
+					out.Header.Del("Cookie")
+					out.Header.Del("Sec-Fetch-Site")
+					out.Header.Del("Account-Expect")
+					key(out)
+					return out
+				},
+				Reads: []*http.Request{request(http.MethodGet, c.read, "")},
+			}
+			httpwiretest.Resend(t, w)
+		})
+	}
 }

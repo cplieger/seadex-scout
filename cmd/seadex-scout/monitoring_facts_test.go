@@ -365,7 +365,7 @@ func TestMonitoringFacts(t *testing.T) {
 			t.Helper()
 			at := p.clock.now()
 			w := httptest.NewRecorder()
-			p.c.server.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:9118"+target, nil))
+			p.serve(t, w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:9118"+target, nil))
 			if w.Code != http.StatusOK {
 				t.Fatalf("GET %s = %d %s", target, w.Code, w.Body)
 			}

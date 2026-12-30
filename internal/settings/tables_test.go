@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/sealed"
+	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
@@ -104,55 +106,11 @@ func TestDefaults(t *testing.T) {
 		}
 	})
 
-	t.Run("sessions default to 1 hour idle and 24 hours absolute", func(t *testing.T) {
-		s := read(t, f, (*settings.Tables).Security)
-		if s.SessionIdleMinutes != 60 || s.SessionAbsoluteMinutes != 1440 {
-			t.Errorf("default sessions = %d idle, %d absolute minutes, want 60 and 1440", s.SessionIdleMinutes, s.SessionAbsoluteMinutes)
-		}
-	})
-
 	t.Run("each part's Default names its part", func(t *testing.T) {
 		for _, name := range settings.Parts() {
 			if p := settings.Default(name); p == nil || p.PartName() != name {
 				t.Errorf("Default(%s) = %v", name, p)
 			}
-		}
-	})
-}
-
-func TestSessionLimitsFollowTheSecondFactor(t *testing.T) {
-	limits := func(idle int, off bool) *settings.Security {
-		return &settings.Security{SessionIdleMinutes: idle, SessionAbsoluteMinutes: 1440, SecondFactorOff: off}
-	}
-	t.Run("turning the second factor off at 4 hours idle stores 1 hour", func(t *testing.T) {
-		f := openSettings(t)
-		on := f.mustApply(t, limits(240, false), 0, t0)
-		saved := f.mustApply(t, limits(240, true), on.Version, t0)
-		if got := saved.Part.(*settings.Security); got.SessionIdleMinutes != 60 || got.SessionAbsoluteMinutes != 1440 {
-			t.Errorf("saved = %d idle, %d absolute minutes, want 60 and 1440", got.SessionIdleMinutes, got.SessionAbsoluteMinutes)
-		}
-		if got := read(t, f, (*settings.Tables).Security); got.SessionIdleMinutes != 60 || !got.SecondFactorOff {
-			t.Errorf("stored = %d idle, second factor off %v; want 60 and off", got.SessionIdleMinutes, got.SecondFactorOff)
-		}
-	})
-	t.Run("a save of 2 hours idle with the second factor off is refused", func(t *testing.T) {
-		f := openSettings(t)
-		off := f.mustApply(t, limits(60, true), 0, t0)
-		_, err := f.apply(t, limits(120, true), off.Version, t0)
-		var inv *settings.InvalidError
-		if !errors.As(err, &inv) || len(inv.Fields) != 1 || inv.Fields[0].Path != "session_idle_minutes" || inv.Fields[0].Code != settings.CodeOutOfRange {
-			t.Fatalf("Apply = %v, want session_idle_minutes out_of_range", err)
-		}
-		if got := read(t, f, (*settings.Tables).Security); got.SessionIdleMinutes != 60 {
-			t.Errorf("the refused save stored %d idle minutes", got.SessionIdleMinutes)
-		}
-	})
-	t.Run("the second factor on keeps a longer idle limit", func(t *testing.T) {
-		f := openSettings(t)
-		off := f.mustApply(t, limits(60, true), 0, t0)
-		saved := f.mustApply(t, limits(240, false), off.Version, t0)
-		if got := saved.Part.(*settings.Security); got.SessionIdleMinutes != 240 {
-			t.Errorf("saved %d idle minutes, want 240", got.SessionIdleMinutes)
 		}
 	})
 }
@@ -211,6 +169,40 @@ func TestApplyVersions(t *testing.T) {
 	})
 }
 
+// TestASaveSentAgain: a client that got no answer sends its save again, and
+// it runs once.
+func TestASaveSentAgain(t *testing.T) {
+	keyed := func(tag, attempt, url string) *settings.Save {
+		return &settings.Save{
+			Part: conn(url, ""), Secrets: settings.SecretEdit{Set: set("sonarr.api_key", sonarrKey)},
+			Against: store.Against{Tag: tag, Attempt: attempt},
+		}
+	}
+	f := openSettings(t)
+	first := f.mustSave(t, keyed(store.Unsaved, "one", "http://sonarr:8989"))
+	rec := capture.Default(t)
+	again := f.mustSave(t, keyed(store.Unsaved, "one", "http://sonarr:8989"))
+	if again.Version != 1 || again.Stamp.Tag != first.Stamp.Tag || again.Rejudges {
+		t.Errorf("the second sending = %+v, want the first save's version and tag, and no judging", again.Meta)
+	}
+	if got := outcomes(again); got["sonarr.api_key"] != settings.SecretReplaced || got["radarr.api_key"] != settings.SecretKept {
+		t.Errorf("its secrets = %v, want what the first sending answered", got)
+	}
+	if got := savedLines(rec); len(got) != 0 {
+		t.Errorf("the second sending logged %v", got)
+	}
+	if _, err := f.save(t, keyed(store.Unsaved, "two", "http://sonarr:8989")); !errors.Is(err, settings.ErrStaleVersion) {
+		t.Errorf("somebody else's save over the state before = %v, want stale", err)
+	}
+	newer := f.mustSave(t, keyed(first.Stamp.Tag, "three", "http://elsewhere:8989"))
+	if newer.Stamp.Tag == first.Stamp.Tag {
+		t.Error("two states share a tag")
+	}
+	if _, err := f.save(t, keyed(store.Unsaved, "one", "http://sonarr:8989")); !errors.Is(err, settings.ErrStaleVersion) {
+		t.Errorf("the first save sent again after a newer one = %v, want stale", err)
+	}
+}
+
 func TestApplyInvalid(t *testing.T) {
 	f := openSettings(t)
 	_, err := f.apply(t, &settings.Connections{
@@ -221,17 +213,17 @@ func TestApplyInvalid(t *testing.T) {
 	if !errors.As(err, &inv) || !errors.Is(err, settings.ErrInvalid) {
 		t.Fatalf("Apply = %v, want an *InvalidError", err)
 	}
-	want := []settings.FieldError{
-		{Path: "sonarr.url", Code: settings.CodeRequired},
-		{Path: "radarr.url", Code: settings.CodeInvalidURL},
+	want := []errcode.Field{
+		{Path: "sonarr.url", Code: errcode.FieldRequired},
+		{Path: "radarr.url", Code: errcode.FieldMalformed},
 	}
 	if len(inv.Fields) != len(want) {
 		t.Fatalf("Fields = %+v, want %d", inv.Fields, len(want))
 	}
 	for i, w := range want {
 		got := inv.Fields[i]
-		if got.Path != w.Path || got.Code != w.Code || got.Message == "" {
-			t.Errorf("Fields[%d] = %+v, want path %s, code %s and a message", i, got, w.Path, w.Code)
+		if got.Path != w.Path || got.Code != w.Code {
+			t.Errorf("Fields[%d] = %+v, want path %s and code %s", i, got, w.Path, w.Code)
 		}
 	}
 	if m := read(t, f, func(s *settings.Tables, r *store.ReadTx) (settings.Meta, error) {
@@ -271,13 +263,6 @@ func TestApplyRoundTrip(t *testing.T) {
 			&settings.Filters{ExcludeTags: map[string][]string{}, ArrTagsInclude: []string{}, ArrTagsExclude: []string{}, Ignore: []int{}},
 			&settings.Display{Columns: []string{"title"}, IncludeAltUpgrades: true},
 			&settings.Indexer{NyaaTorznabURL: "http://prowlarr:9696/1/api", ABTorznabURL: "http://prowlarr:9696/2/api"},
-			&settings.Security{
-				PublicURL: "https://seadex.example.com", SessionIdleMinutes: 30, SessionAbsoluteMinutes: 600,
-				OIDC: settings.OIDC{
-					Issuer: "https://id.example.com", ClientID: "scout", Label: "Sign in", Enabled: true,
-					MultiFactorClaim: "amr", MultiFactorValues: []string{"otp", "hwk"},
-				},
-			},
 		} {
 			f := openSettings(t)
 			saved := f.mustApply(t, in, 0, t0)

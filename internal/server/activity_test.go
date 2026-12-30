@@ -9,11 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -170,9 +171,10 @@ func TestActivityPagingAndKinds(t *testing.T) {
 
 func TestActivitySinceMark(t *testing.T) {
 	f := newReadsFixture(t)
+	seedLibrary(t, f)
 	seedActivity(t, f)
 	f.write(t, func(tx *store.Tx) error {
-		_, err := f.rd.Triage.MarkSeen(tx, ownerKey(), 1, readsT0.Add(-150*time.Second))
+		_, err := f.rd.Triage.MarkSeen(tx, f.creds.ownerVisit(), 1, readsT0.Add(-150*time.Second))
 		return err
 	})
 	p := f.activityPage(t, "since=mark")
@@ -189,7 +191,7 @@ func TestActivitySinceMark(t *testing.T) {
 	})
 	t.Run("another user's mark is not the owner's", func(t *testing.T) {
 		f.write(t, func(tx *store.Tx) error {
-			_, err := f.rd.Triage.MarkSeen(tx, "someone else", 3, readsT0)
+			_, err := f.rd.Triage.MarkSeen(tx, triage.Visitor{ID: "someone else"}, 3, readsT0)
 			return err
 		})
 		if p := f.activityPage(t, "since=mark"); len(p.Items) != 2 {

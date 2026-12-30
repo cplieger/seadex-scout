@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -54,7 +55,7 @@ func (dr *dataRoutes) verify(ctx context.Context, _ httpwire.Call[none, none, no
 }
 
 // backup streams a backup of the store made now as an attachment.
-func (dr *dataRoutes) backup(w http.ResponseWriter, r *http.Request) error {
+func (dr *dataRoutes) backup(w http.ResponseWriter, r *http.Request, _ httpwire.NoParts) error {
 	release, err := dr.acquire(r.Context())
 	if err != nil {
 		return err
@@ -74,10 +75,10 @@ func (dr *dataRoutes) backup(w http.ResponseWriter, r *http.Request) error {
 	h.Set("Content-Type", "application/octet-stream")
 	h.Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	h.Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
-	session := principalFrom(r.Context()).SessionID
-	dr.log.InfoContext(r.Context(), "store backup download", "session_id", session, "file", name)
+	p, _ := accesswire.Principal(r.Context())
+	dr.log.InfoContext(r.Context(), "store backup download", "by", actorOf(r.Context()), "session_id", p.SessionID, "file", name)
 	if _, err := io.Copy(w, f); err != nil {
-		dr.log.WarnContext(r.Context(), "store backup download ended early", "session_id", session, "err", err)
+		dr.log.WarnContext(r.Context(), "store backup download ended early", "by", actorOf(r.Context()), "session_id", p.SessionID, "err", err)
 	}
 	return nil
 }

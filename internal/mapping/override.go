@@ -6,40 +6,23 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/jsonx"
 )
 
 // maxOverrideRecordBytes bounds one override record.
 const maxOverrideRecordBytes = 64 << 10
 
-// OverrideError is ParseOverride's refusal, naming the record key at fault
-// ("" for the record as a whole).
+// OverrideError is ParseOverride's refusal: the record key at fault, "" for
+// the record as a whole, and what is wrong with it.
 type OverrideError struct {
-	Field   string
-	Code    string
-	Message string
+	Field string
+	Code  errcode.Code
 }
 
 func (e *OverrideError) Error() string {
-	return "mapping: override " + cmp.Or(e.Field, "record") + ": " + e.Message
+	return "mapping: override " + cmp.Or(e.Field, "record") + ": " + string(e.Code)
 }
-
-// The OverrideError codes.
-const (
-	OverrideMalformed = "malformed"
-	OverrideInvalid   = "invalid"
-)
-
-// overrideCodeMessages are the OverrideError codes' messages for a reader
-// who sees the code but not the refusal that carried it.
-var overrideCodeMessages = map[string]string{
-	OverrideMalformed: "the record is not a valid JSON object of the override's keys",
-	OverrideInvalid:   "the record holds a value the override editor refuses",
-}
-
-// OverrideCodeMessage is code's message, "" for a code ParseOverride never
-// answers.
-func OverrideCodeMessage(code string) string { return overrideCodeMessages[code] }
 
 // ParseOverride decodes one override record, the JSON object an
 // overrides.json array holds, refusing with *OverrideError. The record holds
@@ -49,36 +32,41 @@ func ParseOverride(data []byte) (Record, error) {
 	data = bytes.TrimSpace(data)
 	switch {
 	case len(data) > maxOverrideRecordBytes:
-		return Record{}, &OverrideError{Code: OverrideMalformed, Message: "the record is over 64 KiB"}
+		return Record{}, &OverrideError{Code: errcode.FieldRange}
 	case len(data) == 0 || data[0] != '{':
-		return Record{}, &OverrideError{Code: OverrideMalformed, Message: "not a JSON object"}
+		return Record{}, &OverrideError{Code: errcode.FieldMalformed}
 	}
 	var rec Record
 	lim := jsonx.Limits{MaxBytes: maxOverrideRecordBytes, MaxElements: maxOverrideRecordBytes, RefuseUnknownFields: true}
 	if err := jsonx.Unmarshal(data, &rec, lim); err != nil {
-		return Record{}, malformedOverride(err)
+		return Record{}, malformedOverride(data, err)
 	}
 	rec.canonicalize()
 	if rec.AniListID <= 0 {
-		return Record{}, &OverrideError{Field: "anilist_id", Code: OverrideInvalid, Message: "a record needs a positive anilist_id"}
+		return Record{}, &OverrideError{Field: "anilist_id", Code: errcode.FieldRequired}
 	}
 	return rec, nil
 }
 
-// malformedOverride is the refusal of a record that does not decode. A key the
-// record does not have is not named, since it can hold anything a person
-// pasted: the message lists the keys there are.
-func malformedOverride(err error) *OverrideError {
-	oe := &OverrideError{Code: OverrideMalformed, Message: "not a valid JSON record"}
+// malformedOverride is the refusal of data, a record that does not decode. A
+// key the record does not have is not named, since it can hold anything a
+// person pasted, but for those version 2's file had.
+func malformedOverride(data []byte, err error) *OverrideError {
+	oe := &OverrideError{Code: errcode.FieldMalformed}
 	e, ok := errors.AsType[*jsonx.Error](err)
 	if !ok {
 		return oe
 	}
 	switch e.Kind {
 	case jsonx.UnknownField:
-		oe.Message = "a record has only the keys anilist_id, tvdb_id, season_kind, season_tvdb, tmdb_movies and anidb_id"
+		oe.Code = errcode.FieldUnknown
+		for _, old := range []string{"imdb_ids", "type"} {
+			if e.Offset >= 0 && bytes.HasPrefix(data[e.Offset:], []byte(`"`+old+`"`)) {
+				oe.Field = old
+			}
+		}
 	case jsonx.DuplicateName:
-		oe.Field, oe.Message = e.Path(nil), "the record repeats this key"
+		oe.Field, oe.Code = e.Path(nil), errcode.FieldDuplicate
 	case jsonx.WrongType:
 		oe.Field = e.Path(nil)
 	default:

@@ -11,7 +11,6 @@ import (
 
 	"github.com/cplieger/go/measure/v3"
 	"github.com/cplieger/seadex-scout/internal/inputs"
-	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
@@ -22,15 +21,18 @@ const releaseFinding = "seadex_scout_release_finding"
 var scrapeAt = time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 
 type ledgerFixture struct {
-	st  *store.Store
-	t   *Tables
-	src Sources
+	publicURL string
+	st        *store.Store
+	t         *Tables
+	src       Sources
 }
 
 func newLedger(t *testing.T) *ledgerFixture {
 	t.Helper()
-	src := Sources{View: &view.Tables{}, Settings: &settings.Tables{}, Inputs: &inputs.Tables{}}
-	return &ledgerFixture{st: storetest.Open(t), t: New(src), src: src}
+	f := &ledgerFixture{st: storetest.Open(t)}
+	f.src = Sources{View: &view.Tables{}, Inputs: &inputs.Tables{}, PublicURL: func() string { return f.publicURL }}
+	f.t = New(f.src)
+	return f
 }
 
 // row is one alerts row beside its id, and the labels its facts give.

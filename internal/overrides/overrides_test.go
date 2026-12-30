@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -34,21 +35,41 @@ func openOverrides(t testing.TB) *fixture {
 
 func (f *fixture) save(t *testing.T, id int, body string, loaded uint64, now time.Time) (overrides.Saved, error) {
 	t.Helper()
+	return f.send(t, id, body, store.Against{Tag: f.tagAt(t, id, loaded)}, now)
+}
+
+// send saves body over the state against names.
+func (f *fixture) send(t *testing.T, id int, body string, against store.Against, now time.Time) (overrides.Saved, error) {
+	t.Helper()
 	var saved overrides.Saved
 	err := f.st.Write(t.Context(), overrides.OpSave, func(tx *store.Tx) error {
 		var err error
-		saved, err = f.ov.Apply(tx, &overrides.Save{AniListID: id, Body: []byte(body), Loaded: loaded, Now: now})
+		saved, err = f.ov.Apply(tx, &overrides.Save{AniListID: id, Body: []byte(body), Against: against, Now: now})
 		return err
 	})
 	return saved, err
 }
 
+// tagAt is id's tag while version is its newest, else one no state has.
+func (f *fixture) tagAt(t *testing.T, id int, version uint64) (tag string) {
+	t.Helper()
+	if o, _ := f.get(t, id); o.Version != version {
+		return "another state"
+	}
+	storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
+		tag, err = f.ov.Tag(r, id)
+		return err
+	})
+	return tag
+}
+
 func (f *fixture) remove(t *testing.T, id int, loaded uint64) (overrides.Rejudged, error) {
 	t.Helper()
 	var rj overrides.Rejudged
+	tag := f.tagAt(t, id, loaded)
 	err := f.st.Write(t.Context(), overrides.OpRemove, func(tx *store.Tx) error {
 		var err error
-		rj, err = f.ov.Remove(tx, id, loaded)
+		rj, err = f.ov.Remove(tx, id, tag)
 		return err
 	})
 	return rj, err
@@ -120,7 +141,7 @@ func TestApply(t *testing.T) {
 		f := openOverrides(t)
 		_, err := f.save(t, 5, `{"anilist_id":5,"type":"TV","tvdb_id":10}`, 0, t0)
 		oe, ok := errors.AsType[*mapping.OverrideError](err)
-		if !ok || !errors.Is(err, overrides.ErrInvalid) || oe.Field != "" || oe.Code != mapping.OverrideMalformed {
+		if !ok || !errors.Is(err, overrides.ErrInvalid) || oe.Field != "type" || oe.Code != errcode.FieldUnknown {
 			t.Errorf("Apply = %v, want ErrInvalid carrying the refusal of the record", err)
 		}
 		if _, found := f.get(t, 5); found {
@@ -136,6 +157,36 @@ func TestApply(t *testing.T) {
 			t.Errorf("Apply = %v, want ErrInvalid on anilist_id", err)
 		}
 	})
+}
+
+// TestASaveSentAgain: a client that got no answer sends its save again. It
+// runs once, and one that was undone since does not come back.
+func TestASaveSentAgain(t *testing.T) {
+	f := openOverrides(t)
+	add := store.Against{Tag: store.Unsaved, Attempt: "one"}
+	first, err := f.send(t, 1, bebop, add, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := f.send(t, 1, bebop, add, t0.Add(time.Second))
+	if err != nil || again.Version != 1 || again.Tag != first.Tag || !again.SavedAt.Equal(t0) || again.Rejudged != nil || f.rejudged != 1 {
+		t.Errorf("the second sending = %+v, %v after %d re-judges, want the first save's answer and one", again, err, f.rejudged)
+	}
+	if _, err := f.send(t, 1, bebop, store.Against{Tag: store.Unsaved, Attempt: "two"}, t0); !errors.Is(err, overrides.ErrStaleVersion) {
+		t.Errorf("somebody else's save over the state before = %v, want stale", err)
+	}
+	if _, err := f.remove(t, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.send(t, 1, bebop, add, t0.Add(time.Minute)); !errors.Is(err, overrides.ErrStaleVersion) {
+		t.Errorf("the add sent again after its removal = %v, want stale", err)
+	}
+	if _, found := f.get(t, 1); found {
+		t.Error("the removed override came back")
+	}
+	if _, err := f.save(t, 1, bebop, 0, t0.Add(time.Hour)); err != nil {
+		t.Errorf("a new override after the removal: %v", err)
+	}
 }
 
 func TestRemove(t *testing.T) {

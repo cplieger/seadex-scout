@@ -22,14 +22,14 @@ func fill(t *testing.T, st *store.Store) {
 	t.Helper()
 	storetest.Write(t, st, func(tx *store.Tx) error {
 		for _, q := range []string{
-			`insert into settings (part, version, saved_at, body) values ('connections', 1, 1, '{"sonarr":{"url":"` + plainURL + `"}}')`,
+			`insert into settings (part, version, saved_at, body, tag, from_tag, attempt) values ('connections', 1, 1, '{"sonarr":{"url":"` + plainURL + `"}}', 'tag-1', '', '')`,
 			`insert into settings_secrets (part, field, sealed) values ('connections', 'sonarr.api_key', '` + sealedKey + `')`,
 			`insert into catalogue (al_id, body) values (1, '{}')`,
 			`update catalogue_fetch set fetched_at = 5`,
 			`update map_release set tag = 'v1'`,
 			`insert into map_entries (al_id, record) values (1, '{}')`,
 			`insert into health (component, facts, since_at) values ('seadex', '{}', 1)`,
-			`insert into overrides (al_id, record, version, saved_at) values (1, '{}', 1, 1)`,
+			`insert into overrides (al_id, record, version, saved_at, tag, from_tag, attempt) values (1, '{}', 1, 1, 'tag-1', '', '')`,
 		} {
 			if _, err := tx.Exec(q); err != nil {
 				return err
@@ -66,7 +66,7 @@ func TestBackupHoldsNoSecret(t *testing.T) {
 			t.Errorf("%s: a secret %t, the settings %t", what, bytes.Contains(data, []byte(sealedKey)), bytes.Contains(data, []byte(plainURL)))
 		}
 	}
-	if left, err := os.ReadDir(folder.Dir); err != nil || len(left) != 1 {
-		t.Errorf("the folder holds %v after a backup and a download, %v; want the backup alone", left, err)
+	if left, err := os.ReadDir(folder.Dir); err != nil || len(left) != 2 {
+		t.Errorf("the folder holds %v after a backup and a download, %v; want the backup of both files alone", left, err)
 	}
 }

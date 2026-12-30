@@ -11,8 +11,8 @@ import (
 
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/masked"
 )
 
 // TestLoader_refreshCache_aRetried503RefusesNothing pins the refresh's tries:

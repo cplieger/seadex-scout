@@ -22,12 +22,11 @@ const (
 	PartFilters     PartName = "filters"
 	PartDisplay     PartName = "display"
 	PartIndexer     PartName = "indexer"
-	PartSecurity    PartName = "security"
 )
 
 // Parts lists every part in settings-screen order.
 func Parts() []PartName {
-	return []PartName{PartConnections, PartChecks, PartFilters, PartDisplay, PartIndexer, PartSecurity}
+	return []PartName{PartConnections, PartChecks, PartFilters, PartDisplay, PartIndexer}
 }
 
 // ParsePart resolves a part's name.
@@ -36,7 +35,7 @@ func ParsePart(name string) (PartName, bool) {
 	return p, slices.Contains(Parts(), p)
 }
 
-// Part is one part's value. The six part types implement it.
+// Part is one part's value. The five part types implement it.
 type Part interface {
 	PartName() PartName
 	normalize(errs *fieldErrors)
@@ -152,30 +151,6 @@ func (ix *Indexer) Trackers() []string {
 	return out
 }
 
-// OIDC is the single sign-on provider.
-type OIDC struct {
-	Issuer   string `json:"issuer,omitempty" settings:"url"`
-	ClientID string `json:"client_id,omitempty" settings:"text"`
-	Label    string `json:"label,omitempty" settings:"text"`
-	// MultiFactorClaim names the ID-token claim ("amr" or "acr") whose
-	// MultiFactorValues prove a second factor at the provider; empty names
-	// none, which holds single sign-on off while a second factor is required.
-	MultiFactorClaim  string   `json:"multi_factor_claim,omitempty" settings:"text"`
-	MultiFactorValues []string `json:"multi_factor_values,omitempty" settings:"text"`
-	Enabled           bool     `json:"enabled,omitempty"`
-}
-
-// Security is the sign-in and exposure part.
-type Security struct {
-	PublicURL              string `json:"public_url,omitempty" settings:"url"`
-	OIDC                   OIDC   `json:"oidc,omitzero"`
-	SessionIdleMinutes     int    `json:"session_idle_minutes,omitempty"`
-	SessionAbsoluteMinutes int    `json:"session_absolute_minutes,omitempty"`
-	// SecondFactorOff is negative so a part that omits it, the default,
-	// requires a second factor.
-	SecondFactorOff bool `json:"second_factor_off,omitempty"`
-}
-
 // PartName implements Part.
 func (*Connections) PartName() PartName { return PartConnections }
 
@@ -191,22 +166,18 @@ func (*Display) PartName() PartName { return PartDisplay }
 // PartName implements Part.
 func (*Indexer) PartName() PartName { return PartIndexer }
 
-// PartName implements Part.
-func (*Security) PartName() PartName { return PartSecurity }
-
 var (
 	_ Part = (*Connections)(nil)
 	_ Part = (*Checks)(nil)
 	_ Part = (*Filters)(nil)
 	_ Part = (*Display)(nil)
 	_ Part = (*Indexer)(nil)
-	_ Part = (*Security)(nil)
 )
 
 // partTypes are the part schemas, in Parts order.
 var partTypes = []reflect.Type{
 	reflect.TypeFor[Connections](), reflect.TypeFor[Checks](), reflect.TypeFor[Filters](),
-	reflect.TypeFor[Display](), reflect.TypeFor[Indexer](), reflect.TypeFor[Security](),
+	reflect.TypeFor[Display](), reflect.TypeFor[Indexer](),
 }
 
 // The field kinds a string-holding field of a part declares in its
@@ -216,19 +187,6 @@ const (
 	kindText = "text"
 	kindURL  = "url"
 )
-
-// secretTargetPaths returns the path ("part.field.sub") of every field
-// holding where a stored secret is sent, sorted.
-func secretTargetPaths() []string {
-	var out []string
-	for _, s := range secretFields {
-		for _, t := range s.targets {
-			out = append(out, string(s.part)+"."+t)
-		}
-	}
-	slices.Sort(out)
-	return slices.Compact(out)
-}
 
 // DefaultQuickInterval is the quick check's interval until the owner sets
 // one.

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -20,39 +21,26 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/go/masked"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
-	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
 var opSavesFixture = store.Op{Name: "test.saves"}
 
-// applyWriter commits a save straight through the settings table, its guard
-// first, the way the composition's writer does.
+// applyWriter commits a save straight through the settings table, as the
+// composition's writer does.
 type applyWriter struct{ f *readsFixture }
 
-func (a applyWriter) SaveSettings(ctx context.Context, s *PartSave) (settings.Saved, error) {
+func (a applyWriter) SaveSettings(ctx context.Context, s *settings.Save) (settings.Saved, error) {
 	var saved settings.Saved
-	err := a.f.st.Write(ctx, opSavesFixture, func(tx *store.Tx) error {
-		if s.Guard != nil {
-			next, err := settings.Validate(s.Part)
-			if err != nil {
-				return err
-			}
-			stored, err := a.f.rd.Settings.Part(tx.Read(), s.Part.PartName())
-			if err != nil {
-				return err
-			}
-			if err := s.Guard(stored, next, &s.Secrets); err != nil {
-				return err
-			}
-		}
-		var err error
-		saved, err = a.f.rd.Settings.ApplySave(tx, &settings.Save{Part: s.Part, Secrets: s.Secrets, Loaded: s.Loaded}, readsT0)
+	err := a.f.st.Write(ctx, opSavesFixture, func(tx *store.Tx) (err error) {
+		saved, err = a.f.rd.Settings.ApplySave(tx, s, readsT0)
 		return err
 	})
 	return saved, err
@@ -84,14 +72,46 @@ func (f *savesFixture) send(t *testing.T, method, target, ifMatch, body string) 
 	return f.serve(t, unsafeRequest(method, target, ifMatch, body))
 }
 
-// tag is the quoted If-Match of a row at version in the fixture's store.
-func (f *readsFixture) tag(version uint64) string {
-	return strconv.Quote(rowTag(f.rd.Store.Epoch(), version))
+// tag stands for the If-Match of the thing a request names while it is at
+// version: serve puts the thing's own tag in its place, or one that no state
+// has where the thing is at another version.
+func (*readsFixture) tag(version uint64) string { return tagMark + strconv.FormatUint(version, 10) }
+
+const tagMark = "version "
+
+// resolve puts the tag a request's If-Match stands for in its place.
+func (f *readsFixture) resolve(t *testing.T, r *http.Request) {
+	t.Helper()
+	text, marked := strings.CutPrefix(r.Header.Get("If-Match"), tagMark)
+	if !marked {
+		return
+	}
+	want, err := strconv.ParseUint(text, 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag := "another-state"
+	storetest.Read(t, f.st, func(tx *store.ReadTx) error {
+		name := path.Base(r.URL.Path)
+		if id, err := strconv.Atoi(name); err == nil {
+			o, _, err := f.rd.Overrides.Get(tx, id)
+			if err == nil && o.Version == want {
+				tag, err = f.rd.Overrides.Tag(tx, id)
+			}
+			return err
+		}
+		m, err := f.rd.Settings.Meta(tx, settings.PartName(name))
+		if err == nil && m.Version == want {
+			tag = m.Stamp.Tag
+		}
+		return err
+	})
+	r.Header.Set("If-Match", strconv.Quote(tag))
 }
 
 func unsafeRequest(method, target, ifMatch, body string) *http.Request {
 	r := httptest.NewRequest(method, target, strings.NewReader(body))
-	r.Host = "192.0.2.10:9118"
+	r.Host = "192.0.2.10:9119"
 	r.Header.Set("Wire-Version", wireVersion)
 	r.Header.Set("Content-Type", "application/json")
 	if ifMatch != "" {
@@ -190,23 +210,15 @@ func TestSettingsSaveRefusals(t *testing.T) {
 		{"no If-Match", http.MethodPut, "/api/settings/checks", "", checksBody, 428, wire.CodeIfMatchRequired, nil},
 		{"a weak If-Match", http.MethodPut, "/api/settings/checks", `W/"0"`, checksBody, 400, codeIfMatchInvalid, nil},
 		{"If-Match any", http.MethodPut, "/api/settings/checks", "*", checksBody, 400, codeIfMatchInvalid, nil},
-		{"a padded version", http.MethodPut, "/api/settings/checks", strings.Replace(f.tag(0), ".0", ".00", 1), checksBody, 412, wire.CodeStaleVersion, nil},
 		{"a stale version", http.MethodPut, "/api/settings/checks", f.tag(4), checksBody, 412, wire.CodeStaleVersion, nil},
-		{"a bare version", http.MethodPut, "/api/settings/checks", `"0"`, checksBody, 412, wire.CodeStaleVersion, nil},
-		{"another open's tag", http.MethodPut, "/api/settings/checks", `"0000000000000000.0"`, checksBody, 412, wire.CodeStaleVersion, nil},
-		{"the body misses the named part", http.MethodPut, "/api/settings/connections", f.tag(0), checksBody, 422, wire.CodeSettingsInvalid, []string{"connections", "checks"}},
+		{"a version for a tag", http.MethodPut, "/api/settings/checks", `"0"`, checksBody, 412, wire.CodeStaleVersion, nil},
+		{"the body misses the named part", http.MethodPut, "/api/settings/connections", f.tag(0), checksBody, 400, codeInvalidBody, []string{"connections", "checks"}},
 		{
 			"an invalid part", http.MethodPut, "/api/settings/checks", f.tag(0),
-			`{"checks":{"quick_interval_minutes":100000,"trigger_only":false}}`, 422, wire.CodeSettingsInvalid,
+			`{"checks":{"quick_interval_minutes":100000,"trigger_only":false}}`, 400, codeInvalidBody,
 			[]string{"quick_interval_minutes"},
 		},
-		{
-			"a password sign-in setting", http.MethodPut, "/api/settings/security", f.tag(0),
-			`{"security":{"public_url":"https://scout.example.com","oidc":{"issuer":"https://id.example.com","client_id":"seadex-scout",` +
-				`"label":"","multi_factor_claim":"","multi_factor_values":[],"enabled":true},"session_idle_minutes":0,"session_absolute_minutes":0,"require_second_factor":true,"password_sign_in_off":true}}`,
-			400, codeInvalidBody,
-			[]string{"security.password_sign_in_off"},
-		},
+		{"the retired security part", http.MethodPut, "/api/settings/security", f.tag(0), `{}`, 404, wire.CodeNotFound, nil},
 		{"display through the settings route", http.MethodPut, "/api/settings/display", f.tag(0), `{}`, 404, wire.CodeNotFound, nil},
 		{"the retired alerting part", http.MethodPut, "/api/settings/alerting", f.tag(0), `{}`, 404, wire.CodeNotFound, nil},
 		{"display without If-Match", http.MethodPut, "/api/me/display", "", `{"columns":[],"include_alt_upgrades":false,"shortcuts_off":false}`, 428, wire.CodeIfMatchRequired, nil},
@@ -232,37 +244,94 @@ func TestSettingsSaveRefusals(t *testing.T) {
 	}
 }
 
-func TestSettingsSaveRunsTheKeyGuardForKeysOnly(t *testing.T) {
-	const securityBody = `{"security":{"public_url":"https://scout.example.com","oidc":{"issuer":"","client_id":"",` +
-		`"label":"","multi_factor_claim":"","multi_factor_values":[],"enabled":false},"session_idle_minutes":0,"session_absolute_minutes":0,"require_second_factor":true}}`
-	t.Run("an admin key", func(t *testing.T) {
-		f := newSavesFixture(t)
-		f.as, _ = f.creds.bearer(t, time.Time{}, "admin")
-		w := f.send(t, http.MethodPut, "/api/settings/security", f.tag(0), securityBody)
+// TestSettingsPartsAskForTheirRight: where Sonarr, Radarr and Prowlarr are
+// asks for connections, every other part for settings, a save and a read
+// alike, and the refusal names the right that is missing. An API key with it
+// may change an address a stored key is sent to.
+func TestSettingsPartsAskForTheirRight(t *testing.T) {
+	f := newSavesFixture(t)
+	bodies := map[string]string{
+		"connections": `{"connections":{"sonarr":{"url":"http://sonarr:8989","public_url":"","enabled":true},"radarr":{"url":"","public_url":"","enabled":false}}}`,
+		"indexer":     `{"indexer":{"nyaa_torznab_url":"","ab_torznab_url":""}}`,
+		"checks":      checksBody,
+		"filters":     `{"filters":{"exclude_tags":{},"arr_tags_include":[],"arr_tags_exclude":[],"ignore":[],"exclude_remux":false,"require_dual_audio":false,"exclude_specials":false,"animebytes":false}}`,
+	}
+	for part, needs := range map[string]string{
+		"connections": access.RightConnections, "indexer": access.RightConnections, "checks": access.RightSettings, "filters": access.RightSettings,
+	} {
+		other := map[string]string{access.RightConnections: access.RightSettings, access.RightSettings: access.RightConnections}[needs]
+		t.Run(part, func(t *testing.T) {
+			target := "/api/settings/" + part
+			f.as, _ = f.creds.bearer(t, time.Time{}, access.RightView, other)
+			for _, w := range []*httptest.ResponseRecorder{f.get(t, target, nil), f.send(t, http.MethodPut, target, f.tag(0), bodies[part])} {
+				env := decodeEnvelope(t, w.Body)
+				if w.Code != http.StatusForbidden || env.Code != wire.CodeAuthRightRequired || env.Reason != needs || !strings.Contains(env.Message, `"`+needs+`"`) {
+					t.Errorf("without the right = %d %s %s %q, want 403 naming %s", w.Code, env.Code, env.Reason, env.Message, needs)
+				}
+			}
+			f.as, _ = f.creds.bearer(t, time.Time{}, access.RightView, needs)
+			if saved := decodeSaved(t, f.send(t, http.MethodPut, target, f.tag(0), bodies[part])); saved.Version != 1 {
+				t.Errorf("with the right the save answers version %d, want 1", saved.Version)
+			}
+			if w := f.get(t, target, nil); w.Code != http.StatusOK {
+				t.Errorf("with the right the read answers %d", w.Code)
+			}
+		})
+	}
+}
+
+// TestSaveSentAgain: a client that got no answer sends its save again, and it
+// runs once.
+func TestSaveSentAgain(t *testing.T) {
+	f := newSavesFixture(t)
+	send := func(body string) *httptest.ResponseRecorder {
+		return f.send(t, http.MethodPut, "/api/settings/checks", `"`+store.Unsaved+`"`, body)
+	}
+	first := decodeSaved(t, send(checksBody))
+	again := decodeSaved(t, send(checksBody))
+	if again.Version != 1 || again.Tag != first.Tag {
+		t.Errorf("sent again = version %d, tag %q; want the first save's 1 and %q", again.Version, again.Tag, first.Tag)
+	}
+	w := send(`{"checks":{"quick_interval_minutes":90,"trigger_only":false}}`)
+	if env := decodeEnvelope(t, w.Body); w.Code != http.StatusPreconditionFailed || env.Code != wire.CodeStaleVersion {
+		t.Errorf("another save over the state before = %d %s, want 412 stale_version", w.Code, env.Code)
+	}
+}
+
+// TestSettingsSaveNamesEachWrongField: a refused save names every field that
+// is wrong and why, with the bounds of a number.
+func TestSettingsSaveNamesEachWrongField(t *testing.T) {
+	f := newSavesFixture(t)
+	why := func(t *testing.T, target, body string) []string {
+		t.Helper()
+		w := f.send(t, http.MethodPut, target, f.tag(0), body)
 		env := decodeEnvelope(t, w.Body)
-		if w.Code != http.StatusForbidden || env.Code != wire.CodePersonRequired || env.Reason != wirespec.PersonSecurityPart {
-			t.Fatalf("security save as a key = %d %s %s, want 403 person_required security_part", w.Code, env.Code, env.Reason)
+		if w.Code != http.StatusBadRequest || env.Code != codeInvalidBody {
+			t.Fatalf("= %d %s, want 400 invalid_body", w.Code, env.Code)
 		}
-		if s, _ := f.part(t, "security"); s.Version != 0 {
-			t.Errorf("security version = %d after the refusal, want 0", s.Version)
+		var out []string
+		for _, fe := range env.Fields {
+			said := fe.Path + " " + string(fe.Code)
+			if r := fe.Range; r != nil {
+				said += fmt.Sprintf(" %d to %d %s", *r.Min, *r.Max, r.Of)
+			}
+			out = append(out, said)
 		}
-		if w := f.send(t, http.MethodPut, "/api/settings/checks", f.tag(0), checksBody); w.Code != http.StatusOK {
-			t.Errorf("checks save as a key = %d %s, want 200", w.Code, w.Body)
-		}
-	})
-	t.Run("the owner's session", func(t *testing.T) {
-		f := newSavesFixture(t)
-		saved := decodeSaved(t, f.send(t, http.MethodPut, "/api/settings/security", f.tag(0), securityBody))
-		if saved.Security == nil || saved.Security.PublicURL != "https://scout.example.com" {
-			t.Errorf("saved = %+v", saved.Security)
-		}
-	})
+		return out
+	}
+	got := why(t, "/api/settings/connections", `{"connections":{"sonarr":{"url":"","public_url":"ftp://x","enabled":true},"radarr":{"url":"http://user:made-up@radarr","public_url":"","enabled":true}}}`)
+	if want := []string{"sonarr.url required", "sonarr.public_url malformed", "radarr.url malformed"}; !slices.Equal(got, want) {
+		t.Errorf("connections: %q, want %q", got, want)
+	}
+	got = why(t, "/api/settings/checks", `{"checks":{"quick_interval_minutes":3,"trigger_only":false}}`)
+	if want := []string{"quick_interval_minutes range 15 to 43200 value"}; !slices.Equal(got, want) {
+		t.Errorf("checks: %q, want %q", got, want)
+	}
 }
 
 // TestSettingsSaveSecrets: a save's write-only secret fields and clear list
 // (rule 7.2) reach the store as sealed rows and come back as states and
-// changes by path, never as values; a key's save that sets or clears a
-// secret is person-only (G-SECRET).
+// changes by path, never as values.
 func TestSettingsSaveSecrets(t *testing.T) {
 	const conn = `"sonarr":{"url":"http://sonarr:8989","public_url":"","enabled":true%s},"radarr":{"url":"","public_url":"","enabled":false}`
 	body := func(sonarrKey, clear string) string {
@@ -286,36 +355,6 @@ func TestSettingsSaveSecrets(t *testing.T) {
 			t.Errorf("cleared = %+v", got)
 		}
 	})
-	t.Run("an admin key's save that sets or clears a secret is person-only and writes nothing", func(t *testing.T) {
-		for name, b := range map[string]string{
-			"set":   body(`,"api_key":"`+keySentinel+`"`, ""),
-			"clear": body("", `,"clear":["radarr.api_key"]`),
-		} {
-			t.Run(name, func(t *testing.T) {
-				f := newSavesFixture(t)
-				decodeSaved(t, f.send(t, http.MethodPut, "/api/settings/connections", f.tag(0), body("", "")))
-				f.as, _ = f.creds.bearer(t, time.Time{}, "admin")
-				w := f.send(t, http.MethodPut, "/api/settings/connections", f.tag(1), b)
-				env := decodeEnvelope(t, w.Body)
-				if w.Code != http.StatusForbidden || env.Code != wire.CodePersonRequired || env.Reason != wirespec.PersonSecretRetarget {
-					t.Fatalf("= %d %s %s, want 403 person_required secret_retarget", w.Code, env.Code, env.Reason)
-				}
-				if len(env.Fields) != 1 || !strings.HasSuffix(env.Fields[0].Path, "api_key") {
-					t.Errorf("fields = %+v, want the one secret's path", env.Fields)
-				}
-				if s, _ := f.part(t, "connections"); s.Version != 1 {
-					t.Errorf("connections version = %d after the refusal, want 1", s.Version)
-				}
-			})
-		}
-	})
-	t.Run("an admin key's save that leaves every secret alone commits", func(t *testing.T) {
-		f := newSavesFixture(t)
-		f.as, _ = f.creds.bearer(t, time.Time{}, "admin")
-		if w := f.send(t, http.MethodPut, "/api/settings/connections", f.tag(0), `{"connections":{"sonarr":{"url":"","public_url":"https://sonarr.example","enabled":false},"radarr":{"url":"","public_url":"","enabled":false}}}`); w.Code != http.StatusOK {
-			t.Errorf("= %d %s, want 200", w.Code, w.Body)
-		}
-	})
 	t.Run("a null, an empty value and an unknown clear entry are refused by path, naming no value", func(t *testing.T) {
 		f := newSavesFixture(t)
 		for name, c := range map[string]struct {
@@ -323,10 +362,10 @@ func TestSettingsSaveSecrets(t *testing.T) {
 			status           int
 		}{
 			"null":          {body(`,"api_key":null`, ""), "connections.sonarr.api_key", "malformed", http.StatusBadRequest},
-			"empty":         {body(`,"api_key":""`, ""), "sonarr.api_key", settings.CodeRequired, http.StatusUnprocessableEntity},
-			"a line ending": {body(`,"api_key":"0123456789abcdef\n"`, ""), "sonarr.api_key", "malformed", http.StatusUnprocessableEntity},
-			"edge spaces":   {body(`,"api_key":" 0123456789abcdef "`, ""), "sonarr.api_key", "malformed", http.StatusUnprocessableEntity},
-			"unknown clear": {body("", `,"clear":["sonarr.url"]`), "clear[0]", "enum", http.StatusUnprocessableEntity},
+			"empty":         {body(`,"api_key":""`, ""), "sonarr.api_key", "required", http.StatusBadRequest},
+			"a line ending": {body(`,"api_key":"made-up-key\n"`, ""), "sonarr.api_key", "malformed", http.StatusBadRequest},
+			"edge spaces":   {body(`,"api_key":" made-up-key "`, ""), "sonarr.api_key", "malformed", http.StatusBadRequest},
+			"unknown clear": {body("", `,"clear":["sonarr.url"]`), "clear[0]", "enum", http.StatusBadRequest},
 		} {
 			t.Run(name, func(t *testing.T) {
 				w := f.send(t, http.MethodPut, "/api/settings/connections", f.tag(0), c.body)
@@ -340,31 +379,31 @@ func TestSettingsSaveSecrets(t *testing.T) {
 }
 
 // TestSettingsSaveEchoesNoClearText: a clear entry is the client's text, so
-// an admin key's entry that names no secret of the part is refused by its
+// one that names no secret of the part is refused by its
 // index alone, and nothing names the text.
 func TestSettingsSaveEchoesNoClearText(t *testing.T) {
 	const entry = "sonarr.api_key.probe7f3a"
 	f := newSavesFixture(t)
 	decodeSaved(t, f.send(t, http.MethodPut, "/api/settings/connections", f.tag(0),
 		`{"connections":{"sonarr":{"url":"","public_url":"","enabled":false},"radarr":{"url":"","public_url":"","enabled":false}}}`))
-	f.as, _ = f.creds.bearer(t, time.Time{}, "admin")
+	f.as, _ = f.creds.bearer(t, time.Time{}, allOfThe...)
 	w := f.send(t, http.MethodPut, "/api/settings/connections", f.tag(1),
 		`{"connections":{"sonarr":{"url":"","public_url":"","enabled":false},"radarr":{"url":"","public_url":"","enabled":false},"clear":["`+entry+`"]}}`)
 	env := decodeEnvelope(t, w.Body)
-	if w.Code != http.StatusUnprocessableEntity || len(env.Fields) != 1 || env.Fields[0].Path != "clear[0]" || strings.Contains(w.Body.String(), entry) {
-		t.Errorf("= %d %s, want 422 on clear[0] alone, naming no entry text", w.Code, w.Body)
+	if w.Code != http.StatusBadRequest || len(env.Fields) != 1 || env.Fields[0].Path != "clear[0]" || strings.Contains(w.Body.String(), entry) {
+		t.Errorf("= %d %s, want 400 on clear[0] alone, naming no entry text", w.Code, w.Body)
 	}
 }
 
 func TestLogLevelSetsTheProcessLevel(t *testing.T) {
 	f := newSavesFixture(t)
-	if w := f.send(t, http.MethodPut, "/api/log-level", "", `{"level":"debug"}`); w.Code != http.StatusNoContent {
+	if w := f.send(t, http.MethodPost, "/api/log-level/set", "", `{"level":"debug"}`); w.Code != http.StatusNoContent {
 		t.Fatalf("log level = %d %s, want 204", w.Code, w.Body)
 	}
 	if got := f.level.Level(); got != slog.LevelDebug {
 		t.Errorf("level = %v, want debug", got)
 	}
-	w := f.send(t, http.MethodPut, "/api/log-level", "", `{"level":"loud"}`)
+	w := f.send(t, http.MethodPost, "/api/log-level/set", "", `{"level":"loud"}`)
 	if env := decodeEnvelope(t, w.Body); w.Code != http.StatusBadRequest || env.Code != codeInvalidBody {
 		t.Errorf("an unknown level = %d %s, want 400 invalid_body", w.Code, env.Code)
 	}
@@ -378,7 +417,7 @@ func TestWrongMethodBesideAWildcard(t *testing.T) {
 	cases := []struct {
 		method, target, allow string
 	}{
-		{http.MethodPost, "/api/log-level", "PUT"},
+		{http.MethodPut, "/api/log-level/set", "POST"},
 		{http.MethodDelete, "/api/settings/checks", "GET, HEAD, PUT"},
 		{http.MethodPost, "/api/store/backup", "GET, HEAD"},
 	}
@@ -433,7 +472,7 @@ func TestStoreVerifyRefusesWhileTheSlotIsTaken(t *testing.T) {
 	f := newSavesFixture(t)
 	f.as, _ = f.creds.newSession(t, time.Now(), time.Time{})
 	r := httptest.NewRequest(http.MethodGet, "/api/store/backup", nil)
-	r.Host = "192.0.2.10:9118"
+	r.Host = "192.0.2.10:9119"
 	f.prepare(r)
 	w := &blockedWriter{ResponseRecorder: httptest.NewRecorder(), started: make(chan struct{}), release: make(chan struct{})}
 	var unblock sync.Once
@@ -442,7 +481,7 @@ func TestStoreVerifyRefusesWhileTheSlotIsTaken(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		f.srv.Handler().ServeHTTP(w, r)
+		secure(t, f.srv).ServeHTTP(w, r)
 	}()
 	select {
 	case <-w.started:
@@ -456,7 +495,7 @@ func TestStoreVerifyRefusesWhileTheSlotIsTaken(t *testing.T) {
 	answered := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		vw := httptest.NewRecorder()
-		f.srv.Handler().ServeHTTP(vw, vr)
+		secure(t, f.srv).ServeHTTP(vw, vr)
 		answered <- vw
 	}()
 	var verify *httptest.ResponseRecorder
@@ -492,6 +531,7 @@ func TestStoreBackupDownload(t *testing.T) {
 	f.write(t, func(tx *store.Tx) error {
 		_, err := f.rd.Settings.ApplySave(tx, &settings.Save{
 			Part:    settings.Default(settings.PartConnections),
+			Against: store.Against{Tag: store.Unsaved},
 			Secrets: settings.SecretEdit{Set: map[string]masked.Secret{"sonarr.api_key": masked.NewSecret(keySentinel)}},
 		}, readsT0)
 		return err
@@ -499,7 +539,7 @@ func TestStoreBackupDownload(t *testing.T) {
 	var sessionID string
 	f.as, sessionID = f.creds.newSession(t, time.Now(), time.Time{})
 	r := httptest.NewRequest(http.MethodGet, "/api/store/backup", nil)
-	r.Host = "192.0.2.10:9118"
+	r.Host = "192.0.2.10:9119"
 	w := f.serve(t, r)
 	if w.Code != http.StatusOK {
 		t.Fatalf("backup = %d %s", w.Code, w.Body)
@@ -511,11 +551,11 @@ func TestStoreBackupDownload(t *testing.T) {
 		t.Errorf("body %d bytes, Content-Length %q", w.Body.Len(), w.Header().Get("Content-Length"))
 	}
 	t.Run("the download is the store", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "download.db")
-		if err := os.WriteFile(path, w.Body.Bytes(), 0o600); err != nil {
+		file := filepath.Join(t.TempDir(), "download.db")
+		if err := os.WriteFile(file, w.Body.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		dl, err := sql.Open("sqlite", path)
+		dl, err := sql.Open("sqlite", file)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -535,7 +575,7 @@ func TestStoreBackupDownload(t *testing.T) {
 		}
 	})
 	t.Run("an INFO line names the session", func(t *testing.T) {
-		want := "level=INFO msg=\"store backup download\" session_id=" + sessionID
+		want := "level=INFO msg=\"store backup download\" by=" + ownerName + " session_id=" + sessionID
 		if !strings.Contains(f.logs.String(), want) {
 			t.Errorf("the log lacks %q:\n%s", want, f.logs)
 		}

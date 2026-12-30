@@ -17,14 +17,14 @@ var (
 	slicePkgs = []string{
 		"./internal/inputs", "./internal/view", "./internal/healthstate", "./internal/passes", "./internal/indexer",
 		"./internal/grablog", "./internal/arrwatch", "./internal/arrcmd", "./internal/settings",
-		"./internal/overrides", "./internal/triage", "./internal/feedkeys", "./internal/accounts", "./internal/alerting",
+		"./internal/overrides", "./internal/triage", "./internal/feedkeys", "./internal/signin", "./internal/alerting",
 	}
 	// ioLibraries are the packages that do I/O, which the pure core never
 	// imports itself.
 	ioLibraries = []string{
 		"net", "net/http", "os/exec", "github.com/cplieger/go/sqlitestore/...", "modernc.org/sqlite/...",
 		"github.com/cplieger/arrapi/...", "github.com/cplieger/go/httpclient/...",
-		"github.com/cplieger/go/filesafe/...", "github.com/cplieger/animap/mapread/...",
+		"github.com/cplieger/go/core/filesafe/...", "github.com/cplieger/animap/mapread/...",
 	}
 	// retiredModules are the pre-reorg library paths; two paths of one
 	// library in a graph are two packages whose types never meet.
@@ -45,7 +45,7 @@ func importRules() []importrules.Rule {
 		importrules.NeverReach("./internal/store/storetest", "./...").Production(),
 		importrules.NeverReach("./internal/store", fetchers...).Production(),
 		importrules.NeverReach("github.com/cplieger/go/sqlitestore/...", fetchers...).Production(),
-		importrules.NeverReach("./internal/triage", "./internal/alerting", "./internal/accounts").Production().
+		importrules.NeverReach("./internal/triage", "./internal/alerting", "./internal/signin").Production().
 			Because("a dismissal never silences an alert"),
 		importrules.NeverReach("./internal/healthstate", "./internal/alerting").Production(),
 		importrules.NeverReach("./internal/scout", "./internal/arrwatch", "./internal/arrcmd").Production(),
@@ -65,17 +65,17 @@ func importRules() []importrules.Rule {
 			Because("the root builds the one Redactor and hands its Text to the tables as an arrwalk.Redact; the server applies Text on the way out"),
 		importrules.OnlyFrom("./internal/webui", "./cmd/seadex-scout", "./internal/webui/bundle").Production().
 			Because("the API packages know nothing of the UI"),
-		importrules.NotFrom("github.com/cplieger/go/sqlitestore/...", "./internal/server", "./internal/admin").Production(),
+		importrules.NotFrom("github.com/cplieger/go/sqlitestore/...", "./internal/server").Production(),
 
-		importrules.OnlyImports("./internal/store", "github.com/cplieger/go/sqlitestore", "github.com/cplieger/go/sqlitestore/backup",
-			"github.com/cplieger/go/slogx").Production(),
+		importrules.OnlyImports("./internal/store", "./internal/signin", "github.com/cplieger/access/accessdb", "github.com/cplieger/go/sqlitestore", "github.com/cplieger/go/sqlitestore/backup",
+			"github.com/cplieger/go/core/slogx").Production(),
 		importrules.OnlyImports("./internal/healthmark", "github.com/cplieger/go/health/v2").Production(),
-		importrules.OnlyImports("./internal/arrtext", "github.com/cplieger/go/textsafe").Production(),
+		importrules.OnlyImports("./internal/arrtext", "github.com/cplieger/go/core/textsafe").Production(),
 		// A List row's query embeds httpwire.Page and its answer httpwire.List;
 		// jsonx holds the safe-integer ceiling of every 64-bit Range.
-		importrules.OnlyImports("./internal/wire", "github.com/cplieger/go/errcode", "github.com/cplieger/go/httpwire",
+		// The access component answers health's own conditions.
+		importrules.OnlyImports("./internal/wire", "github.com/cplieger/go/core/errcode", "github.com/cplieger/go/httpwire", "github.com/cplieger/go/health/v2",
 			"github.com/cplieger/go/core/jsonx").Production(),
-		importrules.OnlyImports("./internal/accounts/authmount").Production(),
 		importrules.OnlyImports("./internal/webui", "github.com/cplieger/go/httpserver/v3").Production(),
 		importrules.OnlyImports("./internal/webui/bundle", "github.com/cplieger/go/webbundle", "./internal/webui").Production(),
 	}

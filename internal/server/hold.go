@@ -4,11 +4,13 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // holdRetryAfter is the hold answer's Retry-After in seconds. It is a hint:
-// the hold ends only when the owner runs a command and starts the container
+// the hold ends only when somebody runs a command and starts the container
 // again, so a shorter value only adds requests.
 const holdRetryAfter = "60"
 
@@ -22,6 +24,14 @@ func holdText(class store.Reason) string {
 		"docker compose run --rm seadex-scout store backups\n    lists the backups\n" +
 		"docker compose run --rm seadex-scout store restore <backup>\n    takes a backup of the list back\n" +
 		"docker compose run --rm seadex-scout store reset seadex-scout\n    begins with a new, empty store\n"
+}
+
+// holdRefusal is what a call that needs the store answers in the hold state.
+func holdRefusal(class store.Reason) *httpwire.Error {
+	return &httpwire.Error{
+		Code: wire.CodeStoreUnavailable, Reason: string(class),
+		Message: "The store cannot be opened. " + holdRemedy(class) + " Stop the container and run `docker compose run --rm seadex-scout store check`, which says what is wrong and what helps.",
+	}
 }
 
 func holdRemedy(class store.Reason) string {

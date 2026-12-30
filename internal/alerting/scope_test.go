@@ -7,7 +7,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/finding"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -50,21 +49,6 @@ func (f *ledgerFixture) deleteCopy(t *testing.T, k view.Key) {
 	})
 }
 
-func (f *ledgerFixture) save(t *testing.T, p settings.Part) {
-	t.Helper()
-	f.src.Settings.Bind(settings.Hooks{
-		Rejudge: func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil },
-	})
-	f.write(t, func(tx *store.Tx) error {
-		meta, err := f.src.Settings.Meta(tx.Read(), p.PartName())
-		if err != nil {
-			return err
-		}
-		_, err = f.src.Settings.Apply(tx, p, meta.Version, t0)
-		return err
-	})
-}
-
 func (f *ledgerFixture) gateKeys(t *testing.T, at time.Time, keys ...view.Key) {
 	t.Helper()
 	f.gateScope(t, Scope{Now: at, Copies: keys})
@@ -81,7 +65,7 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 		f.write(t, func(tx *store.Tx) error {
 			return f.src.Inputs.PutLibraryItem(tx, &library.Item{Arr: "sonarr", ArrID: 7, Title: "One Piece", ArrURL: "http://sonarr:8989/series/one-piece"})
 		})
-		f.save(t, &settings.Security{PublicURL: "https://scout.example"})
+		f.publicURL = "https://scout.example"
 		c := storedCopy(wire.ActionBetterRelease)
 		f.putCopy(t, sonarr21, &c, false)
 		f.gateKeys(t, t0, sonarr21)
@@ -195,17 +179,6 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 		}
 	})
 
-	t.Run("the scope's ignore set decides, not the stored Filters part", func(t *testing.T) {
-		f := newLedger(t)
-		f.save(t, &settings.Filters{Ignore: []int{21}})
-		c := storedCopy(wire.ActionBetterRelease)
-		f.putCopy(t, sonarr21, &c, false)
-		f.gateKeys(t, t0, sonarr21)
-		if _, r := one(t, f); r.AnnouncedAt != store.MillisOf(t0) {
-			t.Errorf("row %+v, want announced: the copies were judged under no ignore", r)
-		}
-	})
-
 	t.Run("a kept copy keeps its finding open", func(t *testing.T) {
 		f := newLedger(t)
 		c := storedCopy(wire.ActionBetterRelease)
@@ -274,7 +247,7 @@ func TestFrozenLabelSources(t *testing.T) {
 		}}})
 		return err
 	})
-	f.save(t, &settings.Security{PublicURL: "https://scout.example"})
+	f.publicURL = "https://scout.example"
 	c := labelledCopy("Nyaa", "https://nyaa.si/view/9")
 	f.putCopy(t, sonarr21, &c, false)
 	f.gateKeys(t, t0, sonarr21)

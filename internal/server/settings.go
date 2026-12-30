@@ -4,7 +4,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"time"
 
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
@@ -18,6 +17,9 @@ func (rd *Reads) settings(ctx context.Context, c httpwire.Call[wire.SettingsPara
 	if !ok {
 		return wire.Settings{}, &httpwire.Error{Code: wire.CodeNotFound, Message: "no settings part has this name"}
 	}
+	if err := mayPart(ctx, name); err != nil {
+		return wire.Settings{}, err
+	}
 	var out wire.Settings
 	err := rd.read(ctx, &out.Envelope, func(r *store.ReadTx) error {
 		meta, err := rd.Settings.Meta(r, name)
@@ -28,17 +30,17 @@ func (rd *Reads) settings(ctx context.Context, c httpwire.Call[wire.SettingsPara
 		if err != nil {
 			return err
 		}
-		out.PartSettings = rd.projectPart(p, meta.Version, meta.SavedAt, rd.heldEntries(name))
+		out.PartSettings = projectPart(p, &meta, rd.heldEntries(name))
 		return nil
 	})
 	return out, err
 }
 
-// projectPart is p at version, saved at savedAt, with its stored secrets'
-// entries, as the wire carries it: a read and a save answer it alike.
-func (rd *Reads) projectPart(p settings.Part, version uint64, savedAt time.Time, secrets map[string]wire.SecretEntry) wire.PartSettings {
+// projectPart is p as m stored it, with its stored secrets' entries, as the
+// wire carries it: a read and a save answer it alike.
+func projectPart(p settings.Part, m *settings.Meta, secrets map[string]wire.SecretEntry) wire.PartSettings {
 	out := wire.PartSettings{
-		Part: string(p.PartName()), Version: wire.FromStore[wire.RowVersion](version), Tag: rowTag(rd.Store.Epoch(), version), SavedAt: timePtr(savedAt),
+		Part: string(p.PartName()), Version: wire.FromStore[wire.RowVersion](m.Version), Tag: m.Stamp.Tag, SavedAt: timePtr(m.SavedAt),
 		Secrets: secrets,
 	}
 	switch v := p.(type) {
@@ -54,15 +56,6 @@ func (rd *Reads) projectPart(p settings.Part, version uint64, savedAt time.Time,
 		}
 	case *settings.Indexer:
 		out.Indexer = projectIndexerPart(v)
-	case *settings.Security:
-		out.Security = &wire.SecuritySettings{
-			PublicURL: v.PublicURL, SessionIdleMinutes: wire.SafeInt(v.SessionIdleMinutes), SessionAbsoluteMinutes: wire.SafeInt(v.SessionAbsoluteMinutes),
-			RequireSecondFactor: !v.SecondFactorOff, OIDCError: rd.oidcError(), OIDCHeld: oidcHeld(v),
-			OIDC: wire.OIDCSettings{
-				Issuer: v.OIDC.Issuer, ClientID: v.OIDC.ClientID, Label: v.OIDC.Label, Enabled: v.OIDC.Enabled,
-				MultiFactorClaim: v.OIDC.MultiFactorClaim, MultiFactorValues: nonNil(v.OIDC.MultiFactorValues),
-			},
-		}
 	}
 	return out
 }
@@ -104,24 +97,6 @@ func secretState(s settings.SecretState) wire.SecretState {
 		return wire.SecretNotSet
 	}
 	return wire.SecretState(s)
-}
-
-// oidcHeld is why access holds sec's single sign-on off: a second factor
-// required with no multi-factor claim named (access
-// account.ErrOIDCMultiFactorUnset), "" while sec's single sign-on is off or
-// access admits it.
-func oidcHeld(sec *settings.Security) wire.OIDCHeld {
-	if sec.OIDC.Enabled && !sec.SecondFactorOff && sec.OIDC.MultiFactorClaim == "" {
-		return wire.OIDCHeldMultiFactorUnset
-	}
-	return ""
-}
-
-func (rd *Reads) oidcError() string {
-	if rd.OIDCError == nil {
-		return ""
-	}
-	return rd.OIDCError()
 }
 
 // keyRead is name's verdict at its gate in g, false for a key no gate binds.

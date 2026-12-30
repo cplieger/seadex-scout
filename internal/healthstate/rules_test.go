@@ -188,9 +188,9 @@ func TestProwlarrRule(t *testing.T) {
 func TestStoreRule(t *testing.T) {
 	runRule(t, func(f *healthstate.StoreFacts) healthstate.Verdict { return healthstate.Store(*f) }, map[string]ruleCase[healthstate.StoreFacts]{
 		"ok":                               {healthstate.StoreFacts{}, v(healthstate.OK, "")},
-		"failing on a damaged file":        {healthstate.StoreFacts{Damaged: true}, v(healthstate.Failing, "store_corrupt")},
+		"failing on a damaged file":        {healthstate.StoreFacts{Damaged: true}, v(healthstate.Failing, "store_damaged")},
 		"degraded when a backup is late":   {healthstate.StoreFacts{Backup: "backup_late"}, v(healthstate.Degraded, "backup_late")},
-		"a damaged file outranks a backup": {healthstate.StoreFacts{Backup: "backup_failed", Damaged: true}, v(healthstate.Failing, "store_corrupt")},
+		"a damaged file outranks a backup": {healthstate.StoreFacts{Backup: "backup_failed", Damaged: true}, v(healthstate.Failing, "store_damaged")},
 	})
 }
 
@@ -198,34 +198,7 @@ func TestCredentialsRule(t *testing.T) {
 	runRule(t, healthstate.Credentials, map[string]ruleCase[healthstate.CredentialsFacts]{
 		"ok":                                 {healthstate.CredentialsFacts{}, v(healthstate.OK, "")},
 		"degraded on rejected feed requests": {healthstate.CredentialsFacts{FeedRefused: true}, v(healthstate.Degraded, "feed_key_rejected")},
-		"degraded while the second factor is off":  {healthstate.CredentialsFacts{SecondFactorOff: true}, v(healthstate.Degraded, "second_factor_off")},
-		"degraded on a sign-in from outside":       {healthstate.CredentialsFacts{SecondFactorOff: true, OutsideSignIn: "owner"}, v(healthstate.Degraded, "second_factor_off_public")},
-		"an outside sign-in outranks the feed":     {healthstate.CredentialsFacts{SecondFactorOff: true, OutsideSignIn: "owner", FeedRefused: true}, v(healthstate.Degraded, "second_factor_off_public")},
-		"refused feed requests outrank the switch": {healthstate.CredentialsFacts{SecondFactorOff: true, FeedRefused: true}, v(healthstate.Degraded, "feed_key_rejected")},
 	})
-}
-
-// TestHostSettingRefused: a refused allowed-hosts entry makes an OK or
-// Unknown Credentials verdict Degraded host_setting_refused, and leaves a
-// Failing or Degraded verdict's own reason.
-func TestHostSettingRefused(t *testing.T) {
-	for name, tc := range map[string]struct {
-		in      healthstate.Verdict
-		refused int
-		want    healthstate.Verdict
-	}{
-		"ok with none refused":            {v(healthstate.OK, ""), 0, v(healthstate.OK, "")},
-		"ok with one refused":             {v(healthstate.OK, ""), 1, v(healthstate.Degraded, "host_setting_refused")},
-		"unknown with two refused":        {v(healthstate.Unknown, ""), 2, v(healthstate.Degraded, "host_setting_refused")},
-		"a key turned off outranks it":    {v(healthstate.Failing, "credential_disabled"), 1, v(healthstate.Failing, "credential_disabled")},
-		"a degraded reason keeps its own": {v(healthstate.Degraded, "feed_key_rejected"), 1, v(healthstate.Degraded, "feed_key_rejected")},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got := healthstate.HostSettingRefused(tc.in, tc.refused); got != tc.want {
-				t.Errorf("HostSettingRefused(%+v, %d) = %+v, want %+v", tc.in, tc.refused, got, tc.want)
-			}
-		})
-	}
 }
 
 // TestGateReadsJudge: a gate's state read when /api/health answers turns a
@@ -274,7 +247,7 @@ func TestGateReadsJudge(t *testing.T) {
 		"a held arr keeps its walk's verdict":        {reads("arr:sonarr", held), "arr:sonarr", ok, ok},
 		"a held arr watch keeps its ticks' verdict":  {reads("arr_watch:sonarr", held), "arr_watch:sonarr", ok, ok},
 		"a held mapping keeps its own verdict":       {reads("mapping", held), "mapping", ok, ok},
-		"a key turned off fails credentials":         {keys(healthstate.KeyRead{Code: callgate.StateCredentialDisabled}), "credentials", v(healthstate.Degraded, "second_factor_off"), v(healthstate.Failing, "credential_disabled")},
+		"a key turned off fails credentials":         {keys(healthstate.KeyRead{Code: callgate.StateCredentialDisabled}), "credentials", v(healthstate.Degraded, "feed_key_rejected"), v(healthstate.Failing, "credential_disabled")},
 		"a waiting key degrades credentials":         {keys(healthstate.KeyRead{Code: callgate.StateCredentialWait, Until: until}), "credentials", ok, v(healthstate.Degraded, "credential_wait")},
 		"a key off outranks a waiting one":           {keys(healthstate.KeyRead{Code: callgate.StateCredentialWait}, healthstate.KeyRead{Code: callgate.StateCredentialDisabled}), "credentials", ok, v(healthstate.Failing, "credential_disabled")},
 		"a waiting key outranks the stored reasons":  {keys(healthstate.KeyRead{Code: callgate.StateCredentialWait}), "credentials", v(healthstate.Degraded, "feed_key_rejected"), v(healthstate.Degraded, "credential_wait")},

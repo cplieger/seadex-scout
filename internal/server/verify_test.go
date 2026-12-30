@@ -15,7 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/go/keylock"
+	"github.com/cplieger/go/core/keylock"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -87,7 +87,7 @@ func (f *readsFixture) postVerify(t *testing.T, ctx context.Context, id int) <-c
 	f.prepare(r)
 	go func() {
 		w := httptest.NewRecorder()
-		f.srv.Handler().ServeHTTP(w, r)
+		secure(t, f.srv).ServeHTTP(w, r)
 		out <- w
 	}()
 	return out

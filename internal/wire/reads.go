@@ -3,12 +3,14 @@ package wire
 import (
 	"time"
 
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpwire"
 )
 
 // Bootstrap is GET /api/bootstrap's answer: what every page needs before
 // its first read. DeadlineAt is when a missing pass turns the scan stalled;
-// PublicOrigin is the saved public URL's origin, empty while none is set.
+// PublicOrigin is the https address people reach the app at, empty while none
+// is known.
 type Bootstrap struct {
 	DeadlineAt   *time.Time      `json:"deadline_at,omitempty"`
 	PublicOrigin string          `json:"public_origin"`
@@ -148,13 +150,16 @@ type Component struct {
 }
 
 // GateState is an upstream gate's state: its health, why it is not ok, and
-// until when, absent when nothing ends. Pool is AniList's rate-limit budget,
-// on the anilist component only.
+// until when, absent when nothing ends. Disable is why a key was turned off,
+// and Status the HTTP status that turned it off or made it wait. Pool is
+// AniList's rate-limit budget, on the anilist component only.
 type GateState struct {
-	Until  *time.Time `json:"until,omitempty"`
-	Pool   *GatePool  `json:"pool,omitempty"`
-	Health GateHealth `json:"health"`
-	Code   GateCode   `json:"code,omitzero"`
+	Until   *time.Time  `json:"until,omitempty"`
+	Pool    *GatePool   `json:"pool,omitempty"`
+	Health  GateHealth  `json:"health"`
+	Code    GateCode    `json:"code,omitzero"`
+	Disable GateDisable `json:"disable,omitzero"`
+	Status  SafeInt     `json:"status,omitzero"`
 }
 
 // GatePool is the figures an upstream last reported for its rate limit:
@@ -169,11 +174,13 @@ type GatePool struct {
 
 // HealthDetail is GET /api/health/{component}'s answer: the component and
 // its kind's facts: the series an arr's last walk could not read, a Prowlarr
-// scope's calls, or the credentials.
+// scope's calls, the credentials, or what is wrong with how people reach the
+// app.
 type HealthDetail struct {
 	Walk        *ArrWalkDetail     `json:"walk,omitempty"`
 	Prowlarr    *ProwlarrDetail    `json:"prowlarr,omitempty"`
 	Credentials *CredentialsDetail `json:"credentials,omitempty"`
+	Access      *AccessDetail      `json:"access,omitempty"`
 	Component   Component          `json:"component"`
 	Envelope
 }
@@ -200,24 +207,27 @@ type ProwlarrFailures struct {
 	Count Count         `json:"count"`
 }
 
+// AccessDetail is what is wrong with how people and programs reach the app, the
+// worst first. A refused entry of a list is named by its position from 0, never
+// by its text.
+type AccessDetail struct {
+	Conditions []health.Condition `json:"conditions"`
+}
+
 // CredentialsDetail is the credentials component's facts: each outbound
-// secret, FeedRefused, the feed requests since the start that presented no
-// known key, the last at FeedRefusedAt, OutsideSignIn, the account last signed in from an address neither
-// private nor loopback while the second factor is off, and
-// AllowedHostsRefused, the positions counted from 1 of the
-// SEADEX_SCOUT_ALLOWED_HOSTS entries start ignored, never their text.
+// secret, and FeedRefused, the feed requests since the start that presented
+// no known key, the last at FeedRefusedAt.
 type CredentialsDetail struct {
-	FeedRefusedAt       *time.Time         `json:"feed_refused_at,omitempty"`
-	OutsideSignIn       string             `json:"outside_sign_in,omitzero"`
-	Secrets             []CredentialSecret `json:"secrets"`
-	AllowedHostsRefused []Count            `json:"allowed_hosts_refused,omitempty"`
-	FeedRefused         Count              `json:"feed_refused"`
+	FeedRefusedAt *time.Time         `json:"feed_refused_at,omitempty"`
+	Secrets       []CredentialSecret `json:"secrets"`
+	FeedRefused   Count              `json:"feed_refused"`
 }
 
 // CredentialSecret is one outbound secret, named by the settings part and
 // field path that set it, with its state and its gate's verdict, absent on a
 // secret that is not set or that no gate binds. DisabledAt is when a key
-// turned off was turned off; Until is when a waiting key is sent again;
+// turned off was turned off, Disable why and Status the HTTP status that did
+// it, which a waiting key has too; Until is when a waiting key is sent again;
 // Upstream is the component whose gate gives the verdict. NotInUse marks a key of a
 // Sonarr or Radarr that is turned off: its verdict stands and raises no problem.
 type CredentialSecret struct {
@@ -228,6 +238,8 @@ type CredentialSecret struct {
 	State      SecretState `json:"state"`
 	Upstream   string      `json:"upstream,omitzero"`
 	Verdict    KeyVerdict  `json:"verdict,omitzero"`
+	Disable    GateDisable `json:"disable,omitzero"`
+	Status     SafeInt     `json:"status,omitzero"`
 	NotInUse   bool        `json:"not_in_use,omitempty"`
 }
 
@@ -289,7 +301,7 @@ type FeedScope struct {
 	Configured bool   `json:"configured"`
 }
 
-// FeedKeys is GET /api/feed/keys's answer. A key itself never crosses.
+// FeedKeys is GET /api/feed/keys/all's answer. A key itself never crosses.
 type FeedKeys struct {
 	Keys []FeedKey `json:"keys"`
 	Envelope
@@ -307,7 +319,7 @@ type FeedKey struct {
 	ID        FeedKeyID  `json:"id"`
 }
 
-// Tags is GET /api/tags's answer: how often SeaDex uses each tag now, most
+// Tags is GET /api/tags/all's answer: how often SeaDex uses each tag now, most
 // used first, with every tag the filters name.
 type Tags struct {
 	Tags []Tag `json:"tags"`
@@ -323,7 +335,7 @@ type Tag struct {
 	Count Count    `json:"count"`
 }
 
-// ArrTags is GET /api/arr-tags's answer: the union of the arrs' tag lists
+// ArrTags is GET /api/arr-tags/all's answer: the union of the arrs' tag lists
 // by label, as each arr's last walk returned them, sorted by label.
 type ArrTags struct {
 	Tags []ArrTag `json:"tags"`

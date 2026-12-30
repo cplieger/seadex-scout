@@ -18,7 +18,7 @@ export type CancelState = "dropped" | "stopping";
 
 export type ChangeKind = "copy" | "entry" | "dismissal" | "grabs" | "grab_batch" | "runs" | "health" | "last_seen" | "settings" | "overrides" | "feed_keys" | "security_log" | "feed" | "upstream" | "arr_tags" | "store_health" | "run_progress" | "gate_state";
 
-export type ComponentKind = "scout" | "arr" | "arr_watch" | "seadex" | "anilist" | "mapping" | "indexer" | "prowlarr" | "store" | "credentials";
+export type ComponentKind = "scout" | "arr" | "arr_watch" | "seadex" | "anilist" | "mapping" | "indexer" | "prowlarr" | "store" | "credentials" | "access";
 
 export type ConnectionOutcome = "connected" | "failed";
 
@@ -36,6 +36,8 @@ export type Flag = "1" | "0";
 
 export type GateCode = "held" | "slowed" | "unreachable" | "credential_wait" | "credential_disabled" | "paced";
 
+export type GateDisable = "refused" | "repeated";
+
 export type GateHealth = "ok" | "degraded" | "disabled";
 
 export type GrabSource = "ui" | "feed" | "arr";
@@ -52,6 +54,8 @@ export type KeyVerdict = "accepted" | "credential_wait" | "credential_disabled";
 
 export type LastChange = "added" | "found" | "resolved" | "cleared" | "verdict" | "hidden" | "kept";
 
+export type Level = "problem" | "warning";
+
 export type LibraryFilter = "in" | "out" | "unmonitored";
 
 export type LibrarySort = "title" | "-title" | "arr" | "-arr" | "verdict" | "-verdict" | "action" | "-action" | "size" | "-size" | "change" | "-change" | "special" | "-special";
@@ -65,8 +69,6 @@ export type NeedFilter = "any" | "upgrade" | "manual" | "maybe" | "withheld";
 export type NoticeKind = "store_restored";
 
 export type Numbering = "same" | "differs";
-
-export type OIDCHeld = "oidc_multi_factor_unset";
 
 export type OfferVerdict = "approved" | "rejected" | "temporarily_rejected";
 
@@ -98,8 +100,6 @@ export type SecretChange = "kept" | "replaced" | "cleared";
 
 export type SecretState = "set" | "not_set" | "unreadable";
 
-export type SecurityLogKind = "public_url_changed" | "oidc_provider_changed" | "second_factor_changed" | "session_limits_changed";
-
 export type SeenFilter = "new" | "changed" | "resolved" | "verdict" | "cleared" | "added" | "hidden" | "kept";
 
 export type SinceMark = "mark";
@@ -124,7 +124,7 @@ export const ENUM_VALUES = {
   ArrFailureReason: ["v5_unreachable", "unsupported_version", "unknown_generation", "wrong_app", "not_api", "no_version_header", "unknown", "upstream_held", "upstream_cooling", "upstream_credential_wait", "upstream_credential_disabled", "destination_refused", "key_missing"],
   CancelState: ["dropped", "stopping"],
   ChangeKind: ["copy", "entry", "dismissal", "grabs", "grab_batch", "runs", "health", "last_seen", "settings", "overrides", "feed_keys", "security_log", "feed", "upstream", "arr_tags", "store_health", "run_progress", "gate_state"],
-  ComponentKind: ["scout", "arr", "arr_watch", "seadex", "anilist", "mapping", "indexer", "prowlarr", "store", "credentials"],
+  ComponentKind: ["scout", "arr", "arr_watch", "seadex", "anilist", "mapping", "indexer", "prowlarr", "store", "credentials", "access"],
   ConnectionOutcome: ["connected", "failed"],
   ConnectionReason: ["key", "base_path", "url", "wrong_app", "unsupported", "not_arr_api", "server"],
   CopyShape: ["judged", "hidden", "kept"],
@@ -133,6 +133,7 @@ export const ENUM_VALUES = {
   FeedWithheld: ["no_stated_run", "series_not_in_sonarr", "no_mapping", "filtered", "unobtainable"],
   Flag: ["1", "0"],
   GateCode: ["held", "slowed", "unreachable", "credential_wait", "credential_disabled", "paced"],
+  GateDisable: ["refused", "repeated"],
   GateHealth: ["ok", "degraded", "disabled"],
   GrabSource: ["ui", "feed", "arr"],
   GrabState: ["sending", "unconfirmed", "grabbed", "downloading", "downloaded", "import_blocked", "download_failed", "not_in_queue", "imported", "failed", "ignored", "refused", "not_seen"],
@@ -141,6 +142,7 @@ export const ENUM_VALUES = {
   HiddenReason: ["specials_off", "not_placed_in_series", "other_copy_judged"],
   KeyVerdict: ["accepted", "credential_wait", "credential_disabled"],
   LastChange: ["added", "found", "resolved", "cleared", "verdict", "hidden", "kept"],
+  Level: ["problem", "warning"],
   LibraryFilter: ["in", "out", "unmonitored"],
   LibrarySort: ["title", "-title", "arr", "-arr", "verdict", "-verdict", "action", "-action", "size", "-size", "change", "-change", "special", "-special"],
   LogLevel: ["debug", "info", "warn", "error"],
@@ -148,7 +150,6 @@ export const ENUM_VALUES = {
   NeedFilter: ["any", "upgrade", "manual", "maybe", "withheld"],
   NoticeKind: ["store_restored"],
   Numbering: ["same", "differs"],
-  OIDCHeld: ["oidc_multi_factor_unset"],
   OfferVerdict: ["approved", "rejected", "temporarily_rejected"],
   Only: ["1"],
   OpenCheck: ["same", "updated", "gone", "error"],
@@ -164,7 +165,6 @@ export const ENUM_VALUES = {
   SearchNote: ["anime_season_query", "single_episode_season", "absolute_special"],
   SecretChange: ["kept", "replaced", "cleared"],
   SecretState: ["set", "not_set", "unreadable"],
-  SecurityLogKind: ["public_url_changed", "oidc_provider_changed", "second_factor_changed", "session_limits_changed"],
   SeenFilter: ["new", "changed", "resolved", "verdict", "cleared", "added", "hidden", "kept"],
   SinceMark: ["mark"],
   StartKind: ["tick", "reconcile", "reevaluate"],
@@ -276,6 +276,15 @@ export type CopyChecked =
     };
 
 /**
+ * AccessDetail is what is wrong with how people and programs reach the app, the
+ * worst first. A refused entry of a list is named by its position from 0, never
+ * by its text.
+ */
+export interface AccessDetail {
+  conditions: Condition[];
+}
+
+/**
  * Activity is one page of GET /api/activity, newest first. Totals is set
  * only for since=mark.
  */
@@ -372,7 +381,7 @@ export interface ArrTag {
 }
 
 /**
- * ArrTags is GET /api/arr-tags's answer: the union of the arrs' tag lists
+ * ArrTags is GET /api/arr-tags/all's answer: the union of the arrs' tag lists
  * by label, as each arr's last walk returned them, sorted by label.
  */
 export interface ArrTags {
@@ -396,7 +405,8 @@ export interface ArrWalkDetail {
 /**
  * Bootstrap is GET /api/bootstrap's answer: what every page needs before
  * its first read. DeadlineAt is when a missing pass turns the scan stalled;
- * PublicOrigin is the saved public URL's origin, empty while none is set.
+ * PublicOrigin is the https address people reach the app at, empty while none
+ * is known.
  */
 export interface Bootstrap {
   deadline_at?: string;
@@ -448,6 +458,33 @@ export interface Component {
 /** ComponentParams is GET /api/health/{component}'s path. */
 export interface ComponentParams {
   component: string;
+}
+
+/**
+ * Condition is one problem or warning an app serves in its status, in the
+ * shared wire shape. The app derives its conditions at read time from one
+ * function and stores none; Codes.Check holds each one to its code in the
+ * app's tests. It carries no words and no link: the client words a code.
+ */
+export interface Condition {
+  /** Code is the kind, a name from the app's Codes. */
+  code: string;
+  /**
+   * ID is the instance, "" for a code with no Subject. It becomes a metric
+   * label value, so it is an opaque id or a reason code, never user text.
+   */
+  id: string;
+  /** Level is the code's Level. */
+  level: Level;
+  /** Since is when the condition began, in UTC with whole seconds. */
+  since: string;
+  /**
+   * Seen is the last earlier observation, in UTC with whole seconds; it
+   * stays zero unless the code sets Code.Seen.
+   */
+  seen?: string;
+  /** Facts are the condition's typed facts, as its code's FactSpecs declare. */
+  facts?: Facts;
 }
 
 /** ConnectionParams is POST /api/settings/connections/{arr}/test's path. */
@@ -618,7 +655,8 @@ export interface CopyScope {
  * CredentialSecret is one outbound secret, named by the settings part and
  * field path that set it, with its state and its gate's verdict, absent on a
  * secret that is not set or that no gate binds. DisabledAt is when a key
- * turned off was turned off; Until is when a waiting key is sent again;
+ * turned off was turned off, Disable why and Status the HTTP status that did
+ * it, which a waiting key has too; Until is when a waiting key is sent again;
  * Upstream is the component whose gate gives the verdict. NotInUse marks a key of a
  * Sonarr or Radarr that is turned off: its verdict stands and raises no problem.
  */
@@ -630,22 +668,19 @@ export interface CredentialSecret {
   state: SecretState;
   upstream?: string;
   verdict?: KeyVerdict;
+  disable?: GateDisable;
+  status?: number;
   not_in_use?: boolean;
 }
 
 /**
  * CredentialsDetail is the credentials component's facts: each outbound
- * secret, FeedRefused, the feed requests since the start that presented no
- * known key, the last at FeedRefusedAt, OutsideSignIn, the account last signed in from an address neither
- * private nor loopback while the second factor is off, and
- * AllowedHostsRefused, the positions counted from 1 of the
- * SEADEX_SCOUT_ALLOWED_HOSTS entries start ignored, never their text.
+ * secret, and FeedRefused, the feed requests since the start that presented
+ * no known key, the last at FeedRefusedAt.
  */
 export interface CredentialsDetail {
   feed_refused_at?: string;
-  outside_sign_in?: string;
   secrets: CredentialSecret[];
-  allowed_hosts_refused?: number[];
   feed_refused: number;
 }
 
@@ -827,6 +862,13 @@ export interface EpisodeRef {
 }
 
 /**
+ * Facts maps a fact's name to its raw JSON value. Write it only through the
+ * setters, which allocate the map on first use, and read it through the
+ * getters, which answer false for an absent fact or a value of another kind.
+ */
+export type Facts = { [key: string]: unknown };
+
+/**
  * Feed is GET /api/feed's answer: what the Torznab feed serves now, per
  * scope. Generation is the publish that built it, 0 before the first.
  */
@@ -882,7 +924,7 @@ export interface FeedKeyParams {
   id: number;
 }
 
-/** FeedKeys is GET /api/feed/keys's answer. A key itself never crosses. */
+/** FeedKeys is GET /api/feed/keys/all's answer. A key itself never crosses. */
 export interface FeedKeys {
   keys: FeedKey[];
   store_epoch: string;
@@ -990,14 +1032,17 @@ export interface GatePool {
 
 /**
  * GateState is an upstream gate's state: its health, why it is not ok, and
- * until when, absent when nothing ends. Pool is AniList's rate-limit budget,
- * on the anilist component only.
+ * until when, absent when nothing ends. Disable is why a key was turned off,
+ * and Status the HTTP status that turned it off or made it wait. Pool is
+ * AniList's rate-limit budget, on the anilist component only.
  */
 export interface GateState {
   until?: string;
   pool?: GatePool;
   health: GateHealth;
   code?: GateCode;
+  disable?: GateDisable;
+  status?: number;
 }
 
 /**
@@ -1047,12 +1092,14 @@ export interface Health {
 /**
  * HealthDetail is GET /api/health/{component}'s answer: the component and
  * its kind's facts: the series an arr's last walk could not read, a Prowlarr
- * scope's calls, or the credentials.
+ * scope's calls, the credentials, or what is wrong with how people reach the
+ * app.
  */
 export interface HealthDetail {
   walk?: ArrWalkDetail;
   prowlarr?: ProwlarrDetail;
   credentials?: CredentialsDetail;
+  access?: AccessDetail;
   component: Component;
   store_epoch: string;
   build: string;
@@ -1286,7 +1333,7 @@ export interface LibraryQuery {
   limit?: number;
 }
 
-/** LogLevelSet is PUT /api/log-level's body. */
+/** LogLevelSet is POST /api/log-level/set's body. */
 export interface LogLevelSet {
   level: LogLevel;
 }
@@ -1311,38 +1358,6 @@ export interface Notice {
 }
 
 /**
- * OIDCSave is the single sign-on provider as a save sends it; its client
- * secret is write-only, as ConnectionsSave's keys.
- */
-export interface OIDCSave {
-  client_secret?: string;
-  issuer: string;
-  client_id: string;
-  label: string;
-  /**
-   * MultiFactorClaim is the ID-token claim, amr or acr, whose
-   * MultiFactorValues prove a multi-factor sign-in at the provider; ""
-   * names none.
-   */
-  multi_factor_claim: string;
-  multi_factor_values: string[] | null;
-  enabled: boolean;
-}
-
-/**
- * OIDCSettings is the single sign-on provider; its client secret's state
- * is in the part's secrets.
- */
-export interface OIDCSettings {
-  issuer: string;
-  client_id: string;
-  label: string;
-  multi_factor_claim: string;
-  multi_factor_values: string[];
-  enabled: boolean;
-}
-
-/**
  * Override is the owner's mapping override of an entry, with its version and
  * saved-at time.
  */
@@ -1363,19 +1378,12 @@ export interface OverrideBody {
 /**
  * OverridePreview is POST /api/overrides/{al_id}/preview's answer: each of
  * the entry's copies whose judgement the draft changes, by arr; none when
- * the draft changes nothing.
+ * the draft changes nothing. Tag is the If-Match a save of the draft sends,
+ * which for an entry that is in no library no other read says.
  */
 export interface OverridePreview {
+  tag: string;
   copies: CopyPreview[];
-}
-
-/**
- * OverrideRemoved is DELETE /api/overrides/{al_id}'s answer: the copies the
- * removal's re-judge changed and the state_seq they carry.
- */
-export interface OverrideRemoved {
-  changed: number;
-  seq: number;
 }
 
 /**
@@ -1391,14 +1399,15 @@ export interface OverrideRow {
 /**
  * OverrideSaved is PUT /api/overrides/{al_id}'s answer: the override's new
  * version, tag and saved-at time, the copies its re-judge changed, and seq,
- * the state_seq they carry (0 when it judged nothing).
+ * the state_seq they carry (0 when it judged nothing). Both are absent in the
+ * answer to a save that was on the disk already.
  */
 export interface OverrideSaved {
   saved_at: string;
+  changed?: number;
+  seq?: number;
   tag: string;
   version: number;
-  changed: number;
-  seq: number;
 }
 
 /** Overrides is GET /api/overrides' answer: every override, by AniList id. */
@@ -1644,45 +1653,6 @@ export interface SecretEntry {
   change?: SecretChange;
 }
 
-/**
- * SecuritySave is the Security part as a save sends it. ConfirmRPIDMove
- * consents to ending the passkeys registered under the relying party the
- * stored public URL gives; it is never stored.
- */
-export interface SecuritySave {
-  /** Clear lists the secret paths to clear ("oidc.client_secret"). */
-  clear?: string[] | null;
-  public_url: string;
-  oidc: OIDCSave;
-  session_idle_minutes: number;
-  session_absolute_minutes: number;
-  require_second_factor: boolean;
-  confirm_rp_id_move?: boolean;
-}
-
-/** SecuritySettings is the sign-in and exposure part. */
-export interface SecuritySettings {
-  public_url: string;
-  /**
-   * OIDCError is the OIDC provider's refusal of the published
-   * configuration, "" while none; it is derived and never stored.
-   */
-  oidc_error: string;
-  /**
-   * OIDCHeld is why access holds single sign-on off under these
-   * settings, absent while it does not; it is derived and never stored.
-   */
-  oidc_held?: OIDCHeld;
-  oidc: OIDCSettings;
-  session_idle_minutes: number;
-  session_absolute_minutes: number;
-  /**
-   * RequireSecondFactor is the one switch asking every account for a
-   * second factor at sign-in.
-   */
-  require_second_factor: boolean;
-}
-
 /** Settings is GET /api/settings/{part}'s answer. */
 export interface Settings {
   saved_at?: string;
@@ -1692,7 +1662,6 @@ export interface Settings {
   filters?: FiltersSettings;
   display?: DisplaySettings;
   indexer?: IndexerSettings;
-  security?: SecuritySettings;
   part: string;
   tag: string;
   version: number;
@@ -1717,7 +1686,6 @@ export interface SettingsSave {
   checks?: ChecksSettings;
   filters?: FiltersSettingsInput;
   indexer?: IndexerSave;
-  security?: SecuritySave;
 }
 
 /**
@@ -1735,7 +1703,6 @@ export interface SettingsSaved {
   filters?: FiltersSettings;
   display?: DisplaySettings;
   indexer?: IndexerSettings;
-  security?: SecuritySettings;
   part: string;
   tag: string;
   version: number;
@@ -1771,7 +1738,7 @@ export interface Tag {
 }
 
 /**
- * Tags is GET /api/tags's answer: how often SeaDex uses each tag now, most
+ * Tags is GET /api/tags/all's answer: how often SeaDex uses each tag now, most
  * used first, with every tag the filters name.
  */
 export interface Tags {
@@ -1790,8 +1757,8 @@ export interface UnreadSeries {
 }
 
 /**
- * Upstream is another service's answer when the app's call to it failed. It
- * is untrusted text: no code or remediation depends on it.
+ * Upstream names the other service behind a failure of the app's call to
+ * it and the HTTP status it answered, never that service's text.
  */
 export interface Upstream {
   /** Service names the other service in the code grammar ("sonarr"). */
@@ -1801,11 +1768,17 @@ export interface Upstream {
    * is not written.
    */
   status?: number;
+}
+
+/** VersionAnswer answers VersionRow. */
+export interface VersionAnswer {
+  /** API is the API's version, as Wire-Version carries it. */
+  api: string;
   /**
-   * Message is the service's own text, written as one line of at most 512
-   * bytes.
+   * App is the app's own version, where the app gives it out
+   * (WithAppVersion).
    */
-  message: string;
+  app?: string;
 }
 
 /**

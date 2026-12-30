@@ -12,7 +12,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/library"
 	parse "github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/tracker"
 	"github.com/cplieger/seadex-scout/internal/view"
@@ -21,9 +20,11 @@ import (
 
 // Sources are the tables Gate reads its copies' state and labels from.
 type Sources struct {
-	View     *view.Tables
-	Settings *settings.Tables
-	Inputs   *inputs.Tables
+	View   *view.Tables
+	Inputs *inputs.Tables
+	// PublicURL answers the app's public address, which a finding's link to
+	// its entry starts with; nil and "" give no such link.
+	PublicURL func() string
 }
 
 // Scope is one Gate call: the copies its write put or deleted, at the
@@ -55,9 +56,9 @@ func (t *Tables) judge(r *store.ReadTx, s Scope) (judgement, error) {
 	if len(s.Copies) == 0 {
 		return j, nil
 	}
-	sec, err := t.src.Settings.Security(r)
-	if err != nil {
-		return j, err
+	publicURL := ""
+	if t.src.PublicURL != nil {
+		publicURL = t.src.PublicURL()
 	}
 	for _, k := range s.Copies {
 		// A deleted copy reads as the zero copy: no action, so it fires nothing.
@@ -71,7 +72,7 @@ func (t *Tables) judge(r *store.ReadTx, s Scope) (judgement, error) {
 		}
 		_, ignored := s.Ignore[k.AniListID]
 		j.Copies = append(j.Copies, judged{
-			Release: releaseOf(k, &c, arrURL, sec.PublicURL),
+			Release: releaseOf(k, &c, arrURL, publicURL),
 			Ignored: ignored, Baseline: c.Baseline,
 			tags: func() ([]string, error) { return t.tags(r, k, &c.Judged) },
 		})

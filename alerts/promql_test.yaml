@@ -71,7 +71,7 @@ tests:
   - name: SeadexScoutFault says what is wrong with the store and its backups
     interval: 1m
     input_series:
-      - series: 'seadex_scout_condition{instance="a:8119",code="store_corrupt"}'
+      - series: 'seadex_scout_condition{instance="a:8119",code="store_damaged"}'
         values: "1x5"
       - series: 'seadex_scout_condition{instance="b:8119",code="backup_failed"}'
         values: "1x5"
@@ -83,7 +83,7 @@ tests:
       - eval_time: 5m
         alertname: SeadexScoutFault
         exp_alerts:
-          - exp_labels: {severity: warning, instance: "a:8119", code: store_corrupt}
+          - exp_labels: {severity: warning, instance: "a:8119", code: store_damaged}
             exp_annotations:
               summary: "seadex-scout's store is damaged"
               description: "A read met damage in the store. Stop the container and take a backup back with `docker compose run --rm seadex-scout store restore <backup>`. The same command with `store backups` lists them."
@@ -99,6 +99,37 @@ tests:
             exp_annotations:
               summary: "seadex-scout cannot find the folder for its backups"
               description: "The folder chosen for the backups was not there at the last try, so nothing was written. Check that its share is mounted. seadex-scout tries again every hour."
+
+  - name: SeadexScoutAccessFault says what is wrong with how people reach it
+    interval: 1m
+    input_series:
+      - series: 'seadex_scout_condition{instance="a:8119",code="accounts_unavailable"}'
+        values: "1x5"
+      - series: 'seadex_scout_condition{instance="b:8119",code="tls_root_expiring"}'
+        values: "1x5"
+      - series: 'seadex_scout_condition{instance="c:8119",code="tls_reissue_failed"}'
+        values: "1x5"
+      - series: 'seadex_scout_condition{instance="d:8119",code="trusted_proxies_refused"}'
+        values: "0x5"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: SeadexScoutFault
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: SeadexScoutAccessFault
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: "a:8119", code: accounts_unavailable}
+            exp_annotations:
+              summary: "Nobody can sign in to seadex-scout"
+              description: "accounts.db cannot be read, so no sign-in and no API key works. Checks and the feed go on. Stop the container and run `docker compose run --rm seadex-scout store check`, which says what helps."
+          - exp_labels: {severity: warning, instance: "b:8119", code: tls_root_expiring}
+            exp_annotations:
+              summary: "seadex-scout's own certificate ends within 90 days"
+              description: "Every device that trusts it needs the next one before then. Make one with `docker exec seadex-scout seadex-scout admin stage-root`, trust it, then run `admin activate-root`."
+          - exp_labels: {severity: warning, instance: "c:8119", code: tls_reissue_failed}
+            exp_annotations:
+              summary: "seadex-scout reports a fault of its address: tls_reissue_failed"
+              description: "seadex-scout reports the fault tls_reissue_failed. GET /api/health/access says since when, and the log says why."
 
   - name: SeadexScoutFault resolves when the component recovers
     interval: 1m

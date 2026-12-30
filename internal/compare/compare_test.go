@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/keyenc"
-	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/filter"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"

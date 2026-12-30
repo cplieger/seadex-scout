@@ -19,7 +19,7 @@ func TestNoUIDaemonServesNoPage(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	get := func(target string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		p.c.server.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:9118"+target, nil))
+		p.serve(t, w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:9118"+target, nil))
 		return w
 	}
 	for _, target := range []string{"/", "/login", "/entry/42", "/settings/display", "/library/42", "/assets/app-X.js"} {

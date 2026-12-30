@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/go/keyenc"
-	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 )
 

@@ -160,8 +160,8 @@ func testFirstBootWatch(t *testing.T) {
 		}
 	}
 	for _, arr := range []string{fakeSonarr, fakeRadarr} {
-		if at, err := time.Parse(time.RFC3339, asked[arr]); err != nil || !at.Equal(week) {
-			t.Errorf("%s's first history read asked from %q, want a week before the read, %s", arr, asked[arr], week.Format(time.RFC3339))
+		if at, err := time.Parse(time.RFC3339, asked[arr]); err != nil || !at.Equal(week.Add(-time.Second)) { // arrapi asks a second early and leaves out what is before
+			t.Errorf("%s's first history read asked from %q, want a second before the week that ends with the read, %s", arr, asked[arr], week.Format(time.RFC3339))
 		}
 	}
 	var got []string

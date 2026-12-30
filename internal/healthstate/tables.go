@@ -20,23 +20,15 @@ type Condition struct {
 	Failure arrwalk.ArrFailure
 }
 
-// SecondFactorSwitch reads whether the Security part, as r holds it, has
-// the second factor off.
-type SecondFactorSwitch func(r *store.ReadTx) (off bool, err error)
-
 // Tables is the one writer of the health facts.
 type Tables struct {
-	secondFactorOff SecondFactorSwitch
 	// redact is the arr text rule every stored failure goes through.
 	redact arrwalk.Redact
 }
 
-// New returns the health tables. The credentials component reads the
-// second-factor switch through secondFactorOff, and every arr failure is
-// stored with its arr text through redact.
-func New(secondFactorOff SecondFactorSwitch, redact arrwalk.Redact) *Tables {
-	return &Tables{secondFactorOff: secondFactorOff, redact: redact}
-}
+// New returns the health tables, which store every arr failure with its arr
+// text through redact.
+func New(redact arrwalk.Redact) *Tables { return &Tables{redact: redact} }
 
 // row is one component as stored: since is when its facts first gave the
 // state they give, and told with toldAt the trouble a log line has told of.

@@ -4,7 +4,6 @@ package functional
 
 import (
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/cplieger/seadex-scout/internal/fakeup"
@@ -14,21 +13,16 @@ import (
 const radarrKey = "radarr-test-key"
 
 // TestConnectionTestOverHTTP runs a connection test of each arr against the
-// built binary at its public URL: Sonarr's detection passes and its series
+// built binary over HTTPS: Sonarr's detection passes and its series
 // list fails, which keeps the version beside the list's failure; Radarr
 // refuses the key, which names the key and runs no list.
 func TestConnectionTestOverHTTP(t *testing.T) {
 	u := startUpstream(t)
-	site := startAuthSiteOver(t, u, mfaIdP(t))
-	owner := site.setUp(t)
-	public := strings.TrimPrefix(site.public, "https://")
-	owner.savePart(t, public, "connections", wire.ConnectionsSave{
-		Sonarr: wire.ArrConnectionSave{APIKey: new(sonarrKey), URL: u.Sonarr.URL(), Enabled: true},
-		Radarr: wire.ArrConnectionSave{APIKey: new(radarrKey), URL: u.Radarr.URL(), Enabled: true},
-	})
+	owner := startAuthSite(t, u).setUp(t)
+	owner.savePart(t, "connections", map[string]any{"sonarr": arrSave(u.Sonarr.URL(), sonarrKey), "radarr": arrSave(u.Radarr.URL(), radarrKey)})
 	test := func(t *testing.T, arr string) wire.ConnectionCheck {
 		t.Helper()
-		resp, body := owner.product(t, http.MethodPost, "/api/settings/connections/"+arr+"/test", []byte(`{}`))
+		resp, body := owner.send(t, http.MethodPost, "/api/connections/"+arr+"/test", []byte(`{}`), nil)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("POST the %s test = %d %s, want 200", arr, resp.StatusCode, body)
 		}

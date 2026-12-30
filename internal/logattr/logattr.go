@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/core/textsafe"
 )
 
 // MaxBytes is Cap's volume budget. It mirrors keyenc.MaxComponentBytes, the

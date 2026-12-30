@@ -224,28 +224,41 @@ func scanMark(scan store.Scan) (m Mark, err error) {
 	return m, err
 }
 
-// InitSeen sets a new account's mark to the sequence head. A mark the owner
-// set before stays.
-func (*Tables) InitSeen(tx *store.Tx, userID string, now time.Time) error {
-	_, err := tx.ExecFor([]string{store.TopicLastSeen},
-		"insert into seen (user_id, seq, at) select ?, seq, ? from meta where true on conflict (user_id) do nothing", userID, store.MillisOf(now))
-	return err
+// Visitor is a person as their last visit knows them: who, and since when.
+type Visitor struct {
+	Since time.Time
+	ID    string
 }
 
-// MarkSeen raises the mark to min(seq, head) when that is above the stored
-// mark, keeping the replaced mark for one Undo, and returns the stored mark.
-func (t *Tables) MarkSeen(tx *store.Tx, userID string, seq uint64, now time.Time) (Mark, error) {
+// Visit is v's mark: the stored one, or before the first where the change
+// sequence stood when v was made, so what came since reads as new.
+func (t *Tables) Visit(r *store.ReadTx, v Visitor) (Mark, error) {
+	m, found, err := t.Seen(r, v.ID)
+	if err != nil || found {
+		return m, err
+	}
+	m.At = v.Since
+	m.Seq, err = t.view.SeqAt(r, v.Since)
+	return m, err
+}
+
+// MarkSeen raises v's mark to min(seq, head) when that is above it, keeping
+// the replaced mark for one Undo, and returns the mark.
+func (t *Tables) MarkSeen(tx *store.Tx, v Visitor, seq uint64, now time.Time) (Mark, error) {
 	head, err := tx.Head()
 	if err != nil {
 		return Mark{}, err
 	}
-	if _, err = tx.ExecFor([]string{store.TopicLastSeen}, `insert into seen (user_id, seq, at) values (?, ?, ?)
-		on conflict (user_id) do update set prev_seq = seq, prev_at = at, seq = excluded.seq, at = excluded.at where excluded.seq > seq`,
-		userID, min(seq, head), store.MillisOf(now)); err != nil {
-		return Mark{}, err
+	old, err := t.Visit(tx.Read(), v)
+	if err != nil || min(seq, head) <= old.Seq {
+		return old, err
 	}
-	m, _, err := t.Seen(tx.Read(), userID)
-	return m, err
+	next := Mark{Seq: min(seq, head), At: now}
+	_, err = tx.ExecFor([]string{store.TopicLastSeen}, `insert into seen (user_id, seq, at, prev_seq, prev_at) values (?, ?, ?, ?, ?)
+		on conflict (user_id) do update set prev_seq = excluded.prev_seq, prev_at = excluded.prev_at, seq = excluded.seq, at = excluded.at`,
+		v.ID, next.Seq, store.MillisOf(next.At), old.Seq, store.MillisOf(old.At))
+	next.At = store.MillisOf(next.At).Time()
+	return next, err
 }
 
 // UndoSeen restores the replaced mark while the stored mark's seq is

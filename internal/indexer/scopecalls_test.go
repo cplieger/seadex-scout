@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 )
 
 const scopeCallsKey = "prowlarr-key-0123456789abcdef"

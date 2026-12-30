@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/cplieger/access"
@@ -9,6 +11,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
+	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
 // FeedKeyWriter commits the feed key writes, each in its own transaction.
@@ -32,25 +35,28 @@ type FeedKeyRead func(r *store.ReadTx, id uint64) error
 // key on sight.
 const feedKeyPrefix = "ssf_"
 
-// feedKeyRoutes are feed_keys.create, feed_keys.rename and feed_keys.revoke.
+// feedKeyRoutes are feed_keys.create, feed_keys.rename and feed_keys.delete.
 type feedKeyRoutes struct {
 	rd   *Reads
 	keys FeedKeyWriter
 }
 
-func (fr *feedKeyRoutes) create(ctx context.Context, c httpwire.Call[none, none, wire.FeedKeyName, none]) (wire.FeedKeyCreated, error) {
+func (fr *feedKeyRoutes) create(ctx context.Context, c httpwire.Call[none, none, wire.FeedKeyName, none]) (httpwire.Status[wire.FeedKeyCreated], error) {
+	var out httpwire.Status[wire.FeedKeyCreated]
 	g, err := access.GenerateAPIKey(feedKeyPrefix)
 	if err != nil {
-		return wire.FeedKeyCreated{}, err
+		return out, err
 	}
 	var k feedkeys.Key
 	err = fr.keys.CreateFeedKey(ctx, &feedkeys.New{
 		Name: c.Body.Name, Prefix: g.DisplayPrefix, Suffix: g.DisplaySuffix, Hash: []byte(g.Hash.Reveal()),
 	}, readFeedKey(fr.rd.FeedKeys, &k))
 	if err != nil {
-		return wire.FeedKeyCreated{}, err
+		return out, err
 	}
-	return wire.FeedKeyCreated{Key: g.Plaintext.Reveal(), FeedKey: projectFeedKey(&k, nil)}, nil
+	out.Code, out.Location = http.StatusCreated, wirespec.Prefix+"/feed/keys/"+strconv.FormatUint(k.ID, 10)
+	out.Body = wire.FeedKeyCreated{Key: g.Plaintext.Reveal(), FeedKey: projectFeedKey(&k, nil)}
+	return out, nil
 }
 
 func (fr *feedKeyRoutes) rename(ctx context.Context, c httpwire.Call[wire.FeedKeyParams, none, wire.FeedKeyName, none]) (wire.FeedKey, error) {

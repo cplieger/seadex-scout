@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
@@ -38,8 +39,7 @@ var ErrTooLarge = errors.New("overrides: overrides.json is over 4 MiB")
 // refusal's code and message.
 type RecordError struct {
 	Field     string
-	Code      string
-	Message   string
+	Code      errcode.Code
 	Index     int
 	AniListID int
 }
@@ -155,9 +155,9 @@ func parseRecord(body []byte) (mapping.Record, error) {
 }
 
 func recordError(i int, body []byte, err error) RecordError {
-	re := RecordError{Index: i, Code: mapping.OverrideMalformed, Message: mapping.OverrideCodeMessage(mapping.OverrideMalformed)}
+	re := RecordError{Index: i, Code: errcode.FieldMalformed}
 	if oe, ok := errors.AsType[*mapping.OverrideError](err); ok {
-		re.Field, re.Code, re.Message = oe.Field, oe.Code, oe.Message
+		re.Field, re.Code = oe.Field, oe.Code
 	}
 	// A refused record may still name its id; a value that is not a
 	// positive integer names none.
@@ -213,7 +213,7 @@ func (t *Tables) plan(r *store.ReadTx, im *Import) (importPlan, error) {
 	var p importPlan
 	for i := range im.File.Records {
 		rec := &im.File.Records[i]
-		put := Override{Record: *rec, Version: 1, SavedAt: im.Now}
+		put := Override{Record: *rec, Version: 1, SavedAt: im.Now, Stamp: store.Next(store.Against{})}
 		if old, found := stored[rec.AniListID]; found {
 			delete(stored, rec.AniListID)
 			if reflect.DeepEqual(recordOf(&old.Record), recordOf(rec)) {

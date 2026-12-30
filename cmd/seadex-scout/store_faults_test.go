@@ -9,12 +9,13 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/go/scheduler/trigger"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/scheduler/v3/trigger"
 	"github.com/cplieger/go/sqlitestore"
 	sqltest "github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/library"
@@ -45,6 +46,13 @@ func TestUnknownWriteExits(t *testing.T) {
 			filters := p.getPart(t, owner, settings.PartFilters)
 			sqltest.LoseTrack(t, p.armed.db, stored)
 
+			save := p.request(t, owner, http.MethodPut, "/api/settings/filters", []byte(partBody(t, settings.PartFilters, func() wire.FiltersSettings {
+				f := *filters.Filters
+				f.RequireDualAudio = true
+				return f
+			}())))
+			save.Header.Set("If-Match", strconv.Quote(filters.Tag))
+
 			w := p.dismiss(t, owner, finding, keys[finding])
 			wantRouteError(t, "the dismissal whose end nobody knows", w, http.StatusBadGateway, wire.CodeOutcomeUnknown)
 			var env httpwire.Envelope
@@ -52,9 +60,7 @@ func TestUnknownWriteExits(t *testing.T) {
 				t.Errorf("the outcome_unknown envelope = %s (%v), want no detail", w.Body, err)
 			}
 
-			f := *filters.Filters
-			f.RequireDualAudio = true
-			wantRouteError(t, "a save after it", p.putVersioned(t, owner, "/api/settings/filters", uint64(filters.Version), partBody(t, settings.PartFilters, f)),
+			wantRouteError(t, "a save after it", p.serveDaemon(t, save),
 				http.StatusServiceUnavailable, wire.CodeStoreUnavailable)
 			ran := false
 			if err := p.c.db.db.Write(t.Context(), settings.OpSave, func(*store.Tx) error { ran = true; return nil }); !errors.Is(err, store.ErrStopping) || ran {
@@ -119,7 +125,7 @@ func TestAFullDiskRefusesOneWrite(t *testing.T) {
 	limit(sqlitestore.NoLimit)
 
 	p.armed.arm(store.ErrFull)
-	wantRouteError(t, "a dismissal on a full disk", p.dismiss(t, owner, finding, keys[finding]), http.StatusServiceUnavailable, wire.CodeStoreUnavailable)
+	wantRouteError(t, "a dismissal on a full disk", p.dismiss(t, owner, finding, keys[finding]), http.StatusInsufficientStorage, "store_full")
 	if diff := lineDiff(before, p.rows(t, "dismissals", "copies")); diff != "" {
 		t.Errorf("the refused dismissal changed the store: %s", diff)
 	}
@@ -375,7 +381,7 @@ func TestDamagedStoreWhileServing(t *testing.T) {
 	if n := p.armed.unknown.Load(); n != 0 {
 		t.Errorf("the daemon was asked to exit %d times, want never", n)
 	}
-	wantAPIStore(t, p.c.reads, "over the damaged file", wire.HealthFailing, "store_corrupt")
+	wantAPIStore(t, p.c.reads, "over the damaged file", wire.HealthFailing, "store_damaged")
 }
 
 // TestFindingsDuringWriteFault: a finding judged by a full check whose

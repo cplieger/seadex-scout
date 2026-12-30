@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/masked/maskedtest"
-	"github.com/cplieger/go/sealed"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/masked/maskedtest"
+	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
@@ -27,7 +27,7 @@ func TestSealedValueOpensOnlyInItsPlace(t *testing.T) {
 	const key = "sonarr-key-0123456789abcdef"
 	conn := &Connections{Sonarr: Arr{URL: "http://sonarr:8989", Enabled: true}, Radarr: Arr{URL: "http://sonarr:8989", Enabled: true}}
 	storetest.Write(t, st, func(tx *store.Tx) error {
-		_, err := tables.ApplySave(tx, &Save{Part: conn, Secrets: SecretEdit{Set: map[string]masked.Secret{"sonarr.api_key": masked.NewSecret(key)}}}, time.Now())
+		_, err := tables.ApplySave(tx, &Save{Part: conn, Against: store.Against{Tag: store.Unsaved}, Secrets: SecretEdit{Set: map[string]masked.Secret{"sonarr.api_key": masked.NewSecret(key)}}}, time.Now())
 		return err
 	})
 	if n := storetest.Count(t, st, "settings", "instr(body, ?) > 0", key); n != 0 {
@@ -59,9 +59,10 @@ func TestSealedValueOpensOnlyInItsPlace(t *testing.T) {
 
 // TestSecretTypesHoldNoText is maskedtest.Unmasked over the types that hold
 // a secret's value: each text field is a reviewed path, state or name, and
-// Saved.Part is a part, which holds no secret (TestFieldKinds walks it).
+// Saved.Part is a part, which holds no secret (TestFieldKinds walks it). A
+// Stamp is a random tag and httpwire's mark of a request.
 func TestSecretTypesHoldNoText(t *testing.T) {
-	allow := maskedtest.Allow{Types: []reflect.Type{reflect.TypeFor[time.Time]()}, Fields: []maskedtest.Field{
+	allow := maskedtest.Allow{Types: []reflect.Type{reflect.TypeFor[time.Time](), reflect.TypeFor[store.Stamp]()}, Fields: []maskedtest.Field{
 		{In: reflect.TypeFor[Saved](), Name: "Part"},
 		{In: reflect.TypeFor[Secret](), Name: "State"},
 		{In: reflect.TypeFor[SecretEdit](), Name: "Set"},

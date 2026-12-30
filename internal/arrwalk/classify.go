@@ -288,14 +288,16 @@ func answered(err error) bool {
 func GateAnswer(err error) callgate.Answer {
 	a := callgate.Answer{Unsure: errors.Is(err, arrapi.ErrCommandOutcomeUnknown)}
 	var retryAfter time.Duration
-	_, changed := errors.AsType[*arrapi.ServerChangedError](err)
-	if ae, ok := errors.AsType[*arrapi.StatusError](err); ok && !changed {
+	change, changed := errors.AsType[*arrapi.ServerChangedError](err)
+	if changed && change.Status != nil {
+		a.Status = change.Status.Code // the answer says that a command did not run, and nothing of the arr's health
+	} else if ae, ok := errors.AsType[*arrapi.StatusError](err); ok && !changed {
 		a.Status, a.Attributed, retryAfter = ae.Code, ae.Attributed, ae.RetryAfterHint()
 	} else if he, ok := errors.AsType[*httpclient.StatusError](err); ok {
 		a.Status, retryAfter = he.Code, he.RetryAfter()
 	}
 	switch {
-	case a.Status == 0 && (changed || answered(err) || errors.Is(err, context.Canceled)):
+	case changed, a.Status == 0 && (answered(err) || errors.Is(err, context.Canceled)):
 		a.Kind = callgate.OK
 	case a.Status == 0:
 		a.Kind, a.Cause = callgate.Transient, httpclient.CauseOf(err)

@@ -304,7 +304,7 @@ type StoreFacts struct {
 func Store(f StoreFacts) Verdict {
 	switch {
 	case f.Damaged:
-		return Verdict{State: Failing, Reason: "store_corrupt"}
+		return Verdict{State: Failing, Reason: "store_damaged"}
 	case f.Backup != "":
 		return Verdict{State: Degraded, Reason: f.Backup}
 	default:
@@ -313,39 +313,18 @@ func Store(f StoreFacts) Verdict {
 }
 
 // CredentialsFacts are whether a feed request presented no known key in the
-// last 24 hours, whether the second factor is off, and the account signed in
-// from outside the LAN while it is.
+// last 24 hours.
 type CredentialsFacts struct {
-	OutsideSignIn   string `json:"outside_sign_in,omitempty"`
-	FeedRefused     bool   `json:"feed_refused,omitempty"`
-	SecondFactorOff bool   `json:"second_factor_off,omitempty"`
+	FeedRefused bool `json:"feed_refused,omitempty"`
 }
 
 // Credentials is the credentials component's rule over its stored facts;
 // GateReads.Judge adds its outbound keys' verdicts.
 func Credentials(f *CredentialsFacts) Verdict {
-	switch {
-	case f.SecondFactorOff && f.OutsideSignIn != "":
-		return Verdict{State: Degraded, Reason: "second_factor_off_public"}
-	case f.FeedRefused:
+	if f.FeedRefused {
 		return Verdict{State: Degraded, Reason: "feed_key_rejected"}
-	case f.SecondFactorOff:
-		return Verdict{State: Degraded, Reason: "second_factor_off"}
-	default:
-		return Verdict{State: OK}
 	}
-}
-
-// HostSettingRefused is Credentials' verdict v with refused allowed host
-// entries, which start ignored and hold in memory until a restart: an OK or
-// Unknown v turns Degraded host_setting_refused, httpserver's condition name,
-// and any other verdict keeps its own reason, since each says what the owner
-// can act on before a restart.
-func HostSettingRefused(v Verdict, refused int) Verdict {
-	if refused > 0 && (v.State == OK || v.State == Unknown) {
-		return Verdict{State: Degraded, Reason: "host_setting_refused"}
-	}
-	return v
+	return Verdict{State: OK}
 }
 
 // GateReads are the upstream gates' states at one read. They live in the
@@ -372,7 +351,10 @@ type KeyRead struct {
 	Until    time.Time
 	Upstream string
 	Code     callgate.StateCode
-	Idle     bool
+	Disable  callgate.DisableReason
+	// Status is the HTTP status of the refusal, 0 for none.
+	Status int
+	Idle   bool
 }
 
 // Judge is v, id's stored verdict, with its gate's state at this read: a
@@ -407,7 +389,7 @@ func (g *GateReads) Judge(id string, v Verdict) Verdict {
 		return g.gateVerdict(id, v)
 	case KindSeaDex, KindAniList:
 		return g.gateVerdict(id, v)
-	case KindScout, KindArr, KindArrWatch, KindMapping, KindIndexer, KindStore:
+	case KindScout, KindArr, KindArrWatch, KindMapping, KindIndexer, KindStore, KindAccess:
 	}
 	return v
 }

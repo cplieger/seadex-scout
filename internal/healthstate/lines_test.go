@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -158,7 +158,7 @@ func TestProblemLines(t *testing.T) {
 // neither repeats nor forgets it.
 func TestProblemLinesOfTheClock(t *testing.T) {
 	dir := t.TempDir()
-	h := healthstate.New(nil, nil)
+	h := healthstate.New(nil)
 	limit := t0.Add(healthstate.FullCheckStale)
 	// observe is one quick check that ends OK in a process of its own.
 	observe := func(lastFull, now time.Time) *capture.Recorder {

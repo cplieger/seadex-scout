@@ -7,13 +7,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -23,7 +22,7 @@ import (
 // sentinelKeys gives every secret the daemon reads its own value.
 var sentinelKeys = testSecrets{
 	sonarrKey: "sentinel-sonarr-7c1e", radarrKey: "sentinel-radarr-52ab", prowlarrKey: "sentinel-prowlarr-e903",
-	abPasskey: "sentinel-ab-passkey-4d6f", feedKey: "sentinel-feed-key-81c2", oidcSecret: "sentinel-oidc-secret-a07d",
+	abPasskey: "sentinel-passkey", feedKey: "sentinel-feed-key-81c2",
 }
 
 // TestSecretsNeverLeave composes the daemon with every secret a sentinel
@@ -42,13 +41,13 @@ func TestSecretsNeverLeave(t *testing.T) {
 	f := libraryFixture{entries: map[int]int64{1: gib}, copies: []fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}}}
 	f.serve(t, p.up, p.clock.now())
 
-	raw, err := os.ReadFile(filepath.Join(p.dir, "run", "setup-token"))
-	if err != nil {
-		t.Fatalf("read the setup token file: %v", err)
+	code, token, errs := adminRun(t, p.adminSocket(t), "setup-token")
+	if code != 0 {
+		t.Fatalf("setup-token: exit %d, %s", code, errs)
 	}
 	sentinels := maps.Clone(sentinelKeys.byName())
 	sentinels["feed key"] = sentinelKeys.feedKey
-	sentinels["setup token"] = strings.TrimSuffix(string(raw), "\n")
+	sentinels["setup token"] = strings.TrimSpace(token)
 
 	owner := p.ownerSession(t, time.Now())
 	stream := p.openStream(t, owner)
@@ -71,16 +70,7 @@ func TestSecretsNeverLeave(t *testing.T) {
 		keep(target, p.call(t, owner, http.MethodGet, target, nil))
 	}
 	answers = append(answers, streamAnswer(t, stream))
-	mounted, _ := authDescriptors(t)
-	for _, d := range mounted {
-		if d.Method != http.MethodGet || strings.Contains(d.Path, "{") {
-			continue
-		}
-		r := httptest.NewRequest(http.MethodGet, "https://192.0.2.10:9118"+d.Path, nil)
-		owner.apply(p, r)
-		keep(d.Path, p.serveDaemon(r))
-	}
-	keep("/api/openapi.json", p.serveDaemon(httptest.NewRequest(http.MethodGet, "http://192.0.2.10:9118/api/openapi.json", nil)))
+	keep("/api/openapi.json", p.serveDaemon(t, httptest.NewRequest(http.MethodGet, secureURL+"/api/openapi.json", nil)))
 	for _, target := range []string{"/healthz", "/metrics"} {
 		w := httptest.NewRecorder()
 		p.c.server.OpsHandler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:8119"+target, nil))
@@ -119,11 +109,11 @@ func quotingSecrets(passkey string) string {
 }
 
 // storeFile is the bytes of p's store as they stand: its file, the log beside
-// it that holds what is not in the file yet, and the accounts' file.
+// it that holds what is not in the file yet, and the people's file with its own.
 func storeFile(t *testing.T, p *passHarness) string {
 	t.Helper()
 	var out strings.Builder
-	for _, path := range []string{liveFile(p.dir), liveFile(p.dir) + "-wal", filepath.Join(p.dir, "accounts.db")} {
+	for _, path := range []string{liveFile(p.dir), liveFile(p.dir) + "-wal", peopleFile(p.dir), peopleFile(p.dir) + "-wal"} {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatalf("read the store file: %v", err)
@@ -150,7 +140,7 @@ func TestARotatedQuotedSecretStaysRedacted(t *testing.T) {
 
 	got := p.getPart(t, owner, settings.PartIndexer)
 	x := indexerSave(got.Indexer)
-	x.ABPasskey = new(rotated)
+	x.ABPasskey = new(httpwire.NewSecret(rotated))
 	if w := p.putVersioned(t, owner, "/api/settings/indexer", uint64(got.Version), partBody(t, settings.PartIndexer, x)); w.Code != http.StatusOK {
 		t.Fatalf("the passkey save = %d %s, want 200", w.Code, w.Body)
 	}
@@ -242,9 +232,12 @@ func sentinelReadTargets(t *testing.T, p *passHarness, owner credential) []strin
 		fill["{part}"] = append(fill["{part}"], string(part))
 	}
 	var targets []string
-	eps := wirespec.Product().Endpoints
-	for i := range eps {
-		ep := &eps[i]
+	table, err := wirespec.Product(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range table.Endpoints {
+		ep := &table.Endpoints[i]
 		if ep.Method != http.MethodGet || ep.Kind == httpwire.Stream {
 			continue
 		}

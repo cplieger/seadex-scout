@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
@@ -25,15 +27,6 @@ var notCredentials = map[string]string{
 	"DismissalItem.release_key": "the identity of the release a dismissal is made against",
 	"ReleaseItem.key":           "a feed item's identity: its tracker and torrent id",
 	"PartSettings.secrets":      "each stored secret's state and change by its path, never its value",
-}
-
-// writeOnly are the save body fields a secret enters by, each with the
-// reason: a request carries them, and no answer does.
-var writeOnly = map[string]string{
-	"ArrConnectionSave.api_key": "an arr's API key, sealed into Settings by the save",
-	"IndexerSave.prowlarr_key":  "Prowlarr's API key, sealed into Settings by the save",
-	"IndexerSave.ab_passkey":    "the AnimeBytes passkey, sealed into Settings by the save",
-	"OIDCSave.client_secret":    "the OIDC client secret, sealed into Settings by the save",
 }
 
 // shownOnce are the fields that carry a credential the owner sees once, in
@@ -105,7 +98,6 @@ func TestNoCredentialField(t *testing.T) {
 	t.Run("the wire contract", func(t *testing.T) {
 		allowed := maps.Clone(notCredentials)
 		maps.Copy(allowed, shownOnce)
-		maps.Copy(allowed, writeOnly)
 		if got := credentialFields(wireRoots(t), wirespec.Enums(), allowed); len(got) > 0 {
 			t.Errorf("credential-named wire fields %v: rename them, or allow one in notCredentials with its reason", got)
 		}
@@ -113,7 +105,7 @@ func TestNoCredentialField(t *testing.T) {
 	t.Run("a credential shown once is answered by ShownOnce rows only", func(t *testing.T) {
 		enums := wirespec.Enums()
 		var reached []string
-		for _, ep := range derived(t).Endpoints {
+		for _, ep := range own(t) {
 			for _, id := range credentialFields([]reflect.Type{ep.Params, ep.Query, ep.Request}, enums, notCredentials) {
 				if _, ok := shownOnce[id]; ok {
 					t.Errorf("%s takes %s, a credential shown once, in its request", ep.Name, id)
@@ -135,23 +127,18 @@ func TestNoCredentialField(t *testing.T) {
 			}
 		}
 	})
-	t.Run("a write-only secret field is in requests only", func(t *testing.T) {
-		enums := wirespec.Enums()
-		taken := map[string]bool{}
-		for _, ep := range derived(t).Endpoints {
-			for _, id := range credentialFields([]reflect.Type{ep.Response}, enums, notCredentials) {
-				if _, ok := writeOnly[id]; ok {
-					t.Errorf("%s answers %s, a write-only secret field", ep.Name, id)
+	t.Run("a request takes a secret as httpwire's Secret alone", func(t *testing.T) {
+		secret := reflect.TypeFor[httpwire.Secret]()
+		var taken []string
+		for _, typ := range []reflect.Type{reflect.TypeFor[wire.ArrConnectionSave](), reflect.TypeFor[wire.IndexerSave]()} {
+			for f := range typ.Fields() {
+				if f.Type == reflect.PointerTo(secret) {
+					taken = append(taken, typ.Name()+"."+f.Name)
 				}
 			}
-			for _, id := range credentialFields([]reflect.Type{ep.Request}, enums, notCredentials) {
-				taken[id] = true
-			}
 		}
-		for id := range writeOnly {
-			if !taken[id] {
-				t.Errorf("%s is write-only but no request takes it; delete its entry", id)
-			}
+		if want := []string{"ArrConnectionSave.APIKey", "IndexerSave.ProwlarrKey", "IndexerSave.ABPasskey"}; !slices.Equal(taken, want) {
+			t.Errorf("fields of the type Secret = %v, want %v: Derive refuses one in an answer", taken, want)
 		}
 	})
 	t.Run("each allowed field is a text field of the wire", func(t *testing.T) {

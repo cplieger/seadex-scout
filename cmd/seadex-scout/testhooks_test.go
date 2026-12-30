@@ -15,10 +15,9 @@ import (
 )
 
 // TestTestHooks pins the tagged binary's environment: one config directory
-// moves every daemon path, and the upstream origins and listen address
-// point compose at the fakes.
+// moves every daemon path, and the upstream origins point compose at the fakes.
 func TestTestHooks(t *testing.T) {
-	saved := []*string{&defaultDataDir, &defaultTriggerSocketPath, &defaultSetupTokenPath}
+	saved := []*string{&defaultDataDir, &defaultTriggerSocketPath, &defaultAdminSocketPath, &defaultKeyPath}
 	before := make([]string, len(saved))
 	for i, p := range saved {
 		before[i] = *p
@@ -37,7 +36,6 @@ func TestTestHooks(t *testing.T) {
 	}
 	dir := t.TempDir()
 	t.Setenv(testConfigDirEnv, dir)
-	t.Setenv(testListenEnv, "127.0.0.1:0")
 	t.Setenv(testSeaDexEnv, f.SeaDex.URL())
 	t.Setenv(testAniListEnv, f.AniList.URL())
 	t.Setenv(testAnimapEnv, f.Animap.URL())
@@ -48,8 +46,9 @@ func TestTestHooks(t *testing.T) {
 	}
 	for name, got := range map[string]string{
 		dir: defaultDataDir,
-		filepath.Join(dir, "run", "trigger.sock"): defaultTriggerSocketPath,
-		filepath.Join(dir, "run", "setup-token"):  defaultSetupTokenPath,
+		filepath.Join(dir, "run", "trigger.sock"):      defaultTriggerSocketPath,
+		filepath.Join(dir, "admin", "admin.sock"):      defaultAdminSocketPath,
+		filepath.Join(dir, "keys", "seadex-scout.key"): defaultKeyPath,
 	} {
 		if got != name {
 			t.Errorf("path = %q, want %q", got, name)
@@ -59,11 +58,8 @@ func TestTestHooks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.dir != defaultDataDir || d.setupToken != defaultSetupTokenPath {
-		t.Errorf("daemonDeps paths = %q, %q", d.dir, d.setupToken)
-	}
-	if d.listen.addr != "127.0.0.1:0" {
-		t.Errorf("listen addr = %q", d.listen.addr)
+	if d.dir != defaultDataDir || d.keyPath != defaultKeyPath {
+		t.Errorf("daemonDeps paths = %q, %q", d.dir, d.keyPath)
 	}
 	up := d.upstream
 	if up.seadex != f.SeaDex.URL() || up.anilist != f.AniList.URL() || up.mapping.Base != f.Animap.URL() || up.mapping.Repo != mapping.DefaultRepo {

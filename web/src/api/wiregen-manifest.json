@@ -4,7 +4,7 @@
   "pairs": [
     {
       "go": {
-        "package": "github.com/cplieger/go/errcode",
+        "package": "github.com/cplieger/go/core/errcode",
         "name": "RangeBytes"
       },
       "ts": {
@@ -14,7 +14,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/go/errcode",
+        "package": "github.com/cplieger/go/core/errcode",
         "name": "RangeCharacters"
       },
       "ts": {
@@ -24,7 +24,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/go/errcode",
+        "package": "github.com/cplieger/go/core/errcode",
         "name": "RangeItems"
       },
       "ts": {
@@ -34,7 +34,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/go/errcode",
+        "package": "github.com/cplieger/go/core/errcode",
         "name": "RangeUnit"
       },
       "ts": {
@@ -44,7 +44,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/go/errcode",
+        "package": "github.com/cplieger/go/core/errcode",
         "name": "RangeUnit"
       },
       "ts": {
@@ -54,12 +54,112 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/go/errcode",
+        "package": "github.com/cplieger/go/core/errcode",
         "name": "RangeValue"
       },
       "ts": {
         "file": "types.gen.ts",
         "export": "RangeUnit"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "Condition"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbCondition"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "Condition"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeCondition"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "Condition"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Condition"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "Facts"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbFacts"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "Facts"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeFacts"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "Facts"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Facts"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "Level"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbLevel"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "Level"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Level"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "LevelProblem"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Level"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "LevelWarning"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Level"
       }
     },
     {
@@ -180,6 +280,76 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "Upstream"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "VersionAnswer"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbVersionAnswer"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "VersionAnswer"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "documentVersionEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "VersionAnswer"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeVersionAnswer"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "VersionAnswer"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "VersionAnswer"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "AccessDetail"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbAccessDetail"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "AccessDetail"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeAccessDetail"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "AccessDetail"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "AccessDetail"
       }
     },
     {
@@ -819,7 +989,7 @@
       },
       "ts": {
         "file": "client.gen.ts",
-        "export": "arrTagsListEndpoint"
+        "export": "arrTagsAllEndpoint"
       }
     },
     {
@@ -1190,6 +1360,16 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "Component"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "ComponentAccess"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ComponentKind"
       }
     },
     {
@@ -1965,6 +2145,26 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "DisableRefused"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "GateDisable"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "DisableRepeated"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "GateDisable"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "Dismissal"
       },
       "ts": {
@@ -2119,7 +2319,7 @@
       },
       "ts": {
         "file": "client.gen.ts",
-        "export": "dismissalsClearEndpoint"
+        "export": "copiesRestoreEndpoint"
       }
     },
     {
@@ -2320,6 +2520,16 @@
       "ts": {
         "file": "arbitraries.gen.ts",
         "export": "arbEntryParams"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "EntryParams"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "overridesDeleteEndpoint"
       }
     },
     {
@@ -2569,7 +2779,7 @@
       },
       "ts": {
         "file": "client.gen.ts",
-        "export": "feedKeysListEndpoint"
+        "export": "feedKeysAllEndpoint"
       }
     },
     {
@@ -2850,6 +3060,26 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "GateHealth"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "GateDisable"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbGateDisable"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "GateDisable"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "GateDisable"
       }
     },
     {
@@ -3259,7 +3489,7 @@
       },
       "ts": {
         "file": "client.gen.ts",
-        "export": "healthListEndpoint"
+        "export": "healthGetEndpoint"
       }
     },
     {
@@ -4259,7 +4489,7 @@
       },
       "ts": {
         "file": "client.gen.ts",
-        "export": "settingsLogLevelEndpoint"
+        "export": "logLevelSetEndpoint"
       }
     },
     {
@@ -4555,86 +4785,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "OIDCHeld"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbOIDCHeld"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "OIDCHeld"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "OIDCHeld"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "OIDCHeldMultiFactorUnset"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "OIDCHeld"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "OIDCSave"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbOIDCSave"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "OIDCSave"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "OIDCSave"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "OIDCSettings"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbOIDCSettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "OIDCSettings"
-      },
-      "ts": {
-        "file": "decoders.gen.ts",
-        "export": "decodeOIDCSettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "OIDCSettings"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "OIDCSettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "OfferApproved"
       },
       "ts": {
@@ -4865,36 +5015,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "OverrideRemoved"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbOverrideRemoved"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "OverrideRemoved"
-      },
-      "ts": {
-        "file": "decoders.gen.ts",
-        "export": "decodeOverrideRemoved"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "OverrideRemoved"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "OverrideRemoved"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "OverrideRow"
       },
       "ts": {
@@ -4969,7 +5089,7 @@
       },
       "ts": {
         "file": "client.gen.ts",
-        "export": "overridesListEndpoint"
+        "export": "overridesAllEndpoint"
       }
     },
     {
@@ -6475,116 +6595,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecurityLogKind"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbSecurityLogKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecurityLogKind"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SecurityLogKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecurityOIDCProviderChanged"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SecurityLogKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecurityPublicURLChanged"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SecurityLogKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecuritySave"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbSecuritySave"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecuritySave"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SecuritySave"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecuritySecondFactorChanged"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SecurityLogKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecuritySessionLimitsChanged"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SecurityLogKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecuritySettings"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbSecuritySettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecuritySettings"
-      },
-      "ts": {
-        "file": "decoders.gen.ts",
-        "export": "decodeSecuritySettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecuritySettings"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SecuritySettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "SeenAdded"
       },
       "ts": {
@@ -7219,7 +7229,7 @@
       },
       "ts": {
         "file": "client.gen.ts",
-        "export": "tagsListEndpoint"
+        "export": "tagsAllEndpoint"
       }
     },
     {
