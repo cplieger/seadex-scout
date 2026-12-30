@@ -453,7 +453,7 @@ func TestUpstreamFailuresRenderNoUpstreamText(t *testing.T) {
 // path and its query fails to connect, and neither the error, at any depth, nor a
 // log line holds the passkey or the address.
 func TestUpstreamThatCannotBeReachedNamesNoAddress(t *testing.T) {
-	const passkey = "passkey-0123456789abcdef"
+	const passkey = "sentinel-in-the-address"
 	srv := httptest.NewServer(http.NotFoundHandler())
 	address := srv.URL
 	srv.Close()
