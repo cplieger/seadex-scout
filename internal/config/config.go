@@ -402,12 +402,12 @@ func (fc *fileConfig) toConfig() Config {
 	return c
 }
 
-// applyArr flattens one arr section: an active arr's trimmed URLs and its key as
-// written, or empty strings. The arr compares the key byte for byte, so a padded
+// applyArr flattens one arr section: an active arr's address in its proper spelling,
+// the trimmed public URL and its key as written, or empty strings. The arr compares the key byte for byte, so a padded
 // key is left for validateArrPair to refuse, never repaired.
 func applyArr(af *arrFile) (arrURL, key, publicURL string) {
 	if af.on() {
-		return strings.TrimSpace(af.URL), af.APIKey, strings.TrimSpace(af.PublicURL)
+		return properAddress(af.URL), af.APIKey, strings.TrimSpace(af.PublicURL)
 	}
 	return "", "", ""
 }

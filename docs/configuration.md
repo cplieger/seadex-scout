@@ -34,7 +34,7 @@ Defaults are the values the starter file ships.
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `sonarr.url` | `${SONARR_URL}` | Where seadex-scout reaches Sonarr. Sonarr is on when this is set. At least one of Sonarr and Radarr must be on. The url must not carry a `user:password@`, because the API key in `api_key` is all the arr needs; an arr behind a proxy that asks for a password needs a route that lets seadex-scout through on the key alone. A path such as `/sonarr` is fine, without `..`, a double slash or an encoded slash (`%2F`). |
+| `sonarr.url` | `${SONARR_URL}` | Where seadex-scout reaches Sonarr. Sonarr is on when this is set. At least one of Sonarr and Radarr must be on. The url must not carry a `user:password@`, because the API key in `api_key` is all the arr needs; an arr behind a proxy that asks for a password needs a route that lets seadex-scout through on the key alone. A path such as `/sonarr` is fine, without an encoded slash (`%2F`). |
 | `sonarr.api_key` | `${SONARR_API_KEY}` | Required when Sonarr is on. |
 | `sonarr.enabled` | _(unset)_ | `false` turns Sonarr off whatever `url` says. `true` requires `url` and `api_key`. Absent follows `url`. |
 | `sonarr.public_url` | _(unset)_ | The Sonarr address your browser uses, for links in the report. Empty reuses `sonarr.url`. |

@@ -13,6 +13,7 @@ require (
 	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.35
 	github.com/cplieger/go/yamlenv v1.2.0-dev.3
 	go.yaml.in/yaml/v4 v4.0.0
+	golang.org/x/net v0.65.0
 	golang.org/x/text v0.45.0
 	pgregory.net/rapid v1.3.0
 )
@@ -21,5 +22,4 @@ require (
 	github.com/cplieger/go/health/v2 v2.1.0-dev.19 // indirect
 	github.com/cplieger/go/proxyrule v1.0.0-dev.4 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.27 // indirect
-	golang.org/x/net v0.65.0 // indirect
 )
