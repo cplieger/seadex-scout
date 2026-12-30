@@ -1,5 +1,5 @@
-// Package signin is who may use the app: the people, their sessions and their
-// keys for programs, as access keeps and judges them.
+// Package signin is who may use the app: its one owner, their sessions and
+// their API keys, as access keeps and judges them.
 package signin
 
 import (
@@ -25,15 +25,14 @@ import (
 // same in every app.
 const RightTriage = "triage"
 
-// Rights are what a person or a key may do, in the order a form shows them.
-// Their names are stored with every person and key.
+// Rights are what an API key may do, in the order a form shows them; the owner
+// may do all of it. Their names are stored with every key.
 func Rights() []account.Right {
 	return []account.Right{
 		{Name: access.RightView, Allows: "See the library, what SeaDex recommends for it, the feed and how the app is doing."},
 		{Name: RightTriage, Label: "Run checks, hide entries and fix matches", Allows: "Start and stop checks, dismiss a finding, hide an entry, and correct which show or film an entry belongs to."},
 		{Name: access.RightSettings, Allows: "Change how often the app checks, what it leaves out and what it shows, and check its data."},
 		{Name: access.RightConnections, Allows: "Set the addresses and API keys of Sonarr, Radarr and Prowlarr, and make the keys that open the feed."},
-		{Name: access.RightUsers},
 		{Name: access.RightAPIKeys},
 	}
 }
@@ -115,7 +114,7 @@ func Open(ctx context.Context, o *Options) (*Service, error) {
 	}
 	r := rules(o)
 	s, err := account.New(ctx, account.Config{
-		Store: people, Policy: account.RightsPolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
+		Store: people, Policy: account.SingleOwnerPolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
 		Rules: func() account.Rules { return r }, TOTP: account.TOTPConfig{Sealer: codes, Issuer: "seadex-scout"},
 		Rights: Rights(), FailureKey: keys.failures, OnEvent: tellOf(log), Logger: log,
 	})

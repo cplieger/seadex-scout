@@ -20,7 +20,7 @@ const CodeAccountsUnavailable = "accounts_unavailable"
 func AccessCodes() health.Codes {
 	return append(httpserver.ConditionCodes(), health.Code{
 		Name: CodeAccountsUnavailable, Level: health.LevelProblem,
-		Meaning: "The file of the people cannot be read or is damaged, or its key file is not the right one, so people cannot sign in and API keys do not work. The checks and the feed go on.",
+		Meaning: "The accounts cannot be read or are damaged, or their key file is not the right one, so nobody can sign in and API keys do not work. The checks and the feed go on.",
 	})
 }
 

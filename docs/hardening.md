@@ -78,26 +78,13 @@ Treat the endpoint as sensitive and keep it on your local network. An internal r
 
 The indexer also holds two secrets of its own. A feed key opens the feed, and never the web UI or the API of seadex-scout. The feed reads no browser cookie, and takes no API key. A key made in Settings, Indexer works until you revoke it there, and the store keeps only its hash. The AnimeBytes passkey goes only into the direct AnimeBytes links the feed serves to the arrs. The store keeps it sealed under the key file, and you replace it in Settings, Indexer with a new one from AnimeBytes. Neither appears in a log line, and an arr message that quotes the passkey shows it as `[redacted]`.
 
-## People
+## Your account
 
-Each person has an account of their own with a mail address as the user name, such as `anna@example.com`. seadex-scout sends no mail today. Everybody signs in with a password and a second factor: a code from an authenticator app, or the recovery code, which is shown once when the app is set up. Keep that code apart from the password. Single sign-on, passkeys and a sign-in without a second factor are not part of this version.
-
-What a person may do are rights, which an owner ticks:
-
-| Right | What it allows |
-| --- | --- |
-| `view` | See the library, what SeaDex recommends for it, the feed and how seadex-scout is doing. |
-| `triage` | Start and stop checks, dismiss a finding, hide an entry, and correct which show or film an entry belongs to. |
-| `settings` | Change how often seadex-scout checks, what it leaves out and what it shows, and check its data. |
-| `connections` | Set the addresses and API keys of Sonarr, Radarr and Prowlarr, and make the keys that open the feed. |
-| `users` | Add people and say what they may do, and download a backup. |
-| `api_keys` | Make API keys. |
-
-A right that is taken away counts from the next request on, and an open page of that person ends.
+seadex-scout has one account, that of its owner, with a mail address as the user name, such as `anna@example.com`. seadex-scout sends no mail today. You sign in with a password and a second factor: a code from an authenticator app, or the recovery code, which is shown once when the app is set up. Keep that code apart from the password. Single sign-on, passkeys and a sign-in without a second factor are not part of this version.
 
 ### The first account
 
-A new seadex-scout has no account, and the first person who sets one up owns it. Somebody in your home network who opens the IP address, such as `https://192.0.2.10:9119`, sets it up at once. Everybody else is asked for a setup code: through a reverse proxy, by a name, from outside, and on Docker setups that hide where a caller comes from, such as Docker Desktop. seadex-scout also asks for the code when it already holds what somebody made, or finds a backup in its folder. The code proves that you run the server. This command prints one, which works for a day:
+A new seadex-scout has no account, and whoever sets it up owns it. Somebody in your home network who opens the IP address, such as `https://192.0.2.10:9119`, sets it up at once. Everybody else is asked for a setup code: through a reverse proxy, by a name, from outside, and on Docker setups that hide where a caller comes from, such as Docker Desktop. seadex-scout also asks for the code when it already holds what somebody made, or finds a backup in its folder. The code proves that you run the server. This command prints one, which works for a day:
 
 ```sh
 docker exec seadex-scout /seadex-scout admin setup-token
@@ -105,27 +92,37 @@ docker exec seadex-scout /seadex-scout admin setup-token
 
 ### Sessions
 
-A sign-in on a device the person calls trusted lasts 7 days without use, and 30 minutes on any other device. The session is the cookie `__Host-seadex_scout_session`, which a browser sends over HTTPS alone and no script can read. A restart ends no session.
+A sign-in on a device you call trusted lasts 7 days without use, and 30 minutes on any other device. The session is the cookie `__Host-seadex_scout_session`, which a browser sends over HTTPS alone and no script can read. A restart ends no session.
 
 ### API keys
 
-A program signs in with an API key, sent as `Authorization: Bearer <key>` over HTTPS. A key has the rights ticked for it, and never more than its person. Over plain HTTP every API key is refused, in the home network too. [The HTTP API](api.md) has the rest.
+A program signs in with an API key, sent as `Authorization: Bearer <key>` over HTTPS. A key has the rights you tick for it and no others, so a script can do no more than it needs:
 
-### When nobody can sign in
+| Right | What it allows |
+| --- | --- |
+| `view` | See the library, what SeaDex recommends for it, the feed and how seadex-scout is doing. |
+| `triage` | Start and stop checks, dismiss a finding, hide an entry, and correct which show or film an entry belongs to. |
+| `settings` | Change how often seadex-scout checks, what it leaves out and what it shows, and check its data. |
+| `connections` | Set the addresses and API keys of Sonarr, Radarr and Prowlarr, and make the keys that open the feed. |
+| `api_keys` | Make API keys with at most the same rights. |
 
-Whoever runs the server can always let somebody back in. The commands talk to the running seadex-scout over a socket that only its own user can open, so nothing goes over the network.
+A right that is taken away counts from the next request on. Over plain HTTP every API key is refused, in the home network too. [The HTTP API](api.md) has the rest.
+
+### When you cannot sign in
+
+Whoever runs the server can always let you back in. The commands talk to the running seadex-scout over a socket that only its own user can open, so nothing goes over the network.
 
 | Command | Use it when |
 | --- | --- |
-| `docker exec seadex-scout /seadex-scout admin temporary-password <user>` | Somebody lost their password. It prints one that works once within a day, and they then choose their own. It ends their sessions and deletes their API keys. `--keep-keys` keeps the keys. |
-| `docker exec seadex-scout /seadex-scout admin reset-second-factor <user>` | Somebody lost their authenticator app and the recovery code. They set up a new one with their next sign-in. `temporary-password` takes `--reset-second-factor` to do both at once. |
+| `docker exec seadex-scout /seadex-scout admin temporary-password <user>` | You lost your password. It prints one that works once within a day, and you then choose your own. It ends your sessions and deletes your API keys. `--keep-keys` keeps the keys. |
+| `docker exec seadex-scout /seadex-scout admin reset-second-factor <user>` | You lost your authenticator app and the recovery code. You set up a new one with your next sign-in. `temporary-password` takes `--reset-second-factor` to do both at once. |
 | `docker exec seadex-scout /seadex-scout admin create-key --label <text> --right <right>` | A server without a browser needs an API key. |
 
 `docker exec seadex-scout /seadex-scout admin help` lists every command. The secret alone goes to standard output and every other word to standard error. The exit code is `1` for a refusal and `2` for a command that does not exist. The log says that a command ran, never what it printed.
 
-If `/config/sqlite-live/accounts.db` cannot be read, nobody can sign in and no API key works, but the checks and the feed go on. The log and the alert `SeadexScoutAccessFault` say so. Restore the newest `seadex-scout-accounts-` file as [Backups](../README.md#backups) shows. Add `--without-today=accounts` when the damaged file is still there. The people come back, but switched off and without a password. Set up your account again with the code that `admin setup-token` prints, under the same address if you like, and then switch the others on. Without a backup, `docker compose run --rm seadex-scout store reset accounts` makes a new, empty file, and everybody gets a new account.
+If `/config/sqlite-live/accounts.db` cannot be read, nobody can sign in and no API key works, but the checks and the feed go on. The log and the alert `SeadexScoutAccessFault` say so. Restore the newest `seadex-scout-accounts-` file as [Backups](../README.md#backups) shows. Add `--without-today=accounts` when the damaged file is still there. Your account comes back without a password, so set it up again with the code that `admin setup-token` prints. Without a backup, `docker compose run --rm seadex-scout store reset accounts` makes a new, empty file, and you set up a new account the same way.
 
-If the store of the findings cannot be opened, people can still sign in. Everything that needs that store answers `503` with the command that helps.
+If the store of the findings cannot be opened, you can still sign in. Everything that needs that store answers `503` with the command that helps.
 
 ## Credentials on disk and in logs
 
@@ -137,7 +134,7 @@ The indexer keeps its feed in the store. It stores the items without their downl
 
 The key file at `KEY_PATH` (default `/config/keys/seadex-scout.key`) seals the secrets in both files of `/config/sqlite-live`, so nothing secret in them opens without it. The first start makes the `keys` folder inside `/config` at mode 0700 and writes the key file in it at mode 0600, then logs its path. If others can read or change the key file, the store or the certificate's folder, seadex-scout goes on and logs one warning for each at the start. Many a NAS gives every file such rights, and who may open your folders is yours to decide.
 
-A copy of `/config` carries the key with the values it seals, so encrypt it. The [backups](../README.md#backups) seadex-scout makes in `/config/backups` hold none of these values, only that each was set. They do hold your settings with the addresses of your services, the hash of each feed key, and the names of the people. An older copy of the store needs the key that sealed it, so keep a protected copy of the key, apart from that store copy, after the first start and after every rotation. Losing every copy loses every stored secret, because the app never makes a new key for a store that holds sealed values.
+A copy of `/config` carries the key with the values it seals, so encrypt it. The [backups](../README.md#backups) seadex-scout makes in `/config/backups` hold none of these values, only that each was set. They do hold your settings with the addresses of your services, the hash of each feed key, and your user name. An older copy of the store needs the key that sealed it, so keep a protected copy of the key, apart from that store copy, after the first start and after every rotation. Losing every copy loses every stored secret, because the app never makes a new key for a store that holds sealed values.
 
 A start that finds no key file beside something sealed, in the store or in the accounts, makes no new one. It logs an error naming the path, sign-in answers `503`, and the Torznab feed keeps serving. Put your copy back at the path and restart.
 

@@ -25,16 +25,16 @@ import (
 // serves one, which Wire-Version and the document's info.version carry.
 const Prefix = "/api"
 
-// The access classes: a session or a key whose rights hold the one the row
-// names, and for a backup of the store a person who signed in or confirmed it
-// a moment ago.
+// The access classes: the owner's session, or a key whose rights hold the one the
+// row names, and for a backup of the store the owner alone, who signed in or
+// confirmed it a moment ago.
 var (
 	view        = scoped(access.RightView)
 	triaging    = scoped(signin.RightTriage)
 	configure   = scoped(access.RightSettings)
 	connections = scoped(access.RightConnections)
 	download    = httpwire.Access{
-		Class: httpwire.Session, Scope: access.RightUsers, PersonOnly: true,
+		Class: httpwire.Session, Scope: access.RightSettings, PersonOnly: true,
 		RecentAuth: httpwire.RecentStepUp, Schemes: []string{accesswire.SchemeSession},
 	}
 )
@@ -51,8 +51,8 @@ const (
 )
 
 // unmounted are the parts of the sign-in the app does not offer: a login
-// service, and people who register themselves.
-var unmounted = []string{"oidc", "sso", "register", "registration", "registrations"}
+// service, and everything about a second person, since the app has one owner.
+var unmounted = []string{"oidc", "sso", "register", "users", "admin", "invite", "invites", "tokens"}
 
 // Table answers the product table over guard, served under [Prefix]. The
 // sign-in's rows are access's own, which admit their callers themselves, and
@@ -182,7 +182,7 @@ func settingsEntries() []httpwire.Endpoint {
 			Description: "A consistent copy of the store, taken now, as an attachment named " +
 				"`seadex-scout-<UTC>.db`: the settings, the overrides, the dismissals, the feed and the history, and each feed key's name, hash " +
 				"and first and last characters. It holds no account and no sign-in, which lie in a file of their own, no stored " +
-				"secret, and nothing the next full check reads again. Only a person with the right users, signed in or " +
+				"secret, and nothing the next full check reads again. Only the owner, signed in or " +
 				"confirmed a moment ago, may download it. One verify or backup download runs at a time; a download waits for the running one.",
 		},
 	}

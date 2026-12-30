@@ -26,7 +26,7 @@ import (
 var (
 	reading  = []string{access.RightView}
 	working  = []string{access.RightView, signin.RightTriage}
-	allOfThe = []string{access.RightView, signin.RightTriage, access.RightSettings, access.RightConnections, access.RightUsers, access.RightAPIKeys}
+	allOfThe = []string{access.RightView, signin.RightTriage, access.RightSettings, access.RightConnections, access.RightAPIKeys}
 )
 
 // credentials is the app's own sign-in over a store, with one owner in it.

@@ -2738,7 +2738,7 @@ export type StoreBackupFieldCode = StoreBackupError | "malformed" | "required" |
 /**
  * Download a backup of the store
  *
- * A consistent copy of the store, taken now, as an attachment named `seadex-scout-<UTC>.db`: the settings, the overrides, the dismissals, the feed and the history, and each feed key's name, hash and first and last characters. It holds no account and no sign-in, which lie in a file of their own, no stored secret, and nothing the next full check reads again. Only a person with the right users, signed in or confirmed a moment ago, may download it. One verify or backup download runs at a time; a download waits for the running one.
+ * A consistent copy of the store, taken now, as an attachment named `seadex-scout-<UTC>.db`: the settings, the overrides, the dismissals, the feed and the history, and each feed key's name, hash and first and last characters. It holds no account and no sign-in, which lie in a file of their own, no stored secret, and nothing the next full check reads again. Only the owner, signed in or confirmed a moment ago, may download it. One verify or backup download runs at a time; a download waits for the running one.
  */
 export const storeBackupEndpoint = {
   name: "store.backup",
@@ -2770,7 +2770,7 @@ export const storeBackupEndpoint = {
 /**
  * Download a backup of the store
  *
- * A consistent copy of the store, taken now, as an attachment named `seadex-scout-<UTC>.db`: the settings, the overrides, the dismissals, the feed and the history, and each feed key's name, hash and first and last characters. It holds no account and no sign-in, which lie in a file of their own, no stored secret, and nothing the next full check reads again. Only a person with the right users, signed in or confirmed a moment ago, may download it. One verify or backup download runs at a time; a download waits for the running one.
+ * A consistent copy of the store, taken now, as an attachment named `seadex-scout-<UTC>.db`: the settings, the overrides, the dismissals, the feed and the history, and each feed key's name, hash and first and last characters. It holds no account and no sign-in, which lie in a file of their own, no stored secret, and nothing the next full check reads again. Only the owner, signed in or confirmed a moment ago, may download it. One verify or backup download runs at a time; a download waits for the running one.
  */
 export function storeBackup(opts?: ClientOpts): globalThis.Promise<ClientResult<globalThis.Blob, StoreBackupError, 200>> {
   return clientRequest<globalThis.Blob, StoreBackupError, 200>(buildSpec(() => storeBackupEndpoint.request()), storeBackupEndpoint.decode, opts);

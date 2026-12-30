@@ -114,7 +114,7 @@ The settings most people change:
 
 | Mount | Description |
 | --- | --- |
-| `/config` | The folder `sqlite-live` with two files, `seadex-scout.db` for the settings, the overrides and the feed, and `accounts.db` for the people. Their backups in `backups`, the certificate in `tls`, its public half in `tls-public`, and the key file `keys/seadex-scout.key`, which `KEY_PATH` moves. |
+| `/config` | The folder `sqlite-live` with two files, `seadex-scout.db` for the settings, the overrides and the feed, and `accounts.db` for your account. Their backups in `backups`, the certificate in `tls`, its public half in `tls-public`, and the key file `keys/seadex-scout.key`, which `KEY_PATH` moves. |
 | `/run/seadex-scout` | The sockets of `poll` and of the admin commands. It holds nothing to keep. |
 
 | Port | Description |
@@ -137,7 +137,7 @@ The indexer now answers only to the names in `ALLOWED_HOSTS`. A Torznab URL by I
 
 ## Security
 
-seadex-scout serves its web UI and API over HTTPS alone, on port `9119`, with a certificate it makes itself. Several people can have an account, each with the rights an owner gives them, and everybody signs in with a password and a second factor. A program uses an API key with rights of its own ([Security](docs/hardening.md)).
+seadex-scout serves its web UI and API over HTTPS alone, on port `9119`, with a certificate it makes itself. It has one account, yours, and you sign in with a password and a second factor. A script gets an API key with the rights you tick. A program uses an API key with rights of its own ([Security](docs/hardening.md)).
 
 The indexer, under `/nyaa` and `/ab`, serves only requests that carry a feed key made in Settings, Indexer. Sonarr, Radarr and Prowlarr show a missing or wrong key as an invalid API key, and a feed with no feed key or no Prowlarr Torznab URL as "API Disabled". [The Torznab guide](docs/torznab-indexer.md#when-the-feed-refuses-a-request) lists every refusal. An API key never reads the indexer, and a feed key opens nothing else.
 
@@ -145,7 +145,7 @@ seadex-scout answers only when the address names it: an IP address, `localhost`,
 
 Keep the indexer on your local network, because its answers hold secrets. The AnimeBytes links it serves for RSS and for special searches contain your AnimeBytes passkey. The download links of Prowlarr's search results are passed on as Prowlarr gives them, and each contains your Prowlarr API key. Anyone who has a feed key can read both, so give a feed key only to a program you trust with your Prowlarr.
 
-seadex-scout never logs an API key, and sends the Prowlarr key in a request header rather than in a URL. The image runs as a non-root user on a distroless base, which has no shell. [Security](docs/hardening.md) has a hardened compose setup. If nobody can sign in, [Security](docs/hardening.md#when-nobody-can-sign-in) shows the way back.
+seadex-scout never logs an API key, and sends the Prowlarr key in a request header rather than in a URL. The image runs as a non-root user on a distroless base, which has no shell. [Security](docs/hardening.md) has a hardened compose setup. If nobody can sign in, [Security](docs/hardening.md#when-you-cannot-sign-in) shows the way back.
 
 ## Troubleshooting
 
@@ -167,9 +167,9 @@ The image has a Docker healthcheck. [Knowing the app is alive](docs/monitoring.m
 
 ### Backups
 
-seadex-scout backs up what it keeps at 3 o'clock every night, by the time zone in `TZ`, and once right after the first start. It makes a missed backup after the next start and tries a failed one again every hour. The backups lie in `/config/backups`. Each night makes two files: `seadex-scout-<UTC time>.db` for the settings and findings, and `seadex-scout-accounts-<UTC time>.db` for the people. The newest 7 of each stay. When nothing has changed since the night before, the new backup takes the place of that one, so the 7 reach further back. While a backup is made, `/config` needs room for up to two more copies of what is backed up.
+seadex-scout backs up what it keeps at 3 o'clock every night, by the time zone in `TZ`, and once right after the first start. It makes a missed backup after the next start and tries a failed one again every hour. The backups lie in `/config/backups`. Each night makes two files: `seadex-scout-<UTC time>.db` for the settings and findings, and `seadex-scout-accounts-<UTC time>.db` for your account. The newest 7 of each stay. When nothing has changed since the night before, the new backup takes the place of that one, so the 7 reach further back. While a backup is made, `/config` needs room for up to two more copies of what is backed up.
 
-The first file holds your settings, overrides, feed keys, dismissals and history. The second holds the people and their rights. Neither holds a password, a second factor, an API key or another secret, nor anything the next full check reads again.
+The first file holds your settings, overrides, feed keys, dismissals and history. The second holds your user name. Neither holds a password, a second factor, an API key or another secret, nor anything the next full check reads again.
 
 Let your own backup program copy `/config/backups` and leave out `/config/sqlite-live`, whose files are in use. Leave out names that begin with `.partial-` too, which are backups still being made. To save the secrets and the key file as well, copy `/config` while the container is stopped.
 
@@ -180,7 +180,7 @@ To check, restore or empty the store, first stop the container with `docker comp
 | `docker compose run --rm seadex-scout store check` | Reads the whole store and says what is wrong and what to do. |
 | `docker compose run --rm seadex-scout store backup` | Makes a backup now. The newest 7 made this way stay beside the 7 nightly ones. |
 | `docker compose run --rm seadex-scout store backups` | Lists the backups, and the older stores that can come back. |
-| `docker compose run --rm seadex-scout store restore <backup>` | Takes a backup back. Give its name from the list. To take back the settings and the people, give both names. |
+| `docker compose run --rm seadex-scout store restore <backup>` | Takes a backup back. Give its name from the list. To take back the settings and the account, give both names. |
 | `docker compose run --rm seadex-scout store back` | Returns to the store from before the last update, restore or reset, with the API keys it held. The feed keys you have now stay. |
 | `docker compose run --rm seadex-scout store reset seadex-scout` | Starts a new, empty store. You enter the settings again. |
 
@@ -189,13 +189,13 @@ While seadex-scout runs, `backups` still lists, and every other command answers 
 A restore replaces what was saved since the backup, with these exceptions:
 
 - Your feed keys stay as they are today. Sonarr and Radarr go on reading the feed, and a revoked key stays revoked.
-- The people you have now stay, with their passwords, sign-ins and API keys.
+- Your account stays as it is now, with its password, sign-ins and API keys.
 - The API keys of Sonarr, Radarr and Prowlarr and the AnimeBytes passkey stay when the backup has the same address for them. Enter any other again in Settings.
 - The library and the SeaDex catalogue are empty until the full check that follows the next start.
 
 If the current store is damaged, `restore` says so and changes nothing. Add `--without-today=seadex-scout` to go on without it, as the command says itself. Then enter every API key and other secret again. Revoke again each feed key you revoked after the backup, because the backup brings it back. The same holds for a restore after a reset.
 
-On a new server, put your saved backups into `/config/backups` before the first start. If you copied them as another user, run `sudo chown -R 1000:1000 config`, or seadex-scout cannot read them. seadex-scout then waits for a restore instead of starting empty. Give `restore` both files of a night. If you have only one, give that one, and `restore` makes the other new and empty. The people come back, but switched off and without a password, because a backup holds no secret. After the start, set up your account with the setup code, under your old address if you like, and enter every API key and other secret. Then switch the others on again, give them their rights, and give each a temporary password. A backup you downloaded goes into the same folder.
+On a new server, put your saved backups into `/config/backups` before the first start. If you copied them as another user, run `sudo chown -R 1000:1000 config`, or seadex-scout cannot read them. seadex-scout then waits for a restore instead of starting empty. Give `restore` both files of a night. If you have only one, give that one, and `restore` makes the other new and empty. Your account comes back without a password, because a backup holds no secret. After the start, set it up again with the setup code, under your old address if you like, and enter every API key and other secret. A backup you downloaded goes into the same folder.
 
 ## Monitoring
 

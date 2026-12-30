@@ -19,7 +19,7 @@ A save takes effect without a restart:
 - A new Sonarr or Radarr API key applies from the next check.
 - An Indexer save, its Prowlarr API key and AnimeBytes passkey included, applies from the next feed request and the next check. A check already running stores what it fetched, and its feed follows the saved settings. A search or title harvest already running finishes on the settings it started with, or stops at its next Prowlarr call when the save moved its URL or key; a refusal of the old key then turns nothing off. That tracker's Prowlarr status starts anew too: from the next check it reads Unknown until a search or title harvest reaches the saved URL. A save that turns a tracker on or off, or sets or clears the passkey, also starts a re-evaluate, so each copy shows what the feed offers now.
 
-An API key saves settings over the HTTP API as a person does in the web UI, with the same rights: `connections` for the parts Connections and Indexer, and `settings` for the others ([The HTTP API](api.md)).
+An API key saves settings over the HTTP API as you do in the web UI, with the right for it: `connections` for the parts Connections and Indexer, and `settings` for the others ([The HTTP API](api.md)).
 
 The addresses of SeaDex, animap and AniList, how often they are asked, and the file locations under `/config` are fixed. They are not settings.
 
@@ -39,7 +39,7 @@ The environment holds only what seadex-scout needs before anyone can sign in:
 | `ALLOWED_HOSTS` | Optional. The names seadex-scout answers to beside its IP address and `localhost`, separated by commas, such as `seadex-scout,nas.lan`. It needs the name of the web UI behind a reverse proxy, the container's name when Sonarr, Radarr or Prowlarr calls the feed by it, such as `http://seadex-scout:9118/nyaa`, and the name a scraper or an uptime probe uses. | _(unset)_ |
 | `TRUSTED_PROXIES` | Optional. The IP addresses or networks of your reverse proxies, separated by commas, such as `192.0.2.10,172.18.0.0/16`. Only what a listed proxy says about its caller counts. `0.0.0.0/0` and the like are refused. | _(unset)_ |
 | `KEY_PATH` | The key file, as an absolute path. It seals the secrets in the settings and in the accounts. The first start writes it at mode 0600 in a 0700 directory and logs its path. Keep a protected copy apart from your backups: losing every copy loses every stored secret. A start with this file and without a store waits for you instead of starting empty, because the store was lost. A path that is not absolute stops the start with an error naming the variable. | `/config/keys/seadex-scout.key` |
-| `ADMIN_SOCKET` | The socket of the [admin commands](hardening.md#when-nobody-can-sign-in). The socket of `poll` lies beside it. The folder has to belong to the user the container runs as. | `/run/seadex-scout/admin.sock` |
+| `ADMIN_SOCKET` | The socket of the [admin commands](hardening.md#when-you-cannot-sign-in). The socket of `poll` lies beside it. The folder has to belong to the user the container runs as. | `/run/seadex-scout/admin.sock` |
 | `TZ` | Optional. The time zone of the nightly backup at 3 o'clock, such as `Europe/Paris`. The log stays in UTC. | `UTC` |
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`, the level at start. A level set in the web UI applies from the next log line and lasts until a restart. No alert rule reads the log. | `info` |
 | `LOG_FORMAT` | `json` or `text`. | `json` |
@@ -108,7 +108,7 @@ The feed is served while either Torznab URL is set. A request needs a feed key, 
 
 ### Sign-in
 
-People, their rights and their API keys are no settings part. [Security](hardening.md#people) describes them. The times of a sign-in, a reverse proxy's name and single sign-on are not settings in this version.
+Your account and its API keys are no settings part. [Security](hardening.md#your-account) describes them. The times of a sign-in, a reverse proxy's name and single sign-on are not settings in this version.
 
 ## Calls to the arrs, Prowlarr and the other services
 

@@ -1,6 +1,6 @@
 # Every row of the product table: name, method, path, who may call it, and the
-# right it asks for. "public" asks for no sign-in, "both" takes a person or an
-# API key and "person" a person alone; with "+fresh" the person signed in or
+# right it asks for. "public" asks for no sign-in, "both" takes the owner or an
+# API key and "person" the owner alone; with "+fresh" the owner signed in or
 # confirmed it a moment ago. A row of settings.get and settings.save asks for
 # view here, and inside for the right of the part it names. The rows under
 # "not mounted" are access's, which the app does not offer.
@@ -50,7 +50,7 @@ feed_keys.all            GET    /api/feed/keys/all                  both connect
 feed_keys.create         POST   /api/feed/keys                      both connections
 feed_keys.rename         POST   /api/feed/keys/{id}/rename          both connections
 feed_keys.delete         DELETE /api/feed/keys/{id}                 both connections
-store.backup             GET    /api/store/backup                   person+fresh users
+store.backup             GET    /api/store/backup                   person+fresh settings
 document.get             GET    /api/openapi.json                   public -
 document.reference       GET    /api/reference                      public -
 document.version         GET    /api/version                        public -
@@ -74,7 +74,6 @@ auth.pending.passkey.finish          POST   /api/auth/pending/passkey/finish    
 auth.login.passkey.begin             POST   /api/auth/login/passkey/begin                  public -
 auth.login.passkey.finish            POST   /api/auth/login/passkey/finish                 public -
 auth.logout                          POST   /api/auth/logout                               public -
-auth.invite.password                 POST   /api/auth/invite/password                      public -
 auth.me                              GET    /api/auth/me                                   person -
 auth.profile.set_display_name        POST   /api/auth/profile/set-display-name             person -
 auth.stepup.password                 POST   /api/auth/stepup/password                      person -
@@ -107,17 +106,6 @@ auth.apikeys.resume                  POST   /api/auth/apikeys/{id}/resume       
 auth.apikeys.rotate                  POST   /api/auth/apikeys/{id}/rotate                  person+fresh -
 auth.apikeys.delete                  DELETE /api/auth/apikeys/{id}                         both api_keys
 auth.rights                          GET    /api/auth/rights                               person -
-auth.users                           GET    /api/auth/users                                both users
-auth.users.create                    POST   /api/auth/users                                both+fresh users
-auth.users.update                    POST   /api/auth/users/{id}/update                    both+fresh users
-auth.users.set_owner                 POST   /api/auth/users/{id}/set-owner                 person+fresh -
-auth.users.temporary_password        POST   /api/auth/users/{id}/temporary-password        person+fresh -
-auth.users.delete                    DELETE /api/auth/users/{id}                           both+fresh users
-auth.invites.create                  POST   /api/auth/invites                              both+fresh users
-auth.admin.apikeys                   GET    /api/auth/admin/apikeys                        both users
-auth.admin.apikeys.delete            DELETE /api/auth/admin/apikeys/{id}                   both users
-auth.invites.delete                  DELETE /api/auth/invites/{id}                         both+fresh users
-auth.tokens                          GET    /api/auth/tokens                               both users
 auth.security_log                    GET    /api/auth/security-log                         both users
 auth.well_known.change_password      GET    /.well-known/change-password                   public -
 auth.well_known.passkey_endpoints    GET    /.well-known/passkey-endpoints                 public -
@@ -141,3 +129,15 @@ auth.well_known.passkey_endpoints    GET    /.well-known/passkey-endpoints      
 - auth.sso.readiness
 - auth.sso.apply
 - auth.users.oidc.delete
+- auth.invite.password
+- auth.users
+- auth.users.create
+- auth.users.update
+- auth.users.set_owner
+- auth.users.temporary_password
+- auth.users.delete
+- auth.invites.create
+- auth.admin.apikeys
+- auth.admin.apikeys.delete
+- auth.invites.delete
+- auth.tokens

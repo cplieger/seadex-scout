@@ -28,7 +28,7 @@ const harnessOwner = "anna@example.com"
 var (
 	reading  = []string{access.RightView}
 	working  = []string{access.RightView, signin.RightTriage}
-	allOfThe = []string{access.RightView, signin.RightTriage, access.RightSettings, access.RightConnections, access.RightUsers, access.RightAPIKeys}
+	allOfThe = []string{access.RightView, signin.RightTriage, access.RightSettings, access.RightConnections, access.RightAPIKeys}
 )
 
 // The addresses the tests' requests name: the HTTPS port, the plain one, and

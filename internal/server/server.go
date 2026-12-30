@@ -116,7 +116,7 @@ func New(cfg *Config) (*Server, error) {
 func (s *Server) routes() (http.Handler, error) {
 	mux := http.NewServeMux()
 	api := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, r, &httpwire.Error{Code: wire.CodeAccountsUnavailable, Message: "the file of the people cannot be read; the log says why"})
+		writeError(w, r, &httpwire.Error{Code: wire.CodeAccountsUnavailable, Message: "the accounts cannot be read; the log says why"})
 	}))
 	if s.cfg.People != nil {
 		a, names, err := newAPI(s.cfg, s.log)

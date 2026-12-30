@@ -92,7 +92,7 @@ groups:
             status indicator in the web UI names the component and its cause.
             {{- end }}
 
-      # How people and programs reach the app: the file of the people, the
+      # How people and programs reach the app: the file of the accounts, the
       # certificate and the two lists given at the start. The checks and the
       # feed go on meanwhile.
       - alert: SeadexScoutAccessFault

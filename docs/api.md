@@ -15,11 +15,11 @@ The API describes itself with no sign-in: `/api/reference` is a page to read, th
 A request carries one of two credentials, never both:
 
 - **A browser session**, the `__Host-seadex_scout_session` cookie that signing in to the web UI sets.
-- **An API key**, sent as `Authorization: Bearer <key>`. A person with the right `api_keys` makes one on their account page, or the server prints one with [`admin create-key`](hardening.md#when-nobody-can-sign-in). A feed key is not an API key.
+- **An API key**, sent as `Authorization: Bearer <key>`. The owner makes one on the account page, a key with the right `api_keys` makes others, or the server prints one with [`admin create-key`](hardening.md#when-you-cannot-sign-in). A feed key is not an API key.
 
 ## Rights
 
-A key has the rights ticked for it, and never more than its person. Each route asks for one of them, which the OpenAPI document names:
+The owner may do everything. An API key has the rights ticked for it and no others. Each route asks for one of them, which the OpenAPI document names:
 
 | Right | Routes |
 | --- | --- |
@@ -27,9 +27,9 @@ A key has the rights ticked for it, and never more than its person. Each route a
 | `triage` | starting and cancelling checks, checking an entry again, dismissing, hiding, saving, removing and importing overrides |
 | `settings` | saving the parts Checks and Filters, the display settings, the log level and the check of the store |
 | `connections` | reading and saving the parts Connections and Indexer, the connection test and the feed keys |
-| `users` | the download of a backup, which takes a person who signed in or confirmed it a moment ago, never a key |
+| `api_keys` | listing, making, renaming and deleting API keys |
 
-A request without the right gets `403` with the code `auth_right_required`, which names the right. A right that is taken away counts from the next request.
+A request without the right gets `403` with the code `auth_right_required`, which names the right. A right that is taken away counts from the next request. The download of a backup takes the owner, who signed in or confirmed it a moment ago, and never a key. The same goes for the owner's own account, such as the password, the sessions and the security log.
 
 ## Secrets in settings
 
@@ -45,9 +45,9 @@ A request the gate refuses runs nothing:
 | `401` | `auth_session_expired` | the session ended |
 | `401` | `auth_key_invalid` | the key is unknown, revoked or expired |
 | `400` | `auth_mixed_credentials` | a session and a key on one request |
-| `403` | `auth_right_required` | the person or the key does not have the right |
-| `403` | `person_required` | a key on a route for people alone |
-| `403` | `auth_recent_auth_required` | the person has not signed in recently enough |
+| `403` | `auth_right_required` | the key does not have the right |
+| `403` | `person_required` | a key on a route for the owner alone |
+| `403` | `auth_recent_auth_required` | the owner has not signed in recently enough |
 | `403` | `auth_https_required` | a credential or a change over plain HTTP |
 | `429` | `rate_limited` | the key is over its request rate. Wait the `Retry-After` delay |
 | `429` | `held_limit` | the live lists only: 16 lines are already open for this session or key, or 64 in all. Close one, then reconnect |
@@ -105,7 +105,7 @@ A refused save changes nothing. The same save sent again after a lost answer is 
 
 Each read answers the header `List-Version`, which names the lists it shows and at which version each is. The OpenAPI document names the lists of each read under `x-changes`. `GET /api/lists/live?kind=library&kind=settings` holds a line open and says at which version these lists are: at once, after each change, and at least every 15 seconds. `GET /api/lists/now?kind=library&kind=settings` says it once. A list at another version than the one you read is read again. The line says that a list changed, never what in it. A list the caller may not read is missing. The line ends with its session or key, and when the caller's rights change.
 
-The lists `library`, `activity` and `start` are one person's, because they show what that person has not seen yet.
+The lists `library`, `activity` and `start` also move when the owner marks something as seen.
 
 ## Writes from a script
 

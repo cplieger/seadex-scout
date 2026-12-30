@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -473,54 +472,73 @@ func TestStoreCommandMakesNoFilesUnasked(t *testing.T) {
 	}
 }
 
-// TestPeopleComeBackAfterARestoreOnANewServer: who sets the app up switches the
-// others on again and gives each a password that works once. Nothing secret of
-// theirs came with the backup.
-func TestPeopleComeBackAfterARestoreOnANewServer(t *testing.T) {
+// TestAnotherNameAfterARestoreIsTheSameOwner: the app has one owner, so who sets
+// it up after a restore is the owner of before, also under another name, and
+// nobody else is left beside them.
+func TestAnotherNameAfterARestoreIsTheSameOwner(t *testing.T) {
 	t.Parallel()
 	p := fromBackups(t, []string{"seadex-scout", "accounts"})
-	socket := p.adminSocket(t)
-	code, out, errs := adminRun(t, socket, "setup-token")
+	users := func() (all []access.User) {
+		t.Helper()
+		if err := p.peopleRows(t).View(t.Context(), func(r account.Tx) (err error) {
+			all, err = r.ListUsers(t.Context())
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return all
+	}
+	before := users()
+	code, out, errs := adminRun(t, p.adminSocket(t), "setup-token")
 	if code != 0 {
 		t.Fatalf("setup-token: exit %d, %s", code, errs)
 	}
 	berta := p.atHomeBrowser()
 	berta.name = "berta@example.com"
 	berta.setUp(t, strings.TrimSpace(out))
-	var anna *access.User
-	if err := p.peopleRows(t).View(t.Context(), func(r account.Tx) (err error) {
-		anna, _, err = r.UserByUsername(t.Context(), harnessOwner)
-		return err
-	}); err != nil || anna == nil {
-		t.Fatalf("anna = %v, %v", anna, err)
+	after := users()
+	if len(before) != 1 || len(after) != 1 || after[0].ID != before[0].ID || after[0].Username != "berta@example.com" || !after[0].Owner {
+		t.Errorf("the accounts are %+v and were %+v, want the one of before under the new name", after, before)
 	}
-	if w := berta.ask(t, http.MethodPost, "/api/auth/users/"+strconv.FormatInt(anna.ID, 10)+"/update", `{"enabled":true,"rights":["view"]}`); w.Code != http.StatusOK {
-		t.Fatalf("switching anna on = %d %s", w.Code, w.Body)
+}
+
+// TestTheAppHasOneOwner: no call and no command makes or lists a second person,
+// the owner reads the security log of their own, and an API key begins with the
+// app's name and has rights of its own, among which is none over people.
+func TestTheAppHasOneOwner(t *testing.T) {
+	t.Parallel()
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+	owner := p.atHomeBrowser()
+	owner.setUp(t, "")
+	for _, call := range [][2]string{
+		{http.MethodGet, "/api/auth/users"}, {http.MethodPost, "/api/auth/users"}, {http.MethodPost, "/api/auth/invites"},
+		{http.MethodPost, "/api/auth/invite/password"}, {http.MethodGet, "/api/auth/tokens"}, {http.MethodGet, "/api/auth/admin/apikeys"},
+	} {
+		if w := owner.ask(t, call[0], call[1], "{}"); w.Code != http.StatusNotFound {
+			t.Errorf("%s %s = %d %s, want 404", call[0], call[1], w.Code, w.Body)
+		}
 	}
-	code, out, errs = adminRun(t, socket, "temporary-password", harnessOwner)
-	if code != 0 {
-		t.Fatalf("temporary-password: exit %d, %s", code, errs)
+	if w := owner.ask(t, http.MethodGet, "/api/auth/security-log", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "user_created") {
+		t.Errorf("the security log = %d %s, want it to say that the owner was made", w.Code, w.Body)
 	}
-	annas := p.atHomeBrowser()
-	s := stepOf(t, annas.ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, strings.TrimSpace(out), "")))
-	if s.Pending == nil || s.Pending.Next != "set_credential" {
-		t.Fatalf("after the temporary password: %+v, want one of her own asked for", s)
+	if w := owner.ask(t, http.MethodGet, "/api/auth/rights", ""); w.Code != http.StatusOK || strings.Contains(w.Body.String(), `"users"`) || !strings.Contains(w.Body.String(), `"triage"`) {
+		t.Errorf("the rights of a key = %d %s, want none over people", w.Code, w.Body)
 	}
-	s = stepOf(t, annas.ask(t, http.MethodPost, "/api/auth/login/set-password", `{"ticket":"`+s.Pending.Ticket+`","password":"`+madeUpPassword+`"}`))
-	if s.Pending == nil || s.Pending.Next != "enrol" {
-		t.Fatalf("after her own password: %+v, want a new second factor to be set up, since the old one did not come back", s)
+	socket := p.adminSocket(t)
+	if code, out, _ := adminRun(t, socket, "create-key", "--label", "script", "--right", "users"); code == 0 || out != "" {
+		t.Errorf("create-key with the right users: exit %d, stdout of %d bytes; want it refused", code, len(out))
 	}
-	authenticator, w := annas.addFactor(t, s.Pending.Ticket)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "recovery_code") {
-		t.Fatalf("after her second factor = %d %s, want a new recovery code", w.Code, w.Body)
+	code, out, errs := adminRun(t, socket, "create-key", "--label", "script", "--right", "view")
+	key := strings.TrimSpace(out)
+	if code != 0 || !strings.HasPrefix(key, "seadex_scout_") {
+		t.Fatalf("create-key: exit %d, %s; a key of %d bytes, want one that begins with seadex_scout_", code, errs, len(key))
 	}
-	s = stepOf(t, annas.ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, madeUpPassword, "")))
-	if s.Pending == nil {
-		t.Fatalf("after her own password: %+v, want the second factor asked for", s)
+	c := credential{key: access.NewSecret(key)}
+	if w := p.call(t, c, http.MethodGet, "/api/library", nil); w.Code != http.StatusOK {
+		t.Errorf("the key's read = %d %s, want 200", w.Code, w.Body)
 	}
-	stepOf(t, annas.ask(t, http.MethodPost, "/api/auth/login/code", `{"ticket":"`+s.Pending.Ticket+`","code":"`+totpCode(t, authenticator, 1)+`"}`))
-	if w := annas.ask(t, http.MethodGet, "/api/library", ""); w.Code != http.StatusOK {
-		t.Errorf("anna's library = %d %s, want 200", w.Code, w.Body)
+	if w := p.call(t, c, http.MethodPost, "/api/passes", []byte(`{"kind":"tick"}`)); w.Code != http.StatusForbidden {
+		t.Errorf("a check by a key that may only see = %d %s, want 403", w.Code, w.Body)
 	}
 }
 
