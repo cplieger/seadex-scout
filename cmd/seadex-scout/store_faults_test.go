@@ -285,17 +285,6 @@ func (p *passHarness) runByID(t *testing.T, id uint64) (rec passes.Record) {
 	return rec
 }
 
-// waitFor polls cond until it holds, failing t after a minute.
-func waitFor(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(time.Minute); !cond(); {
-		if time.Now().After(deadline) {
-			t.Fatalf("%s did not happen within a minute", what)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
 func within(t *testing.T, reached <-chan struct{}, msg string) {
 	t.Helper()
 	select {

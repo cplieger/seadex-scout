@@ -66,7 +66,7 @@ func bindings(d *Deps, b *binder, log *slog.Logger) []httpwire.Binding {
 	}
 	pr := &passRoutes{ex: d.Passes, entries: d.EntryLocks, rd: rd}
 	tr := &triageRoutes{cmd: d.Dismissals, ignores: d.Ignores}
-	sr := &settingsRoutes{rd: rd, saves: d.Settings, level: d.LogLevel}
+	sr := &settingsRoutes{saves: d.Settings, level: d.LogLevel}
 	dr := newDataRoutes(rd, log)
 	fr := &feedKeyRoutes{rd: rd, keys: d.FeedKeys}
 	vr := &verifyRoute{rd: rd, check: d.Verifier, pr: pr}

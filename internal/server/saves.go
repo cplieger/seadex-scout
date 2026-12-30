@@ -21,7 +21,6 @@ type SettingsWriter interface {
 
 // settingsRoutes are the settings saves and the log level.
 type settingsRoutes struct {
-	rd    *Reads
 	saves SettingsWriter
 	level *slog.LevelVar
 }

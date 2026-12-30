@@ -829,15 +829,12 @@ const (
 	CodeWireMismatch        errcode.Code = "wire_mismatch"
 	CodeBadBody             errcode.Code = "bad_body"
 	CodeBadQuery            errcode.Code = "bad_query"
-	CodeBodyTooLarge        errcode.Code = "body_too_large"
 	CodeNotFound            errcode.Code = "not_found"
 	CodeMethodNotAllowed    errcode.Code = "method_not_allowed"
 	CodeInternal            errcode.Code = "internal_error"
 	CodeHostNotAllowed      errcode.Code = "host_not_allowed"
 	CodeUIUnbuilt           errcode.Code = "ui_unbuilt"
 	CodeAuthRequired        errcode.Code = "auth_required"
-	CodeAuthSessionExpired  errcode.Code = "auth_session_expired"
-	CodeAuthKeyInvalid      errcode.Code = "auth_key_invalid"
 	CodeCooldownActive      errcode.Code = "cooldown_active"
 	CodeQueueFull           errcode.Code = "queue_full"
 	CodeHeldLimit           errcode.Code = "held_limit"
@@ -855,7 +852,6 @@ const (
 	CodeOverridesInvalid    errcode.Code = "overrides_invalid"
 	CodeOverrideNotFound    errcode.Code = "override_not_found"
 	CodeInvalidBody         errcode.Code = "invalid_body"
-	CodeStoreDamaged        errcode.Code = "store_damaged"
 	CodeAuthRightRequired   errcode.Code = "auth_right_required"
 	CodeAccountsUnavailable errcode.Code = "accounts_unavailable"
 	CodeOverridesTooLarge   errcode.Code = "overrides_too_large"
@@ -884,7 +880,5 @@ const (
 
 // access's codes that the gate answers too.
 const (
-	CodeAuthRecentAuthRequired errcode.Code = "auth_recent_auth_required"
-	CodeAuthHTTPSRequired      errcode.Code = "auth_https_required"
-	CodeAuthInvalidCredentials errcode.Code = "auth_invalid_credentials" //nolint:gosec // G101: an error code, not a credential
+	CodeAuthHTTPSRequired errcode.Code = "auth_https_required"
 )
