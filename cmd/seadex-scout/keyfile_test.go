@@ -52,7 +52,7 @@ func mode(t *testing.T, path string) fs.FileMode {
 // keeps.
 func TestFirstStartCreatesTheKeyFile(t *testing.T) {
 	rec := capture.Default(t)
-	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{emptyFolder: true})
 	path := p.deps.keyPath
 	if got := mode(t, path); got != 0o600 {
 		t.Errorf("key file mode = %v, want 0600", got)

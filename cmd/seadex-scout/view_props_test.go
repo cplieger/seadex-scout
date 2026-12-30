@@ -274,6 +274,7 @@ func drawFixture(t *rapid.T, label string) libraryFixture {
 // time: the publish changes no row of what it judged and tells no open page.
 func TestRestateWritesNothing(t *testing.T) {
 	t.Parallel()
+	kinds := []passes.Kind{passes.KindFull, passes.KindQuick, passes.KindReevaluate}
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	rapid.Check(t, func(rt *rapid.T) {
@@ -284,35 +285,59 @@ func TestRestateWritesNothing(t *testing.T) {
 			p.run(rt.Context(), passes.KindFull)
 			p.clock.advance(time.Hour)
 		}
-		// A health streak moves on each repeat until it escalates, so the
-		// restate starts once every streak has.
-		for range degradation.ReconcileEscalationThreshold {
-			p.run(rt.Context(), passes.KindFull)
-		}
-		kind := rapid.SampledFrom([]passes.Kind{passes.KindFull, passes.KindQuick, passes.KindReevaluate}).Draw(rt, "restate")
-		if kind == passes.KindFull {
-			p.run(rt.Context(), passes.KindFull)
-		}
-		copies, sonarr, radarr, rev := p.copies(rt), p.libraryItems(rt, library.ArrSonarr), p.libraryItems(rt, library.ArrRadarr), p.rev(rt)
-		rows := p.rows(rt, judgedTables...)
-
-		p.run(rt.Context(), kind)
-		if got := p.rev(rt); got != rev {
-			rt.Errorf("the %s restate moved the store from rev %d to %d", kind, rev, got)
-		}
-		if got := p.rows(rt, judgedTables...); got != rows {
-			rt.Errorf("the %s restate wrote a row:\n%s", kind, lineDiff(rows, got))
-		}
-		if got := p.copies(rt); !reflect.DeepEqual(got, copies) {
-			rt.Errorf("the %s restate changed the copies:\n got %v\nwant %v", kind, got, copies)
-		}
-		if got := p.libraryItems(rt, library.ArrSonarr); !reflect.DeepEqual(got, sonarr) {
-			rt.Errorf("the %s restate changed sonarr's library", kind)
-		}
-		if got := p.libraryItems(rt, library.ArrRadarr); !reflect.DeepEqual(got, radarr) {
-			rt.Errorf("the %s restate changed radarr's library", kind)
-		}
+		p.restate(rt, rapid.SampledFrom(kinds).Draw(rt, "restate"))
 	})
+	// The cases above share one store, so they begin on what others left there.
+	series := fixtureCopy{ID: 1, Group: otherGroup, Size: gib}
+	for name, copies := range map[string][]fixtureCopy{
+		"on a store just made":     {series, {ID: 1001, Group: bestGroup, Size: gib}},
+		"with Radarr never stored": {series},
+	} {
+		for _, kind := range kinds {
+			t.Run(name+", "+string(kind), func(t *testing.T) {
+				t.Parallel()
+				up := newUpstreamFakes(t)
+				p := newPassHarness(t, up, harnessOptions{})
+				f := libraryFixture{copies: copies, entries: map[int]int64{1: gib, 1001: 2 * gib}}
+				f.serve(t, up, p.clock.now())
+				p.run(t.Context(), passes.KindFull)
+				p.restate(t, kind)
+			})
+		}
+	}
+}
+
+// restate runs kind over what the last full check fetched and fails t when it
+// changed a row of what it judged or told an open page.
+func (p *passHarness) restate(t harnessT, kind passes.Kind) {
+	t.Helper()
+	// A health streak moves on each repeat until it escalates, so the restate
+	// starts once every streak has.
+	for range degradation.ReconcileEscalationThreshold {
+		p.run(t.Context(), passes.KindFull)
+	}
+	if kind == passes.KindFull {
+		p.run(t.Context(), passes.KindFull)
+	}
+	copies, sonarr, radarr, rev := p.copies(t), p.libraryItems(t, library.ArrSonarr), p.libraryItems(t, library.ArrRadarr), p.rev(t)
+	rows := p.rows(t, judgedTables...)
+
+	p.run(t.Context(), kind)
+	if got := p.rev(t); got != rev {
+		t.Errorf("the %s restate moved the store from rev %d to %d", kind, rev, got)
+	}
+	if got := p.rows(t, judgedTables...); got != rows {
+		t.Errorf("the %s restate wrote a row:\n%s", kind, lineDiff(rows, got))
+	}
+	if got := p.copies(t); !reflect.DeepEqual(got, copies) {
+		t.Errorf("the %s restate changed the copies:\n got %v\nwant %v", kind, got, copies)
+	}
+	if got := p.libraryItems(t, library.ArrSonarr); !reflect.DeepEqual(got, sonarr) {
+		t.Errorf("the %s restate changed sonarr's library", kind)
+	}
+	if got := p.libraryItems(t, library.ArrRadarr); !reflect.DeepEqual(got, radarr) {
+		t.Errorf("the %s restate changed radarr's library", kind)
+	}
 }
 
 // TestRestateYieldsOnlyRealChanges judges a library, changes it in k

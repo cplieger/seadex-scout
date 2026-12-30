@@ -66,6 +66,9 @@ type harnessOptions struct {
 	// seed saved instead of parts' arrs and indexer.
 	inBubble bool
 	seed     []settings.Part
+	// emptyFolder leaves the folder empty for the start, in place of a store
+	// just made.
+	emptyFolder bool
 }
 
 // armedFault refuses every write, or only one op's, while armed, counts the
@@ -557,7 +560,7 @@ func layEmptyStore(t harnessT, dir string) {
 func openPassHarness(t harnessT, dir string, up *upstreamFakes, o harnessOptions) *passHarness {
 	t.Helper()
 	p := &passHarness{up: up, clock: newHarnessClock(), armed: &armedFault{}, dir: dir}
-	if !o.inBubble {
+	if !o.inBubble && !o.emptyFolder {
 		layEmptyStore(t, dir)
 	}
 	p.compose(t, o)
