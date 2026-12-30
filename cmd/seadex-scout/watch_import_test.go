@@ -254,11 +254,80 @@ func TestAnArrThatAnswersAgainGetsAFullCheckAtOnce(t *testing.T) {
 	want("the quarter of an hour is over", 1)
 
 	h.radarrGoes(t)
+	h.clock.advance(passes.MinInterval)
+	h.up.goesAway(library.ArrRadarr)
+	want("Radarr is still away", 0)
+	h.up.goesAway("")
+
 	h.up.failLists(0, 0, 0)
 	h.clock.advance(passes.MinInterval)
 	want("Radarr went, is back and can be read", 1)
 	h.clock.advance(passes.MinInterval)
 	want("after a full check that read it", 0)
+}
+
+// TestAnArrThatComesAndGoesAsksFourTimes: its list always fails while its queue misses a
+// round now and then. Each full check fetches all of SeaDex, so it gets four until its
+// library was read.
+func TestAnArrThatComesAndGoesAsksFourTimes(t *testing.T) {
+	t.Parallel()
+	h := newImportHarness(t)
+	round := h.watchAsks(t)
+	asks := func(rounds int) (n int) {
+		t.Helper()
+		for range rounds {
+			h.radarrGoes(t)
+			h.clock.advance(passes.MinInterval)
+			n += round()
+		}
+		return n
+	}
+	h.up.failLists(0, 0, http.StatusServiceUnavailable)
+	h.clock.advance(time.Minute)
+	submit(t, h.c.ex, passes.KindFull)
+	if n := asks(7); n != maxBackAsks {
+		t.Errorf("asked for %d full checks in seven returns, want %d", n, maxBackAsks)
+	}
+}
+
+// TestALibraryThatWasReadEndsTheCount: the four asks of before say nothing of the next
+// time Radarr goes.
+func TestALibraryThatWasReadEndsTheCount(t *testing.T) {
+	t.Parallel()
+	h := newImportHarness(t)
+	at := h.clock.now()
+	asked := map[string]backAsks{library.ArrRadarr: {at: at, n: maxBackAsks}}
+	h.c.askWhenBack(t.Context(), at, asked)
+	if got := asked[library.ArrRadarr]; got != (backAsks{at: at}) {
+		t.Errorf("after a full check that read Radarr the count is %+v, want none, and the time of the last ask", got)
+	}
+}
+
+// TestAnArrThatCameBackDuringTheCheckIsRead: Radarr failed in two full checks and came
+// back while the second one was still at work, which is before that one's end.
+func TestAnArrThatCameBackDuringTheCheckIsRead(t *testing.T) {
+	t.Parallel()
+	h := newImportHarness(t)
+	round := h.watchAsks(t)
+	h.up.failLists(0, 0, http.StatusServiceUnavailable)
+	for range 2 {
+		h.clock.advance(time.Hour)
+		submit(t, h.c.ex, passes.KindFull)
+	}
+	last := h.runRows(t)
+	check := &last[len(last)-1]
+	h.write(t, func(tx *store.Tx) error {
+		// The check of the harness ends in the moment it began, so give it a length.
+		if _, err := tx.Exec("update runs set started_at = started_at - 60000 where id = ?", check.ID); err != nil {
+			return err
+		}
+		return h.c.schema.health.ObserveArrWatch(tx, "radarr", healthstate.ArrWatchFacts{AnswersSince: check.At.Add(-30 * time.Second)}, h.clock.now())
+	})
+	h.up.failLists(0, 0, 0)
+	h.clock.advance(time.Minute)
+	if n := round(); n != 1 {
+		t.Errorf("the round after the check asked for %d full checks, want 1", n)
+	}
 }
 
 // TestAQuickCheckThatRanAFullOneCountsAsOne: the first check after a restart is a

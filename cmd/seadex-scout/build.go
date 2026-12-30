@@ -1455,20 +1455,39 @@ func (c *composed) fullDue(now time.Time) bool {
 	return passes.FullCheckDue(last, now) || c.fetch.fullCheckOwed(last)
 }
 
+// backAsks is how often askWhenBack asked for one arr since its library was last read,
+// and when it last did.
+type backAsks struct {
+	at time.Time
+	n  int
+}
+
+// maxBackAsks bounds backAsks.n: each full check fetches all of SeaDex, and an arr whose
+// list always fails while its queue answers now and then would ask for one all day
+// (scout's reconcileRetryLatch).
+const maxBackAsks = 4
+
 // askWhenBack asks for a full check once an arr answers again whose library the last one
 // could not read, for one arr at most every passes.MinInterval, however often it comes
-// and goes. began is when the watch's round just over began, and asked when a check was
-// last asked for, by arr.
-func (c *composed) askWhenBack(ctx context.Context, began time.Time, asked map[string]time.Time) {
-	back, err := c.arrsBack(ctx, began)
+// and goes, and at most maxBackAsks times until its library was read. began is when the
+// watch's round just over began.
+func (c *composed) askWhenBack(ctx context.Context, began time.Time, asked map[string]backAsks) {
+	back, unread, err := c.arrsBack(ctx, began)
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Warn("could not tell whether a full check is due early", "error", err)
 		}
 		return
 	}
+	for arr, a := range asked {
+		if !slices.Contains(unread, arr) {
+			asked[arr] = backAsks{at: a.at}
+		}
+	}
 	now := c.clock.Now()
-	back = slices.DeleteFunc(back, func(arr string) bool { return now.Sub(asked[arr]) < passes.MinInterval })
+	back = slices.DeleteFunc(back, func(arr string) bool {
+		return now.Sub(asked[arr].at) < passes.MinInterval || asked[arr].n >= maxBackAsks
+	})
 	if w := c.ex.Work(); len(back) == 0 || w.Running != nil || len(w.Queued) > 0 {
 		return
 	}
@@ -1477,36 +1496,37 @@ func (c *composed) askWhenBack(ctx context.Context, began time.Time, asked map[s
 		return
 	}
 	for _, arr := range back {
-		asked[arr] = now
+		asked[arr] = backAsks{at: now, n: asked[arr].n + 1}
 	}
 }
 
-// arrsBack are the arrs whose library read failed in the last full check and that the
-// arr watch hears now: it heard one come back since, or that read was the first to fail
-// and the round that began at began hears the arr. So a library that cannot be read
-// while its arr answers is read once more and then waits for the daily check.
-func (c *composed) arrsBack(ctx context.Context, began time.Time) ([]string, error) {
-	var back []string
-	err := c.db.db.View(ctx, func(r *store.ReadTx) error {
-		back = nil
-		fulls, err := c.schema.runs.LastFulls(r)
-		if err != nil || len(fulls) == 0 {
-			return err
+// arrsBack are, of the arrs whose library read failed in the last full check (unread),
+// those that the arr watch hears now: it heard one come back since that check began, or
+// that read was the first to fail and the round that began at began hears the arr. So a
+// library that cannot be read while its arr answers is read once more and then waits for
+// the daily check.
+func (c *composed) arrsBack(ctx context.Context, began time.Time) (back, unread []string, err error) {
+	err = c.db.db.View(ctx, func(r *store.ReadTx) error {
+		back, unread = nil, nil
+		fulls, rerr := c.schema.runs.LastFulls(r)
+		if rerr != nil || len(fulls) == 0 {
+			return rerr
 		}
-		last := fulls[0].At
-		for _, arr := range unreadArrs(&fulls[0]) {
-			f, known, err := c.schema.health.ArrWatchFacts(r, arr)
-			if err != nil {
-				return err
+		last := &fulls[0]
+		unread = unreadArrs(last)
+		for _, arr := range unread {
+			f, known, rerr := c.schema.health.ArrWatchFacts(r, arr)
+			if rerr != nil {
+				return rerr
 			}
 			first := len(fulls) == 1 || !slices.Contains(unreadArrs(&fulls[1]), arr)
-			if known && f.Failure == nil && (f.AnswersSince.After(last) || first && began.After(last)) {
+			if known && f.Failure == nil && (f.AnswersSince.After(last.Started) || first && began.After(last.At)) {
 				back = append(back, arr)
 			}
 		}
 		return nil
 	})
-	return back, err
+	return back, unread, err
 }
 
 // unreadArrs are the arrs whose library the full check rec failed to read.
@@ -1528,7 +1548,7 @@ func runWatch(ctx context.Context, c *composed) {
 
 // watchLoop is c's arr watch loop on ticks, beating c's watch loop.
 func watchLoop(c *composed, ticks <-chan time.Time) arrwatch.Loop {
-	asked := map[string]time.Time{}
+	asked := map[string]backAsks{}
 	return arrwatch.Loop{
 		Ticks: ticks, Beat: c.loops.watch.Beat, Targets: c.fetch.watched,
 		After: func(ctx context.Context, began time.Time) { c.askWhenBack(ctx, began, asked) },

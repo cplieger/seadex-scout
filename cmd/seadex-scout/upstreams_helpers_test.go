@@ -48,6 +48,8 @@ type upstreamFakes struct {
 
 	// Non-zero: that upstream's list answers this status.
 	seadexStatus, sonarrStatus, radarrStatus int
+	// away is the arr that answers none of the watch's reads.
+	away string
 	// sonarrError, when set, is the message of Sonarr's failing series
 	// list, in Sonarr's error body.
 	sonarrError string
@@ -448,6 +450,19 @@ func (u *upstreamFakes) failLists(seadexStatus, sonarrStatus, radarrStatus int) 
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.seadexStatus, u.sonarrStatus, u.radarrStatus = seadexStatus, sonarrStatus, radarrStatus
+}
+
+// goesAway makes the named arr fake answer 503 to the arr watch; "" brings it back.
+func (u *upstreamFakes) goesAway(arr string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.away = arr
+}
+
+func (u *upstreamFakes) isAway(arr string) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.away == arr
 }
 
 // failSonarrList makes Sonarr's series list answer status with Sonarr's
@@ -1104,6 +1119,10 @@ func (u *upstreamFakes) serveReads(w http.ResponseWriter, r *http.Request, arr, 
 	var body any
 	switch r.URL.Path {
 	case prefix + "/queue/details":
+		if u.isAway(arr) {
+			http.Error(w, "{}", http.StatusServiceUnavailable)
+			return true
+		}
 		body = u.queueBody(arr)
 	case prefix + "/history/since":
 		since, err := time.Parse(time.RFC3339, r.URL.Query().Get("date"))
