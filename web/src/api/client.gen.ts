@@ -1850,7 +1850,7 @@ export type LibraryListFieldCode = LibraryListError | "malformed" | "required" |
 /**
  * The library
  *
- * One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. With q and no sort the rows come by rank: an equal AniList id, then a title prefix, then other matches.
+ * One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, then a title that begins with q, then other matches.
  */
 export const libraryListEndpoint = {
   name: "library.list",
@@ -1937,7 +1937,7 @@ export const libraryListEndpoint = {
 /**
  * The library
  *
- * One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. With q and no sort the rows come by rank: an equal AniList id, then a title prefix, then other matches.
+ * One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, then a title that begins with q, then other matches.
  */
 export function libraryList(args: LibraryListArgs = {}, opts?: ClientOpts): globalThis.Promise<ClientResult<Library, LibraryListError, 200>> {
   return clientRequest<Library, LibraryListError, 200>(buildSpec(() => libraryListEndpoint.request(args)), libraryListEndpoint.decode, opts);

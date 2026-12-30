@@ -10,135 +10,136 @@ Version\: `1.0`
   - [Accounts](#accounts)
   - [Request bodies](#request-bodies)
   - [Pages](#pages)
+  - [Searching, sorting and counting a list](#searching-sorting-and-counting-a-list)
   - [Tags and If-Match](#tags-and-if-match)
   - [Sending a write again](#sending-a-write-again)
   - [Streams and live lists](#streams-and-live-lists)
   - [Caching, waits and HTTP versions](#caching-waits-and-http-versions)
   - [How the TypeScript client reads an answer](#how-the-typescript-client-reads-an-answer)
 - [Area `activity`](#area-activity)
-  - [`GET /api/activity` activity.list](#get-apiactivity-activitylist)
+  - [`GET /api/activity` activity.list](#get-apiactivity-activitylist) - The activity log
 - [Area `arr_tags`](#area-arr_tags)
-  - [`GET /api/arr-tags/all` arr\_tags.all](#get-apiarr-tagsall-arr_tagsall)
+  - [`GET /api/arr-tags/all` arr\_tags.all](#get-apiarr-tagsall-arr_tagsall) - The arrs' tags
 - [Area `auth`](#area-auth)
-  - [`GET /api/auth/apikeys` auth.apikeys](#get-apiauthapikeys-authapikeys)
-  - [`POST /api/auth/apikeys` auth.apikeys.create](#post-apiauthapikeys-authapikeyscreate)
-  - [`DELETE /api/auth/apikeys/{id}` auth.apikeys.delete](#delete-apiauthapikeysid-authapikeysdelete)
-  - [`POST /api/auth/apikeys/{id}/pause` auth.apikeys.pause](#post-apiauthapikeysidpause-authapikeyspause)
-  - [`POST /api/auth/apikeys/{id}/rename` auth.apikeys.rename](#post-apiauthapikeysidrename-authapikeysrename)
-  - [`POST /api/auth/apikeys/{id}/resume` auth.apikeys.resume](#post-apiauthapikeysidresume-authapikeysresume)
-  - [`POST /api/auth/apikeys/{id}/rights` auth.apikeys.rights](#post-apiauthapikeysidrights-authapikeysrights)
-  - [`POST /api/auth/apikeys/{id}/rotate` auth.apikeys.rotate](#post-apiauthapikeysidrotate-authapikeysrotate)
-  - [`POST /api/auth/login/code` auth.login.code](#post-apiauthlogincode-authlogincode)
-  - [`POST /api/auth/login/passkey/begin` auth.login.passkey.begin](#post-apiauthloginpasskeybegin-authloginpasskeybegin)
-  - [`POST /api/auth/login/passkey/finish` auth.login.passkey.finish](#post-apiauthloginpasskeyfinish-authloginpasskeyfinish)
-  - [`POST /api/auth/login/password` auth.login.password](#post-apiauthloginpassword-authloginpassword)
-  - [`POST /api/auth/login/recovery-code` auth.login.recovery\_code](#post-apiauthloginrecovery-code-authloginrecovery_code)
-  - [`POST /api/auth/login/second-passkey/begin` auth.login.second\_passkey.begin](#post-apiauthloginsecond-passkeybegin-authloginsecond_passkeybegin)
-  - [`POST /api/auth/login/second-passkey/finish` auth.login.second\_passkey.finish](#post-apiauthloginsecond-passkeyfinish-authloginsecond_passkeyfinish)
-  - [`POST /api/auth/login/set-passkey/begin` auth.login.set\_passkey.begin](#post-apiauthloginset-passkeybegin-authloginset_passkeybegin)
-  - [`POST /api/auth/login/set-passkey/finish` auth.login.set\_passkey.finish](#post-apiauthloginset-passkeyfinish-authloginset_passkeyfinish)
-  - [`POST /api/auth/login/set-password` auth.login.set\_password](#post-apiauthloginset-password-authloginset_password)
-  - [`POST /api/auth/logout` auth.logout](#post-apiauthlogout-authlogout)
-  - [`GET /api/auth/me` auth.me](#get-apiauthme-authme)
-  - [`GET /api/auth/passkeys` auth.passkeys](#get-apiauthpasskeys-authpasskeys)
-  - [`POST /api/auth/passkeys/begin` auth.passkeys.begin](#post-apiauthpasskeysbegin-authpasskeysbegin)
-  - [`POST /api/auth/passkeys/finish` auth.passkeys.finish](#post-apiauthpasskeysfinish-authpasskeysfinish)
-  - [`POST /api/auth/passkeys/{id}/remove` auth.passkeys.remove](#post-apiauthpasskeysidremove-authpasskeysremove)
-  - [`POST /api/auth/passkeys/{id}/rename` auth.passkeys.rename](#post-apiauthpasskeysidrename-authpasskeysrename)
-  - [`POST /api/auth/password/remove` auth.password.remove](#post-apiauthpasswordremove-authpasswordremove)
-  - [`POST /api/auth/password/set` auth.password.set](#post-apiauthpasswordset-authpasswordset)
-  - [`POST /api/auth/pending/passkey/begin` auth.pending.passkey.begin](#post-apiauthpendingpasskeybegin-authpendingpasskeybegin)
-  - [`POST /api/auth/pending/passkey/finish` auth.pending.passkey.finish](#post-apiauthpendingpasskeyfinish-authpendingpasskeyfinish)
-  - [`POST /api/auth/pending/totp/begin` auth.pending.totp.begin](#post-apiauthpendingtotpbegin-authpendingtotpbegin)
-  - [`POST /api/auth/pending/totp/finish` auth.pending.totp.finish](#post-apiauthpendingtotpfinish-authpendingtotpfinish)
-  - [`POST /api/auth/profile/set-display-name` auth.profile.set\_display\_name](#post-apiauthprofileset-display-name-authprofileset_display_name)
-  - [`POST /api/auth/recovery-code` auth.recovery\_code](#post-apiauthrecovery-code-authrecovery_code)
-  - [`GET /api/auth/rights` auth.rights](#get-apiauthrights-authrights)
-  - [`GET /api/auth/security-log` auth.security\_log](#get-apiauthsecurity-log-authsecurity_log)
-  - [`POST /api/auth/session/renew` auth.session.renew](#post-apiauthsessionrenew-authsessionrenew)
-  - [`GET /api/auth/sessions` auth.sessions](#get-apiauthsessions-authsessions)
-  - [`DELETE /api/auth/sessions/{id}` auth.sessions.delete](#delete-apiauthsessionsid-authsessionsdelete)
-  - [`POST /api/auth/sessions/{id}/rename` auth.sessions.rename](#post-apiauthsessionsidrename-authsessionsrename)
-  - [`POST /api/auth/sessions/revoke-others` auth.sessions.revoke\_others](#post-apiauthsessionsrevoke-others-authsessionsrevoke_others)
-  - [`POST /api/auth/setup/password` auth.setup.password](#post-apiauthsetuppassword-authsetuppassword)
-  - [`GET /api/auth/state` auth.state](#get-apiauthstate-authstate)
-  - [`POST /api/auth/stepup/code` auth.stepup.code](#post-apiauthstepupcode-authstepupcode)
-  - [`POST /api/auth/stepup/passkey/begin` auth.stepup.passkey.begin](#post-apiauthstepuppasskeybegin-authstepuppasskeybegin)
-  - [`POST /api/auth/stepup/passkey/finish` auth.stepup.passkey.finish](#post-apiauthstepuppasskeyfinish-authstepuppasskeyfinish)
-  - [`POST /api/auth/stepup/password` auth.stepup.password](#post-apiauthstepuppassword-authstepuppassword)
-  - [`POST /api/auth/totp/begin` auth.totp.begin](#post-apiauthtotpbegin-authtotpbegin)
-  - [`POST /api/auth/totp/finish` auth.totp.finish](#post-apiauthtotpfinish-authtotpfinish)
-  - [`POST /api/auth/totp/remove` auth.totp.remove](#post-apiauthtotpremove-authtotpremove)
-  - [`GET /api/auth/webauthn/signals` auth.webauthn.signals](#get-apiauthwebauthnsignals-authwebauthnsignals)
-  - [`GET /.well-known/change-password` auth.well\_known.change\_password](#get-well-knownchange-password-authwell_knownchange_password)
-  - [`GET /.well-known/passkey-endpoints` auth.well\_known.passkey\_endpoints](#get-well-knownpasskey-endpoints-authwell_knownpasskey_endpoints)
+  - [`GET /api/auth/apikeys` auth.apikeys](#get-apiauthapikeys-authapikeys) - Lists the account's API keys, which a person needs no permission for and an API key needs api\_keys for
+  - [`POST /api/auth/apikeys` auth.apikeys.create](#post-apiauthapikeys-authapikeyscreate) - Creates an API key and answers its secret once
+  - [`DELETE /api/auth/apikeys/{id}` auth.apikeys.delete](#delete-apiauthapikeysid-authapikeysdelete) - Revokes one of the account's API keys, which a person needs no permission for and an API key needs api\_keys for
+  - [`POST /api/auth/apikeys/{id}/pause` auth.apikeys.pause](#post-apiauthapikeysidpause-authapikeyspause) - Switches one of the account's API keys off, with every key below it, until it is resumed
+  - [`POST /api/auth/apikeys/{id}/rename` auth.apikeys.rename](#post-apiauthapikeysidrename-authapikeysrename) - Renames one of the account's API keys, which a person needs no permission for and an API key needs api\_keys for
+  - [`POST /api/auth/apikeys/{id}/resume` auth.apikeys.resume](#post-apiauthapikeysidresume-authapikeysresume) - Switches a paused API key on again, with the keys below it that were off for its sake
+  - [`POST /api/auth/apikeys/{id}/rights` auth.apikeys.rights](#post-apiauthapikeysidrights-authapikeysrights) - Changes what one of the account's API keys may do, without a new secret
+  - [`POST /api/auth/apikeys/{id}/rotate` auth.apikeys.rotate](#post-apiauthapikeysidrotate-authapikeysrotate) - Replaces an API key's secret and answers the new one once
+  - [`POST /api/auth/login/code` auth.login.code](#post-apiauthlogincode-authlogincode) - Completes a pending sign-in with an authenticator app code or, after a temporary password, answers the step that sets a new credential
+  - [`POST /api/auth/login/passkey/begin` auth.login.passkey.begin](#post-apiauthloginpasskeybegin-authloginpasskeybegin) - Starts a passkey sign-in, unless the request's Origin header names another page
+  - [`POST /api/auth/login/passkey/finish` auth.login.passkey.finish](#post-apiauthloginpasskeyfinish-authloginpasskeyfinish) - Finishes a passkey sign-in and answers the session
+  - [`POST /api/auth/login/password` auth.login.password](#post-apiauthloginpassword-authloginpassword) - Signs in with a password and answers a session or a pending sign-in
+  - [`POST /api/auth/login/recovery-code` auth.login.recovery\_code](#post-apiauthloginrecovery-code-authloginrecovery_code) - Checks a recovery code on a pending sign-in and answers the next step\: enrolling a new second factor or, after a temporary password, setting a new credential
+  - [`POST /api/auth/login/second-passkey/begin` auth.login.second\_passkey.begin](#post-apiauthloginsecond-passkeybegin-authloginsecond_passkeybegin) - Starts the passkey assertion that completes a pending sign-in, unless the request's Origin header names another page
+  - [`POST /api/auth/login/second-passkey/finish` auth.login.second\_passkey.finish](#post-apiauthloginsecond-passkeyfinish-authloginsecond_passkeyfinish) - Finishes the passkey assertion that completes a pending sign-in or, after a temporary password, answers the step that sets a new credential
+  - [`POST /api/auth/login/set-passkey/begin` auth.login.set\_passkey.begin](#post-apiauthloginset-passkeybegin-authloginset_passkeybegin) - Starts the passkey registration that replaces a temporary password, unless the request's Origin header names another page
+  - [`POST /api/auth/login/set-passkey/finish` auth.login.set\_passkey.finish](#post-apiauthloginset-passkeyfinish-authloginset_passkeyfinish) - Finishes the passkey registration that replaces a temporary password and answers the credential set, with no session
+  - [`POST /api/auth/login/set-password` auth.login.set\_password](#post-apiauthloginset-password-authloginset_password) - Sets the password chosen after a temporary password and answers the credential set, with no session, or a pending sign-in
+  - [`POST /api/auth/logout` auth.logout](#post-apiauthlogout-authlogout) - Ends the presented session and clears its cookie
+  - [`GET /api/auth/me` auth.me](#get-apiauthme-authme) - Answers the signed-in account, its session and its sign-in methods
+  - [`GET /api/auth/passkeys` auth.passkeys](#get-apiauthpasskeys-authpasskeys) - Lists the account's passkeys
+  - [`POST /api/auth/passkeys/begin` auth.passkeys.begin](#post-apiauthpasskeysbegin-authpasskeysbegin) - Starts registering a new passkey on the account, unless the request's Origin header names another page
+  - [`POST /api/auth/passkeys/finish` auth.passkeys.finish](#post-apiauthpasskeysfinish-authpasskeysfinish) - Finishes registering a passkey and answers it with any new recovery code
+  - [`POST /api/auth/passkeys/{id}/remove` auth.passkeys.remove](#post-apiauthpasskeysidremove-authpasskeysremove) - Removes one of the account's passkeys
+  - [`POST /api/auth/passkeys/{id}/rename` auth.passkeys.rename](#post-apiauthpasskeysidrename-authpasskeysrename) - Renames one of the account's passkeys
+  - [`POST /api/auth/password/remove` auth.password.remove](#post-apiauthpasswordremove-authpasswordremove) - Removes the account's password
+  - [`POST /api/auth/password/set` auth.password.set](#post-apiauthpasswordset-authpasswordset) - Sets or changes the account's password and answers any new recovery code
+  - [`POST /api/auth/pending/passkey/begin` auth.pending.passkey.begin](#post-apiauthpendingpasskeybegin-authpendingpasskeybegin) - Starts the passkey registration a pending sign-in enrols, unless the request's Origin header names another page
+  - [`POST /api/auth/pending/passkey/finish` auth.pending.passkey.finish](#post-apiauthpendingpasskeyfinish-authpendingpasskeyfinish) - Finishes a pending sign-in's passkey registration and signs in, or answers a temporary password's replacement set, with no session
+  - [`POST /api/auth/pending/totp/begin` auth.pending.totp.begin](#post-apiauthpendingtotpbegin-authpendingtotpbegin) - Draws an authenticator app secret for a pending sign-in to enrol
+  - [`POST /api/auth/pending/totp/finish` auth.pending.totp.finish](#post-apiauthpendingtotpfinish-authpendingtotpfinish) - Enrols a pending sign-in's authenticator app with its first code and signs in, or answers a temporary password's replacement set, with no session
+  - [`POST /api/auth/profile/set-display-name` auth.profile.set\_display\_name](#post-apiauthprofileset-display-name-authprofileset_display_name) - Updates the signed-in account's profile
+  - [`POST /api/auth/recovery-code` auth.recovery\_code](#post-apiauthrecovery-code-authrecovery_code) - Replaces the account's recovery code after a second-factor proof
+  - [`GET /api/auth/rights` auth.rights](#get-apiauthrights-authrights) - Lists what people and API keys may do in this app, as a form shows it
+  - [`GET /api/auth/security-log` auth.security\_log](#get-apiauthsecurity-log-authsecurity_log) - Answers a page of the security log
+  - [`POST /api/auth/session/renew` auth.session.renew](#post-apiauthsessionrenew-authsessionrenew) - Gives the current session another cookie once its own is an hour old, when the page of somebody using it asks
+  - [`GET /api/auth/sessions` auth.sessions](#get-apiauthsessions-authsessions) - Lists the account's sessions
+  - [`DELETE /api/auth/sessions/{id}` auth.sessions.delete](#delete-apiauthsessionsid-authsessionsdelete) - Ends one of the account's sessions
+  - [`POST /api/auth/sessions/{id}/rename` auth.sessions.rename](#post-apiauthsessionsidrename-authsessionsrename) - Renames one of the account's sessions
+  - [`POST /api/auth/sessions/revoke-others` auth.sessions.revoke\_others](#post-apiauthsessionsrevoke-others-authsessionsrevoke_others) - Ends every session of the account but the current one
+  - [`POST /api/auth/setup/password` auth.setup.password](#post-apiauthsetuppassword-authsetuppassword) - Creates the first account with a password and answers a session or a pending sign-in
+  - [`GET /api/auth/state` auth.state](#get-apiauthstate-authstate) - Answers what the sign-in screen offers\: setup, the sign-in methods and what needs HTTPS
+  - [`POST /api/auth/stepup/code` auth.stepup.code](#post-apiauthstepupcode-authstepupcode) - Steps up the current session with an authenticator app code
+  - [`POST /api/auth/stepup/passkey/begin` auth.stepup.passkey.begin](#post-apiauthstepuppasskeybegin-authstepuppasskeybegin) - Starts the passkey assertion that steps up the current session, unless the request's Origin header names another page
+  - [`POST /api/auth/stepup/passkey/finish` auth.stepup.passkey.finish](#post-apiauthstepuppasskeyfinish-authstepuppasskeyfinish) - Finishes the passkey assertion that steps up the current session
+  - [`POST /api/auth/stepup/password` auth.stepup.password](#post-apiauthstepuppassword-authstepuppassword) - Steps up the current session with the account's password
+  - [`POST /api/auth/totp/begin` auth.totp.begin](#post-apiauthtotpbegin-authtotpbegin) - Draws a new authenticator app secret for the account to enrol
+  - [`POST /api/auth/totp/finish` auth.totp.finish](#post-apiauthtotpfinish-authtotpfinish) - Enrols or replaces the account's authenticator app and answers any new recovery code
+  - [`POST /api/auth/totp/remove` auth.totp.remove](#post-apiauthtotpremove-authtotpremove) - Removes the account's authenticator app
+  - [`GET /api/auth/webauthn/signals` auth.webauthn.signals](#get-apiauthwebauthnsignals-authwebauthnsignals) - Answers the passkeys and user details the browser's WebAuthn signal calls report
+  - [`GET /.well-known/change-password` auth.well\_known.change\_password](#get-well-knownchange-password-authwell_knownchange_password) - Redirects a password manager to the app's change-password page while password sign-in works
+  - [`GET /.well-known/passkey-endpoints` auth.well\_known.passkey\_endpoints](#get-well-knownpasskey-endpoints-authwell_knownpasskey_endpoints) - Answers a credential manager the app's passkey pages and the algorithms a registration offers while passkeys work
 - [Area `bootstrap`](#area-bootstrap)
-  - [`GET /api/bootstrap` bootstrap.get](#get-apibootstrap-bootstrapget)
+  - [`GET /api/bootstrap` bootstrap.get](#get-apibootstrap-bootstrapget) - What every page reads first
 - [Area `connections`](#area-connections)
-  - [`POST /api/connections/{arr}/test` connections.test](#post-apiconnectionsarrtest-connectionstest)
+  - [`POST /api/connections/{arr}/test` connections.test](#post-apiconnectionsarrtest-connectionstest) - Test an arr's connection
 - [Area `copies`](#area-copies)
-  - [`POST /api/copies/{al_id}/{arr}/dismiss` copies.dismiss](#post-apicopiesal_idarrdismiss-copiesdismiss)
-  - [`POST /api/copies/dismiss-many` copies.dismiss\_many](#post-apicopiesdismiss-many-copiesdismiss_many)
-  - [`POST /api/copies/{al_id}/{arr}/restore` copies.restore](#post-apicopiesal_idarrrestore-copiesrestore)
-  - [`POST /api/copies/restore-many` copies.restore\_many](#post-apicopiesrestore-many-copiesrestore_many)
+  - [`POST /api/copies/{al_id}/{arr}/dismiss` copies.dismiss](#post-apicopiesal_idarrdismiss-copiesdismiss) - Dismiss a copy's finding until SeaDex changes
+  - [`POST /api/copies/dismiss-many` copies.dismiss\_many](#post-apicopiesdismiss-many-copiesdismiss_many) - Dismiss many copies
+  - [`POST /api/copies/{al_id}/{arr}/restore` copies.restore](#post-apicopiesal_idarrrestore-copiesrestore) - Show a dismissed copy again
+  - [`POST /api/copies/restore-many` copies.restore\_many](#post-apicopiesrestore-many-copiesrestore_many) - Show many copies again
 - [Area `display`](#area-display)
-  - [`PUT /api/me/display` display.save](#put-apimedisplay-displaysave)
+  - [`PUT /api/me/display` display.save](#put-apimedisplay-displaysave) - Save the display settings
 - [Area `document`](#area-document)
-  - [`GET /.well-known/api-catalog` document.api\_catalog](#get-well-knownapi-catalog-documentapi_catalog)
-  - [`GET /api/openapi.json` document.get](#get-apiopenapijson-documentget)
-  - [`GET /api/reference` document.reference](#get-apireference-documentreference)
-  - [`GET /api/version` document.version](#get-apiversion-documentversion)
+  - [`GET /.well-known/api-catalog` document.api\_catalog](#get-well-knownapi-catalog-documentapi_catalog) - Read the API catalog
+  - [`GET /api/openapi.json` document.get](#get-apiopenapijson-documentget) - Read the API document
+  - [`GET /api/reference` document.reference](#get-apireference-documentreference) - Read the API reference
+  - [`GET /api/version` document.version](#get-apiversion-documentversion) - Read the API version
 - [Area `entries`](#area-entries)
-  - [`GET /api/entries/{al_id}` entries.get](#get-apientriesal_id-entriesget)
-  - [`GET /api/entries/{al_id}/grabs` entries.grabs](#get-apientriesal_idgrabs-entriesgrabs)
-  - [`POST /api/entries/{al_id}/ignore` entries.ignore](#post-apientriesal_idignore-entriesignore)
-  - [`POST /api/entries/{al_id}/recheck` entries.recheck](#post-apientriesal_idrecheck-entriesrecheck)
-  - [`POST /api/entries/{al_id}/unignore` entries.unignore](#post-apientriesal_idunignore-entriesunignore)
-  - [`POST /api/entries/{al_id}/verify` entries.verify](#post-apientriesal_idverify-entriesverify)
+  - [`GET /api/entries/{al_id}` entries.get](#get-apientriesal_id-entriesget) - One AniList entry
+  - [`GET /api/entries/{al_id}/grabs` entries.grabs](#get-apientriesal_idgrabs-entriesgrabs) - Every grab of one entry
+  - [`POST /api/entries/{al_id}/ignore` entries.ignore](#post-apientriesal_idignore-entriesignore) - Ignore an entry
+  - [`POST /api/entries/{al_id}/recheck` entries.recheck](#post-apientriesal_idrecheck-entriesrecheck) - Re-check one entry
+  - [`POST /api/entries/{al_id}/unignore` entries.unignore](#post-apientriesal_idunignore-entriesunignore) - Unignore an entry
+  - [`POST /api/entries/{al_id}/verify` entries.verify](#post-apientriesal_idverify-entriesverify) - Check an entry's copies against their arrs
 - [Area `feed`](#area-feed)
-  - [`GET /api/feed` feed.get](#get-apifeed-feedget)
+  - [`GET /api/feed` feed.get](#get-apifeed-feedget) - The feed snapshot
 - [Area `feed_keys`](#area-feed_keys)
-  - [`GET /api/feed/keys/all` feed\_keys.all](#get-apifeedkeysall-feed_keysall)
-  - [`POST /api/feed/keys` feed\_keys.create](#post-apifeedkeys-feed_keyscreate)
-  - [`DELETE /api/feed/keys/{id}` feed\_keys.delete](#delete-apifeedkeysid-feed_keysdelete)
-  - [`POST /api/feed/keys/{id}/rename` feed\_keys.rename](#post-apifeedkeysidrename-feed_keysrename)
+  - [`GET /api/feed/keys/all` feed\_keys.all](#get-apifeedkeysall-feed_keysall) - The feed keys
+  - [`POST /api/feed/keys` feed\_keys.create](#post-apifeedkeys-feed_keyscreate) - Create a feed key
+  - [`DELETE /api/feed/keys/{id}` feed\_keys.delete](#delete-apifeedkeysid-feed_keysdelete) - Revoke a feed key
+  - [`POST /api/feed/keys/{id}/rename` feed\_keys.rename](#post-apifeedkeysidrename-feed_keysrename) - Rename a feed key
 - [Area `findings`](#area-findings)
-  - [`GET /api/findings/{finding}` findings.get](#get-apifindingsfinding-findingsget)
+  - [`GET /api/findings/{finding}` findings.get](#get-apifindingsfinding-findingsget) - One finding an alert told of
 - [Area `health`](#area-health)
-  - [`GET /api/health/{component}` health.component.get](#get-apihealthcomponent-healthcomponentget)
-  - [`GET /api/health` health.get](#get-apihealth-healthget)
+  - [`GET /api/health/{component}` health.component.get](#get-apihealthcomponent-healthcomponentget) - One health component
+  - [`GET /api/health` health.get](#get-apihealth-healthget) - Every health component
 - [Area `last_seen`](#area-last_seen)
-  - [`POST /api/me/last-seen/mark` last\_seen.mark](#post-apimelast-seenmark-last_seenmark)
-  - [`POST /api/me/last-seen/undo` last\_seen.undo](#post-apimelast-seenundo-last_seenundo)
+  - [`POST /api/me/last-seen/mark` last\_seen.mark](#post-apimelast-seenmark-last_seenmark) - Mark everything seen up to a cursor
+  - [`POST /api/me/last-seen/undo` last\_seen.undo](#post-apimelast-seenundo-last_seenundo) - Undo a Mark all seen
 - [Area `library`](#area-library)
-  - [`GET /api/library/counts` library.counts](#get-apilibrarycounts-librarycounts)
-  - [`GET /api/library/export` library.export](#get-apilibraryexport-libraryexport)
-  - [`GET /api/library` library.list](#get-apilibrary-librarylist)
+  - [`GET /api/library/counts` library.counts](#get-apilibrarycounts-librarycounts) - The Library's counts
+  - [`GET /api/library/export` library.export](#get-apilibraryexport-libraryexport) - Export the Library's query as one file
+  - [`GET /api/library` library.list](#get-apilibrary-librarylist) - The library
 - [Area `lists`](#area-lists)
-  - [`GET /api/lists/live` lists.live](#get-apilistslive-listslive)
-  - [`GET /api/lists/now` lists.now](#get-apilistsnow-listsnow)
+  - [`GET /api/lists/live` lists.live](#get-apilistslive-listslive) - Hear when a list changes
+  - [`GET /api/lists/now` lists.now](#get-apilistsnow-listsnow) - Ask at which version lists are
 - [Area `log_level`](#area-log_level)
-  - [`POST /api/log-level/set` log\_level.set](#post-apilog-levelset-log_levelset)
+  - [`POST /api/log-level/set` log\_level.set](#post-apilog-levelset-log_levelset) - Set the log level until restart
 - [Area `overrides`](#area-overrides)
-  - [`GET /api/overrides/all` overrides.all](#get-apioverridesall-overridesall)
-  - [`DELETE /api/overrides/{al_id}` overrides.delete](#delete-apioverridesal_id-overridesdelete)
-  - [`GET /api/overrides/export` overrides.export](#get-apioverridesexport-overridesexport)
-  - [`POST /api/overrides/import` overrides.import](#post-apioverridesimport-overridesimport)
-  - [`POST /api/overrides/{al_id}/preview` overrides.preview](#post-apioverridesal_idpreview-overridespreview)
-  - [`PUT /api/overrides/{al_id}` overrides.save](#put-apioverridesal_id-overridessave)
+  - [`GET /api/overrides/all` overrides.all](#get-apioverridesall-overridesall) - The mapping overrides
+  - [`DELETE /api/overrides/{al_id}` overrides.delete](#delete-apioverridesal_id-overridesdelete) - Remove an override
+  - [`GET /api/overrides/export` overrides.export](#get-apioverridesexport-overridesexport) - Export the overrides as overrides.json
+  - [`POST /api/overrides/import` overrides.import](#post-apioverridesimport-overridesimport) - Import an overrides.json file
+  - [`POST /api/overrides/{al_id}/preview` overrides.preview](#post-apioverridesal_idpreview-overridespreview) - Preview an override
+  - [`PUT /api/overrides/{al_id}` overrides.save](#put-apioverridesal_id-overridessave) - Save an override
 - [Area `passes`](#area-passes)
-  - [`POST /api/passes/{id}/cancel` passes.cancel](#post-apipassesidcancel-passescancel)
-  - [`POST /api/passes` passes.start](#post-apipasses-passesstart)
+  - [`POST /api/passes/{id}/cancel` passes.cancel](#post-apipassesidcancel-passescancel) - Cancel a pass
+  - [`POST /api/passes` passes.start](#post-apipasses-passesstart) - Start a pass
 - [Area `releases`](#area-releases)
-  - [`GET /api/releases` releases.list](#get-apireleases-releaseslist)
+  - [`GET /api/releases` releases.list](#get-apireleases-releaseslist) - The releases the feed served
 - [Area `settings`](#area-settings)
-  - [`GET /api/settings/{part}` settings.get](#get-apisettingspart-settingsget)
-  - [`PUT /api/settings/{part}` settings.save](#put-apisettingspart-settingssave)
+  - [`GET /api/settings/{part}` settings.get](#get-apisettingspart-settingsget) - One settings part
+  - [`PUT /api/settings/{part}` settings.save](#put-apisettingspart-settingssave) - Save a settings part
 - [Area `store`](#area-store)
-  - [`GET /api/store/backup` store.backup](#get-apistorebackup-storebackup)
-  - [`POST /api/store/verify` store.verify](#post-apistoreverify-storeverify)
+  - [`GET /api/store/backup` store.backup](#get-apistorebackup-storebackup) - Download a backup of the store
+  - [`POST /api/store/verify` store.verify](#post-apistoreverify-storeverify) - Verify the store
 - [Area `tags`](#area-tags)
-  - [`GET /api/tags/all` tags.all](#get-apitagsall-tagsall)
+  - [`GET /api/tags/all` tags.all](#get-apitagsall-tagsall) - SeaDex's tags
 - [Errors](#errors)
 - [Shapes](#shapes)
   - [Shape `AccessDetail`](#shape-accessdetail)
@@ -450,9 +451,21 @@ A List row's query takes `cursor` (at most 1,416 bytes) and `limit` (1 to 200, 5
 
 `offset` is the count of items before the page's first and `total` the count matching the query at this read, at most 999,999,999,999,999. `prev_cursor` is absent exactly when `offset` is 0, and `next_cursor` exactly when the page ends at `total`. A `prev_cursor` answers the `limit` items before the page in list order, or the first page when fewer precede it. The server refuses, as `internal_error`, a page that breaks these rules, a page holding more items than the request's `limit`, and a page with no items that names a `next_cursor`, which a client following cursors would read forever.
 
-A cursor is a [go/sealed](https://github.com/cplieger/go/tree/dev/core/sealed) value that expires in 24 hours\: its payload is a direction byte and a position of at most 1,024 bytes, so a cursor is at most `sealed.ExpiringLen(1 + 1,024)`, 1,416 bytes. Its purpose binds it to the row's name and the route the API registers it at (its method and full path, including any prefix the row is served under), the values of the row's path wildcards as routed, the query parameters other than the page's as `url.ParseQuery` gives them, before they convert to the row's fields (a declared set sorted, its repeats dropped) and the request headers the row declares as received, on a row that is not `Public` the owner `WithCursorOwner` names for the principal, so only a principal it names the same owner for opens it, and the SHA-256 of the bind\: a value of the structure the handler walks, such as the generation of the table or index it pages, or nil, so a cursor opens only while the bind has the value it was sealed under. A cursor that does not open, being invalid, longer than 1,416 bytes, expired or sealed for other bindings, answers `cursor_invalid`, and the client drops the cursor and reads the list again from its first page\: the same cursor sent again is refused again while its cause holds. Cursors also stop opening after a key rotation, and at a restart when the server keeps no key ([`WithSealer`](https://pkg.go.dev/github.com/cplieger/go/httpwire#WithSealer)). A sealer that holds no key, such as the `Sealer` of a key file not yet created or already closed, answers a list read whose path, query and headers pass their checks `sealing_key_unavailable` (503) before its handler runs and before the cursor's length is checked. When the key is lost after that check, [`OpenCursor`](https://pkg.go.dev/github.com/cplieger/go/httpwire#Call.OpenCursor) answers it to a read that sent a cursor. The client retries with the same cursor after the wait; the code is `no_effect` and `pre_lookup`, and every `List` row's union holds it. No other row holds it. A key lost once the cursor is open, or on a read that sent none, makes `SealNext` and `SealPrev` return an error. A handler that returns it answers `internal_error` unless the server maps that error. A handler that answers a success without opening the cursor its request sent, or a `cursor_invalid` or `sealing_key_unavailable` that `OpenCursor` did not issue, answers `internal_error`.
+A cursor is a [go/sealed](https://github.com/cplieger/go/tree/dev/core/sealed) value that expires in 24 hours\: its payload is a direction byte and a position of at most 1,024 bytes, so a cursor is at most `sealed.ExpiringLen(1 + 1,024)`, 1,416 bytes. Its purpose binds it to the row's name and the route the API registers it at (its method and full path, including any prefix the row is served under), the values of the row's path wildcards as routed, the query parameters other than the page's and `counts` as `url.ParseQuery` gives them, before they convert to the row's fields (a declared set sorted, its repeats dropped) and the request headers the row declares as received, on a row that is not `Public` the owner `WithCursorOwner` names for the principal, so only a principal it names the same owner for opens it, and the SHA-256 of the bind\: a value of the structure the handler walks, such as the generation of the table or index it pages, or nil, so a cursor opens only while the bind has the value it was sealed under. A cursor that does not open, being invalid, longer than 1,416 bytes, expired or sealed for other bindings, answers `cursor_invalid`, and the client drops the cursor and reads the list again from its first page\: the same cursor sent again is refused again while its cause holds. Cursors also stop opening after a key rotation, and at a restart when the server keeps no key ([`WithSealer`](https://pkg.go.dev/github.com/cplieger/go/httpwire#WithSealer)). A sealer that holds no key, such as the `Sealer` of a key file not yet created or already closed, answers a list read whose path, query and headers pass their checks `sealing_key_unavailable` (503) before its handler runs and before the cursor's length is checked. When the key is lost after that check, [`OpenCursor`](https://pkg.go.dev/github.com/cplieger/go/httpwire#Call.OpenCursor) answers it to a read that sent a cursor. The client retries with the same cursor after the wait; the code is `no_effect` and `pre_lookup`, and every `List` row's union holds it. No other row holds it. A key lost once the cursor is open, or on a read that sent none, makes `SealNext` and `SealPrev` return an error. A handler that returns it answers `internal_error` unless the server maps that error. A handler that answers a success without opening the cursor its request sent, or a `cursor_invalid` or `sealing_key_unavailable` that `OpenCursor` did not issue, answers `internal_error`.
 
 [`Seal`](https://pkg.go.dev/github.com/cplieger/go/httpwire#Seal) and [`Open`](https://pkg.go.dev/github.com/cplieger/go/httpwire#Open) use the same sealer for a handle bound to one purpose and one credential, which opens until the ttl `Seal` was given.
+
+### Searching, sorting and counting a list
+
+Every list that can be searched, sorted or counted takes the same query parameters. Each operation names those that it has.
+
+- **`q`** is what a person types, 1 to 256 bytes. Each word of it has to stand somewhere in the fields that `x-searches` names, as a part of a word too, in any order. Case, accents and apostrophes make no difference\: `pokemon` finds "Pokémon", and `oceans` finds "Ocean's". What stands in double quotes is one piece\: `"no restarts" january`. An operation without `x-searches` says in its description how it finds.
+- **`sort`** is the name of an order. It goes up, and with `-` in front of it down\: `title` is A to Z, `-updated` is the newest first. Without it a list has the first order that the parameter lists. `match` has the best hits of `q` first. A list that has it takes it on its own while there is a `q`, and without one it is the first other order.
+- **A filter** that takes several values has its name repeated\: `state=open&state=merged` finds both. Yes and no are `true` and `false`, and a filter that is left out filters nothing.
+- **From and to** end in `_from` and `_to`, and both include the value they name\: `updated_from=2026-12-28T00:00:00Z`.
+- **`counts=true`** asks for the numbers behind the filters. `counts.state.open` is how many rows there would be with `state=open` in place of the filter `state` that was sent, while everything else stays. Of a filter with more than 100 values the most frequent are counted, and `counts_more` names it. The numbers of one filter need not add up to `total`, since a row can have several values. A client that wants the numbers alone sends `limit=1`.
+
+A cursor belongs to its `q`, `sort` and filters. With others it answers `cursor_invalid`, so a client that changes one of them reads from the first page. `counts` can differ between two pages.
 
 ### Tags and If-Match
 
@@ -4493,11 +4506,13 @@ Access\: an API key with scope `view`
 
 Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view` or `key` (HTTP bearer) with scope `view`
 
+Search\: [`q`](#searching-sorting-and-counting-a-list) finds words in `title`, `alt_titles`, `groups`
+
 Parameters of library.counts
 
 | Name | In | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- | --- |
-| `q` | query | no | string | at most `200` bytes | |
+| `q` | query | no | string | `1` to `256` bytes | |
 | `alt` | query | no | [`Flag`](#shape-flag) | | |
 | `special` | query | no | [`Flag`](#shape-flag) | | |
 | `monitored` | query | no | [`Flag`](#shape-flag) | | |
@@ -4543,6 +4558,8 @@ Access\: an API key with scope `view`
 
 Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view` or `key` (HTTP bearer) with scope `view`
 
+Search\: [`q`](#searching-sorting-and-counting-a-list) finds words in `title`, `alt_titles`, `groups`
+
 Parameters of library.export
 
 | Name | In | Required | Type | Constraints | Description |
@@ -4550,7 +4567,7 @@ Parameters of library.export
 | `sort` | query | no | [`LibrarySort`](#shape-librarysort) | | |
 | `with_hidden` | query | no | [`Only`](#shape-only) | | |
 | `format` | query | yes | [`ExportFormat`](#shape-exportformat) | | |
-| `q` | query | no | string | at most `200` bytes | |
+| `q` | query | no | string | `1` to `256` bytes | |
 | `alt` | query | no | [`Flag`](#shape-flag) | | |
 | `special` | query | no | [`Flag`](#shape-flag) | | |
 | `monitored` | query | no | [`Flag`](#shape-flag) | | |
@@ -4591,18 +4608,20 @@ Errors of library.export
 
 The library
 
-One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. With q and no sort the rows come by rank\: an equal AniList id, then a title prefix, then other matches.
+One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank\: an equal AniList id, then a title that begins with q, then other matches.
 
 Access\: an API key with scope `view`
 
 Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view` or `key` (HTTP bearer) with scope `view`
+
+Search\: [`q`](#searching-sorting-and-counting-a-list) finds words in `title`, `alt_titles`, `groups`
 
 Parameters of library.list
 
 | Name | In | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- | --- |
 | `sort` | query | no | [`LibrarySort`](#shape-librarysort) | | |
-| `q` | query | no | string | at most `200` bytes | |
+| `q` | query | no | string | `1` to `256` bytes | |
 | `alt` | query | no | [`Flag`](#shape-flag) | | |
 | `special` | query | no | [`Flag`](#shape-flag) | | |
 | `monitored` | query | no | [`Flag`](#shape-flag) | | |
@@ -5133,11 +5152,13 @@ Access\: an API key with scope `view`
 
 Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view` or `key` (HTTP bearer) with scope `view`
 
+Search\: [`q`](#searching-sorting-and-counting-a-list) finds words in `title`
+
 Parameters of releases.list
 
 | Name | In | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- | --- |
-| `q` | query | no | string | at most `200` bytes | |
+| `q` | query | no | string | `1` to `256` bytes | |
 | `tracker` | query | no | [`TrackerFilter`](#shape-trackerfilter) | | |
 | `library` | query | no | [`LibraryFilter`](#shape-libraryfilter) | | |
 | `status` | query | no | array of [`ReleaseStatus`](#shape-releasestatus) | `1` to `15` items; unique items; one name=value per element | |

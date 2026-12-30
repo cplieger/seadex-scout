@@ -143,7 +143,7 @@ func queryOf(f *wire.LibraryFilters, sort *wire.LibrarySort) (copyquery.Query, e
 		Ignored: f.Ignored != nil, Dismissed: f.Dismissed != nil, Hidden: f.Hidden != nil,
 	}
 	if f.Q != nil {
-		q.Q = string(*f.Q)
+		q.Q = *f.Q
 	}
 	if f.Alt != nil {
 		q.Alt = *f.Alt == wire.FlagOn

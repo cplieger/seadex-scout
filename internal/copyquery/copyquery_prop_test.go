@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/text/unicode/norm"
+	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/go/textfold"
 	"pgregory.net/rapid"
 )
 
@@ -77,7 +78,7 @@ func queryGen() *rapid.Generator[Query] {
 			Arr:       subset(t, "arr", arrCodes),
 			Verdict:   subset(t, "verdict", verdicts),
 			Action:    subset(t, "action", actions),
-			Q:         rapid.SampledFrom(append(slices.Repeat([]string{""}, 8), needles...)).Draw(t, "q"),
+			Q:         httpwire.Search(rapid.SampledFrom(append(slices.Repeat([]string{""}, 8), needles...)).Draw(t, "q")),
 			Mark:      rapid.Uint64Range(0, 20).Draw(t, "mark"),
 			Special:   Tri(rapid.IntRange(0, 2).Draw(t, "special")),
 			Monitored: Tri(rapid.IntRange(0, 2).Draw(t, "monitored")),
@@ -262,12 +263,12 @@ func TestTextRank(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		rows, q := rowsGen().Draw(t, "rows"), queryGen().Draw(t, "q")
 		q.Sort = Sort{}
-		q.Q = rapid.SampledFrom([]string{"frie", "bebop", "12", "7"}).Draw(t, "needle")
+		q.Q = rapid.SampledFrom([]httpwire.Search{"frie", "bebop", "12", "7"}).Draw(t, "needle")
 		rank := func(r *Row) int {
 			switch {
-			case strconv.Itoa(r.ALID) == q.Q:
+			case strconv.Itoa(r.ALID) == string(q.Q):
 				return 0
-			case strings.HasPrefix(strings.ToLower(norm.NFKC.String(r.Title)), q.Q):
+			case strings.HasPrefix(textfold.Fold(r.Title), string(q.Q)):
 				return 1
 			}
 			return 2

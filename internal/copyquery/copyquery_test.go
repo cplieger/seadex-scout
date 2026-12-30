@@ -3,6 +3,8 @@ package copyquery
 import (
 	"slices"
 	"testing"
+
+	"github.com/cplieger/go/httpwire"
 )
 
 // The need groups, one row per verdict and action pair.
@@ -64,11 +66,18 @@ func TestTextMatch(t *testing.T) {
 		{"part of the anilist id", "1545", false},
 		{"full width and case", "ＦＲＩＥＲＥＮ", true},
 		{"surrounding space", "  frieren ", true},
+		{"accents", "Frièren", true},
+		{"words in another order", "frieren sousou", true},
+		{"words in several fields", "sousou journey subsplease", true},
+		{"one word that is nowhere", "sousou bebop", false},
+		{"a phrase", `"no frieren"`, true},
+		{"a phrase in another order", `"frieren sousou"`, false},
+		{"signs alone", `""`, true},
 		{"no match", "bebop", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := len(Match([]Row{r}, &Query{Q: c.q})) == 1; got != c.want {
+			if got := len(Match([]Row{r}, &Query{Q: httpwire.Search(c.q)})) == 1; got != c.want {
 				t.Errorf("q=%q matches = %v, want %v", c.q, got, c.want)
 			}
 		})

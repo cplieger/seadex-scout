@@ -167,19 +167,19 @@ func (LibrarySort) Bytes() (lo, hi int) { return 3, 8 }
 // LibraryFilters are the Library query's filters, shared by its page, its
 // counts and its export. Alt absent reads the owner's Display setting.
 type LibraryFilters struct {
-	Q         *SearchText    `json:"q,omitempty"`
-	Alt       *Flag          `json:"alt,omitempty"`
-	Special   *Flag          `json:"special,omitempty"`
-	Monitored *Flag          `json:"monitored,omitempty"`
-	Ignored   *Only          `json:"ignored,omitempty"`
-	Dismissed *Only          `json:"dismissed,omitempty"`
-	Hidden    *Only          `json:"hidden,omitempty"`
-	Changes   *StoreSeq      `json:"changes,omitempty"`
-	Need      NeedFilters    `json:"need,omitempty"`
-	Seen      SeenFilters    `json:"seen,omitempty"`
-	Arr       ArrFilters     `json:"arr,omitempty"`
-	Verdict   VerdictFilters `json:"verdict,omitempty"`
-	Action    ActionFilters  `json:"action,omitempty"`
+	Q         *httpwire.Search `json:"q,omitempty"`
+	Alt       *Flag            `json:"alt,omitempty"`
+	Special   *Flag            `json:"special,omitempty"`
+	Monitored *Flag            `json:"monitored,omitempty"`
+	Ignored   *Only            `json:"ignored,omitempty"`
+	Dismissed *Only            `json:"dismissed,omitempty"`
+	Hidden    *Only            `json:"hidden,omitempty"`
+	Changes   *StoreSeq        `json:"changes,omitempty"`
+	Need      NeedFilters      `json:"need,omitempty"`
+	Seen      SeenFilters      `json:"seen,omitempty"`
+	Arr       ArrFilters       `json:"arr,omitempty"`
+	Verdict   VerdictFilters   `json:"verdict,omitempty"`
+	Action    ActionFilters    `json:"action,omitempty"`
 }
 
 // LibraryQuery is GET /api/library's query: the filters, the sort and

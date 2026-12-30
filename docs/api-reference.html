@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="document-digest" content="a0b0c5bb667f68c5">
+<meta name="document-digest" content="0c90bad2cb0f027c">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 1.0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -75,6 +75,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#conceptAccounts">Accounts</a></li>
 <li><a href="#conceptBodies">Request bodies</a></li>
 <li><a href="#conceptPaging">Pages</a></li>
+<li><a href="#conceptSearching">Searching, sorting and counting a list</a></li>
 <li><a href="#conceptIfMatch">Tags and If-Match</a></li>
 <li><a href="#conceptResend">Sending a write again</a></li>
 <li><a href="#conceptStreams">Streams and live lists</a></li>
@@ -84,195 +85,195 @@ footer { margin-top: 3rem; color: var(--muted); }
 </li>
 <li><a href="#areaActivity">Area <code>activity</code></a>
 <ul>
-<li><a href="#opActivityList"><code>GET /api/activity</code> activity.list</a></li>
+<li><a href="#opActivityList"><code>GET /api/activity</code> activity.list</a> - The activity log</li>
 </ul>
 </li>
 <li><a href="#areaArrTags">Area <code>arr_tags</code></a>
 <ul>
-<li><a href="#opArrTagsAll"><code>GET /api/arr-tags/all</code> arr_tags.all</a></li>
+<li><a href="#opArrTagsAll"><code>GET /api/arr-tags/all</code> arr_tags.all</a> - The arrs&#39; tags</li>
 </ul>
 </li>
 <li><a href="#areaAuth">Area <code>auth</code></a>
 <ul>
-<li><a href="#opAuthApikeys"><code>GET /api/auth/apikeys</code> auth.apikeys</a></li>
-<li><a href="#opAuthApikeysCreate"><code>POST /api/auth/apikeys</code> auth.apikeys.create</a></li>
-<li><a href="#opAuthApikeysDelete"><code>DELETE /api/auth/apikeys/{id}</code> auth.apikeys.delete</a></li>
-<li><a href="#opAuthApikeysPause"><code>POST /api/auth/apikeys/{id}/pause</code> auth.apikeys.pause</a></li>
-<li><a href="#opAuthApikeysRename"><code>POST /api/auth/apikeys/{id}/rename</code> auth.apikeys.rename</a></li>
-<li><a href="#opAuthApikeysResume"><code>POST /api/auth/apikeys/{id}/resume</code> auth.apikeys.resume</a></li>
-<li><a href="#opAuthApikeysRights"><code>POST /api/auth/apikeys/{id}/rights</code> auth.apikeys.rights</a></li>
-<li><a href="#opAuthApikeysRotate"><code>POST /api/auth/apikeys/{id}/rotate</code> auth.apikeys.rotate</a></li>
-<li><a href="#opAuthLoginCode"><code>POST /api/auth/login/code</code> auth.login.code</a></li>
-<li><a href="#opAuthLoginPasskeyBegin"><code>POST /api/auth/login/passkey/begin</code> auth.login.passkey.begin</a></li>
-<li><a href="#opAuthLoginPasskeyFinish"><code>POST /api/auth/login/passkey/finish</code> auth.login.passkey.finish</a></li>
-<li><a href="#opAuthLoginPassword"><code>POST /api/auth/login/password</code> auth.login.password</a></li>
-<li><a href="#opAuthLoginRecoveryCode"><code>POST /api/auth/login/recovery-code</code> auth.login.recovery_code</a></li>
-<li><a href="#opAuthLoginSecondPasskeyBegin"><code>POST /api/auth/login/second-passkey/begin</code> auth.login.second_passkey.begin</a></li>
-<li><a href="#opAuthLoginSecondPasskeyFinish"><code>POST /api/auth/login/second-passkey/finish</code> auth.login.second_passkey.finish</a></li>
-<li><a href="#opAuthLoginSetPasskeyBegin"><code>POST /api/auth/login/set-passkey/begin</code> auth.login.set_passkey.begin</a></li>
-<li><a href="#opAuthLoginSetPasskeyFinish"><code>POST /api/auth/login/set-passkey/finish</code> auth.login.set_passkey.finish</a></li>
-<li><a href="#opAuthLoginSetPassword"><code>POST /api/auth/login/set-password</code> auth.login.set_password</a></li>
-<li><a href="#opAuthLogout"><code>POST /api/auth/logout</code> auth.logout</a></li>
-<li><a href="#opAuthMe"><code>GET /api/auth/me</code> auth.me</a></li>
-<li><a href="#opAuthPasskeys"><code>GET /api/auth/passkeys</code> auth.passkeys</a></li>
-<li><a href="#opAuthPasskeysBegin"><code>POST /api/auth/passkeys/begin</code> auth.passkeys.begin</a></li>
-<li><a href="#opAuthPasskeysFinish"><code>POST /api/auth/passkeys/finish</code> auth.passkeys.finish</a></li>
-<li><a href="#opAuthPasskeysRemove"><code>POST /api/auth/passkeys/{id}/remove</code> auth.passkeys.remove</a></li>
-<li><a href="#opAuthPasskeysRename"><code>POST /api/auth/passkeys/{id}/rename</code> auth.passkeys.rename</a></li>
-<li><a href="#opAuthPasswordRemove"><code>POST /api/auth/password/remove</code> auth.password.remove</a></li>
-<li><a href="#opAuthPasswordSet"><code>POST /api/auth/password/set</code> auth.password.set</a></li>
-<li><a href="#opAuthPendingPasskeyBegin"><code>POST /api/auth/pending/passkey/begin</code> auth.pending.passkey.begin</a></li>
-<li><a href="#opAuthPendingPasskeyFinish"><code>POST /api/auth/pending/passkey/finish</code> auth.pending.passkey.finish</a></li>
-<li><a href="#opAuthPendingTotpBegin"><code>POST /api/auth/pending/totp/begin</code> auth.pending.totp.begin</a></li>
-<li><a href="#opAuthPendingTotpFinish"><code>POST /api/auth/pending/totp/finish</code> auth.pending.totp.finish</a></li>
-<li><a href="#opAuthProfileSetDisplayName"><code>POST /api/auth/profile/set-display-name</code> auth.profile.set_display_name</a></li>
-<li><a href="#opAuthRecoveryCode"><code>POST /api/auth/recovery-code</code> auth.recovery_code</a></li>
-<li><a href="#opAuthRights"><code>GET /api/auth/rights</code> auth.rights</a></li>
-<li><a href="#opAuthSecurityLog"><code>GET /api/auth/security-log</code> auth.security_log</a></li>
-<li><a href="#opAuthSessionRenew"><code>POST /api/auth/session/renew</code> auth.session.renew</a></li>
-<li><a href="#opAuthSessions"><code>GET /api/auth/sessions</code> auth.sessions</a></li>
-<li><a href="#opAuthSessionsDelete"><code>DELETE /api/auth/sessions/{id}</code> auth.sessions.delete</a></li>
-<li><a href="#opAuthSessionsRename"><code>POST /api/auth/sessions/{id}/rename</code> auth.sessions.rename</a></li>
-<li><a href="#opAuthSessionsRevokeOthers"><code>POST /api/auth/sessions/revoke-others</code> auth.sessions.revoke_others</a></li>
-<li><a href="#opAuthSetupPassword"><code>POST /api/auth/setup/password</code> auth.setup.password</a></li>
-<li><a href="#opAuthState"><code>GET /api/auth/state</code> auth.state</a></li>
-<li><a href="#opAuthStepupCode"><code>POST /api/auth/stepup/code</code> auth.stepup.code</a></li>
-<li><a href="#opAuthStepupPasskeyBegin"><code>POST /api/auth/stepup/passkey/begin</code> auth.stepup.passkey.begin</a></li>
-<li><a href="#opAuthStepupPasskeyFinish"><code>POST /api/auth/stepup/passkey/finish</code> auth.stepup.passkey.finish</a></li>
-<li><a href="#opAuthStepupPassword"><code>POST /api/auth/stepup/password</code> auth.stepup.password</a></li>
-<li><a href="#opAuthTotpBegin"><code>POST /api/auth/totp/begin</code> auth.totp.begin</a></li>
-<li><a href="#opAuthTotpFinish"><code>POST /api/auth/totp/finish</code> auth.totp.finish</a></li>
-<li><a href="#opAuthTotpRemove"><code>POST /api/auth/totp/remove</code> auth.totp.remove</a></li>
-<li><a href="#opAuthWebauthnSignals"><code>GET /api/auth/webauthn/signals</code> auth.webauthn.signals</a></li>
-<li><a href="#opAuthWellKnownChangePassword"><code>GET /.well-known/change-password</code> auth.well_known.change_password</a></li>
-<li><a href="#opAuthWellKnownPasskeyEndpoints"><code>GET /.well-known/passkey-endpoints</code> auth.well_known.passkey_endpoints</a></li>
+<li><a href="#opAuthApikeys"><code>GET /api/auth/apikeys</code> auth.apikeys</a> - Lists the account&#39;s API keys, which a person needs no permission for and an API key needs api_keys for</li>
+<li><a href="#opAuthApikeysCreate"><code>POST /api/auth/apikeys</code> auth.apikeys.create</a> - Creates an API key and answers its secret once</li>
+<li><a href="#opAuthApikeysDelete"><code>DELETE /api/auth/apikeys/{id}</code> auth.apikeys.delete</a> - Revokes one of the account&#39;s API keys, which a person needs no permission for and an API key needs api_keys for</li>
+<li><a href="#opAuthApikeysPause"><code>POST /api/auth/apikeys/{id}/pause</code> auth.apikeys.pause</a> - Switches one of the account&#39;s API keys off, with every key below it, until it is resumed</li>
+<li><a href="#opAuthApikeysRename"><code>POST /api/auth/apikeys/{id}/rename</code> auth.apikeys.rename</a> - Renames one of the account&#39;s API keys, which a person needs no permission for and an API key needs api_keys for</li>
+<li><a href="#opAuthApikeysResume"><code>POST /api/auth/apikeys/{id}/resume</code> auth.apikeys.resume</a> - Switches a paused API key on again, with the keys below it that were off for its sake</li>
+<li><a href="#opAuthApikeysRights"><code>POST /api/auth/apikeys/{id}/rights</code> auth.apikeys.rights</a> - Changes what one of the account&#39;s API keys may do, without a new secret</li>
+<li><a href="#opAuthApikeysRotate"><code>POST /api/auth/apikeys/{id}/rotate</code> auth.apikeys.rotate</a> - Replaces an API key&#39;s secret and answers the new one once</li>
+<li><a href="#opAuthLoginCode"><code>POST /api/auth/login/code</code> auth.login.code</a> - Completes a pending sign-in with an authenticator app code or, after a temporary password, answers the step that sets a new credential</li>
+<li><a href="#opAuthLoginPasskeyBegin"><code>POST /api/auth/login/passkey/begin</code> auth.login.passkey.begin</a> - Starts a passkey sign-in, unless the request&#39;s Origin header names another page</li>
+<li><a href="#opAuthLoginPasskeyFinish"><code>POST /api/auth/login/passkey/finish</code> auth.login.passkey.finish</a> - Finishes a passkey sign-in and answers the session</li>
+<li><a href="#opAuthLoginPassword"><code>POST /api/auth/login/password</code> auth.login.password</a> - Signs in with a password and answers a session or a pending sign-in</li>
+<li><a href="#opAuthLoginRecoveryCode"><code>POST /api/auth/login/recovery-code</code> auth.login.recovery_code</a> - Checks a recovery code on a pending sign-in and answers the next step: enrolling a new second factor or, after a temporary password, setting a new credential</li>
+<li><a href="#opAuthLoginSecondPasskeyBegin"><code>POST /api/auth/login/second-passkey/begin</code> auth.login.second_passkey.begin</a> - Starts the passkey assertion that completes a pending sign-in, unless the request&#39;s Origin header names another page</li>
+<li><a href="#opAuthLoginSecondPasskeyFinish"><code>POST /api/auth/login/second-passkey/finish</code> auth.login.second_passkey.finish</a> - Finishes the passkey assertion that completes a pending sign-in or, after a temporary password, answers the step that sets a new credential</li>
+<li><a href="#opAuthLoginSetPasskeyBegin"><code>POST /api/auth/login/set-passkey/begin</code> auth.login.set_passkey.begin</a> - Starts the passkey registration that replaces a temporary password, unless the request&#39;s Origin header names another page</li>
+<li><a href="#opAuthLoginSetPasskeyFinish"><code>POST /api/auth/login/set-passkey/finish</code> auth.login.set_passkey.finish</a> - Finishes the passkey registration that replaces a temporary password and answers the credential set, with no session</li>
+<li><a href="#opAuthLoginSetPassword"><code>POST /api/auth/login/set-password</code> auth.login.set_password</a> - Sets the password chosen after a temporary password and answers the credential set, with no session, or a pending sign-in</li>
+<li><a href="#opAuthLogout"><code>POST /api/auth/logout</code> auth.logout</a> - Ends the presented session and clears its cookie</li>
+<li><a href="#opAuthMe"><code>GET /api/auth/me</code> auth.me</a> - Answers the signed-in account, its session and its sign-in methods</li>
+<li><a href="#opAuthPasskeys"><code>GET /api/auth/passkeys</code> auth.passkeys</a> - Lists the account&#39;s passkeys</li>
+<li><a href="#opAuthPasskeysBegin"><code>POST /api/auth/passkeys/begin</code> auth.passkeys.begin</a> - Starts registering a new passkey on the account, unless the request&#39;s Origin header names another page</li>
+<li><a href="#opAuthPasskeysFinish"><code>POST /api/auth/passkeys/finish</code> auth.passkeys.finish</a> - Finishes registering a passkey and answers it with any new recovery code</li>
+<li><a href="#opAuthPasskeysRemove"><code>POST /api/auth/passkeys/{id}/remove</code> auth.passkeys.remove</a> - Removes one of the account&#39;s passkeys</li>
+<li><a href="#opAuthPasskeysRename"><code>POST /api/auth/passkeys/{id}/rename</code> auth.passkeys.rename</a> - Renames one of the account&#39;s passkeys</li>
+<li><a href="#opAuthPasswordRemove"><code>POST /api/auth/password/remove</code> auth.password.remove</a> - Removes the account&#39;s password</li>
+<li><a href="#opAuthPasswordSet"><code>POST /api/auth/password/set</code> auth.password.set</a> - Sets or changes the account&#39;s password and answers any new recovery code</li>
+<li><a href="#opAuthPendingPasskeyBegin"><code>POST /api/auth/pending/passkey/begin</code> auth.pending.passkey.begin</a> - Starts the passkey registration a pending sign-in enrols, unless the request&#39;s Origin header names another page</li>
+<li><a href="#opAuthPendingPasskeyFinish"><code>POST /api/auth/pending/passkey/finish</code> auth.pending.passkey.finish</a> - Finishes a pending sign-in&#39;s passkey registration and signs in, or answers a temporary password&#39;s replacement set, with no session</li>
+<li><a href="#opAuthPendingTotpBegin"><code>POST /api/auth/pending/totp/begin</code> auth.pending.totp.begin</a> - Draws an authenticator app secret for a pending sign-in to enrol</li>
+<li><a href="#opAuthPendingTotpFinish"><code>POST /api/auth/pending/totp/finish</code> auth.pending.totp.finish</a> - Enrols a pending sign-in&#39;s authenticator app with its first code and signs in, or answers a temporary password&#39;s replacement set, with no session</li>
+<li><a href="#opAuthProfileSetDisplayName"><code>POST /api/auth/profile/set-display-name</code> auth.profile.set_display_name</a> - Updates the signed-in account&#39;s profile</li>
+<li><a href="#opAuthRecoveryCode"><code>POST /api/auth/recovery-code</code> auth.recovery_code</a> - Replaces the account&#39;s recovery code after a second-factor proof</li>
+<li><a href="#opAuthRights"><code>GET /api/auth/rights</code> auth.rights</a> - Lists what people and API keys may do in this app, as a form shows it</li>
+<li><a href="#opAuthSecurityLog"><code>GET /api/auth/security-log</code> auth.security_log</a> - Answers a page of the security log</li>
+<li><a href="#opAuthSessionRenew"><code>POST /api/auth/session/renew</code> auth.session.renew</a> - Gives the current session another cookie once its own is an hour old, when the page of somebody using it asks</li>
+<li><a href="#opAuthSessions"><code>GET /api/auth/sessions</code> auth.sessions</a> - Lists the account&#39;s sessions</li>
+<li><a href="#opAuthSessionsDelete"><code>DELETE /api/auth/sessions/{id}</code> auth.sessions.delete</a> - Ends one of the account&#39;s sessions</li>
+<li><a href="#opAuthSessionsRename"><code>POST /api/auth/sessions/{id}/rename</code> auth.sessions.rename</a> - Renames one of the account&#39;s sessions</li>
+<li><a href="#opAuthSessionsRevokeOthers"><code>POST /api/auth/sessions/revoke-others</code> auth.sessions.revoke_others</a> - Ends every session of the account but the current one</li>
+<li><a href="#opAuthSetupPassword"><code>POST /api/auth/setup/password</code> auth.setup.password</a> - Creates the first account with a password and answers a session or a pending sign-in</li>
+<li><a href="#opAuthState"><code>GET /api/auth/state</code> auth.state</a> - Answers what the sign-in screen offers: setup, the sign-in methods and what needs HTTPS</li>
+<li><a href="#opAuthStepupCode"><code>POST /api/auth/stepup/code</code> auth.stepup.code</a> - Steps up the current session with an authenticator app code</li>
+<li><a href="#opAuthStepupPasskeyBegin"><code>POST /api/auth/stepup/passkey/begin</code> auth.stepup.passkey.begin</a> - Starts the passkey assertion that steps up the current session, unless the request&#39;s Origin header names another page</li>
+<li><a href="#opAuthStepupPasskeyFinish"><code>POST /api/auth/stepup/passkey/finish</code> auth.stepup.passkey.finish</a> - Finishes the passkey assertion that steps up the current session</li>
+<li><a href="#opAuthStepupPassword"><code>POST /api/auth/stepup/password</code> auth.stepup.password</a> - Steps up the current session with the account&#39;s password</li>
+<li><a href="#opAuthTotpBegin"><code>POST /api/auth/totp/begin</code> auth.totp.begin</a> - Draws a new authenticator app secret for the account to enrol</li>
+<li><a href="#opAuthTotpFinish"><code>POST /api/auth/totp/finish</code> auth.totp.finish</a> - Enrols or replaces the account&#39;s authenticator app and answers any new recovery code</li>
+<li><a href="#opAuthTotpRemove"><code>POST /api/auth/totp/remove</code> auth.totp.remove</a> - Removes the account&#39;s authenticator app</li>
+<li><a href="#opAuthWebauthnSignals"><code>GET /api/auth/webauthn/signals</code> auth.webauthn.signals</a> - Answers the passkeys and user details the browser&#39;s WebAuthn signal calls report</li>
+<li><a href="#opAuthWellKnownChangePassword"><code>GET /.well-known/change-password</code> auth.well_known.change_password</a> - Redirects a password manager to the app&#39;s change-password page while password sign-in works</li>
+<li><a href="#opAuthWellKnownPasskeyEndpoints"><code>GET /.well-known/passkey-endpoints</code> auth.well_known.passkey_endpoints</a> - Answers a credential manager the app&#39;s passkey pages and the algorithms a registration offers while passkeys work</li>
 </ul>
 </li>
 <li><a href="#areaBootstrap">Area <code>bootstrap</code></a>
 <ul>
-<li><a href="#opBootstrapGet"><code>GET /api/bootstrap</code> bootstrap.get</a></li>
+<li><a href="#opBootstrapGet"><code>GET /api/bootstrap</code> bootstrap.get</a> - What every page reads first</li>
 </ul>
 </li>
 <li><a href="#areaConnections">Area <code>connections</code></a>
 <ul>
-<li><a href="#opConnectionsTest"><code>POST /api/connections/{arr}/test</code> connections.test</a></li>
+<li><a href="#opConnectionsTest"><code>POST /api/connections/{arr}/test</code> connections.test</a> - Test an arr&#39;s connection</li>
 </ul>
 </li>
 <li><a href="#areaCopies">Area <code>copies</code></a>
 <ul>
-<li><a href="#opCopiesDismiss"><code>POST /api/copies/{al_id}/{arr}/dismiss</code> copies.dismiss</a></li>
-<li><a href="#opCopiesDismissMany"><code>POST /api/copies/dismiss-many</code> copies.dismiss_many</a></li>
-<li><a href="#opCopiesRestore"><code>POST /api/copies/{al_id}/{arr}/restore</code> copies.restore</a></li>
-<li><a href="#opCopiesRestoreMany"><code>POST /api/copies/restore-many</code> copies.restore_many</a></li>
+<li><a href="#opCopiesDismiss"><code>POST /api/copies/{al_id}/{arr}/dismiss</code> copies.dismiss</a> - Dismiss a copy&#39;s finding until SeaDex changes</li>
+<li><a href="#opCopiesDismissMany"><code>POST /api/copies/dismiss-many</code> copies.dismiss_many</a> - Dismiss many copies</li>
+<li><a href="#opCopiesRestore"><code>POST /api/copies/{al_id}/{arr}/restore</code> copies.restore</a> - Show a dismissed copy again</li>
+<li><a href="#opCopiesRestoreMany"><code>POST /api/copies/restore-many</code> copies.restore_many</a> - Show many copies again</li>
 </ul>
 </li>
 <li><a href="#areaDisplay">Area <code>display</code></a>
 <ul>
-<li><a href="#opDisplaySave"><code>PUT /api/me/display</code> display.save</a></li>
+<li><a href="#opDisplaySave"><code>PUT /api/me/display</code> display.save</a> - Save the display settings</li>
 </ul>
 </li>
 <li><a href="#areaDocument">Area <code>document</code></a>
 <ul>
-<li><a href="#opDocumentApiCatalog"><code>GET /.well-known/api-catalog</code> document.api_catalog</a></li>
-<li><a href="#opDocumentGet"><code>GET /api/openapi.json</code> document.get</a></li>
-<li><a href="#opDocumentReference"><code>GET /api/reference</code> document.reference</a></li>
-<li><a href="#opDocumentVersion"><code>GET /api/version</code> document.version</a></li>
+<li><a href="#opDocumentApiCatalog"><code>GET /.well-known/api-catalog</code> document.api_catalog</a> - Read the API catalog</li>
+<li><a href="#opDocumentGet"><code>GET /api/openapi.json</code> document.get</a> - Read the API document</li>
+<li><a href="#opDocumentReference"><code>GET /api/reference</code> document.reference</a> - Read the API reference</li>
+<li><a href="#opDocumentVersion"><code>GET /api/version</code> document.version</a> - Read the API version</li>
 </ul>
 </li>
 <li><a href="#areaEntries">Area <code>entries</code></a>
 <ul>
-<li><a href="#opEntriesGet"><code>GET /api/entries/{al_id}</code> entries.get</a></li>
-<li><a href="#opEntriesGrabs"><code>GET /api/entries/{al_id}/grabs</code> entries.grabs</a></li>
-<li><a href="#opEntriesIgnore"><code>POST /api/entries/{al_id}/ignore</code> entries.ignore</a></li>
-<li><a href="#opEntriesRecheck"><code>POST /api/entries/{al_id}/recheck</code> entries.recheck</a></li>
-<li><a href="#opEntriesUnignore"><code>POST /api/entries/{al_id}/unignore</code> entries.unignore</a></li>
-<li><a href="#opEntriesVerify"><code>POST /api/entries/{al_id}/verify</code> entries.verify</a></li>
+<li><a href="#opEntriesGet"><code>GET /api/entries/{al_id}</code> entries.get</a> - One AniList entry</li>
+<li><a href="#opEntriesGrabs"><code>GET /api/entries/{al_id}/grabs</code> entries.grabs</a> - Every grab of one entry</li>
+<li><a href="#opEntriesIgnore"><code>POST /api/entries/{al_id}/ignore</code> entries.ignore</a> - Ignore an entry</li>
+<li><a href="#opEntriesRecheck"><code>POST /api/entries/{al_id}/recheck</code> entries.recheck</a> - Re-check one entry</li>
+<li><a href="#opEntriesUnignore"><code>POST /api/entries/{al_id}/unignore</code> entries.unignore</a> - Unignore an entry</li>
+<li><a href="#opEntriesVerify"><code>POST /api/entries/{al_id}/verify</code> entries.verify</a> - Check an entry&#39;s copies against their arrs</li>
 </ul>
 </li>
 <li><a href="#areaFeed">Area <code>feed</code></a>
 <ul>
-<li><a href="#opFeedGet"><code>GET /api/feed</code> feed.get</a></li>
+<li><a href="#opFeedGet"><code>GET /api/feed</code> feed.get</a> - The feed snapshot</li>
 </ul>
 </li>
 <li><a href="#areaFeedKeys">Area <code>feed_keys</code></a>
 <ul>
-<li><a href="#opFeedKeysAll"><code>GET /api/feed/keys/all</code> feed_keys.all</a></li>
-<li><a href="#opFeedKeysCreate"><code>POST /api/feed/keys</code> feed_keys.create</a></li>
-<li><a href="#opFeedKeysDelete"><code>DELETE /api/feed/keys/{id}</code> feed_keys.delete</a></li>
-<li><a href="#opFeedKeysRename"><code>POST /api/feed/keys/{id}/rename</code> feed_keys.rename</a></li>
+<li><a href="#opFeedKeysAll"><code>GET /api/feed/keys/all</code> feed_keys.all</a> - The feed keys</li>
+<li><a href="#opFeedKeysCreate"><code>POST /api/feed/keys</code> feed_keys.create</a> - Create a feed key</li>
+<li><a href="#opFeedKeysDelete"><code>DELETE /api/feed/keys/{id}</code> feed_keys.delete</a> - Revoke a feed key</li>
+<li><a href="#opFeedKeysRename"><code>POST /api/feed/keys/{id}/rename</code> feed_keys.rename</a> - Rename a feed key</li>
 </ul>
 </li>
 <li><a href="#areaFindings">Area <code>findings</code></a>
 <ul>
-<li><a href="#opFindingsGet"><code>GET /api/findings/{finding}</code> findings.get</a></li>
+<li><a href="#opFindingsGet"><code>GET /api/findings/{finding}</code> findings.get</a> - One finding an alert told of</li>
 </ul>
 </li>
 <li><a href="#areaHealth">Area <code>health</code></a>
 <ul>
-<li><a href="#opHealthComponentGet"><code>GET /api/health/{component}</code> health.component.get</a></li>
-<li><a href="#opHealthGet"><code>GET /api/health</code> health.get</a></li>
+<li><a href="#opHealthComponentGet"><code>GET /api/health/{component}</code> health.component.get</a> - One health component</li>
+<li><a href="#opHealthGet"><code>GET /api/health</code> health.get</a> - Every health component</li>
 </ul>
 </li>
 <li><a href="#areaLastSeen">Area <code>last_seen</code></a>
 <ul>
-<li><a href="#opLastSeenMark"><code>POST /api/me/last-seen/mark</code> last_seen.mark</a></li>
-<li><a href="#opLastSeenUndo"><code>POST /api/me/last-seen/undo</code> last_seen.undo</a></li>
+<li><a href="#opLastSeenMark"><code>POST /api/me/last-seen/mark</code> last_seen.mark</a> - Mark everything seen up to a cursor</li>
+<li><a href="#opLastSeenUndo"><code>POST /api/me/last-seen/undo</code> last_seen.undo</a> - Undo a Mark all seen</li>
 </ul>
 </li>
 <li><a href="#areaLibrary">Area <code>library</code></a>
 <ul>
-<li><a href="#opLibraryCounts"><code>GET /api/library/counts</code> library.counts</a></li>
-<li><a href="#opLibraryExport"><code>GET /api/library/export</code> library.export</a></li>
-<li><a href="#opLibraryList"><code>GET /api/library</code> library.list</a></li>
+<li><a href="#opLibraryCounts"><code>GET /api/library/counts</code> library.counts</a> - The Library&#39;s counts</li>
+<li><a href="#opLibraryExport"><code>GET /api/library/export</code> library.export</a> - Export the Library&#39;s query as one file</li>
+<li><a href="#opLibraryList"><code>GET /api/library</code> library.list</a> - The library</li>
 </ul>
 </li>
 <li><a href="#areaLists">Area <code>lists</code></a>
 <ul>
-<li><a href="#opListsLive"><code>GET /api/lists/live</code> lists.live</a></li>
-<li><a href="#opListsNow"><code>GET /api/lists/now</code> lists.now</a></li>
+<li><a href="#opListsLive"><code>GET /api/lists/live</code> lists.live</a> - Hear when a list changes</li>
+<li><a href="#opListsNow"><code>GET /api/lists/now</code> lists.now</a> - Ask at which version lists are</li>
 </ul>
 </li>
 <li><a href="#areaLogLevel">Area <code>log_level</code></a>
 <ul>
-<li><a href="#opLogLevelSet"><code>POST /api/log-level/set</code> log_level.set</a></li>
+<li><a href="#opLogLevelSet"><code>POST /api/log-level/set</code> log_level.set</a> - Set the log level until restart</li>
 </ul>
 </li>
 <li><a href="#areaOverrides">Area <code>overrides</code></a>
 <ul>
-<li><a href="#opOverridesAll"><code>GET /api/overrides/all</code> overrides.all</a></li>
-<li><a href="#opOverridesDelete"><code>DELETE /api/overrides/{al_id}</code> overrides.delete</a></li>
-<li><a href="#opOverridesExport"><code>GET /api/overrides/export</code> overrides.export</a></li>
-<li><a href="#opOverridesImport"><code>POST /api/overrides/import</code> overrides.import</a></li>
-<li><a href="#opOverridesPreview"><code>POST /api/overrides/{al_id}/preview</code> overrides.preview</a></li>
-<li><a href="#opOverridesSave"><code>PUT /api/overrides/{al_id}</code> overrides.save</a></li>
+<li><a href="#opOverridesAll"><code>GET /api/overrides/all</code> overrides.all</a> - The mapping overrides</li>
+<li><a href="#opOverridesDelete"><code>DELETE /api/overrides/{al_id}</code> overrides.delete</a> - Remove an override</li>
+<li><a href="#opOverridesExport"><code>GET /api/overrides/export</code> overrides.export</a> - Export the overrides as overrides.json</li>
+<li><a href="#opOverridesImport"><code>POST /api/overrides/import</code> overrides.import</a> - Import an overrides.json file</li>
+<li><a href="#opOverridesPreview"><code>POST /api/overrides/{al_id}/preview</code> overrides.preview</a> - Preview an override</li>
+<li><a href="#opOverridesSave"><code>PUT /api/overrides/{al_id}</code> overrides.save</a> - Save an override</li>
 </ul>
 </li>
 <li><a href="#areaPasses">Area <code>passes</code></a>
 <ul>
-<li><a href="#opPassesCancel"><code>POST /api/passes/{id}/cancel</code> passes.cancel</a></li>
-<li><a href="#opPassesStart"><code>POST /api/passes</code> passes.start</a></li>
+<li><a href="#opPassesCancel"><code>POST /api/passes/{id}/cancel</code> passes.cancel</a> - Cancel a pass</li>
+<li><a href="#opPassesStart"><code>POST /api/passes</code> passes.start</a> - Start a pass</li>
 </ul>
 </li>
 <li><a href="#areaReleases">Area <code>releases</code></a>
 <ul>
-<li><a href="#opReleasesList"><code>GET /api/releases</code> releases.list</a></li>
+<li><a href="#opReleasesList"><code>GET /api/releases</code> releases.list</a> - The releases the feed served</li>
 </ul>
 </li>
 <li><a href="#areaSettings">Area <code>settings</code></a>
 <ul>
-<li><a href="#opSettingsGet"><code>GET /api/settings/{part}</code> settings.get</a></li>
-<li><a href="#opSettingsSave"><code>PUT /api/settings/{part}</code> settings.save</a></li>
+<li><a href="#opSettingsGet"><code>GET /api/settings/{part}</code> settings.get</a> - One settings part</li>
+<li><a href="#opSettingsSave"><code>PUT /api/settings/{part}</code> settings.save</a> - Save a settings part</li>
 </ul>
 </li>
 <li><a href="#areaStore">Area <code>store</code></a>
 <ul>
-<li><a href="#opStoreBackup"><code>GET /api/store/backup</code> store.backup</a></li>
-<li><a href="#opStoreVerify"><code>POST /api/store/verify</code> store.verify</a></li>
+<li><a href="#opStoreBackup"><code>GET /api/store/backup</code> store.backup</a> - Download a backup of the store</li>
+<li><a href="#opStoreVerify"><code>POST /api/store/verify</code> store.verify</a> - Verify the store</li>
 </ul>
 </li>
 <li><a href="#areaTags">Area <code>tags</code></a>
 <ul>
-<li><a href="#opTagsAll"><code>GET /api/tags/all</code> tags.all</a></li>
+<li><a href="#opTagsAll"><code>GET /api/tags/all</code> tags.all</a> - SeaDex&#39;s tags</li>
 </ul>
 </li>
 <li><a href="#errors">Errors</a></li>
@@ -567,8 +568,18 @@ footer { margin-top: 3rem; color: var(--muted); }
 <p>A List row&#39;s query takes <code>cursor</code> (at most 1,416 bytes) and <code>limit</code> (1 to 200, 50 when absent). Its answer is:</p>
 <pre><code>{&#34;items&#34;: [{&#34;id&#34;: &#34;j1&#34;}, {&#34;id&#34;: &#34;j2&#34;}], &#34;offset&#34;: 2, &#34;total&#34;: 5, &#34;next_cursor&#34;: &#34;...&#34;, &#34;prev_cursor&#34;: &#34;...&#34;}</code></pre>
 <p><code>offset</code> is the count of items before the page&#39;s first and <code>total</code> the count matching the query at this read, at most 999,999,999,999,999. <code>prev_cursor</code> is absent exactly when <code>offset</code> is 0, and <code>next_cursor</code> exactly when the page ends at <code>total</code>. A <code>prev_cursor</code> answers the <code>limit</code> items before the page in list order, or the first page when fewer precede it. The server refuses, as <code>internal_error</code>, a page that breaks these rules, a page holding more items than the request&#39;s <code>limit</code>, and a page with no items that names a <code>next_cursor</code>, which a client following cursors would read forever.</p>
-<p>A cursor is a <a href="https://github.com/cplieger/go/tree/dev/core/sealed">go/sealed</a> value that expires in 24 hours: its payload is a direction byte and a position of at most 1,024 bytes, so a cursor is at most <code>sealed.ExpiringLen(1 &#43; 1,024)</code>, 1,416 bytes. Its purpose binds it to the row&#39;s name and the route the API registers it at (its method and full path, including any prefix the row is served under), the values of the row&#39;s path wildcards as routed, the query parameters other than the page&#39;s as <code>url.ParseQuery</code> gives them, before they convert to the row&#39;s fields (a declared set sorted, its repeats dropped) and the request headers the row declares as received, on a row that is not <code>Public</code> the owner <code>WithCursorOwner</code> names for the principal, so only a principal it names the same owner for opens it, and the SHA-256 of the bind: a value of the structure the handler walks, such as the generation of the table or index it pages, or nil, so a cursor opens only while the bind has the value it was sealed under. A cursor that does not open, being invalid, longer than 1,416 bytes, expired or sealed for other bindings, answers <code>cursor_invalid</code>, and the client drops the cursor and reads the list again from its first page: the same cursor sent again is refused again while its cause holds. Cursors also stop opening after a key rotation, and at a restart when the server keeps no key (<a href="https://pkg.go.dev/github.com/cplieger/go/httpwire#WithSealer"><code>WithSealer</code></a>). A sealer that holds no key, such as the <code>Sealer</code> of a key file not yet created or already closed, answers a list read whose path, query and headers pass their checks <code>sealing_key_unavailable</code> (503) before its handler runs and before the cursor&#39;s length is checked. When the key is lost after that check, <a href="https://pkg.go.dev/github.com/cplieger/go/httpwire#Call.OpenCursor"><code>OpenCursor</code></a> answers it to a read that sent a cursor. The client retries with the same cursor after the wait; the code is <code>no_effect</code> and <code>pre_lookup</code>, and every <code>List</code> row&#39;s union holds it. No other row holds it. A key lost once the cursor is open, or on a read that sent none, makes <code>SealNext</code> and <code>SealPrev</code> return an error. A handler that returns it answers <code>internal_error</code> unless the server maps that error. A handler that answers a success without opening the cursor its request sent, or a <code>cursor_invalid</code> or <code>sealing_key_unavailable</code> that <code>OpenCursor</code> did not issue, answers <code>internal_error</code>.</p>
+<p>A cursor is a <a href="https://github.com/cplieger/go/tree/dev/core/sealed">go/sealed</a> value that expires in 24 hours: its payload is a direction byte and a position of at most 1,024 bytes, so a cursor is at most <code>sealed.ExpiringLen(1 &#43; 1,024)</code>, 1,416 bytes. Its purpose binds it to the row&#39;s name and the route the API registers it at (its method and full path, including any prefix the row is served under), the values of the row&#39;s path wildcards as routed, the query parameters other than the page&#39;s and <code>counts</code> as <code>url.ParseQuery</code> gives them, before they convert to the row&#39;s fields (a declared set sorted, its repeats dropped) and the request headers the row declares as received, on a row that is not <code>Public</code> the owner <code>WithCursorOwner</code> names for the principal, so only a principal it names the same owner for opens it, and the SHA-256 of the bind: a value of the structure the handler walks, such as the generation of the table or index it pages, or nil, so a cursor opens only while the bind has the value it was sealed under. A cursor that does not open, being invalid, longer than 1,416 bytes, expired or sealed for other bindings, answers <code>cursor_invalid</code>, and the client drops the cursor and reads the list again from its first page: the same cursor sent again is refused again while its cause holds. Cursors also stop opening after a key rotation, and at a restart when the server keeps no key (<a href="https://pkg.go.dev/github.com/cplieger/go/httpwire#WithSealer"><code>WithSealer</code></a>). A sealer that holds no key, such as the <code>Sealer</code> of a key file not yet created or already closed, answers a list read whose path, query and headers pass their checks <code>sealing_key_unavailable</code> (503) before its handler runs and before the cursor&#39;s length is checked. When the key is lost after that check, <a href="https://pkg.go.dev/github.com/cplieger/go/httpwire#Call.OpenCursor"><code>OpenCursor</code></a> answers it to a read that sent a cursor. The client retries with the same cursor after the wait; the code is <code>no_effect</code> and <code>pre_lookup</code>, and every <code>List</code> row&#39;s union holds it. No other row holds it. A key lost once the cursor is open, or on a read that sent none, makes <code>SealNext</code> and <code>SealPrev</code> return an error. A handler that returns it answers <code>internal_error</code> unless the server maps that error. A handler that answers a success without opening the cursor its request sent, or a <code>cursor_invalid</code> or <code>sealing_key_unavailable</code> that <code>OpenCursor</code> did not issue, answers <code>internal_error</code>.</p>
 <p><a href="https://pkg.go.dev/github.com/cplieger/go/httpwire#Seal"><code>Seal</code></a> and <a href="https://pkg.go.dev/github.com/cplieger/go/httpwire#Open"><code>Open</code></a> use the same sealer for a handle bound to one purpose and one credential, which opens until the ttl <code>Seal</code> was given.</p>
+<h3 id="conceptSearching">Searching, sorting and counting a list</h3>
+<p>Every list that can be searched, sorted or counted takes the same query parameters. Each operation names those that it has.</p>
+<ul>
+<li><strong><code>q</code></strong> is what a person types, 1 to 256 bytes. Each word of it has to stand somewhere in the fields that <code>x-searches</code> names, as a part of a word too, in any order. Case, accents and apostrophes make no difference: <code>pokemon</code> finds &#34;Pokémon&#34;, and <code>oceans</code> finds &#34;Ocean&#39;s&#34;. What stands in double quotes is one piece: <code>&#34;no restarts&#34; january</code>. An operation without <code>x-searches</code> says in its description how it finds.</li>
+<li><strong><code>sort</code></strong> is the name of an order. It goes up, and with <code>-</code> in front of it down: <code>title</code> is A to Z, <code>-updated</code> is the newest first. Without it a list has the first order that the parameter lists. <code>match</code> has the best hits of <code>q</code> first. A list that has it takes it on its own while there is a <code>q</code>, and without one it is the first other order.</li>
+<li><strong>A filter</strong> that takes several values has its name repeated: <code>state=open&amp;state=merged</code> finds both. Yes and no are <code>true</code> and <code>false</code>, and a filter that is left out filters nothing.</li>
+<li><strong>From and to</strong> end in <code>_from</code> and <code>_to</code>, and both include the value they name: <code>updated_from=2026-12-28T00:00:00Z</code>.</li>
+<li><strong><code>counts=true</code></strong> asks for the numbers behind the filters. <code>counts.state.open</code> is how many rows there would be with <code>state=open</code> in place of the filter <code>state</code> that was sent, while everything else stays. Of a filter with more than 100 values the most frequent are counted, and <code>counts_more</code> names it. The numbers of one filter need not add up to <code>total</code>, since a row can have several values. A client that wants the numbers alone sends <code>limit=1</code>.</li>
+</ul>
+<p>A cursor belongs to its <code>q</code>, <code>sort</code> and filters. With others it answers <code>cursor_invalid</code>, so a client that changes one of them reads from the first page. <code>counts</code> can differ between two pages.</p>
 <h3 id="conceptIfMatch">Tags and If-Match</h3>
 <p>An <code>IfMatch</code> row takes one <code>If-Match</code> header holding one quoted tag: missing is <code>if_match_required</code> (428), malformed <code>if_match_invalid</code>, another tag <code>stale_version</code> (412).</p>
 <p>Every write that lands gives a new tag, also a write that changes nothing, and no two states ever have one tag: not after a value was changed back, not when a new thing takes the name of a removed one, and not after an older file is restored. Tags drawn at random do that by themselves. A counter in the file gives its numbers out a second time after a restore, so its tags carry a random part that each start of the app draws anew for the tags it gives. A restart leaves the tags that are there as they are.</p>
@@ -5305,6 +5316,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <dd>an API key with scope <code>view</code></dd>
 <dt>Credentials</dt>
 <dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>view</code> or <code>key</code> (HTTP bearer) with scope <code>view</code></dd>
+<dt>Search</dt>
+<dd><a href="#conceptSearching"><code>q</code></a> finds words in <code>title</code>, <code>alt_titles</code>, <code>groups</code></dd>
 </dl>
 <table>
 <caption>Parameters of library.counts</caption>
@@ -5312,7 +5325,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
 </thead>
 <tbody>
-<tr><td><code>q</code></td><td>query</td><td>no</td><td>string</td><td>at most <code>200</code> bytes</td><td></td></tr>
+<tr><td><code>q</code></td><td>query</td><td>no</td><td>string</td><td><code>1</code> to <code>256</code> bytes</td><td></td></tr>
 <tr><td><code>alt</code></td><td>query</td><td>no</td><td><a href="#shapeFlag"><code>Flag</code></a></td><td></td><td></td></tr>
 <tr><td><code>special</code></td><td>query</td><td>no</td><td><a href="#shapeFlag"><code>Flag</code></a></td><td></td><td></td></tr>
 <tr><td><code>monitored</code></td><td>query</td><td>no</td><td><a href="#shapeFlag"><code>Flag</code></a></td><td></td><td></td></tr>
@@ -5363,6 +5376,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <dd>an API key with scope <code>view</code></dd>
 <dt>Credentials</dt>
 <dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>view</code> or <code>key</code> (HTTP bearer) with scope <code>view</code></dd>
+<dt>Search</dt>
+<dd><a href="#conceptSearching"><code>q</code></a> finds words in <code>title</code>, <code>alt_titles</code>, <code>groups</code></dd>
 </dl>
 <table>
 <caption>Parameters of library.export</caption>
@@ -5373,7 +5388,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>sort</code></td><td>query</td><td>no</td><td><a href="#shapeLibrarySort"><code>LibrarySort</code></a></td><td></td><td></td></tr>
 <tr><td><code>with_hidden</code></td><td>query</td><td>no</td><td><a href="#shapeOnly"><code>Only</code></a></td><td></td><td></td></tr>
 <tr><td><code>format</code></td><td>query</td><td>yes</td><td><a href="#shapeExportFormat"><code>ExportFormat</code></a></td><td></td><td></td></tr>
-<tr><td><code>q</code></td><td>query</td><td>no</td><td>string</td><td>at most <code>200</code> bytes</td><td></td></tr>
+<tr><td><code>q</code></td><td>query</td><td>no</td><td>string</td><td><code>1</code> to <code>256</code> bytes</td><td></td></tr>
 <tr><td><code>alt</code></td><td>query</td><td>no</td><td><a href="#shapeFlag"><code>Flag</code></a></td><td></td><td></td></tr>
 <tr><td><code>special</code></td><td>query</td><td>no</td><td><a href="#shapeFlag"><code>Flag</code></a></td><td></td><td></td></tr>
 <tr><td><code>monitored</code></td><td>query</td><td>no</td><td><a href="#shapeFlag"><code>Flag</code></a></td><td></td><td></td></tr>
@@ -5419,12 +5434,14 @@ footer { margin-top: 3rem; color: var(--muted); }
 </table>
 <h3 id="opLibraryList"><code>GET /api/library</code> library.list</h3>
 <p>The library</p>
-<p>One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller&#39;s mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner&#39;s Display setting. With q and no sort the rows come by rank: an equal AniList id, then a title prefix, then other matches.</p>
+<p>One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller&#39;s mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner&#39;s Display setting. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, then a title that begins with q, then other matches.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>view</code></dd>
 <dt>Credentials</dt>
 <dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>view</code> or <code>key</code> (HTTP bearer) with scope <code>view</code></dd>
+<dt>Search</dt>
+<dd><a href="#conceptSearching"><code>q</code></a> finds words in <code>title</code>, <code>alt_titles</code>, <code>groups</code></dd>
 </dl>
 <table>
 <caption>Parameters of library.list</caption>
@@ -5433,7 +5450,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </thead>
 <tbody>
 <tr><td><code>sort</code></td><td>query</td><td>no</td><td><a href="#shapeLibrarySort"><code>LibrarySort</code></a></td><td></td><td></td></tr>
-<tr><td><code>q</code></td><td>query</td><td>no</td><td>string</td><td>at most <code>200</code> bytes</td><td></td></tr>
+<tr><td><code>q</code></td><td>query</td><td>no</td><td>string</td><td><code>1</code> to <code>256</code> bytes</td><td></td></tr>
 <tr><td><code>alt</code></td><td>query</td><td>no</td><td><a href="#shapeFlag"><code>Flag</code></a></td><td></td><td></td></tr>
 <tr><td><code>special</code></td><td>query</td><td>no</td><td><a href="#shapeFlag"><code>Flag</code></a></td><td></td><td></td></tr>
 <tr><td><code>monitored</code></td><td>query</td><td>no</td><td><a href="#shapeFlag"><code>Flag</code></a></td><td></td><td></td></tr>
@@ -6054,6 +6071,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <dd>an API key with scope <code>view</code></dd>
 <dt>Credentials</dt>
 <dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>view</code> or <code>key</code> (HTTP bearer) with scope <code>view</code></dd>
+<dt>Search</dt>
+<dd><a href="#conceptSearching"><code>q</code></a> finds words in <code>title</code></dd>
 </dl>
 <table>
 <caption>Parameters of releases.list</caption>
@@ -6061,7 +6080,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
 </thead>
 <tbody>
-<tr><td><code>q</code></td><td>query</td><td>no</td><td>string</td><td>at most <code>200</code> bytes</td><td></td></tr>
+<tr><td><code>q</code></td><td>query</td><td>no</td><td>string</td><td><code>1</code> to <code>256</code> bytes</td><td></td></tr>
 <tr><td><code>tracker</code></td><td>query</td><td>no</td><td><a href="#shapeTrackerFilter"><code>TrackerFilter</code></a></td><td></td><td></td></tr>
 <tr><td><code>library</code></td><td>query</td><td>no</td><td><a href="#shapeLibraryFilter"><code>LibraryFilter</code></a></td><td></td><td></td></tr>
 <tr><td><code>status</code></td><td>query</td><td>no</td><td>array of <a href="#shapeReleaseStatus"><code>ReleaseStatus</code></a></td><td><code>1</code> to <code>15</code> items; unique items; one name=value per element</td><td></td></tr>

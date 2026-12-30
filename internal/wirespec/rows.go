@@ -445,21 +445,26 @@ func reads() []httpwire.Endpoint {
 		"Feed items of the last 14 days with each copy they are for and that arr's current grab, newest first, "+
 			"one page at a time; total and offset are counted over the same filters. A copy is unknown "+
 			"while its arr has not answered. A status naming no grab state, not_grabbed or unknown answers 400 bad_query.")
+	releases.Searches = []string{"title"}
 	releases.List, releases.Query, releases.Codes = true, reflect.TypeFor[wire.ReleasesQuery](), []errcode.Code{wire.CodeBadQuery}
 	library := get("library.list", "/library", view, reflect.TypeFor[wire.Library](), "The library",
 		"One page of the copies the query matches, in its order, each with its judgement, offers, current grab, "+
 			"its dismissal while one is in force and whether it is new since the caller's mark. need, seen, "+
 			"arr, verdict and action are given once per value; alt absent reads the owner's Display setting. "+
-			"With q and no sort the rows come by rank: an equal AniList id, then a title prefix, then other matches.")
+			"q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, "+
+			"then a title that begins with q, then other matches.")
+	searched := []string{"title", "alt_titles", "groups"}
+	library.Searches = searched
 	library.List, library.Query, library.Codes = true, reflect.TypeFor[wire.LibraryQuery](), []errcode.Code{wire.CodeBadQuery}
 	libraryCounts := get("library.counts", "/library/counts", view, reflect.TypeFor[wire.LibraryCounts](), "The Library's counts",
 		"library.list's filters counted: total, every copy the matcher does not hide; matched, the copies the query "+
 			"matches; and one count per value of each filter group, with that group's own filter set to the value.")
+	libraryCounts.Searches = searched
 	libraryCounts.Query, libraryCounts.Codes = reflect.TypeFor[wire.LibraryCountsQuery](), []errcode.Code{wire.CodeBadQuery}
 	libraryExport := httpwire.Endpoint{
 		Name: "library.export", Method: http.MethodGet, Path: "/library/export", Access: view, Owners: []*httpwire.Owner{storeOwner},
 		Kind: httpwire.Raw, ContentTypes: []string{contentMarkdown, contentCSV, contentJSON},
-		Query: reflect.TypeFor[wire.LibraryExportQuery](), Codes: []errcode.Code{wire.CodeBadQuery},
+		Query: reflect.TypeFor[wire.LibraryExportQuery](), Codes: []errcode.Code{wire.CodeBadQuery}, Searches: searched,
 		Summary: "Export the Library's query as one file",
 		Description: "Every copy library.list's filters and sort match, in its order, as one Markdown, CSV or JSON " +
 			"attachment by format; the JSON carries schema_version. with_hidden=1 adds the copies the matcher hides " +

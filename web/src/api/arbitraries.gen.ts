@@ -1137,7 +1137,7 @@ const arbModel = fc.letrec<{
   ),
   LibraryCountsQuery: fc.record(
     {
-      q: utf8Text(0, 200),
+      q: utf8Text(1, 256),
       alt: arbFlag,
       special: arbFlag,
       monitored: arbFlag,
@@ -1158,7 +1158,7 @@ const arbModel = fc.letrec<{
       sort: arbLibrarySort,
       with_hidden: arbOnly,
       format: arbExportFormat,
-      q: utf8Text(0, 200),
+      q: utf8Text(1, 256),
       alt: arbFlag,
       special: arbFlag,
       monitored: arbFlag,
@@ -1192,7 +1192,7 @@ const arbModel = fc.letrec<{
   LibraryQuery: fc.record(
     {
       sort: arbLibrarySort,
-      q: utf8Text(0, 200),
+      q: utf8Text(1, 256),
       alt: arbFlag,
       special: arbFlag,
       monitored: arbFlag,
@@ -1404,7 +1404,7 @@ const arbModel = fc.letrec<{
   ),
   ReleasesQuery: fc.record(
     {
-      q: utf8Text(0, 200),
+      q: utf8Text(1, 256),
       tracker: arbTrackerFilter,
       library: arbLibraryFilter,
       status: fc.subarray<ReleaseStatus>(["not_grabbed", "sending", "unconfirmed", "grabbed", "downloading", "downloaded", "import_blocked", "download_failed", "not_in_queue", "imported", "failed", "ignored", "refused", "not_seen", "unknown"], { minLength: 1, maxLength: 2 }),

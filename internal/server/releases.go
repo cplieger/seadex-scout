@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/grablog"
@@ -18,7 +17,7 @@ import (
 // meets every line filter.
 type releaseFilter struct {
 	status  map[wire.ReleaseStatus]bool
-	text    string
+	text    httpwire.Search
 	tracker wire.TrackerFilter
 	seadex  wire.SeaDexFilter
 	arr     wire.Arr
@@ -28,7 +27,7 @@ type releaseFilter struct {
 func releaseFilterOf(q *wire.ReleasesQuery) releaseFilter {
 	var f releaseFilter
 	if q.Q != nil {
-		f.text = strings.ToLower(string(*q.Q))
+		f.text = *q.Q
 	}
 	if q.Tracker != nil {
 		f.tracker = *q.Tracker
@@ -52,7 +51,7 @@ func releaseFilterOf(q *wire.ReleasesQuery) releaseFilter {
 }
 
 func (f *releaseFilter) item(it *wire.ReleaseItem) bool {
-	return (f.text == "" || strings.Contains(strings.ToLower(it.Title), f.text)) &&
+	return f.text.Finds(it.Title) &&
 		(f.tracker == "" || it.Tracker == string(f.tracker)) &&
 		(f.seadex == "" || it.Seadex == string(f.seadex))
 }

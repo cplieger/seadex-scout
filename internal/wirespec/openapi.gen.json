@@ -33237,7 +33237,7 @@
     },
     "/api/library": {
       "get": {
-        "description": "One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. With q and no sort the rows come by rank: an equal AniList id, then a title prefix, then other matches.",
+        "description": "One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, then a title that begins with q, then other matches.",
         "operationId": "library.list",
         "parameters": [
           {
@@ -33253,9 +33253,10 @@
             "name": "q",
             "required": false,
             "schema": {
-              "maxLength": 200,
+              "maxLength": 256,
               "type": "string",
-              "x-max-bytes": 200
+              "x-max-bytes": 256,
+              "x-min-bytes": 1
             }
           },
           {
@@ -33751,6 +33752,11 @@
         },
         "x-changes": [
           "library"
+        ],
+        "x-searches": [
+          "title",
+          "alt_titles",
+          "groups"
         ]
       }
     },
@@ -33764,9 +33770,10 @@
             "name": "q",
             "required": false,
             "schema": {
-              "maxLength": 200,
+              "maxLength": 256,
               "type": "string",
-              "x-max-bytes": 200
+              "x-max-bytes": 256,
+              "x-min-bytes": 1
             }
           },
           {
@@ -34238,6 +34245,11 @@
         },
         "x-changes": [
           "library"
+        ],
+        "x-searches": [
+          "title",
+          "alt_titles",
+          "groups"
         ]
       }
     },
@@ -34275,9 +34287,10 @@
             "name": "q",
             "required": false,
             "schema": {
-              "maxLength": 200,
+              "maxLength": 256,
               "type": "string",
-              "x-max-bytes": 200
+              "x-max-bytes": 256,
+              "x-min-bytes": 1
             }
           },
           {
@@ -34754,7 +34767,12 @@
         "x-access": {
           "class": "scoped",
           "scope": "view"
-        }
+        },
+        "x-searches": [
+          "title",
+          "alt_titles",
+          "groups"
+        ]
       }
     },
     "/api/lists/live": {
@@ -40823,9 +40841,10 @@
             "name": "q",
             "required": false,
             "schema": {
-              "maxLength": 200,
+              "maxLength": 256,
               "type": "string",
-              "x-max-bytes": 200
+              "x-max-bytes": 256,
+              "x-min-bytes": 1
             }
           },
           {
@@ -41233,6 +41252,9 @@
           "copy",
           "feed",
           "grabs"
+        ],
+        "x-searches": [
+          "title"
         ]
       }
     },
@@ -43381,9 +43403,14 @@
       "title": "Request bodies"
     },
     {
-      "description": "A List row's query takes `cursor` (at most 1,416 bytes) and `limit` (1 to 200, 50 when absent). Its answer is:\n\n```json\n{\"items\": [{\"id\": \"j1\"}, {\"id\": \"j2\"}], \"offset\": 2, \"total\": 5, \"next_cursor\": \"...\", \"prev_cursor\": \"...\"}\n```\n\n`offset` is the count of items before the page's first and `total` the count matching the query at this read, at most 999,999,999,999,999. `prev_cursor` is absent exactly when `offset` is 0, and `next_cursor` exactly when the page ends at `total`. A `prev_cursor` answers the `limit` items before the page in list order, or the first page when fewer precede it. The server refuses, as `internal_error`, a page that breaks these rules, a page holding more items than the request's `limit`, and a page with no items that names a `next_cursor`, which a client following cursors would read forever.\n\nA cursor is a [go/sealed](https://github.com/cplieger/go/tree/dev/core/sealed) value that expires in 24 hours: its payload is a direction byte and a position of at most 1,024 bytes, so a cursor is at most `sealed.ExpiringLen(1 + 1,024)`, 1,416 bytes. Its purpose binds it to the row's name and the route the API registers it at (its method and full path, including any prefix the row is served under), the values of the row's path wildcards as routed, the query parameters other than the page's as `url.ParseQuery` gives them, before they convert to the row's fields (a declared set sorted, its repeats dropped) and the request headers the row declares as received, on a row that is not `Public` the owner `WithCursorOwner` names for the principal, so only a principal it names the same owner for opens it, and the SHA-256 of the bind: a value of the structure the handler walks, such as the generation of the table or index it pages, or nil, so a cursor opens only while the bind has the value it was sealed under. A cursor that does not open, being invalid, longer than 1,416 bytes, expired or sealed for other bindings, answers `cursor_invalid`, and the client drops the cursor and reads the list again from its first page: the same cursor sent again is refused again while its cause holds. Cursors also stop opening after a key rotation, and at a restart when the server keeps no key ([`WithSealer`](https://pkg.go.dev/github.com/cplieger/go/httpwire#WithSealer)). A sealer that holds no key, such as the `Sealer` of a key file not yet created or already closed, answers a list read whose path, query and headers pass their checks `sealing_key_unavailable` (503) before its handler runs and before the cursor's length is checked. When the key is lost after that check, [`OpenCursor`](https://pkg.go.dev/github.com/cplieger/go/httpwire#Call.OpenCursor) answers it to a read that sent a cursor. The client retries with the same cursor after the wait; the code is `no_effect` and `pre_lookup`, and every `List` row's union holds it. No other row holds it. A key lost once the cursor is open, or on a read that sent none, makes `SealNext` and `SealPrev` return an error. A handler that returns it answers `internal_error` unless the server maps that error. A handler that answers a success without opening the cursor its request sent, or a `cursor_invalid` or `sealing_key_unavailable` that `OpenCursor` did not issue, answers `internal_error`.\n\n[`Seal`](https://pkg.go.dev/github.com/cplieger/go/httpwire#Seal) and [`Open`](https://pkg.go.dev/github.com/cplieger/go/httpwire#Open) use the same sealer for a handle bound to one purpose and one credential, which opens until the ttl `Seal` was given.\n",
+      "description": "A List row's query takes `cursor` (at most 1,416 bytes) and `limit` (1 to 200, 50 when absent). Its answer is:\n\n```json\n{\"items\": [{\"id\": \"j1\"}, {\"id\": \"j2\"}], \"offset\": 2, \"total\": 5, \"next_cursor\": \"...\", \"prev_cursor\": \"...\"}\n```\n\n`offset` is the count of items before the page's first and `total` the count matching the query at this read, at most 999,999,999,999,999. `prev_cursor` is absent exactly when `offset` is 0, and `next_cursor` exactly when the page ends at `total`. A `prev_cursor` answers the `limit` items before the page in list order, or the first page when fewer precede it. The server refuses, as `internal_error`, a page that breaks these rules, a page holding more items than the request's `limit`, and a page with no items that names a `next_cursor`, which a client following cursors would read forever.\n\nA cursor is a [go/sealed](https://github.com/cplieger/go/tree/dev/core/sealed) value that expires in 24 hours: its payload is a direction byte and a position of at most 1,024 bytes, so a cursor is at most `sealed.ExpiringLen(1 + 1,024)`, 1,416 bytes. Its purpose binds it to the row's name and the route the API registers it at (its method and full path, including any prefix the row is served under), the values of the row's path wildcards as routed, the query parameters other than the page's and `counts` as `url.ParseQuery` gives them, before they convert to the row's fields (a declared set sorted, its repeats dropped) and the request headers the row declares as received, on a row that is not `Public` the owner `WithCursorOwner` names for the principal, so only a principal it names the same owner for opens it, and the SHA-256 of the bind: a value of the structure the handler walks, such as the generation of the table or index it pages, or nil, so a cursor opens only while the bind has the value it was sealed under. A cursor that does not open, being invalid, longer than 1,416 bytes, expired or sealed for other bindings, answers `cursor_invalid`, and the client drops the cursor and reads the list again from its first page: the same cursor sent again is refused again while its cause holds. Cursors also stop opening after a key rotation, and at a restart when the server keeps no key ([`WithSealer`](https://pkg.go.dev/github.com/cplieger/go/httpwire#WithSealer)). A sealer that holds no key, such as the `Sealer` of a key file not yet created or already closed, answers a list read whose path, query and headers pass their checks `sealing_key_unavailable` (503) before its handler runs and before the cursor's length is checked. When the key is lost after that check, [`OpenCursor`](https://pkg.go.dev/github.com/cplieger/go/httpwire#Call.OpenCursor) answers it to a read that sent a cursor. The client retries with the same cursor after the wait; the code is `no_effect` and `pre_lookup`, and every `List` row's union holds it. No other row holds it. A key lost once the cursor is open, or on a read that sent none, makes `SealNext` and `SealPrev` return an error. A handler that returns it answers `internal_error` unless the server maps that error. A handler that answers a success without opening the cursor its request sent, or a `cursor_invalid` or `sealing_key_unavailable` that `OpenCursor` did not issue, answers `internal_error`.\n\n[`Seal`](https://pkg.go.dev/github.com/cplieger/go/httpwire#Seal) and [`Open`](https://pkg.go.dev/github.com/cplieger/go/httpwire#Open) use the same sealer for a handle bound to one purpose and one credential, which opens until the ttl `Seal` was given.\n",
       "id": "paging",
       "title": "Pages"
+    },
+    {
+      "description": "Every list that can be searched, sorted or counted takes the same query parameters. Each operation names those that it has.\n\n- **`q`** is what a person types, 1 to 256 bytes. Each word of it has to stand somewhere in the fields that `x-searches` names, as a part of a word too, in any order. Case, accents and apostrophes make no difference: `pokemon` finds \"Pokémon\", and `oceans` finds \"Ocean's\". What stands in double quotes is one piece: `\"no restarts\" january`. An operation without `x-searches` says in its description how it finds.\n- **`sort`** is the name of an order. It goes up, and with `-` in front of it down: `title` is A to Z, `-updated` is the newest first. Without it a list has the first order that the parameter lists. `match` has the best hits of `q` first. A list that has it takes it on its own while there is a `q`, and without one it is the first other order.\n- **A filter** that takes several values has its name repeated: `state=open&state=merged` finds both. Yes and no are `true` and `false`, and a filter that is left out filters nothing.\n- **From and to** end in `_from` and `_to`, and both include the value they name: `updated_from=2026-12-28T00:00:00Z`.\n- **`counts=true`** asks for the numbers behind the filters. `counts.state.open` is how many rows there would be with `state=open` in place of the filter `state` that was sent, while everything else stays. Of a filter with more than 100 values the most frequent are counted, and `counts_more` names it. The numbers of one filter need not add up to `total`, since a row can have several values. A client that wants the numbers alone sends `limit=1`.\n\nA cursor belongs to its `q`, `sort` and filters. With others it answers `cursor_invalid`, so a client that changes one of them reads from the first page. `counts` can differ between two pages.\n",
+      "id": "searching",
+      "title": "Searching, sorting and counting a list"
     },
     {
       "description": "An `IfMatch` row takes one `If-Match` header holding one quoted tag: missing is `if_match_required` (428), malformed `if_match_invalid`, another tag `stale_version` (412).\n\nEvery write that lands gives a new tag, also a write that changes nothing, and no two states ever have one tag: not after a value was changed back, not when a new thing takes the name of a removed one, and not after an older file is restored. Tags drawn at random do that by themselves. A counter in the file gives its numbers out a second time after a restore, so its tags carry a random part that each start of the app draws anew for the tags it gives. A restart leaves the tags that are there as they are.\n\nA tag is the store's own text, opaque to httpwire: any run of visible ASCII other than `\"` (an RFC 9110 section 8.8.3 strong entity-tag's characters, obs-text left out), sent inside `If-Match`'s quotes and answered in a read's `tag` field. httpwire hands an `IfMatch` row's handler the text inside the quotes, and the handler answers `stale_version` unless it equals the store's current tag byte for byte. A write that a client sends again after a lost answer names the tag of its first sending. The handler knows it by `httpwire.Attempt`, runs nothing, and answers a success with the tag that the thing has now.\n",

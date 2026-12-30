@@ -76,7 +76,7 @@ The activity log's `kind` takes `pass` or `grab`, one `kind=` per kind, in any o
 | `need` | `any`, or one `need=` per group: `upgrade`, `manual`, `maybe`, `withheld` | every copy |
 | `alt` | `1` or `0`: count an upgrade over a copy you hold as an alt | your Display setting |
 | `seen` | `new` or `changed` since your last-visit mark, or one `seen=` per change: `resolved`, `verdict`, `cleared`, `added`, `hidden`, `kept` | no last-visit filter |
-| `q` | text matched against titles, alt titles and release groups, or an exact AniList id | no text filter |
+| `q` | words, each of which has to stand somewhere in the title, another title or a release group, without case and accents, or an exact AniList id. Words in double quotes are found as they stand | no text filter |
 | `arr`, `verdict`, `action` | one code per parameter | any |
 | `special` | `1` or `0` | any |
 | `monitored` | `1` or `0`; neither lists a copy whose `monitored` is absent | any |

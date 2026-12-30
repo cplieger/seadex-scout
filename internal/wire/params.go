@@ -90,12 +90,6 @@ type ActivityQuery struct {
 	httpwire.Page
 }
 
-// SearchText is a free-text filter.
-type SearchText string
-
-// Bytes bounds a SearchText for the generated decoder and the binder.
-func (SearchText) Bytes() (lo, hi int) { return 0, 200 }
-
 // TrackerFilter is the Releases tracker filter.
 type TrackerFilter string
 
@@ -204,11 +198,11 @@ func (SeaDexFilter) Bytes() (lo, hi int) { return 3, 4 }
 
 // ReleasesQuery is GET /api/releases's query, one page of the table.
 type ReleasesQuery struct {
-	Q       *SearchText     `json:"q,omitempty"`
-	Tracker *TrackerFilter  `json:"tracker,omitempty"`
-	Library *LibraryFilter  `json:"library,omitempty"`
-	Status  ReleaseStatuses `json:"status,omitempty"`
-	Arr     *Arr            `json:"arr,omitempty"`
-	SeaDex  *SeaDexFilter   `json:"seadex,omitempty"`
+	Q       *httpwire.Search `json:"q,omitempty"`
+	Tracker *TrackerFilter   `json:"tracker,omitempty"`
+	Library *LibraryFilter   `json:"library,omitempty"`
+	Status  ReleaseStatuses  `json:"status,omitempty"`
+	Arr     *Arr             `json:"arr,omitempty"`
+	SeaDex  *SeaDexFilter    `json:"seadex,omitempty"`
 	httpwire.Page
 }

@@ -14,9 +14,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/go/textfold"
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
-	"golang.org/x/text/unicode/norm"
 )
 
 // Shapes, as the view stores them.
@@ -134,7 +135,7 @@ type Sort struct {
 // read only when Seen is [SeenGroups].
 type Query struct {
 	Seen       string
-	Q          string
+	Q          httpwire.Search
 	Sort       Sort
 	Need       []string
 	SeenGroups []string
@@ -163,10 +164,10 @@ type Counts struct {
 
 // Match is the rows q keeps, in q's order.
 func Match(rows []Row, q *Query) []Row {
-	needle := normalise(q.Q)
+	find := finder(q.Q)
 	kept := make([]*Row, 0, len(rows))
 	for i := range rows {
-		if keeps(&rows[i], q, needle) {
+		if keeps(&rows[i], q) && find(&rows[i]) {
 			kept = append(kept, &rows[i])
 		}
 	}
@@ -217,32 +218,38 @@ func Page(rows []Row, q *Query, at *Row, backward bool, limit int) (items []Row,
 
 // Count is q's counts over rows.
 func Count(rows []Row, q *Query) Counts {
-	needle := normalise(q.Q)
+	find := finder(q.Q)
+	found := make([]*Row, 0, len(rows))
 	out := Counts{Facets: make(map[string]map[string]int, len(facets))}
 	for i := range rows {
 		if rows[i].Shape != ShapeHidden {
 			out.Total++
 		}
-		if keeps(&rows[i], q, needle) {
-			out.Matched++
+		if find(&rows[i]) {
+			found = append(found, &rows[i])
 		}
 	}
+	out.Matched = kept(found, q)
 	for _, f := range facets {
 		counts := make(map[string]int, len(f.values))
 		for _, v := range f.values {
 			fq := *q
 			f.set(&fq, v)
-			n := 0
-			for i := range rows {
-				if keeps(&rows[i], &fq, needle) {
-					n++
-				}
-			}
-			counts[v] = n
+			counts[v] = kept(found, &fq)
 		}
 		out.Facets[f.group] = counts
 	}
 	return out
+}
+
+// kept is how many of rows meet q's filters.
+func kept(rows []*Row, q *Query) (n int) {
+	for _, r := range rows {
+		if keeps(r, q) {
+			n++
+		}
+	}
+	return n
 }
 
 type facet struct {
@@ -314,9 +321,9 @@ func needGroup(r *Row, alt bool) string {
 	return ""
 }
 
-func keeps(r *Row, q *Query, needle string) bool {
-	return (r.Shape == ShapeHidden) == q.Hidden && keepsCodes(r, q) && keepsState(r, q) &&
-		(needle == "" || matchesText(r, needle))
+// keeps reports whether r meets q's filters, but for its text (finder).
+func keeps(r *Row, q *Query) bool {
+	return (r.Shape == ShapeHidden) == q.Hidden && keepsCodes(r, q) && keepsState(r, q)
 }
 
 func keepsCodes(r *Row, q *Query) bool {
@@ -352,16 +359,26 @@ func seenHolds(r *Row, q *Query) bool {
 	return slices.Contains(q.SeenGroups, r.LastChange)
 }
 
-// normalise is the q text as every match and rank compares it.
-func normalise(s string) string { return strings.ToLower(norm.NFKC.String(strings.TrimSpace(s))) }
-
-func matchesText(r *Row, needle string) bool {
-	if strconv.Itoa(r.ALID) == needle {
-		return true
+// finder reports whether text finds a row: by its AniList id, or by each of its pieces
+// standing in the title, another title or a release group.
+func finder(text httpwire.Search) func(*Row) bool {
+	pieces := text.Pieces()
+	id := strings.Join(pieces, " ")
+	if len(pieces) == 0 {
+		return func(*Row) bool { return true }
 	}
-	return slices.ContainsFunc(r.AltTitles, func(t string) bool { return strings.Contains(normalise(t), needle) }) ||
-		slices.ContainsFunc(r.Groups, func(t string) bool { return strings.Contains(normalise(t), needle) }) ||
-		strings.Contains(normalise(r.Title), needle)
+	return func(r *Row) bool {
+		if strconv.Itoa(r.ALID) == id {
+			return true
+		}
+		fields := make([]string, 0, 1+len(r.AltTitles)+len(r.Groups))
+		for _, f := range slices.Concat([]string{r.Title}, r.AltTitles, r.Groups) {
+			fields = append(fields, textfold.Fold(f))
+		}
+		return !slices.ContainsFunc(pieces, func(p string) bool {
+			return !slices.ContainsFunc(fields, func(f string) bool { return strings.Contains(f, p) })
+		})
+	}
 }
 
 // maxTitleKey bounds the title a [Position] carries, so a position fits
@@ -400,8 +417,9 @@ func primary(q *Query, byTitle func(a, b *Row) int) func(a, b *Row) int {
 		}
 		return by
 	}
-	if needle := normalise(q.Q); needle != "" {
-		return func(a, b *Row) int { return cmp.Compare(textRank(a, needle), textRank(b, needle)) }
+	if pieces := q.Q.Pieces(); len(pieces) > 0 {
+		text := strings.Join(pieces, " ")
+		return func(a, b *Row) int { return cmp.Compare(textRank(a, text), textRank(b, text)) }
 	}
 	if len(q.Need) > 0 {
 		return func(a, b *Row) int {
@@ -417,13 +435,13 @@ func primary(q *Query, byTitle func(a, b *Row) int) func(a, b *Row) int {
 	}
 }
 
-// textRank is Jump to an entry's rank: an equal AniList id, then a title
-// prefix, then any other match.
-func textRank(r *Row, needle string) int {
+// textRank is Jump to an entry's rank: an equal AniList id, then a title that
+// begins with the folded text, then any other match.
+func textRank(r *Row, text string) int {
 	switch {
-	case strconv.Itoa(r.ALID) == needle:
+	case strconv.Itoa(r.ALID) == text:
 		return 0
-	case strings.HasPrefix(normalise(titleKey(r.Title)), needle):
+	case strings.HasPrefix(textfold.Fold(titleKey(r.Title)), text):
 		return 1
 	}
 	return 2
