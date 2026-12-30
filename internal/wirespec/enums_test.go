@@ -115,11 +115,10 @@ var wantEnums = map[string][]string{
 	"ArrAPI":            {"v3", "v5"},
 	// Code is the error codes internal/wire declares, which are no enum.
 	"Code": {
-		"store_unavailable", "store_damaged", "stale_version", "wire_mismatch",
+		"store_unavailable", "stale_version", "wire_mismatch",
 		"if_match_required",
-		"bad_body", "bad_query", "cursor_invalid", "body_too_large", "not_found", "method_not_allowed",
+		"bad_body", "bad_query", "cursor_invalid", "not_found", "method_not_allowed",
 		"internal_error", "host_not_allowed", "ui_unbuilt", "auth_required",
-		"auth_session_expired", "auth_key_invalid",
 		"cooldown_active",
 		"queue_full", "held_limit", "job_running", "pass_not_found", "pass_publishing", "offer_expired",
 		"bad_offer", "bad_release", "bad_release_key", "duplicate_item", "feed_key_name_taken", "feed_key_invalid",
@@ -128,8 +127,7 @@ var wantEnums = map[string][]string{
 		"finding_changed", "grab_in_progress", "no_grab_scope", "no_search_scope",
 		"nothing_to_dismiss", "outcome_unknown", "release_unavailable", "arr_changed",
 		"arr_unsupported", "arr_unauthorized", "arr_status", "arr_bad_answer", "arr_timeout",
-		"arr_unreachable", "arr_not_sent", "auth_recent_auth_required", "auth_https_required",
-		"auth_invalid_credentials",
+		"arr_unreachable", "arr_not_sent", "auth_https_required",
 	},
 }
 
