@@ -40,33 +40,31 @@ services:
     # or the container restarts in a loop. If you set PUID and PGID in .env, use those numbers.
     user: "${PUID:-1000}:${PGID:-1000}"
     environment:
-      - SEADEX_SCOUT_TRUSTED_PROXIES  # from .env, the address of your HTTPS reverse proxy, such as 192.0.2.10
-      - SEADEX_SCOUT_ALLOWED_HOSTS  # optional, extra host names the web UI, the indexer, /healthz, /readyz and /metrics answer on, such as nas.lan
+      - "ALLOWED_HOSTS=seadex-scout"  # the names it answers to beside its IP address, separated by commas. Add yours, such as nas.lan
+      - TRUSTED_PROXIES  # optional, from .env, the address of your reverse proxy, such as 192.0.2.10
     ports:
-      - "9118:9118"  # the web UI and the Torznab feed
+      - "9119:9119"  # the web UI, over HTTPS
+      - "9118:9118"  # the indexer for Sonarr and Radarr, over plain HTTP
       # /healthz, /readyz and /metrics, for your monitoring. Keep this port off the internet:
       # bind it to a LAN address, such as "192.0.2.10:8119:8119".
       - "127.0.0.1:8119:8119"
     volumes:
-      - "./config:/config"  # the store, its backups, and the key file that seals the store's secrets
+      - "./config:/config"  # settings, accounts, their backups, the certificate and the key file
+    tmpfs:
+      - "/run/seadex-scout:size=1m,mode=0700,uid=${PUID:-1000},gid=${PGID:-1000}"  # where the admin commands reach the app
 ```
 
-1. In the folder that holds `compose.yaml`, create the config folder: `mkdir config && sudo chown 1000:1000 config`. If your `.env` sets `PUID` and `PGID`, use those numbers instead of `1000`. The first start writes the key file `config/keys/seadex-scout.key`, which seals the store's secrets, so a backup of `config` carries the key with them: encrypt it ([Security](docs/hardening.md#the-key-file)).
-2. Create a file named `.env` beside `compose.yaml` with the address of the reverse proxy that serves seadex-scout over HTTPS. Setup, sign-in, Settings and the API work only over HTTPS ([HTTPS only](docs/hardening.md#https-only)).
-
-   ```sh
-   SEADEX_SCOUT_TRUSTED_PROXIES=192.0.2.10
-   ```
-
-3. Run `docker compose up -d`, then point your reverse proxy at port `9118` and open its HTTPS address. Your first visit sets up the owner account and asks for the setup token: run `docker exec seadex-scout seadex-scout admin setup-token` on the host and enter the token it prints, or read it with `sudo cat config/run/setup-token` in the folder that holds `compose.yaml` ([The first account](docs/hardening.md#the-first-account-and-the-setup-token)).
+1. In the folder that holds `compose.yaml`, create the config folder: `mkdir config && sudo chown 1000:1000 config`. If your `.env` sets `PUID` and `PGID`, use those numbers instead of `1000`. The first start writes the key file `config/keys/seadex-scout.key`, which seals the secrets, so a backup of `config` carries the key with them: encrypt it ([Security](docs/hardening.md#the-key-file)).
+2. Run `docker compose up -d`. Then open `https://<server>:9119` from a device in your home network, with the IP address of your server, such as `https://192.0.2.10:9119`. Your browser warns you, because seadex-scout made its certificate itself. To be sure it is the right one, run `docker exec seadex-scout /seadex-scout admin fingerprint` and compare the line `certificate` with the SHA-256 fingerprint the browser shows. Then accept the warning. You do this once.
+3. Set up your account: a mail address as your user name, such as `anna@example.com`, a password, and an authenticator app as the second factor. seadex-scout sends no mail today. If the page asks for a setup code, run `docker exec seadex-scout /seadex-scout admin setup-token` on the server and enter the code it prints. It asks everybody who does not come straight from your home network by the IP address ([The first account](docs/hardening.md#the-first-account)).
 4. In Settings, Connections, turn on Sonarr and enter its address and API key, then save. The address is the one you open Sonarr at from another device on your network, such as `http://192.0.2.10:8989`, not `localhost`. The API key is on Sonarr's Settings, General page. Add Radarr the same way.
 5. To get a message for each new upgrade, publish port `8119` to your monitoring network as the comment in `compose.yaml` shows, scrape `http://<host>:8119/metrics`, load [`alerts/promql.yaml`](alerts/promql.yaml) into your metric store, and add the [release route](docs/monitoring.md#the-release-route) to your Alertmanager. With Loki and no metric store, you get no seadex-scout alerts. This step is optional.
 
 The findings appear in the web UI once the next check finishes. If **Test** in Settings, Connections fails, the address or the key is wrong, or Sonarr is down.
 
-On Unraid, open the **Apps** tab, search for seadex-scout and click **Install**. Set `SEADEX_SCOUT_TRUSTED_PROXIES` to the address of your reverse proxy, as in step 2, then start it and continue with step 3.
+On Unraid, open the **Apps** tab, search for seadex-scout and click **Install**. Then start it and continue with step 2.
 
-The web UI on port 9118 supports the current and the previous release of Chrome, Edge and the other Chromium browsers, Firefox and Safari, on desktop and mobile. Every browser on iOS runs Safari's engine, so on an iPhone or iPad the Safari release is what counts.
+The web UI supports the current and the previous release of Chrome, Edge and the other Chromium browsers, Firefox and Safari, on desktop and mobile. Every browser on iOS runs Safari's engine, so on an iPhone or iPad the Safari release is what counts.
 
 ## Reading the results
 
@@ -78,7 +76,7 @@ With the rules and the route from step 5, your Alertmanager sends each new upgra
 
 The indexer is off until you set it up. It offers SeaDex's picks to Sonarr and Radarr as a Torznab indexer, marked so a Custom Format can score them. It finds releases by searching through the Nyaa and AnimeBytes indexers you already have in Prowlarr.
 
-You set the Prowlarr Torznab URLs in Settings, Indexer, create a feed key there, and add the feed, on port `9118` beside the web UI, to Sonarr and Radarr as a Torznab indexer. Give it category `5070` in Sonarr and `2000` in Radarr, because the indexer tells the two apart by them. Then you create two Custom Formats, one for SeaDex's best picks and one for its alternatives. In that indexer's settings in Sonarr, tick **Anime Standard Format Search**. Without it, Sonarr asks only for single episodes, which the indexer answers only for specials, and you get nothing else.
+You set the Prowlarr Torznab URLs in Settings, Indexer, create a feed key there, and add the feed, on port `9118`, to Sonarr and Radarr as a Torznab indexer. Give it category `5070` in Sonarr and `2000` in Radarr, because the indexer tells the two apart by them. Then you create two Custom Formats, one for SeaDex's best picks and one for its alternatives. In that indexer's settings in Sonarr, tick **Anime Standard Format Search**. Without it, Sonarr asks only for single episodes, which the indexer answers only for specials, and you get nothing else.
 
 An entry with a TMDB movie ID reaches Radarr under its own title, and one with a TVDB ID reaches Sonarr. A film or special that TVDB files under a series, or on episodes of one of its seasons, reaches Sonarr under that series' title and episodes, such as `Code Geass S00E04` or `Initial D S03E01`. A film the map cannot name that way is offered to Radarr only, so Sonarr never has to guess which episode it is. It reaches Sonarr once animap places its episodes on TVDB.
 
@@ -86,15 +84,17 @@ Right after setup, the indexer's RSS list is empty. It lists only picks SeaDex a
 
 ## Configuration reference
 
-Settings live in seadex-scout's store, the folder `/config/sqlite-live`, and each part has its own page under Settings in the web UI. A save takes effect without a restart. A part reads as its defaults until it is first saved, so a new install checks nothing and serves no feed. The Sonarr, Radarr and Prowlarr API keys, the AnimeBytes passkey and the OIDC client secret are write-only fields of their Settings part. The environment holds only what seadex-scout needs before you can sign in.
+Settings live in seadex-scout's store, the folder `/config/sqlite-live`, and each part has its own page under Settings in the web UI. A save takes effect without a restart. A part reads as its defaults until it is first saved, so a new install checks nothing and serves no feed. The Sonarr, Radarr and Prowlarr API keys and the AnimeBytes passkey are write-only fields of their Settings part. The environment holds only what seadex-scout needs before you can sign in.
 
 | Variable | Description | Default |
 | --- | --- | --- |
-| `SEADEX_SCOUT_ALLOWED_HOSTS` | Optional. Extra host names the web UI, the indexer, `/healthz`, `/readyz` and `/metrics` answer on, separated by commas, such as `nas.lan`. An IP address, `localhost` and the public URL in Settings, Security need no entry. A Sonarr, Radarr or Prowlarr that calls the indexer by container name, such as `http://seadex-scout:9118/nyaa`, or by a host name such as `nyaa.example.com`, needs that name here, and so does a scraper or uptime probe that calls the container by name, such as `seadex-scout:8119`. An entry that is not a host name is ignored: the start log names its position, and the Credentials health component is Degraded with `host_setting_refused` until a restart with the variable fixed. | _(unset)_ |
-| `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, `host:port`. `seadex-scout health` probes it. It must use another port than `9118`, or the start fails. A blank value uses the default. | `:8119` |
-| `SEADEX_SCOUT_TRUSTED_PROXIES` | Optional. The reverse proxies, as IP addresses separated by commas, whose `X-Forwarded-For` names the client. Each entry is one address; a range, such as a container network's subnet, is ignored with an error. A listed proxy is the only peer whose `X-Forwarded-Proto: https` counts. Behind an HTTPS proxy that is not listed, every request reads as plain HTTP, so setup, sign-in, Settings and the API are refused. | _(unset)_ |
+| `ALLOWED_HOSTS` | Optional. The names seadex-scout answers to beside its IP address and `localhost`, separated by commas, such as `seadex-scout,nas.lan`. It needs the name of the web UI behind a reverse proxy, the container's name when Sonarr, Radarr or Prowlarr calls the feed by it, such as `http://seadex-scout:9118/nyaa`, and the name a scraper or an uptime probe uses. | _(unset)_ |
+| `TRUSTED_PROXIES` | Optional. The IP addresses or networks of your reverse proxies, separated by commas, such as `192.0.2.10,172.18.0.0/16`. Only what a listed proxy says about its caller counts. `0.0.0.0/0` and the like are refused. | _(unset)_ |
+| `LISTEN_ADDR` | The address of the web UI and the API over HTTPS, as `host:port`. | `:9119` |
+| `PLAIN_LISTEN_ADDR` | The address of the feed over plain HTTP. Everything else there leads to HTTPS. | `:9118` |
+| `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, such as `127.0.0.1:9200`. `seadex-scout health`, the image's healthcheck, asks the same address. | `:8119` |
 | `TZ` | Optional. The time zone of the nightly backup at 3 o'clock, such as `Europe/Paris`. The log stays in UTC. | `UTC` |
-| `LOG_LEVEL` | `debug`, `info`, `warn` or `error`. No alert rule reads the log. | `info` |
+| `LOG_LEVEL` | `debug`, `info`, `warn` or `error`, the level at start. A level set in the web UI applies from the next log line and lasts until a restart. No alert rule reads the log. | `info` |
 | `LOG_FORMAT` | `json` or `text`. | `json` |
 
 The settings most people change:
@@ -114,28 +114,36 @@ The settings most people change:
 
 | Mount | Description |
 | --- | --- |
-| `/config` | The store, the folder `sqlite-live`, which holds the settings, the overrides and the indexer's feed, its backups in `backups`, your account in `accounts.db`, and the key file `keys/seadex-scout.key`, which seals the store's secrets. `SEADEX_SCOUT_KEY_PATH` moves the key file. |
+| `/config` | The folder `sqlite-live` with two files, `seadex-scout.db` for the settings, the overrides and the feed, and `accounts.db` for the people. Their backups in `backups`, the certificate in `tls`, its public half in `tls-public`, and the key file `keys/seadex-scout.key`, which `KEY_PATH` moves. |
+| `/run/seadex-scout` | The socket of the admin commands. It holds nothing to keep. |
 
 | Port | Description |
 | --- | --- |
-| `9118` | Web UI and Torznab feed. Always published. |
+| `9119` | Web UI and API, over HTTPS. The feed answers here too. |
+| `9118` | The feed over plain HTTP, for Sonarr and Radarr in your home network. Everything else leads to `9119`. |
 | `8119` | `/healthz`, `/readyz` and `/metrics`, which need no sign-in. Publish it only to your monitoring network. `OPS_LISTEN_ADDR` moves it. |
 
 ## Upgrading from v2
 
 v3 starts empty. It reads nothing v2 left in `/config` and changes none of it, so enter your addresses, keys and choices once in Settings, as on a new install. The feed key your Sonarr and Radarr send has to be made again in Settings, Indexer.
 
-`/healthz` and `/metrics` moved from port `9118` to their own port, `8119`. Move a scrape or uptime probe of `:9118` to `:8119`, and publish `8119` to your monitoring network only, as the comment in the quick start's `compose.yaml` shows. The Docker healthcheck follows by itself. On Unraid, an existing install keeps the ports it saved, so add a port mapping for container port `8119` by hand before you scrape it.
+The web UI moved to HTTPS on port `9119`. Port `9118` serves the feed, so the addresses in Sonarr and Radarr stay.
 
-The indexer now answers only on the host names the web UI answers on. A Torznab URL by IP address keeps working. One that names the container, such as `http://seadex-scout:9118/nyaa`, or a host name such as `nyaa.example.com`, needs that name in `SEADEX_SCOUT_ALLOWED_HOSTS`, then a restart. Until then the indexer answers it with an error that names both remedies, which Sonarr, Radarr and Prowlarr show as the indexer's error.
+`/healthz` and `/metrics` moved from port `9118` to their own port, `8119`. Move a scrape or uptime probe of `:9118` to `:8119`, and publish `8119` to your monitoring network only, as the comment in the quick start's `compose.yaml` shows. The Docker healthcheck follows by itself. On Unraid, an existing install keeps the ports it saved, so add port mappings for the container ports `9119` and `8119` by hand.
+
+The indexer now answers only to the names in `ALLOWED_HOSTS`. A Torznab URL by IP address keeps working. One that names the container, such as `http://seadex-scout:9118/nyaa`, or a host name such as `nyaa.example.com`, needs that name in `ALLOWED_HOSTS`, then a restart. Until then the indexer answers it with an error that names both remedies, which Sonarr, Radarr and Prowlarr show as the indexer's error.
 
 ## Security
 
-seadex-scout listens on two ports: `9118` for the indexer and the web UI, and `8119` for `/healthz`, `/readyz` and `/metrics` only. The indexer, under `/nyaa` and `/ab`, serves only requests that carry a feed key made in Settings, Indexer. Sonarr, Radarr and Prowlarr show a missing or wrong key as an invalid API key, and a feed with no feed key or no Prowlarr Torznab URL as "API Disabled". [The Torznab guide](docs/torznab-indexer.md#when-the-feed-refuses-a-request) lists every refusal and the order the checks run in. A web UI API key never reads the indexer, and a feed key never opens the web UI. The web UI and the indexer answer only when the address names this instance: an IP address, `localhost`, the public URL's host from Settings, Security, or a name in `SEADEX_SCOUT_ALLOWED_HOSTS`. That stops a web page on another site from reaching them through a DNS name of its own. `/healthz`, `/readyz` and `/metrics` answer on the same addresses, so a scraper or uptime probe that calls the container by name lists that name in `SEADEX_SCOUT_ALLOWED_HOSTS`. A reverse proxy in front of port `9118` never reaches them. Keep port `8119` off the internet, because the metrics name your shows, your Sonarr and Radarr addresses and your AnimeBytes links. Any other address gets `403` with the code `host_not_allowed` from the web UI, and `<error code="900">` naming the remedies from the indexer. The web UI also refuses a change sent from another site.
+seadex-scout serves its web UI and API over HTTPS alone, on port `9119`, with a certificate it makes itself. Several people can have an account, each with the rights an owner gives them, and everybody signs in with a password and a second factor. A program uses an API key with rights of its own ([Security](docs/hardening.md)).
+
+The indexer, under `/nyaa` and `/ab`, serves only requests that carry a feed key made in Settings, Indexer. Sonarr, Radarr and Prowlarr show a missing or wrong key as an invalid API key, and a feed with no feed key or no Prowlarr Torznab URL as "API Disabled". [The Torznab guide](docs/torznab-indexer.md#when-the-feed-refuses-a-request) lists every refusal. An API key never reads the indexer, and a feed key opens nothing else.
+
+seadex-scout answers only when the address names it: an IP address, `localhost`, or a name in `ALLOWED_HOSTS`. That stops a web page on another site from reaching it through a name of its own. Keep port `8119` off the internet, because the metrics name your shows, your Sonarr and Radarr addresses and your AnimeBytes links.
 
 Keep the indexer on your local network, because its answers hold secrets. The AnimeBytes links it serves for RSS and for special searches contain your AnimeBytes passkey. The download links of Prowlarr's search results are passed on as Prowlarr gives them, and each contains your Prowlarr API key. Anyone who has a feed key can read both, so give a feed key only to a program you trust with your Prowlarr.
 
-seadex-scout never logs an API key, and sends the Prowlarr key in a request header rather than in a URL. The image runs as a non-root user on a distroless base, which has no shell. [Security](docs/hardening.md) has a hardened compose setup. If you are locked out of the web UI, `seadex-scout admin temporary-password` in [Security](docs/hardening.md#commands-from-inside-the-container) prints a one-time password.
+seadex-scout never logs an API key, and sends the Prowlarr key in a request header rather than in a URL. The image runs as a non-root user on a distroless base, which has no shell. [Security](docs/hardening.md) has a hardened compose setup. If nobody can sign in, [Security](docs/hardening.md#when-nobody-can-sign-in) shows the way back.
 
 ## Troubleshooting
 
@@ -147,17 +155,20 @@ The image has a Docker healthcheck. [Knowing the app is alive](docs/monitoring.m
 - The log says `sonarr API unsupported`. Sonarr answered, but seadex-scout cannot read its API. The `reason` attribute names the fix, and [Monitoring and alerts](docs/monitoring.md#logs) lists each one.
 - The indexer finds nothing on searches. Tick **Anime Standard Format Search** on the indexer in Sonarr.
 - The container restarts on each save, and the log says `store write failed` with `cause` `ENOSPC`, `EROFS` or `EIO`. `/config` is full, read-only or failing. Free space or fix the volume; the write that failed answered that it may have been saved, so check it once seadex-scout is back.
-- The container restarts in a loop, and the log says `seadex-scout failed`. Another program holds `9118` or `OPS_LISTEN_ADDR`'s `8119`, which happens under host networking, or `OPS_LISTEN_ADDR` uses port `9118`. Stop that program, or give `OPS_LISTEN_ADDR` another port.
-- The browser shows `seadex-scout does not answer on this address`. You opened the web UI by a name it does not know. Open it by IP address, save the name as the public URL in Settings, Security, or add it to `SEADEX_SCOUT_ALLOWED_HOSTS` and restart.
+- The container restarts in a loop, and the log says `seadex-scout failed`. Another program holds one of the ports `9119`, `9118` and `8119`, which happens under host networking, or two of the three addresses are the same. Stop that program, or move the port with `LISTEN_ADDR`, `PLAIN_LISTEN_ADDR` or `OPS_LISTEN_ADDR`.
+- You opened seadex-scout by a name, and it does not answer. Open it by IP address, or add the name to `ALLOWED_HOSTS` and restart.
+- The browser says that the connection is not safe. That is seadex-scout's own certificate, as step 2 of the quick start explains.
+- Behind a reverse proxy, the web UI answers `forwarded_proto_required`. Set the proxy to send the header `X-Forwarded-Proto`, with `https` for a visitor who came over HTTPS.
+- Sonarr runs on the same server and the feed refuses it over plain HTTP. [The Torznab guide](docs/torznab-indexer.md#when-sonarr-runs-on-the-same-server) shows what to do.
 - The web UI and the indexer answer `503` with `seadex-scout's store cannot be opened`, the log repeats `the store cannot be opened` every 10 minutes, and the container is unhealthy. The store in `/config/sqlite-live` is unreadable, was written by another version, or an update could not change it. seadex-scout holds: it runs no check, keeps the store locked and changes nothing in it. The 503 text and the log's `reason` name the cause. With `store_format`, start the version that wrote the store. With `store_update_failed`, free space on `/config` and restart. Otherwise stop the container and run `docker compose run --rm seadex-scout store check`, which says what is wrong and what to do. [Backups](#backups) has the other commands.
 
 ### Backups
 
-seadex-scout backs up its store at 3 o'clock every night, by the time zone in `TZ`, and once right after the first start. It makes a missed backup after the next start and tries a failed one again every hour. The backups lie in `/config/backups`, named `seadex-scout-<UTC time>.db`, and the newest 7 stay. When nothing has changed since the night before, the new backup takes the place of that one, so the 7 reach further back. While a backup is made, `/config` needs room for up to two more copies of the store.
+seadex-scout backs up what it keeps at 3 o'clock every night, by the time zone in `TZ`, and once right after the first start. It makes a missed backup after the next start and tries a failed one again every hour. The backups lie in `/config/backups`. Each night makes two files: `seadex-scout-<UTC time>.db` for the settings and findings, and `seadex-scout-accounts-<UTC time>.db` for the people. The newest 7 of each stay. When nothing has changed since the night before, the new backup takes the place of that one, so the 7 reach further back. While a backup is made, `/config` needs room for up to two more copies of what is backed up.
 
-A backup holds your settings, overrides, feed keys, dismissals and history. It holds no API key or other secret, and nothing the next full check reads again. Your account is not in it either. The account lies in `/config/accounts.db`, which none of the commands below changes.
+The first file holds your settings, overrides, feed keys, dismissals and history. The second holds the people and their rights. Neither holds a password, a second factor, an API key or another secret, nor anything the next full check reads again.
 
-Let your own backup program copy `/config/backups` and leave out `/config/sqlite-live`, whose files are in use. Leave out names that begin with `.partial-` too, which are backups still being made. To save your account and the key file as well, copy `/config` while the container is stopped.
+Let your own backup program copy `/config/backups` and leave out `/config/sqlite-live`, whose files are in use. Leave out names that begin with `.partial-` too, which are backups still being made. To save the secrets and the key file as well, copy `/config` while the container is stopped.
 
 To check, restore or empty the store, first stop the container with `docker compose stop seadex-scout`. Then run one of these commands, and start the container again with `docker compose up -d seadex-scout`.
 
@@ -166,7 +177,7 @@ To check, restore or empty the store, first stop the container with `docker comp
 | `docker compose run --rm seadex-scout store check` | Reads the whole store and says what is wrong and what to do. |
 | `docker compose run --rm seadex-scout store backup` | Makes a backup now. The newest 7 made this way stay beside the 7 nightly ones. |
 | `docker compose run --rm seadex-scout store backups` | Lists the backups, and the older stores that can come back. |
-| `docker compose run --rm seadex-scout store restore <backup>` | Takes a backup back. Give its name from the list. |
+| `docker compose run --rm seadex-scout store restore <backup>` | Takes a backup back. Give its name from the list. To take back the settings and the people, give both names. |
 | `docker compose run --rm seadex-scout store back` | Returns to the store from before the last update, restore or reset, with the API keys it held. The feed keys you have now stay. |
 | `docker compose run --rm seadex-scout store reset seadex-scout` | Starts a new, empty store. You enter the settings again. |
 
@@ -175,12 +186,13 @@ While seadex-scout runs, `backups` still lists, and every other command answers 
 A restore replaces what was saved since the backup, with these exceptions:
 
 - Your feed keys stay as they are today. Sonarr and Radarr go on reading the feed, and a revoked key stays revoked.
-- The API keys of Sonarr, Radarr and Prowlarr, the AnimeBytes passkey and the OIDC client secret stay when the backup has the same address for them. Enter any other again in Settings.
+- The people you have now stay, with their passwords, sign-ins and API keys.
+- The API keys of Sonarr, Radarr and Prowlarr and the AnimeBytes passkey stay when the backup has the same address for them. Enter any other again in Settings.
 - The library and the SeaDex catalogue are empty until the full check that follows the next start.
 
-If the current store is damaged, `restore` says so and changes nothing. Add `--without-today` to go on without it. Then enter every API key and other secret again. Revoke again each feed key you revoked after the backup, because the backup brings it back. The same holds for a restore after a reset.
+If the current store is damaged, `restore` says so and changes nothing. Add `--without-today=seadex-scout` to go on without it, as the command says itself. Then enter every API key and other secret again. Revoke again each feed key you revoked after the backup, because the backup brings it back. The same holds for a restore after a reset.
 
-On a new server, put your saved backups into `/config/backups` before the first start. seadex-scout then waits for a restore instead of starting empty. After the restore, create your account again and enter every API key and other secret. A backup you downloaded goes into the same folder.
+On a new server, put your saved backups into `/config/backups` before the first start. seadex-scout then waits for a restore instead of starting empty. Give `restore` both files of a night. If you have only one, give that one, and `restore` makes the other new and empty. The people come back, but switched off and without a password, because a backup holds no secret. After the start, set up an account with the setup code, and enter every API key and other secret. Then switch the others on again, give them their rights, and give each a temporary password. A backup you downloaded goes into the same folder.
 
 ## Monitoring
 

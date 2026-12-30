@@ -13,15 +13,15 @@ seadex-scout serves a Prometheus metrics page on port `8119` and ships its alert
 
 ## Metrics
 
-seadex-scout serves `/metrics`, `/healthz` and `/readyz` on their own port, `8119`, which `OPS_LISTEN_ADDR` moves. The web UI and the [indexer](torznab-indexer.md) are on port `9118`, where neither path is a route, so a reverse proxy that publishes the web UI never reaches them. The page needs no sign-in, and its labels name your shows, your Sonarr and Radarr addresses and your AnimeBytes links. Publish the port to your monitoring network only, never to the internet. The quick start's `compose.yaml` binds it to `127.0.0.1`; for a scraper on another machine, bind it to a LAN address, such as `192.0.2.10:8119:8119`. Scrape it as the job `seadex-scout`, the name `SeadexScoutDown` reads.
+seadex-scout serves `/metrics`, `/healthz` and `/readyz` on their own port, `8119`, which `OPS_LISTEN_ADDR` moves. The web UI on port `9119` and the [indexer](torznab-indexer.md) on `9118` do not serve these paths, so a reverse proxy that publishes the web UI never reaches them. The page needs no sign-in, and its labels name your shows, your Sonarr and Radarr addresses and your AnimeBytes links. Publish the port to your monitoring network only, never to the internet. The quick start's `compose.yaml` binds it to `127.0.0.1`; for a scraper on another machine, bind it to a LAN address, such as `192.0.2.10:8119:8119`. Scrape it as the job `seadex-scout`, the name `SeadexScoutDown` reads.
 
-The page answers only on the host names the web UI answers on. These are an IP address, `localhost`, the public URL's host from Settings, Security, and the names in `SEADEX_SCOUT_ALLOWED_HOSTS`. A public URL saved in Settings applies to the port at once, with no restart. A scraper that calls the container by name, such as `seadex-scout:8119`, needs that name in `SEADEX_SCOUT_ALLOWED_HOSTS`, and any other host name gets `403` with the code `host_not_allowed`. Each refusal logs one warning, `httpserver: host not allowed`, with the host it was sent.
+The page answers only to an IP address, `localhost` and the names in `ALLOWED_HOSTS`. A scraper that calls the container by name, such as `seadex-scout:8119`, needs that name in `ALLOWED_HOSTS`, and any other host name gets `403` with the code `host_not_allowed`. Each refusal logs one warning, `httpserver: host not allowed`, with the host it was sent.
 
 | Series | Type | Labels | Meaning |
 | --- | --- | --- | --- |
 | `seadex_scout_release_finding` | gauge | the 18 labels below | one series per release finding: `1` while it is open, `0` for 12 hours after it resolves, then gone |
 | `seadex_scout_condition` | gauge | `code`, `id` | `1` while seadex-scout reports that trouble, else `0` |
-| `seadex_scout_info` | gauge | `public_url` | always `1`. The label is the public URL in Settings, Security, and empty while none is set |
+| `seadex_scout_info` | gauge | `public_url` | always `1`. The label is the address of the web UI, which no setting of this version holds, so it is empty |
 | `seadex_scout_build_info` | gauge | `version` | always `1`. The label is the running version |
 | `seadex_scout_scan_deadline_timestamp_seconds` | gauge | none | the time by which the next check must have finished |
 | `seadex_scout_last_full_check_timestamp_seconds` | gauge | none | when the last full check completed, `0` before the first one |
@@ -35,11 +35,11 @@ In `condition`, `code` is the trouble, one of those the [notes on each alert](#n
 
 The last read of the feed is counted from the start of the process, so its series appears at the first read after a restart. The two feed series are there only while the indexer is set up. `class` is `tv` for Sonarr and `movies` for Radarr. A search counts as a read. A capabilities request does not, nor does a request to a tracker that is off.
 
-The two HTTP families count every request to the web UI port except the Torznab feed and the open event stream. `route` is the route's template, never the path a request sent, and `unmatched` for a path no route serves. An API route's template reads like `/api/entries/{al_id}`. `method` is one of the standard methods or `other`. `code` is the answer's status. `refusal` is the code a request was refused with before any route ran, such as `non_canonical_path`, and empty otherwise. The request counter starts with no series, so a rule that must see a single request also counts the series that appeared in its window, as in `increase(c[15m]) > 0 or (c unless c offset 15m) > 0`.
+The two HTTP families count every request to the web UI and the API except the Torznab feed and the open lines of the live lists. `route` is the route's template, never the path a request sent, and `unmatched` for a path no route serves and for a request that is refused before a route is looked for, such as a change sent from another site. An API route's template reads like `/api/entries/{al_id}`. `method` is one of the standard methods or `other`. `code` is the answer's status. `refusal` is the code a request was refused with before any route ran, such as `non_canonical_path`, and empty otherwise. The request counter starts with no series, so a rule that must see a single request also counts the series that appeared in its window, as in `increase(c[15m]) > 0 or (c unless c offset 15m) > 0`.
 
 If a scrape cannot read the store, `condition`, `info` and `release_finding` repeat the last scrape's values, and the failure is logged once, rather than dropping series a rule reads.
 
-While the store cannot be opened, the page holds `seadex_scout_store_open` at `0`, `seadex_scout_build_info` and the Go and process families, and no condition, clock or release series. It then answers on an IP address, `localhost` and the names in `SEADEX_SCOUT_ALLOWED_HOSTS`, but not on the public URL's host, which is stored in the file that cannot be opened.
+While the store cannot be opened, the page holds `seadex_scout_store_open` at `0`, `seadex_scout_build_info` and the Go and process families, and no condition, clock or release series. It answers to the same names as before.
 
 The page also carries the Go runtime and process families (`go_*`, `process_*`) under the names Go's official Prometheus client uses, so stock Go dashboards work. No rule reads them.
 
@@ -55,11 +55,11 @@ A release finding is one series with exactly these 18 labels. A label with no va
 | `title`, `public_tracker`, `ab_tracker` | text from AniList, SeaDex and the trackers |
 | `recommended_group` | the group of the release the finding recommends |
 | `seadex_url`, `arr_url`, `nyaa_url`, `public_url`, `ab_url` | links to the SeaDex entry, the item in your arr, and the releases. The recommended release's link fills its tracker's slot, and each other slot holds the first best SeaDex lists on that tracker. `ab_url` and `ab_tracker` stay empty while AnimeBytes is off. There is one public slot: a Nyaa link goes in `nyaa_url`, and another public tracker's link in `public_url`, named by `public_tracker` |
-| `entry_url` | the entry's page in the web UI, set only when the public URL is set |
+| `entry_url` | the entry's page in the web UI. It is empty in this version, which knows no address of its own |
 | `seadex_tags` | one line naming the finding and the release it recommends, joined by ` · `. That release is the highest-resolution best you can get (a public tracker first on a tie), and for a newer revision it is the newer revision of the group you hold. The line is `best`, `newer-revision` with that release's revision, `mixed-group` or `unverifiable`, then the release's kind (`remux` or `encode`), its resolution and `dual-audio` when SeaDex marks it, for example `best · remux · 1080p · dual-audio` |
 | `cause`, `order` | `unverifiable` only: why the copy could not be mapped, and the episode order's name |
 
-seadex-scout stores what a finding says when it first exports it and serves the labels unchanged until the finding is gone. A title edit on AniList or SeaDex, or a new arr or public URL, therefore neither resolves an open alert nor fires a second one. An open finding keeps its old title and links until it resolves.
+seadex-scout stores what a finding says when it first exports it and serves the labels unchanged until the finding is gone. A title edit on AniList or SeaDex, or a new arr URL, therefore neither resolves an open alert nor fires a second one. An open finding keeps its old title and links until it resolves.
 
 The series count is the open findings plus those resolved in the last 12 hours, so it follows the size of your library and does not grow over time.
 
@@ -69,9 +69,7 @@ Text labels have Markdown escaped, links are escaped for use as a Markdown link 
 
 ### The link that opens a finding
 
-Once a public URL is set, the release alerts end with a `Finding` link to `<public_url>/findings/<finding>`. The rules read the address from `seadex_scout_info` and add it to the alert as the label `app_url`, because `public_url` is the link of a public tracker on these series. With no public URL the text has no such link.
-
-The rules look for the newest address of the past 12 hours, so a restart keeps the link. When you set or change the public URL, Alertmanager sees each open finding under new labels and sends it once more.
+The rules can end each release alert with a `Finding` link to the finding's page in the web UI. They read the address from `seadex_scout_info` and add it to the alert as the label `app_url`. This version knows no address of its own, so the text has no such link.
 
 ### When a finding is exported
 
@@ -115,6 +113,7 @@ Load [`alerts/promql.yaml`](../alerts/promql.yaml) into Prometheus, Mimir, vmale
 | --- | --- | --- |
 | `SeadexScoutDown` | the scrape of the job `seadex-scout` has failed or found no target for 5 minutes | warning |
 | `SeadexScoutFault` | a check, a library read or the feed fails, an upstream rejects a key, the store is damaged, or a backup of it fails or is late | warning |
+| `SeadexScoutAccessFault` | people or programs cannot reach seadex-scout as they should: the accounts cannot be read, its certificate needs you, or an entry of `ALLOWED_HOSTS` or `TRUSTED_PROXIES` cannot be used | warning |
 | `SeadexScoutUpstreamUnavailable` | SeaDex, AniList or the anime ID map keeps failing | warning |
 | `SeadexScoutLibraryDegraded` | Sonarr or Radarr keeps returning an incomplete or empty library | warning |
 | `SeadexScoutFeedNotRead` | Sonarr or Radarr read the feed before, but not in the last 8 hours | warning |
@@ -164,6 +163,12 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
   - `backup_late`: no backup was made within 2 hours of the nightly hour. Restart the container, because seadex-scout makes a missed backup right after a start.
   - `backup_folder_gone`: a folder chosen for the backups, such as a network share, was not there at the last try. seadex-scout writes them nowhere else and tries again every hour.
   - `backup_old_stay`: a backup that is too old could not be removed, so the folder grows.
+- `SeadexScoutAccessFault` tells you that people or programs cannot reach seadex-scout as they should. It fires once per `code`, and the status page shows the same under Access. The checks and the feed go on.
+  - `accounts_unavailable`: the file of the people cannot be read, so nobody can sign in and no API key works. [Security](hardening.md#when-nobody-can-sign-in) shows the way back.
+  - `tls_root_expiring`: the root of seadex-scout's own certificate ends within 90 days. Run `admin stage-root`, let your devices trust the new root, then run `admin activate-root <fingerprint>` ([HTTPS and the certificate](hardening.md#https-and-the-certificate)).
+  - `tls_reissue_failed`, `tls_leaf_file_unwritten` and `tls_candidate_root_invalid`: seadex-scout could not renew or write its certificate. Check that `/config/tls` can be written and that the disk has room.
+  - `trusted_proxies_refused` and `host_list_refused`: an entry of `TRUSTED_PROXIES` or `ALLOWED_HOSTS` cannot be used. `id` names its position, counted from 0. Fix the variable and restart.
+  - `trusted_proxies_unverifiable`: seadex-scout cannot read the network routes of its container, so no network in `TRUSTED_PROXIES` counts for now.
 - `SeadexScoutUpstreamUnavailable` carries a `code`: `seadex-unreachable`, `seadex-catalogue-fetch-failing`, `seadex-window-oversize`, `anilist-lookups-failing` or `mapping-stale`. Findings and the feed are kept while it fires, and it clears on its own once the service answers again. `mapping-stale` means animap map refreshes have kept failing for over 8 check intervals, counted from the first failed refresh (8 daily full checks when quick checks run less often than daily or only on request), because the download failed or `animap/mapread` refused the release (its checksum, schema version or shape). seadex-scout keeps using the map it has and runs no check of its own on a release `mapread` verified.
 - `SeadexScoutLibraryDegraded` carries the `code` `library-walk-partial` or `library-walk-empty`, and the arr in `id`. With `library-walk-empty`, check that arr's library and the `arr_tags` settings.
 - `SeadexScoutFeedNotRead` fires for Sonarr or Radarr when it read the feed in the last week but not in the last 8 hours, with any feed key. The longest RSS interval Sonarr and Radarr accept is 2 hours. It ends when the app reads again or is turned off, or after a week. If you use the feed for manual searches only, leave this rule out.
@@ -176,8 +181,8 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
 
 | Route | Method | Port | Login | Answers |
 | --- | --- | --- | --- | --- |
-| `/healthz` | `GET`, `HEAD` | `8119`, set by `OPS_LISTEN_ADDR` | none. The host must be an IP address, `localhost`, the public URL's host or a name in `SEADEX_SCOUT_ALLOWED_HOSTS`, or it gets `403` | `200 {"status":"ok"}`, or `503 {"status":"unhealthy","reasons":[...]}` |
-| `/readyz` | `GET`, `HEAD` | the same port | none, on the same hosts | `200 {"status":"ok"}` while port `9118` serves, or `503 {"status":"unhealthy","reasons":[...]}` while seadex-scout starts, stops or cannot open its store |
+| `/healthz` | `GET`, `HEAD` | `8119`, set by `OPS_LISTEN_ADDR` | none. The host must be an IP address, `localhost` or a name in `ALLOWED_HOSTS`, or it gets `403` | `200 {"status":"ok"}`, or `503 {"status":"unhealthy","reasons":[...]}` |
+| `/readyz` | `GET`, `HEAD` | the same port | none, on the same hosts | `200 {"status":"ok"}` while ports `9119` and `9118` serve, or `503 {"status":"unhealthy","reasons":[...]}` while seadex-scout starts, stops or cannot open its store |
 | `/metrics` | `GET` | the same port | none, on the same hosts. Keep the port on your network | Prometheus text format |
 
 **What healthy means.** `/healthz` reports only faults inside seadex-scout, because a restart fixes no outage somewhere else. It answers `503` with one fixed sentence per fault that stands:
@@ -190,12 +195,12 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
 
   The log names the loop when its limit passes, with `health.loop.stalled` at `warn` and `loop_id` set to `passes`, `arr_watch`, `feed` or `store_care`, and logs `health.loop.resumed` at `info` when it moves again.
 - `seadex-scout's health check has stopped updating`: the part of seadex-scout that keeps the health status stopped, so none of the other answers can be trusted. It also shows for up to 5 seconds after startup finishes, and after another fault clears, until the status next updates.
-- `the store cannot be opened (<reason>); stop the container and run seadex-scout store restore <backup> or seadex-scout store reset seadex-scout`: seadex-scout holds, because its store cannot be opened. It runs no checks, keeps the store locked and writes nothing to it, and the web UI and the indexer answer every request with one plain-text `503` naming the cause and the commands that help. It logs `the store cannot be opened` at `error` on start and every 10 minutes, with the cause in `reason` and the newest backup this version can take back in `newest_backup`. `store_unreadable` means the store could not be read, most often because it is damaged. `store_format` means another version wrote it. `store_update_failed` means an update could not change the store to its new form, most often because `/config` is full, and left it as it was. The README's [Backups](../README.md#backups) section has each command as you type it with the container stopped.
+- `the store cannot be opened (<reason>); stop the container and run seadex-scout store restore <backup> or seadex-scout store reset seadex-scout`: seadex-scout holds, because its store cannot be opened. It runs no checks, keeps the store locked and writes nothing to it, and the web UI and the indexer answer every request with one plain-text `503` naming the cause and the commands that help. It logs `the store cannot be opened` at `error` on start and every 10 minutes, with the cause in `reason` and the newest backup of the settings and findings this version can take back in `newest_backup`, or `none`. `store_unreadable` means the store could not be read, most often because it is damaged. `store_format` means another version wrote it. `store_update_failed` means an update could not change the store to its new form, most often because `/config` is full, and left it as it was. The README's [Backups](../README.md#backups) section has each command as you type it with the container stopped.
 - seadex-scout is starting or stopping. It answers `503` from the bind until startup finishes, and from the start of a shutdown while the web UI's port drains. Its own port closes last, so a new probe then fails to connect.
 
 Sonarr, Radarr, SeaDex, AniList or the anime ID map being unreachable never makes seadex-scout unhealthy. It shows on `seadex_scout_condition` and in the web UI instead.
 
-A port another program holds stops the start. seadex-scout retries it for 5 seconds, then logs `seadex-scout failed` at `error` and exits with status `1`. The container's restart policy starts it again, so the clash shows as a restart loop with that line. An `OPS_LISTEN_ADDR` on port `9118` stops the start the same way. The line names only the error's kind, `syscall.Errno` for a held port, and not the setting or the address, so check that nothing else holds the web UI and Torznab port or the port in `OPS_LISTEN_ADDR`, and that the two differ.
+A port another program holds stops the start. seadex-scout retries it for 5 seconds, then logs `seadex-scout failed` at `error` and exits with status `1`. The container's restart policy starts it again, so the clash shows as a restart loop with that line. Two of `LISTEN_ADDR`, `PLAIN_LISTEN_ADDR` and `OPS_LISTEN_ADDR` on one port stop the start the same way. The line names only the error's kind, `syscall.Errno` for a held port, and not the setting or the address, so check that nothing else holds the web UI and Torznab port or the port in `OPS_LISTEN_ADDR`, and that the two differ.
 
 **Docker health.** The image checks itself every 30 seconds with `seadex-scout health`, which asks `/healthz` on the port in `OPS_LISTEN_ADDR`, `127.0.0.1:8119` by default, inside the container and needs no shell. It fails on a `503`, on no answer within 4 seconds, or when nothing listens. Docker marks the container unhealthy after 3 failures, and allows 15 seconds after a start. Docker's health status notifies nobody on its own, and Docker does not restart an unhealthy container.
 
@@ -207,4 +212,4 @@ A port another program holds stops the start. seadex-scout retries it for 5 seco
 | Loki only | an uptime prober on `/healthz`, because seadex-scout ships no log rules | the same |
 | Docker or Unraid only | an uptime prober on `/healthz`, or something that watches Docker health | the same |
 
-**Probing from outside.** Check `GET http://<host>:8119/healthz` and pass on status 200 only. Do not match the body. Use a 5-second timeout, check every 60 seconds, alert after 3 failures, and wait 15 seconds after a first start. Address seadex-scout by an IP address, the public URL's host or a name in `SEADEX_SCOUT_ALLOWED_HOSTS`, or it refuses the probe with `403`. The monitoring guide's [Knowing that an app is alive](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#knowing-that-an-app-is-alive) shows a probe for the starting stack.
+**Probing from outside.** Check `GET http://<host>:8119/healthz` and pass on status 200 only. Do not match the body. Use a 5-second timeout, check every 60 seconds, alert after 3 failures, and wait 15 seconds after a first start. Address seadex-scout by an IP address or a name in `ALLOWED_HOSTS`, or it refuses the probe with `403`. The monitoring guide's [Knowing that an app is alive](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#knowing-that-an-app-is-alive) shows a probe for the starting stack.

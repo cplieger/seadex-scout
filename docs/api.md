@@ -4,46 +4,36 @@ The web UI reads and changes everything through seadex-scout's HTTP API, and a s
 
 ## Where it is
 
-The API is on port `9118`, under `/api/`, and answers only on the host names the web UI answers on ([Security](hardening.md#what-the-ports-expose)). The sign-in and account routes are under `/api/auth/`. The API describes itself with no sign-in: `/api/reference` is a page to read, the same as [this one](api-reference.md), and `/api/openapi.json` is the OpenAPI document for a program. Every API answer names both in a `Link` header. The ops port, `8119`, serves only `/healthz`, `/readyz` and `/metrics`, and has no API routes and no OpenAPI document.
+The API is on port `9119`, under `/api/`, over HTTPS alone. It answers to the names the web UI answers to ([Security](hardening.md#what-the-ports-expose)). Over plain HTTP, on port `9118`, a request with a credential or a change gets `403` with the code `auth_https_required`, in the home network too.
 
-Every request that signs in, a browser session or an API key, works only at an HTTPS address. Over plain HTTP it gets `403` with the code `auth_https_required` ([HTTPS only](hardening.md#https-only)).
+The certificate is seadex-scout's own, so a script has to trust it. Give it the file `/config/tls-public/bundle.pem`, such as `curl --cacert bundle.pem`.
+
+The API describes itself with no sign-in: `/api/reference` is a page to read, the same as [this one](api-reference.md), and `/api/openapi.json` is the OpenAPI document for a program. `/.well-known/api-catalog` leads to both, and every API answer names them in a `Link` header.
 
 ## Signing a request
 
-A request carries one of two credentials:
+A request carries one of two credentials, never both:
 
-- **A browser session**, the `__Host-ssc_session` cookie that signing in to the web UI sets.
-- **An API key**, sent as `Authorization: Bearer <key>`. Make one in Settings, Account, with the scope `read`, `operate` or `admin`. An API key never reaches the sign-in and account routes under `/api/auth/`, and a feed key is not an API key.
+- **A browser session**, the `__Host-seadex_scout_session` cookie that signing in to the web UI sets.
+- **An API key**, sent as `Authorization: Bearer <key>`. A person with the right `api_keys` makes one on their account page, or the server prints one with [`admin create-key`](hardening.md#when-nobody-can-sign-in). A feed key is not an API key.
 
-## The classes
+## Rights
 
-Each route belongs to one class, which the OpenAPI document names:
+A key has the rights ticked for it, and never more than its person. Each route asks for one of them, which the OpenAPI document names:
 
-| Class | Who may call it | Routes |
-| --- | --- | --- |
-| `public` | anyone, with no credential | the reference page and the OpenAPI document |
-| `read` | the owner's session, or a key of any scope | every read: the library, an entry, activity, releases, the feed, health, tags, the overrides and their export, an override preview, the live events |
-| `operate` | the owner's session, or an `operate` or `admin` key | starting and cancelling checks, re-checking and verifying an entry, dismissals, the ignore list, the last-seen mark |
-| `admin` | the owner's session, or an `admin` key | reading and saving settings, the log level, saving, removing and importing overrides, the feed keys, the store check |
-| `person` | the owner's session alone, signed in or confirmed within the last 10 minutes | the store backup download |
+| Right | Routes |
+| --- | --- |
+| `view` | every read, an override preview, the last-visit mark and the live lists |
+| `triage` | starting and cancelling checks, checking an entry again, dismissing, hiding, saving, removing and importing overrides |
+| `settings` | saving the parts Checks and Filters, the display settings, the log level and the check of the store |
+| `connections` | reading and saving the parts Connections and Indexer, the connection test and the feed keys |
+| `users` | the download of a backup, which takes a person who signed in or confirmed it a moment ago, never a key |
 
-A key below the route's class gets `403` `auth_scope_required`. Any key on a `person` route gets `403` `person_required`, and a session that has not signed in or confirmed its identity within 10 minutes gets `403` `auth_recent_auth_required`; confirm it in the web UI and resend.
-
-## Person-only changes
-
-Some changes go through an `admin` route but only a person may make them, because they change where a stored secret is sent or how anyone signs in. A settings save makes one when it:
-
-- changes an address seadex-scout sends a secret to: `sonarr.url`, `radarr.url`, `nyaa_torznab_url` or `ab_torznab_url`;
-- sets or clears a secret: `sonarr.api_key`, `radarr.api_key`, `prowlarr_key` or `ab_passkey`;
-- changes anything in the Security part.
-
-A connection test (`POST /api/settings/connections/{arr}/test`) that names a `url` other than the arr's saved one is person-only for the same reason, since it sends the arr's API key to that address.
-
-An API key's save that makes one gets `403` `person_required`, with `reason` `secret_retarget` and `fields` naming each address or secret, or `reason` `security_part`, and saves nothing. The same save with those addresses and secrets unchanged goes through. From a session, the change needs a sign-in within the last 10 minutes; a confirmation by an authenticator code alone is not enough, and the save answers `403` `auth_recent_auth_required` with `reason` `full_sign_in`.
+A request without the right gets `403` with the code `auth_right_required`, which names the right. A right that is taken away counts from the next request.
 
 ## Secrets in settings
 
-A settings part's secrets never cross in an answer. The Connections, Indexer and Security parts answer a `secrets` object keyed by each secret's path, such as `sonarr.api_key`, giving its `state`: `set`, `not_set`, or `unreadable` when the stored value is sealed with another key file. A save's answer adds each one's `change`: `kept`, `replaced` or `cleared`. A save sends a secret in its write-only field, such as `connections.sonarr.api_key`, and leaves the field out to keep it. To clear one, list its path in the part's `clear` array. An empty value, `null`, a `clear` entry that is no secret of the part, and a secret both sent and cleared are each refused with a field error, and the whole save with them.
+A settings part's secrets never cross in an answer. The Connections and Indexer parts answer a `secrets` object keyed by each secret's path, such as `sonarr.api_key`, giving its `state`: `set`, `not_set`, or `unreadable` when the stored value is sealed with another key file. A save's answer adds each one's `change`: `kept`, `replaced` or `cleared`. A save sends a secret in its write-only field, such as `connections.sonarr.api_key`, and leaves the field out to keep it. To clear one, list its path in the part's `clear` array. An empty value, `null`, a `clear` entry that is no secret of the part, and a secret both sent and cleared are each refused with a field error, and the whole save with them.
 
 ## Refusals
 
@@ -54,13 +44,14 @@ A request the gate refuses runs nothing:
 | `401` | `auth_required` | no session and no key. The answer carries `WWW-Authenticate` |
 | `401` | `auth_session_expired` | the session ended |
 | `401` | `auth_key_invalid` | the key is unknown, revoked or expired |
-| `403` | `auth_scope_required` | the key's scope is below the route's class |
-| `403` | `person_required` | a key on a `person` route or a person-only change |
-| `403` | `auth_recent_auth_required` | the session has not signed in recently enough |
-| `403` | `auth_https_required` | a plain HTTP request |
+| `400` | `auth_mixed_credentials` | a session and a key on one request |
+| `403` | `auth_right_required` | the person or the key does not have the right |
+| `403` | `person_required` | a key on a route for people alone |
+| `403` | `auth_recent_auth_required` | the person has not signed in recently enough |
+| `403` | `auth_https_required` | a credential or a change over plain HTTP |
 | `429` | `rate_limited` | the key is over its request rate. Wait the `Retry-After` delay |
-| `429` | `held_limit` | the live events stream only: 16 streams are already open for this session or key, or 64 in all. Close one, then reconnect |
-| `503` | `auth_unavailable` | the account store did not answer. Retry after `Retry-After`, 5 seconds |
+| `429` | `held_limit` | the live lists only: 16 lines are already open for this session or key, or 64 in all. Close one, then reconnect |
+| `503` | `accounts_unavailable` | the accounts cannot be read. Retry after `Retry-After` |
 
 Every error answer is JSON in one shape: `code`, `message`, `remediation` and `request_id`, plus `reason`, `fields`, `retry_after_ms` or `detail` where the code has them. In the OpenAPI document, each route's error answers list the codes it can answer, with their status and remediation, under `x-error-codes`.
 
@@ -72,7 +63,7 @@ The activity log (`GET /api/activity`) and the releases list (`GET /api/releases
 - `offset`, the number of rows before the page's first, and `total`, the number matching the query, both counted in the same read as the page;
 - `next_cursor`, absent on the last page, and `prev_cursor`, absent on the first.
 
-To read the next or the previous page, send the same query with `cursor` set to that value. Rows added while you page, and rows that change (a grab whose state moves on), arrive above the first page; the pages you follow never repeat a row. A cursor opens only on the list and the query it was read for, for the owner's sessions or the key that read it, and stops opening when seadex-scout restarts and after 24 hours. Any other cursor gets `400` `cursor_invalid`: read the list again without one.
+To read the next or the previous page, send the same query with `cursor` set to that value. Rows added while you page, and rows that change (a grab whose state moves on), arrive above the first page. The pages you follow never repeat a row. A cursor opens only on the list and the query it was read for, for the person or the key that read it, and stops opening when seadex-scout restarts and after 24 hours. Any other cursor gets `400` `cursor_invalid`: read the list again without one.
 
 The activity log's `kind` takes `pass` or `grab`, one `kind=` per kind, in any order: `kind=pass&kind=grab` keeps runs and grab records. A value outside these, or a parameter the route does not list, gets `400` `bad_query`. The releases list's `status` works the same way, one `status=` per status: `status=not_grabbed&status=unknown` keeps copies with no grab record and copies whose arr's history cannot be read.
 
@@ -100,15 +91,21 @@ The activity log's `kind` takes `pass` or `grab`, one `kind=` per kind, in any o
 
 ## Saves and tags
 
-A settings part, the display settings and each override are saved against the copy you read, so a save never overwrites a change made since. The read answers a `tag`: each settings part (`GET /api/settings/{part}`), each row of `GET /api/overrides`, and an entry's `override_tag` (`GET /api/entries/{al_id}`), which a new override's first save sends. Each save answers the new tag. Send the tag back quoted in `If-Match`, such as `If-Match: "9f86d081884c7d65.2"`, on `PUT /api/settings/{part}`, `PUT /api/me/display`, `PUT /api/overrides/{al_id}` and `DELETE /api/overrides/{al_id}`. A tag is opaque text: compare it whole and never build one.
+A settings part, the display settings and each override are saved against the copy you read, so a save never overwrites a change made since. The read answers a `tag`: each settings part (`GET /api/settings/{part}`), each row of `GET /api/overrides/all`, an entry's `override_tag` (`GET /api/entries/{al_id}`), and the preview of an override (`POST /api/overrides/{al_id}/preview`), which a new override's first save sends. Each save answers the new tag. Send the tag back quoted in `If-Match`, such as `If-Match: "VZGW6CP4Q7VC6XCIEQXDJXWTIZ"`, on `PUT /api/settings/{part}`, `PUT /api/me/display`, `PUT /api/overrides/{al_id}` and `DELETE /api/overrides/{al_id}`. A tag is opaque text: compare it whole and never build one.
 
 | Status | Code | When |
 | --- | --- | --- |
 | `428` | `if_match_required` | the save sent no `If-Match` |
 | `400` | `if_match_invalid` | `If-Match` is not one quoted tag |
-| `412` | `stale_version` | the row changed since the read, or seadex-scout restarted since. Read it again, reapply the change and resend |
+| `412` | `stale_version` | the row changed since the read. Read it again, reapply the change and resend |
 
-A refused save changes nothing.
+A refused save changes nothing. The same save sent again after a lost answer is done once: seadex-scout answers it as it did the first time. A removal sent again answers `404`.
+
+## Hearing that a list changed
+
+Each read answers the header `List-Version`, which names the lists it shows and at which version each is. The OpenAPI document names the lists of each read under `x-changes`. `GET /api/lists/live?kind=library&kind=settings` holds a line open and says at which version these lists are: at once, after each change, and at least every 15 seconds. `GET /api/lists/now` says it once. A list at another version than the one you read is read again. The line says that a list changed, never what in it. A list the caller may not read is missing. The line ends with its session or key, and when the caller's rights change.
+
+The lists `library`, `activity` and `start` are one person's, because they show what that person has not seen yet.
 
 ## Writes from a script
 
@@ -118,4 +115,4 @@ A write may name the API version it was built against in `Wire-Version`. A write
 
 Verifying an entry (`POST /api/entries/{al_id}/verify`) only reads. It asks the arrs for each of the entry's items and stores nothing. When an item changed or is gone, it queues the entry's re-check, and that pass stores the change. If that re-check or a full check is already waiting or running, nothing new is queued and the answer is still `200`; open the entry again once a running check ends.
 
-Testing a connection (`POST /api/settings/connections/{arr}/test`) changes no setting. Send `{}` to test the saved URL, or `{"url": "..."}` to test another address before you save it. The detection and the list stop at a deadline 25 seconds after the check starts; the wait for the arr's connection slot, and the attempt to clear the key's records after a pass, stop 27 seconds after it. A test that is let through writes one log line before anything is sent, whatever the log level. It names the arr and, as scheme, host and port, the address, unless its host is not a plain name or IP address or the text holds a secret seadex-scout holds; when the line cannot be written, nothing is sent. A test answers `404` `not_found` when the arr has no saved URL and none is sent, or when its API key is not set. The answer's `outcome` is `connected`, with the arr's `version`, its API generation and the size of its library in `items` (or `list_failure` when the list call failed), or `failed`, with the `failure` and, when the arr's check named one, the `reason` that says what to fix: `key`, `base_path`, `url`, `wrong_app`, `unsupported`, `not_arr_api` or `server`. A passing test of the saved URL also clears a key seadex-scout had stopped sending after the arr refused it, unless the list call still has the key refused. A second test of the same arr within 10 seconds gets `429` `cooldown_active`.
+Testing a connection (`POST /api/connections/{arr}/test`) changes no setting. Send `{}` to test the saved URL, or `{"url": "..."}` to test another address before you save it. The detection and the list stop at a deadline 25 seconds after the check starts; the wait for the arr's connection slot, and the attempt to clear the key's records after a pass, stop 27 seconds after it. A test that is let through writes one log line before anything is sent, whatever the log level. It names the arr and, as scheme, host and port, the address, unless its host is not a plain name or IP address or the text holds a secret seadex-scout holds; when the line cannot be written, nothing is sent. A test answers `404` `not_found` when the arr has no saved URL and none is sent, or when its API key is not set. The answer's `outcome` is `connected`, with the arr's `version`, its API generation and the size of its library in `items` (or `list_failure` when the list call failed), or `failed`, with the `failure` and, when the arr's check named one, the `reason` that says what to fix: `key`, `base_path`, `url`, `wrong_app`, `unsupported`, `not_arr_api` or `server`. A passing test of the saved URL also clears a key seadex-scout had stopped sending after the arr refused it, unless the list call still has the key refused. A second test of the same arr within 10 seconds gets `429` `cooldown_active`.

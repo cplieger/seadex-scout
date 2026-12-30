@@ -4,72 +4,94 @@ This page covers how seadex-scout handles its credentials and how to run it with
 
 ## What the ports expose
 
-seadex-scout listens on two ports. Port `9118` carries the indexer and the web UI. The ops port, `8119` unless `OPS_LISTEN_ADDR` moves it, carries `/healthz`, `/readyz` and `/metrics` and nothing else, so publish it to your monitoring network only:
+seadex-scout listens on three ports:
 
-- The [indexer](torznab-indexer.md), on every path under `/nyaa` and `/ab` and on the `nyaa.` and `ab.` host names. It answers only the host names the web UI answers on, and refuses any other with `<error code="900">` before anything else. Until a Prowlarr Torznab URL is set, it answers with an "API Disabled" error naming that step, before it checks a key. It checks the `apikey` against the feed keys made in Settings, Indexer: while no feed key exists it answers "API Disabled", and a missing or wrong key gets `<error code="100" description="Incorrect user credentials"/>`, which the arrs show as an invalid API key. A stored key is kept only as a hash. A web UI API key is refused there, and it reads no browser cookie. Every answer it sends is marked `Referrer-Policy: no-referrer` and never cached, because an AnimeBytes feed answer holds your passkey and every feed URL holds its key. [The Torznab guide](torznab-indexer.md#when-the-feed-refuses-a-request) lists every refusal and the order the checks run in.
-- `/healthz`, on the ops port, for an uptime probe. It answers `{"status":"ok"}`, or `503` with one fixed sentence for each of seadex-scout's own faults that stands, and holds no data from the store.
-- `/readyz`, on the ops port, for an orchestrator that routes traffic only to a ready instance. It answers `{"status":"ok"}` while port `9118` serves, and `503` while seadex-scout starts, stops or cannot open its store.
-- `/metrics`, on the ops port, for a Prometheus scraper. It needs no sign-in, and [Monitoring](monitoring.md#metrics) lists its series.
-- The web UI, on every other path of port `9118`. It answers only when the request's host names this instance: an IP address, `localhost`, the public URL's host from Settings, Security, or a name in `SEADEX_SCOUT_ALLOWED_HOSTS`. Any other host gets `403` with the code `host_not_allowed`, so a web page on another site cannot reach the UI through a DNS name it controls. A change made with a browser session must come from seadex-scout's own page: one sent from another site, or with neither a `Sec-Fetch-Site: same-origin` nor an `Origin` header naming the public URL, gets `403` with the code `cross_origin_refused` (`auth_cross_origin` under `/api/auth/`), so a script makes its changes with an API key. Every answer that passes both checks carries a strict Content Security Policy, and an API answer is never cached. [The HTTP API](api.md) says which credential each API route takes. While the store file cannot be opened, the host check admits an IP address, `localhost` and the names in `SEADEX_SCOUT_ALLOWED_HOSTS`, but not the public URL's host, which is stored in the file that cannot be read. Every path it admits then answers one plain-text `503` naming the fault, and accepts no change.
+- Port `9119` serves the web UI and the API over HTTPS. The indexer answers here too.
+- Port `9118` serves the [indexer](torznab-indexer.md) under `/nyaa` and `/ab` over plain HTTP, because many Sonarr and Radarr setups ask it that way. Only a machine of the home network gets an answer there. A page opened on `9118` leads to `9119`, and a request with an API key or a change is refused with `403` and the code `auth_https_required`.
+- Port `8119`, unless `OPS_LISTEN_ADDR` moves it, serves `/healthz`, `/readyz` and `/metrics` and nothing else. They need no sign-in, so publish the port to your monitoring network only. `/healthz` answers `{"status":"ok"}`, or `503` with one fixed sentence for each of seadex-scout's own faults. `/readyz` answers `503` while seadex-scout starts, stops or cannot open its store. [Monitoring](monitoring.md#metrics) lists the series of `/metrics`.
 
-`/healthz`, `/readyz` and `/metrics` answer on the same hosts as the web UI and refuse any other with the same `403`. A scraper or prober that calls the container by name, such as `seadex-scout:8119`, needs that name in `SEADEX_SCOUT_ALLOWED_HOSTS`. While the store cannot be opened they keep the check, admitting an IP address, `localhost` and the listed names, but not the public URL's host. The indexer checks the host the same way, but refuses with a Torznab error, `<error code="900">` naming the IP address and `SEADEX_SCOUT_ALLOWED_HOSTS`, because Sonarr, Radarr and Prowlarr read an error only on a `200` answer. An arr that calls it by container name, such as `http://seadex-scout:9118/nyaa`, or by a host name such as `nyaa.example.com`, needs that name in `SEADEX_SCOUT_ALLOWED_HOSTS`. An IP address needs none.
+Every port answers only when the address names seadex-scout: an IP address, `localhost`, or a name in `ALLOWED_HOSTS`. A web page on another site cannot reach it through a name of its own. Any other name gets `403` with the code `host_not_allowed`, and `<error code="900">` from the indexer, because Sonarr, Radarr and Prowlarr read an error only on a `200` answer.
 
-`SEADEX_SCOUT_ALLOWED_HOSTS` takes host names separated by commas, such as `nas.lan,scout.example.com`. An entry that is not a host name is ignored with an `error` line naming the variable and the entry's position, never the entry itself, and the Credentials health component is Degraded with `host_setting_refused` until a restart with the variable fixed. A wrong entry can refuse a name but never admit one.
+`ALLOWED_HOSTS` takes names separated by commas, such as `seadex-scout,nas.lan`. An entry that is no host name is ignored. The start log names the variable and the entry's position, never the entry itself, and the status page shows it under Access until a restart with the variable fixed. A wrong entry can refuse a name but never admit one.
 
-Behind a reverse proxy, list the proxy's address in `SEADEX_SCOUT_TRUSTED_PROXIES`. The access log then records the client's address from `X-Forwarded-For` instead of the proxy's, and only a listed proxy's `X-Forwarded-Proto: https` counts. Behind an HTTPS proxy that is not listed, every request reads as plain HTTP, so setup, sign-in, Settings and the API are refused. A forwarded address from a peer not in that list is ignored.
+A change made in a browser has to come from seadex-scout's own page. One sent from another site gets `403` with the code `cross_origin_refused`. A script makes its changes with an API key. Every answer carries a strict Content Security Policy, and an API answer is never cached.
 
-### HTTPS only
+### HTTPS and the certificate
 
-Setup, sign-in, Settings and the API work only at an HTTPS address. seadex-scout does not serve HTTPS itself yet, so put a reverse proxy on the same host in front of port `9118`, have it send `X-Forwarded-Proto: https`, and list its address in `SEADEX_SCOUT_TRUSTED_PROXIES`. Signing in directly at `http://<address>:9118` is not available: every sign-in, setup and API request over plain HTTP gets `403` with the code `auth_https_required`, and no session cookie. The indexer, `/healthz`, `/readyz` and `/metrics` keep answering over plain HTTP.
+seadex-scout makes a certificate of its own at the first start and renews it by itself. It lies in `/config/tls`, which no other program should read. Its public half, for a proxy or a device that should trust it, is `/config/tls-public/bundle.pem`.
+
+A browser does not know this certificate and warns once. To see that it is the right one, compare the fingerprint the browser shows with the line `certificate` of this command:
+
+```sh
+docker exec seadex-scout /seadex-scout admin fingerprint
+```
+
+The certificate is signed by a root of seadex-scout's own, whose fingerprint is the line `root`. A device that trusts `bundle.pem` never warns. The root lasts for years. In its last 90 days the status page and the alert `SeadexScoutAccessFault` say so. `admin stage-root` then makes the next root and prints its fingerprint. `bundle.pem` holds both from then on. Once your devices trust the new one, `admin activate-root <fingerprint>` changes to it.
+
+### Behind a reverse proxy
+
+Point your proxy at `https://<server>:9119`, or at `http://<server>:9118` if it cannot ask over HTTPS. List the proxy's IP address in `TRUSTED_PROXIES`, and the name people open in `ALLOWED_HOSTS`. The proxy has to send `X-Forwarded-Proto` with what its visitor used, and `X-Forwarded-For` with the visitor's address. Without the first, seadex-scout answers `forwarded_proto_required`. What anybody else sends in these headers does not count.
+
+A network in `TRUSTED_PROXIES`, such as `172.18.0.0/16`, trusts every machine in it. The gateway of the container's own network is left out of it, because every caller through a published port can seem to come from there.
+
+### What the indexer hands out
 
 The indexer's links are Prowlarr proxy links for searches. For the AnimeBytes RSS feed, and for an AnimeBytes special search answered from the SeaDex catalogue, they are direct AnimeBytes links that embed your AnimeBytes passkey.
 
 A Prowlarr proxy link contains your Prowlarr API key, because Prowlarr asks for the key when Sonarr or Radarr downloads the file. seadex-scout passes the link on as Prowlarr gives it. Anyone who has a feed key can therefore read your Prowlarr API key from a search result, and that key opens all of Prowlarr. Give a feed key only to Sonarr, Radarr, Prowlarr or another program you trust with that key. If a feed key leaks, revoke it in Settings, Indexer, make a new API key in Prowlarr, and save the new one in Settings, Indexer.
 
-Treat the endpoint as sensitive and keep it on your local network. An internal reverse proxy in front of it is fine, and the per-tracker subdomains in the [setup guide](torznab-indexer.md#per-tracker-search-gating) exist for that. Do not put it on the public internet.
+Treat the endpoint as sensitive and keep it on your local network. An internal reverse proxy in front of it is fine, and the names per tracker in the [setup guide](torznab-indexer.md#per-tracker-search-gating) exist for that. Do not put it on the public internet.
 
-The indexer also holds two secrets of its own. A feed key opens the feed, and never the web UI or the API of seadex-scout. A key made in Settings, Indexer works until you revoke it there, and the store keeps only its hash. The AnimeBytes passkey goes only into the direct AnimeBytes links the feed serves to the arrs. The store keeps it sealed under the key file, and you replace it in Settings, Indexer with a new one from AnimeBytes. Neither appears in a log line, and an arr message that quotes the passkey shows it as `[redacted]`.
+The indexer also holds two secrets of its own. A feed key opens the feed, and never the web UI or the API of seadex-scout. The feed reads no browser cookie, and takes no API key. A key made in Settings, Indexer works until you revoke it there, and the store keeps only its hash. The AnimeBytes passkey goes only into the direct AnimeBytes links the feed serves to the arrs. The store keeps it sealed under the key file, and you replace it in Settings, Indexer with a new one from AnimeBytes. Neither appears in a log line, and an arr message that quotes the passkey shows it as `[redacted]`.
 
-## The owner account
+## People
 
-seadex-scout has one account, the owner's. There are no other users, no invitations and no recovery links. The owner signs in with a password, a passkey, or single sign-on (OIDC), in any combination set up on the Account page. Password sign-in is always on, so a single sign-on provider that is down never locks the owner out. Settings, Security refuses any save that would leave the owner with no sign-in method that still works, such as turning OIDC off when it is the only method linked.
+Each person has an account of their own with a mail address as the user name, such as `anna@example.com`. seadex-scout sends no mail today. Everybody signs in with a password and a second factor: a code from an authenticator app, or the recovery code, which is shown once when the app is set up. Keep that code apart from the password. Single sign-on, passkeys and a sign-in without a second factor are not part of this version.
 
-### The second factor
+What a person may do are rights, which an owner ticks:
 
-A second factor is on by default: Require a second factor in Settings, Security covers every account. The first setup asks for an authenticator app before it creates the account, then shows a recovery code once; keep it somewhere apart from the password. Each password sign-in then asks for a code from the app, a passkey or the recovery code. While the switch is on, the account's last second factor cannot be removed.
+| Right | What it allows |
+| --- | --- |
+| `view` | See the library, what SeaDex recommends for it, the feed and how seadex-scout is doing. |
+| `triage` | Start and stop checks, dismiss a finding, hide an entry, and correct which show or film an entry belongs to. |
+| `settings` | Change how often seadex-scout checks, what it leaves out and what it shows, and check its data. |
+| `connections` | Set the addresses and API keys of Sonarr, Radarr and Prowlarr, and make the keys that open the feed. |
+| `users` | Add people and say what they may do, and download a backup. |
+| `api_keys` | Make API keys. |
 
-Turning it off lets a password alone sign in, so do it only while seadex-scout is reachable from your own network and nowhere else. While it is off, Settings, Security shows a standing warning and the Credentials component is Degraded with `second_factor_off`. A sign-in from an address that is neither private nor loopback, as seadex-scout reads the client's address, makes it `second_factor_off_public` and names the account, until the switch is on again. Carrier-grade NAT and Tailscale addresses (`100.64.0.0/10`) count as outside.
+A right that is taken away counts from the next request on, and an open page of that person ends.
 
-Turning it back on is refused while the account holds no second factor, and with `409` `auth_last_method`, reason `owner_needs_break_glass`, while it holds a passkey but neither an authenticator app nor a recovery code, because a passkey alone could lock the owner out. Turning it on also needs the single sign-on multi-factor claim and its values set in Settings, Security, even while single sign-on is off: with no claim set, the save answers `422` on `oidc.multi_factor_claim`. The save that turns it on ends every session that signed in without a second factor. A passkey works only at the public URL's domain name, so it cannot sign you in at any other address, such as the server's IP address. There, the password with an authenticator code or the recovery code signs you in, over HTTPS ([HTTPS only](#https-only)).
+### The first account
 
-While the switch is on, a single sign-on counts only when your provider's ID token says it asked for more than one factor: set the multi-factor claim and its values in Settings, Security ([Configuration](configuration.md) lists what Authelia, authentik and Keycloak send). A sign-in without that evidence is refused. While single sign-on is on, the switch is on and no claim is set, single sign-on is held off and Settings, Security says so.
+A new seadex-scout has no account, and the first person who sets one up owns it. Somebody in your home network who opens the IP address, such as `https://192.0.2.10:9119`, sets it up at once. Everybody else is asked for a setup code: through a reverse proxy, by a name, from outside, and on Docker setups that hide where a caller comes from, such as Docker Desktop. seadex-scout also asks for the code when it already holds what somebody made, or finds a backup in its folder. The code proves that you run the server. This command prints one, which works for a day:
 
-### The first account and the setup token
-
-Every first setup takes the setup token, whatever address it comes from: the container's own host, a device on your network or a client a reverse proxy forwards. No address lets a setup through without it, so no device or web page on your network can claim the instance before you do.
-
-seadex-scout writes the token to `/config/run/setup-token`, readable only by its own user, and writes a new one every 24 hours while no account exists. The token never appears in a log line or an answer on port `9118`. While no account exists, an `info` line starting `no account exists yet` says so at start and at each new token, and names the command below and the file's path. Run `docker exec <container> seadex-scout admin setup-token` (below), or read `/config/run/setup-token`, and enter the token on the setup page to create the account. When `/config/run` is open to other users or owned by another one, neither the file nor the command works, and the `error` line names the folder fix ([Scheduling](configuration.md#scheduling) explains it). Once the account exists, the file is removed, and no token can create another account.
-
-### Commands from inside the container
-
-`seadex-scout admin <command>` talks to the running daemon over the socket `/config/run/admin.sock`. The socket and its directory are open only to seadex-scout's own user, so run it as that user, such as `docker exec <container> seadex-scout admin temporary-password`; another user is refused. Nothing is sent over the network.
-
-- `temporary-password` prints a one-time password for the owner, once, on standard output, and says on standard error what it did and until when the password works. It reads nothing from the terminal. It ends every session and deletes the owner's API keys, unless you add `--keep-keys`. Sign in with it at the HTTPS address before it expires; the sign-in page then asks you to choose a new password, and you sign in with that new password. It works once.
-- `setup-token` prints a new setup token while no account exists, writes it to `/config/run/setup-token`, and stops the previous one from working. Once the account exists, it exits with status `1`, saying setup is complete.
-
-An API key is made in Settings, Account, not from the container, at the HTTPS address like every other sign-in step. Each API route belongs to one of five classes, `public`, `read`, `operate`, `admin` and `person` ([The HTTP API](api.md#the-classes)), and a key's scope, `read`, `operate` or `admin`, sets the classes it reaches. No key reaches a `person` route, which is the store backup, or makes a person-only change, one to the Security part or to an address a secret is sent to ([Person-only changes](api.md#person-only-changes)); only the owner's recently signed-in browser session does.
-
-Each command that changes something writes one `admin command` log line naming the command, never the password or the token. While the store cannot be opened, every command answers so, names two commands that help and changes nothing. Those run with the container stopped, as [Backups](../README.md#backups) shows.
+```sh
+docker exec seadex-scout /seadex-scout admin setup-token
+```
 
 ### Sessions
 
-A browser session is the cookie `__Host-ssc_session`, with `Secure` and `HttpOnly`, set only over HTTPS. Settings, Security sets how long a session lasts while idle and in total: by default 1 hour idle and 24 hours in total, and at most 30 days for either. Set the idle limit over 1 hour only if one person signs in, on their own devices, with a second factor at every sign-in. seadex-scout refuses an idle limit over 1 hour while Require a second factor is off, and the save that turns the switch off lowers a longer idle limit to 1 hour. Each session keeps the limits in force when it signed in, so a raised limit reaches only the sessions signed in after the save, and no expired session comes back. A lowered limit applies to every session at once. The security log records each limit change and each switch change. A session signed in by single sign-on ends 24 hours after sign-in at the latest, whatever longer limit Settings, Security sets, because seadex-scout does not learn when your provider's own session ends. API keys never reach the sign-in and account routes under `/api/auth/`; only a browser session does.
+A sign-in on a device the person calls trusted lasts 7 days without use, and 30 minutes on any other device. The session is the cookie `__Host-seadex_scout_session`, which a browser sends over HTTPS alone and no script can read. A restart ends no session.
 
-### Single sign-on
+### API keys
 
-OIDC needs the issuer, the client ID, a button label and, for a confidential client, the client secret in Settings, Security, and a public URL that is `https`. The label is the provider's name on the sign-in button, at most 64 characters; a label holding a control or invisible character is refused. Single sign-on works alongside the owner's password and passkeys, never in place of them. Keep your provider's own session at 24 hours or less too, so the sign-in after those 24 hours asks the provider for a fresh one.
+A program signs in with an API key, sent as `Authorization: Bearer <key>` over HTTPS. A key has the rights ticked for it, and never more than its person. Over plain HTTP every API key is refused, in the home network too. [The HTTP API](api.md) has the rest.
 
-Register `<public URL>/api/auth/oidc/callback` as the redirect URL at your provider; changing the public URL changes it. seadex-scout reads the provider's discovery document in the background. A configuration the OIDC library refuses outright, such as an over-long client ID, is shown on Settings, Security and not tried again until you change it. A provider that cannot be reached is retried every 30 seconds, with one `warn` line for the first failure and one `info` line when it recovers. Until it succeeds, single sign-on answers that it is unavailable, and the other sign-in methods keep working.
+### When nobody can sign in
+
+Whoever runs the server can always let somebody back in. The commands talk to the running seadex-scout over a socket that only its own user can open, so nothing goes over the network.
+
+| Command | Use it when |
+| --- | --- |
+| `docker exec seadex-scout /seadex-scout admin temporary-password <user>` | Somebody lost their password. It prints one that works once within a day, and they then choose their own. It ends their sessions and deletes their API keys. `--keep-keys` keeps the keys. |
+| `docker exec seadex-scout /seadex-scout admin reset-second-factor <user>` | Somebody lost their authenticator app and the recovery code. They set up a new one with their next sign-in. `temporary-password` takes `--reset-second-factor` to do both at once. |
+| `docker exec seadex-scout /seadex-scout admin create-key --label <text> --right <right>` | A server without a browser needs an API key. |
+
+`docker exec seadex-scout /seadex-scout admin help` lists every command. The secret alone goes to standard output and every other word to standard error. The exit code is `1` for a refusal and `2` for a command that does not exist. The log says that a command ran, never what it printed.
+
+If `/config/sqlite-live/accounts.db` cannot be read, nobody can sign in and no API key works, but the checks and the feed go on. The log and the alert `SeadexScoutAccessFault` say so. Restore the newest `seadex-scout-accounts-` file as [Backups](../README.md#backups) shows.
+
+If the store of the findings cannot be opened, people can still sign in. Everything that needs that store answers `503` with the command that helps.
 
 ## Credentials on disk and in logs
 
@@ -79,11 +101,11 @@ The indexer keeps its feed in the store. It stores the items without their downl
 
 ## The key file
 
-The key file at `SEADEX_SCOUT_KEY_PATH` (default `/config/keys/seadex-scout.key`) seals what the store keeps secret, so the store opens nothing without it. The first start makes the `keys` folder inside `/config` at mode 0700 and writes the key file in it at mode 0600, then logs its path. seadex-scout refuses a key file or folder another user could read or replace, and then sign-in stays unavailable.
+The key file at `KEY_PATH` (default `/config/keys/seadex-scout.key`) seals the secrets in both files of `/config/sqlite-live`, so nothing secret in them opens without it. The first start makes the `keys` folder inside `/config` at mode 0700 and writes the key file in it at mode 0600, then logs its path. seadex-scout refuses a key file or folder another user could read or replace, and then sign-in stays unavailable.
 
-A copy of `/config` carries the key with the values it seals, so encrypt it. The [backups](../README.md#backups) seadex-scout makes in `/config/backups` hold none of these values, only that each was set. They do hold your settings, with the addresses of your services, and the hash of each feed key. An older copy of the store needs the key that sealed it, so keep a protected copy of the key, apart from that store copy, after the first start and after every rotation. Losing every copy loses every stored secret, because the app never makes a new key for a store that holds sealed values.
+A copy of `/config` carries the key with the values it seals, so encrypt it. The [backups](../README.md#backups) seadex-scout makes in `/config/backups` hold none of these values, only that each was set. They do hold your settings with the addresses of your services, the hash of each feed key, and the names of the people. An older copy of the store needs the key that sealed it, so keep a protected copy of the key, apart from that store copy, after the first start and after every rotation. Losing every copy loses every stored secret, because the app never makes a new key for a store that holds sealed values.
 
-A start that finds no key file beside a store holding sealed values makes no new one. It logs an error naming the path, sign-in answers `503`, and the Torznab feed keeps serving. Put your copy back at the path and restart.
+A start that finds no key file beside something sealed, in the store or in the accounts, makes no new one. It logs an error naming the path, sign-in answers `503`, and the Torznab feed keeps serving. Put your copy back at the path and restart.
 
 ## Hardened compose setup
 
@@ -95,4 +117,4 @@ The image is distroless, with no shell, and runs as a non-root user. Add these l
     security_opt: ["no-new-privileges:true"]
 ```
 
-`/config` stays writable through its volume, and seadex-scout writes nowhere else, so it needs no `tmpfs`.
+`/config` stays writable through its volume, and `/run/seadex-scout` through the `tmpfs` line of the example. seadex-scout writes nowhere else.

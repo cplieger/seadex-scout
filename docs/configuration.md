@@ -4,7 +4,7 @@ This page lists every seadex-scout setting and environment variable, and shows h
 
 ## Where settings live
 
-Settings live in seadex-scout's store, the folder `/config/sqlite-live`, in six parts: Connections, Checks, Filters, Display, Indexer and Security. Each part is saved on its own and has its own page under Settings in the web UI. A part reads as the defaults below until it is first saved, so a new install serves no feed.
+Settings live in seadex-scout's store, the folder `/config/sqlite-live`, in five parts: Connections, Checks, Filters, Display and Indexer. Each part is saved on its own and has its own page under Settings in the web UI. A part reads as the defaults below until it is first saved, so a new install serves no feed.
 
 A save is checked before anything is stored. A value that fails a check is refused with an error naming the field, and the part keeps its stored value. A save made from a page loaded before another save of the same part is refused as stale, so two tabs never overwrite each other's change unseen.
 
@@ -16,16 +16,16 @@ A save takes effect without a restart:
 - A Connections save, or a change to the arr tags, applies from the next check. After a Connections save, the next scheduled check is a full one, so a new Sonarr or Radarr is read within one check interval. A save that turns an arr on or off judges every copy again in the same write, so a turned-off arr's copies go at once; its stored library goes when the next full check that walks an arr finishes.
 - A check that is running when a Filters, Connections or override save commits stores nothing it fetched. It finishes `skipped` with the reason `settings-changed`, and a re-evaluate follows at once, judging the stored library and catalogue under the saved settings without calling an arr or SeaDex. The next scheduled check fetches again, and it is a full check when the skipped one was.
 - A Checks save moves the schedule, and the check deadline the alert rules read, at once. A restart keeps both.
-- A new Sonarr or Radarr API key applies from the next check. A new OIDC client secret starts a rebuild of the sign-in provider in the background, and applies once the provider is ready.
+- A new Sonarr or Radarr API key applies from the next check.
 - An Indexer save, its Prowlarr API key and AnimeBytes passkey included, applies from the next feed request and the next check. A check already running stores what it fetched, and its feed follows the saved settings. A search or title harvest already running finishes on the settings it started with, or stops at its next Prowlarr call when the save moved its URL or key; a refusal of the old key then turns nothing off. That tracker's Prowlarr status starts anew too: from the next check it reads Unknown until a search or title harvest reaches the saved URL. A save that turns a tracker on or off, or sets or clears the passkey, also starts a re-evaluate, so each copy shows what the feed offers now.
 
-An API key with the `admin` scope saves settings over the HTTP API as the web UI does, with three exceptions. It cannot change any Security setting, it cannot set or clear a secret, and it cannot change an address seadex-scout sends a secret to: `sonarr.url`, `radarr.url`, `nyaa_torznab_url` and `ab_torznab_url`. Such a save is refused with `403` and `person_required`, with the reason `secret_retarget` and the fields named, or `security_part`, and changes nothing ([The HTTP API](api.md#person-only-changes)). Make those changes signed in to the web UI.
+An API key saves settings over the HTTP API as a person does in the web UI, with the same rights: `connections` for the parts Connections and Indexer, and `settings` for the others ([The HTTP API](api.md)).
 
 The addresses of SeaDex, animap and AniList, how often they are asked, and the file locations under `/config` are fixed. They are not settings.
 
 ## Environment variables
 
-The five secrets, the Sonarr, Radarr and Prowlarr API keys, the AnimeBytes passkey and the OIDC client secret, are write-only fields of their Settings part, sealed in the store with the key file. A read shows each one as set, not set, or unreadable: stored, but its seal does not open, for example because the row was sealed with another key file. A value is 1 to 4096 bytes of valid UTF-8 with no control character and no white space at either end, and an API key or the passkey holds only ASCII letters, digits, `.`, `_` and `-`. A save keeps a secret it leaves out, replaces it with a value, and clears it only when its field is listed in `clear`; an empty value is refused. Changing an address a secret is sent to keeps the secret and seals it for the new address, unless the stored secret is unreadable: then enter it again or clear it first.
+The four secrets, the Sonarr, Radarr and Prowlarr API keys and the AnimeBytes passkey, are write-only fields of their Settings part, sealed in the store with the key file. A read shows each one as set, not set, or unreadable: stored, but its seal does not open, for example because the row was sealed with another key file. A value is 1 to 4096 bytes of valid UTF-8 with no control character and no white space at either end, and an API key or the passkey holds only ASCII letters, digits, `.`, `_` and `-`. A save keeps a secret it leaves out, replaces it with a value, and clears it only when its field is listed in `clear`; an empty value is refused. Changing an address a secret is sent to keeps the secret and seals it for the new address, unless the stored secret is unreadable: then enter it again or clear it first.
 
 seadex-scout never logs a secret. A setting URL that carries a credential, as a `user:password@` or a query parameter such as `apikey=`, is refused with "must not carry a credential; enter it in its own secret field".
 
@@ -33,23 +33,26 @@ The environment holds only what seadex-scout needs before anyone can sign in:
 
 | Variable | Description | Default |
 | --- | --- | --- |
-| `SEADEX_SCOUT_ALLOWED_HOSTS` | Optional. Extra host names the web UI, the indexer, `/healthz`, `/readyz` and `/metrics` answer on, separated by commas, such as `nas.lan`. An IP address, `localhost` and the host of the Security part's `public_url` need no entry. A Sonarr, Radarr or Prowlarr that calls the indexer by container name, such as `http://seadex-scout:9118/nyaa`, or by a host name such as `nyaa.example.com`, needs that name here, and so does a scraper or uptime probe that calls the container by name, such as `seadex-scout:8119`. | _(unset)_ |
-| `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, as `host:port`, such as `127.0.0.1:9200`. `seadex-scout health`, the image's healthcheck, probes the same address. Spaces at either end are cut, and a blank value uses the default. | `:8119` |
-| `SEADEX_SCOUT_TRUSTED_PROXIES` | Optional. The reverse proxies, as IP addresses separated by commas, whose `X-Forwarded-For` header names the client. Each entry is one address; a range, such as a container network's subnet, is ignored with an error. A listed proxy is the only peer whose `X-Forwarded-Proto: https` counts. Behind an HTTPS proxy that is not listed, every request reads as plain HTTP, so setup, sign-in, Settings and the API are refused. | _(unset)_ |
-| `SEADEX_SCOUT_KEY_PATH` | The key file, as an absolute path. It seals the accounts' failure key and derives the device key, so the store opens nothing without it. The first start writes it at mode 0600 in a 0700 directory and logs its path. A backup of `/config` carries the key with the values it seals, so encrypt it. An older copy of the store needs the key that sealed it, so keep a protected copy of the key, apart from that store copy, after the first start and after every rotation. Losing every copy loses every stored secret. A path that is not absolute stops the start with an error naming the variable. Spaces at either end are cut. | `/config/keys/seadex-scout.key` |
+| `LISTEN_ADDR` | The address of the web UI and the API over HTTPS, as `host:port`. | `:9119` |
+| `PLAIN_LISTEN_ADDR` | The address of the feed over plain HTTP. Everything else there leads to HTTPS. | `:9118` |
+| `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, such as `127.0.0.1:9200`. `seadex-scout health`, the image's healthcheck, asks the same address. | `:8119` |
+| `ALLOWED_HOSTS` | Optional. The names seadex-scout answers to beside its IP address and `localhost`, separated by commas, such as `seadex-scout,nas.lan`. It needs the name of the web UI behind a reverse proxy, the container's name when Sonarr, Radarr or Prowlarr calls the feed by it, such as `http://seadex-scout:9118/nyaa`, and the name a scraper or an uptime probe uses. | _(unset)_ |
+| `TRUSTED_PROXIES` | Optional. The IP addresses or networks of your reverse proxies, separated by commas, such as `192.0.2.10,172.18.0.0/16`. Only what a listed proxy says about its caller counts. `0.0.0.0/0` and the like are refused. | _(unset)_ |
+| `KEY_PATH` | The key file, as an absolute path. It seals the secrets in the settings and in the accounts. The first start writes it at mode 0600 in a 0700 directory and logs its path. Keep a protected copy apart from your backups: losing every copy loses every stored secret. A path that is not absolute stops the start with an error naming the variable. | `/config/keys/seadex-scout.key` |
+| `ADMIN_SOCKET` | The socket of the [admin commands](hardening.md#when-nobody-can-sign-in). Its folder has to belong to the user the container runs as. | `/run/seadex-scout/admin.sock` |
 | `TZ` | Optional. The time zone of the nightly backup at 3 o'clock, such as `Europe/Paris`. The log stays in UTC. | `UTC` |
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`, the level at start. A level set in the web UI applies from the next log line and lasts until a restart. No alert rule reads the log. | `info` |
 | `LOG_FORMAT` | `json` or `text`. | `json` |
 
-An unrecognized `LOG_LEVEL` or `LOG_FORMAT` logs a warning naming the variable and uses the default. An entry of `SEADEX_SCOUT_ALLOWED_HOSTS` that is not a host name is ignored with an error naming the variable and the entry's position, never the entry itself, and the Credentials health component is Degraded with `host_setting_refused` until a restart. An entry of `SEADEX_SCOUT_TRUSTED_PROXIES` that is not one IP address, a range included, is ignored with an error too. None of these stops the start. A change to any variable needs a restart.
+Spaces at either end of a value are cut. An unrecognized `LOG_LEVEL` or `LOG_FORMAT` logs a warning naming the variable and uses the default. An entry of `ALLOWED_HOSTS` or `TRUSTED_PROXIES` that cannot be used is ignored with an error naming the variable and the entry's position, never the entry itself, and the status page shows it under Access until a restart. A change to any variable needs a restart.
 
-The web UI and the Torznab feed share the fixed port `9118`. It is not a setting. `/healthz`, `/readyz` and `/metrics` answer only on the ops port, `OPS_LISTEN_ADDR`. An `OPS_LISTEN_ADDR` on port `9118`, such as `:9118` or `0.0.0.0:9118`, stops the start with an error naming both settings. No other variable's value stops it, but a port another program holds does, as [Monitoring and alerts](monitoring.md#knowing-the-app-is-alive) describes.
+Two of the three addresses on one port stop the start with an error naming both variables. So does a port another program holds, as [Monitoring and alerts](monitoring.md#knowing-the-app-is-alive) describes.
 
 ## Every setting
 
 ### Connections
 
-seadex-scout reads one Sonarr and one Radarr. For more instances, run one seadex-scout per instance, each with its own config folder (and so its own store) and, with the indexer on, its own published port.
+seadex-scout reads one Sonarr and one Radarr. For more instances, run one seadex-scout per instance, each with its own config folder (and so its own store) and, its own published ports.
 
 | Setting | Default | Description |
 | --- | --- | --- |
@@ -101,17 +104,9 @@ With no `exclude_tags`, nothing is filtered. A release SeaDex tagged `Broken` is
 
 The feed is served while either Torznab URL is set. A request needs a feed key, made in the Indexer page's key list, which also renames and revokes them. With none, the feed answers with an "API Disabled" error saying no feed key is set. A request with a wrong or revoked key gets `<error code="100" description="Incorrect user credentials"/>`, which Sonarr, Radarr and Prowlarr show as an invalid API key. [The Torznab guide](torznab-indexer.md#when-the-feed-refuses-a-request) lists every refusal and the order the checks run in. A key created or revoked counts from the next request, with no restart. Clearing a Torznab URL also clears that Prowlarr indexer's problems.
 
-### Security
+### Sign-in
 
-| Setting | Default | Description |
-| --- | --- | --- |
-| `public_url` | _(empty)_ | The address you open seadex-scout at, for sign-in and links. The web UI answers on its host from the next request after a save. A host starting with `nyaa.` or `ab.` is refused, because those names belong to the Torznab feed. |
-| `oidc` | off | Single sign-on: `enabled`, the provider's `issuer` and `client_id`, and the button's `label`, at most 64 characters. All three are required while it is on. `multi_factor_claim` (`amr`, `acr` or empty) and `multi_factor_values` name the ID token's evidence of a multi-factor sign-in, which single sign-on needs while Require a second factor is on: Authelia and authentik send `amr` with `mfa`; Keycloak sends in `acr` the level its flow reached, so map the level whose flow asks for a code or a security key to a name and list that name. |
-| `session_idle_minutes` | `60` (1 hour) | Sign out after this much inactivity, from 5 minutes to 30 days. Over 1 hour only while `require_second_factor` is on: turning it off lowers a longer limit to 1 hour ([Sessions](hardening.md#sessions)). |
-| `session_absolute_minutes` | `1440` (24 hours) | Sign out this long after sign-in, from the idle timeout to 30 days. |
-| `require_second_factor` | on | Every password sign-in also asks for an authenticator code, a passkey or the recovery code. Turn it off only while seadex-scout is reachable from your own network alone ([The second factor](hardening.md#the-second-factor)). |
-
-Password sign-in is always on, whatever else is set here. The owner account has no settings of its own here. From inside the container, `seadex-scout admin` prints a one-time password for the owner (`temporary-password`) and issues a setup token (`setup-token`). Settings, sign-in and API keys work only at an HTTPS address ([HTTPS only](hardening.md#https-only)). [Security](hardening.md#commands-from-inside-the-container) describes each command.
+People, their rights and their API keys are no settings part. [Security](hardening.md#people) describes them. The times of a sign-in, a reverse proxy's name and single sign-on are not settings in this version.
 
 ## Calls to the arrs, Prowlarr and the other services
 
@@ -137,7 +132,7 @@ To run each check from an outside scheduler instead, turn on `trigger_only` in C
 
 Any scheduler works. The whole contract is `docker exec --user <PUID>:<PGID> seadex-scout /seadex-scout poll`. The `--user` must match the user the container runs as: the check runs over an owner-only socket in `/config/run`, and `poll` as another user exits with `1` and says the socket refused it. Ofelia's `job-exec` runs as `root` unless `user` is set.
 
-seadex-scout creates `/config/run`, which holds the sockets and the setup token, at mode 0700. When it already exists, it must be owned by the user the container runs as. A `/config/run` that another user owns never stops the start: the container runs without the trigger and admin sockets, so `poll` and `seadex-scout admin` cannot reach it, the setup token file is not written, and an `error` line names each socket and gives the reason `filesafe.ErrNotOwned` in `error_kind`. Run `chown` on the directory to give it to the container's user, then restart. A directory that other users can open is used, and a `warn` line says so.
+seadex-scout creates `/config/run`, which holds the socket of `poll`, at mode 0700. When it already exists, it has to belong to the user the container runs as, and no other user may be able to change it. Otherwise the container runs without the socket, so `poll` cannot reach it, and an `error` line says so and names the reason in `error_kind`. Run `chown` and `chmod 700` on the folder, then restart.
 
 In this mode each check still runs in the container, so its log lines go to the container's log as usual, and only `poll`'s own exit line goes to the scheduler. The alert rules need no change for an outside scheduler. With `trigger_only` set, the check deadline they read is 27 hours after the last full check, as [Monitoring and alerts](monitoring.md#notes-on-each-alert) explains.
 
@@ -145,4 +140,4 @@ In this mode each check still runs in the container, so its log lines go to the 
 
 v3 starts empty: it reads nothing v2 left in `/config`, and never changes, renames or deletes any of it. Enter your addresses, keys and choices once in Settings. A match correction from v2's `overrides.json` can be brought over with [Import](fixing-a-mapping.md#importing-and-exporting-overridesjson), which reads the same form. Delete `state.json`, `feed.json`, `config.yaml`, `overrides.json`, `cycle.lock`, `cycle.queued` and `reports/` once you no longer plan to go back to v2.
 
-v3 also writes a key file that v2 did not have. The first start makes it at `/config/keys/seadex-scout.key`, unless [`SEADEX_SCOUT_KEY_PATH`](#environment-variables) moves it, so the upgrade needs no new volume ([Security](hardening.md#the-key-file)).
+v3 also writes a key file that v2 did not have. The first start makes it at `/config/keys/seadex-scout.key`, unless [`KEY_PATH`](#environment-variables) moves it, so the upgrade needs no new volume ([Security](hardening.md#the-key-file)).
