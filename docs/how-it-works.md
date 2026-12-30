@@ -89,7 +89,7 @@ The fifth is the TVDB episode ID of each episode the entry lands on, season 0 in
 
 Sonarr 5 lets you number a series in another episode order than TheTVDB's aired one, such as a DVD, absolute or book order. SeaDex entries sit in TheTVDB's aired seasons, so seadex-scout translates them. It takes the TVDB episode IDs animap gives for the entry, counting once an episode that several AniDB episodes land on, and finds each among the series' episodes by the TVDB episode ID Sonarr keeps on it. When it finds every one, the entry is compared on those Sonarr episodes, with no rule about the shape of the seasons. When they are every episode Sonarr lists in one regular season, the entry is compared on that season: Monogatari's second aired season is season 3 in Book order. Any other set is compared as episodes: Monogatari's first aired season is the first 12 of Book season 1's 16 episodes. With `exclude_specials` on, such a copy is left out only when every episode it translates to is in Sonarr's season 0.
 
-When the translation fails, the copy is not placed. It gets an `unattributed` row, raises no finding, and loses the findings it had at the next full pass. That happens in four cases:
+When the translation fails, the copy is not placed. It gets an `unattributed` row, and the findings it had end at the next full pass. seadex-scout still tells you once about each release SeaDex recommends for it from then on, with the alert `SeadexScoutReleaseUnverifiable`, because only you can say whether you have it. That happens in four cases:
 
 - animap gives no TVDB episode ID for one of the entry's episodes. [Fixing a mapping](fixing-a-mapping.md) says how to report it.
 - Sonarr lists an episode of the series with TVDB episode ID 0. Refresh the series in Sonarr.

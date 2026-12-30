@@ -156,7 +156,6 @@ func TestAlertLedger(t *testing.T) {
 			wire.ActionBetterRelease:    BetterRelease,
 			wire.ActionNewerRevision:    BetterRelease,
 			wire.ActionMixedGroupManual: MixedGroup,
-			wire.ActionUnverifiable:     Unverifiable,
 		} {
 			f := newLedger(t)
 			c := firing("f1", "r1")
@@ -167,7 +166,7 @@ func TestAlertLedger(t *testing.T) {
 				t.Errorf("action %s: class %q, want %q", action, r.Labels.Class, class)
 			}
 		}
-		for _, action := range []wire.Action{wire.ActionNoneAtBest, wire.ActionIncomplete, wire.ActionTheoreticalBest, wire.ActionNoneFiltered} {
+		for _, action := range []wire.Action{wire.ActionNoneAtBest, wire.ActionIncomplete, wire.ActionTheoreticalBest, wire.ActionNoneFiltered, wire.ActionUnverifiable, wire.ActionNoneNotJudged} {
 			f := newLedger(t)
 			c := firing("f1", "r1")
 			c.Release.Action = string(action)
@@ -305,7 +304,8 @@ func TestAlertLedger(t *testing.T) {
 		f := newLedger(t)
 		a, b := firing("", "r1"), firing("", "r1")
 		for _, c := range []*judged{&a, &b} {
-			c.Release.Action, c.Release.ReleaseKey = string(wire.ActionUnverifiable), "rk"
+			c.Release.Action, c.Release.ReleaseKey = string(wire.ActionNoneNotJudged), "rk"
+			c.Release.Cause, c.Release.Order, c.Release.RecommendedGroup = "order_not_in_order", "DVD Order", "Group"
 		}
 		b.Release.AniListID = 22
 		f.gate(t, judgement{Now: t0, Copies: []judged{a, b}})

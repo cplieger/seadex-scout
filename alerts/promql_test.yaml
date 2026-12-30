@@ -507,7 +507,7 @@ tests:
   - name: SeadexScoutReleaseUnverifiable names the order and the cause
     interval: 1m
     input_series:
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:8119",class="unverifiable",al_id="5081",arr="sonarr",season="1",finding="00112233aabb",title="Bakemonogatari",recommended_group="Okay-Subs",seadex_url="https://releases.moe/5081/",arr_url="https://sonarr.example/series/monogatari",entry_url="https://scout.example/entries/5081",cause="episode_set",order="dvd"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:8119",class="unverifiable",al_id="5081",arr="sonarr",season="1",finding="00112233aabb",title="Bakemonogatari",recommended_group="Okay-Subs",seadex_url="https://releases.moe/5081/",arr_url="https://sonarr.example/series/monogatari",entry_url="https://scout.example/entries/5081",cause="order_not_in_order",order="DVD Order"}'
         values: "1x3"
       - series: 'seadex_scout_info{job="seadex-scout",instance="a:8119",public_url="https://scout.example"}'
         values: "1x3"
@@ -515,10 +515,10 @@ tests:
       - eval_time: 1m
         alertname: SeadexScoutReleaseUnverifiable
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:8119", class: unverifiable, al_id: "5081", arr: sonarr, season: "1", finding: 00112233aabb, title: Bakemonogatari, recommended_group: Okay-Subs, seadex_url: "https://releases.moe/5081/", arr_url: "https://sonarr.example/series/monogatari", entry_url: "https://scout.example/entries/5081", app_url: "https://scout.example", cause: episode_set, order: dvd}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:8119", class: unverifiable, al_id: "5081", arr: sonarr, season: "1", finding: 00112233aabb, title: Bakemonogatari, recommended_group: Okay-Subs, seadex_url: "https://releases.moe/5081/", arr_url: "https://sonarr.example/series/monogatari", entry_url: "https://scout.example/entries/5081", app_url: "https://scout.example", cause: order_not_in_order, order: DVD Order}
             exp_annotations:
               summary: "Bakemonogatari: new SeaDex release seadex-scout cannot verify"
-              description: "[SeaDex](https://releases.moe/5081/) recommends Okay-Subs for Bakemonogatari season 1, but [sonarr](https://sonarr.example/series/monogatari) numbers it in the dvd order, which does not map to SeaDex's episodes (episode_set). Check by hand which release you have. [Open](https://scout.example/entries/5081) [Finding](https://scout.example/findings/00112233aabb)"
+              description: "[SeaDex](https://releases.moe/5081/) recommends Okay-Subs for Bakemonogatari season 1, but [sonarr](https://sonarr.example/series/monogatari) numbers it by DVD Order, which does not map to SeaDex's episodes (order_not_in_order). Check by hand which release you have. [Open](https://scout.example/entries/5081) [Finding](https://scout.example/findings/00112233aabb)"
 
   - name: A public address set later joins the link, and the newest address counts
     interval: 1h
@@ -558,9 +558,9 @@ tests:
   - name: Each finding links to its own page, and an instance's address stays its own
     interval: 1m
     input_series:
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:8119",class="unverifiable",al_id="1",arr="sonarr",finding="aaaaaaaaaaaa",title="One",recommended_group="G",seadex_url="https://releases.moe/1/",cause="not_placed",order="dvd"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:8119",class="unverifiable",al_id="1",arr="sonarr",finding="aaaaaaaaaaaa",title="One",recommended_group="G",seadex_url="https://releases.moe/1/",cause="order_not_in_order",order="DVD Order"}'
         values: "1x3"
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="b:8119",class="unverifiable",al_id="2",arr="sonarr",finding="bbbbbbbbbbbb",title="Two",recommended_group="G",seadex_url="https://releases.moe/2/",cause="not_placed",order="dvd"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="b:8119",class="unverifiable",al_id="2",arr="sonarr",finding="bbbbbbbbbbbb",title="Two",recommended_group="G",seadex_url="https://releases.moe/2/",cause="order_not_in_order",order="DVD Order"}'
         values: "1x3"
       - series: 'seadex_scout_info{job="seadex-scout",instance="a:8119",public_url="https://a.example"}'
         values: "1x3"
@@ -570,14 +570,14 @@ tests:
       - eval_time: 1m
         alertname: SeadexScoutReleaseUnverifiable
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:8119", class: unverifiable, al_id: "1", arr: sonarr, finding: aaaaaaaaaaaa, title: One, recommended_group: G, seadex_url: "https://releases.moe/1/", cause: not_placed, order: dvd, app_url: "https://a.example"}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:8119", class: unverifiable, al_id: "1", arr: sonarr, finding: aaaaaaaaaaaa, title: One, recommended_group: G, seadex_url: "https://releases.moe/1/", cause: order_not_in_order, order: DVD Order, app_url: "https://a.example"}
             exp_annotations:
               summary: "One: new SeaDex release seadex-scout cannot verify"
-              description: "[SeaDex](https://releases.moe/1/) recommends G for One, but sonarr numbers it in the dvd order, which does not map to SeaDex's episodes (not_placed). Check by hand which release you have. [Finding](https://a.example/findings/aaaaaaaaaaaa)"
-          - exp_labels: {severity: info, job: seadex-scout, instance: "b:8119", class: unverifiable, al_id: "2", arr: sonarr, finding: bbbbbbbbbbbb, title: Two, recommended_group: G, seadex_url: "https://releases.moe/2/", cause: not_placed, order: dvd}
+              description: "[SeaDex](https://releases.moe/1/) recommends G for One, but sonarr numbers it by DVD Order, which does not map to SeaDex's episodes (order_not_in_order). Check by hand which release you have. [Finding](https://a.example/findings/aaaaaaaaaaaa)"
+          - exp_labels: {severity: info, job: seadex-scout, instance: "b:8119", class: unverifiable, al_id: "2", arr: sonarr, finding: bbbbbbbbbbbb, title: Two, recommended_group: G, seadex_url: "https://releases.moe/2/", cause: order_not_in_order, order: DVD Order}
             exp_annotations:
               summary: "Two: new SeaDex release seadex-scout cannot verify"
-              description: "[SeaDex](https://releases.moe/2/) recommends G for Two, but sonarr numbers it in the dvd order, which does not map to SeaDex's episodes (not_placed). Check by hand which release you have."
+              description: "[SeaDex](https://releases.moe/2/) recommends G for Two, but sonarr numbers it by DVD Order, which does not map to SeaDex's episodes (order_not_in_order). Check by hand which release you have."
 
   - name: Every trouble has its rule and its words
     interval: 1m

@@ -375,7 +375,7 @@ groups:
             for {{ $labels.title }}
             {{- if $labels.season }} season {{ $labels.season }}{{ end }}, but
             {{ if $labels.arr_url }}[{{ $labels.arr }}]({{ $labels.arr_url }}){{ else }}{{ $labels.arr }}{{ end }}
-            numbers it in the {{ $labels.order }} order, which does not map to
+            numbers it by {{ $labels.order }}, which does not map to
             SeaDex's episodes ({{ $labels.cause }}). Check by hand which release
             you have.
             {{- if $labels.entry_url }} [Open]({{ $labels.entry_url }}){{ end }}

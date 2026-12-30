@@ -181,9 +181,9 @@ func testFirstBootWatch(t *testing.T) {
 // under the firing rule.
 func alerted(action string) bool {
 	switch wire.Action(action) {
-	case wire.ActionBetterRelease, wire.ActionNewerRevision, wire.ActionMixedGroupManual, wire.ActionUnverifiable:
+	case wire.ActionBetterRelease, wire.ActionNewerRevision, wire.ActionMixedGroupManual:
 		return true
-	case wire.ActionIncomplete, wire.ActionTheoreticalBest, wire.ActionNoneAtBest, wire.ActionNoneFiltered, wire.ActionNoneUnobtainable, wire.ActionNoneNotJudged:
+	case wire.ActionUnverifiable, wire.ActionIncomplete, wire.ActionTheoreticalBest, wire.ActionNoneAtBest, wire.ActionNoneFiltered, wire.ActionNoneUnobtainable, wire.ActionNoneNotJudged:
 	}
 	return false
 }

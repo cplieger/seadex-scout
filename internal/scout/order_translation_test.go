@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -281,6 +282,9 @@ func TestJudgeTranslatesANonAiredOrder(t *testing.T) {
 			want.ReleaseKey = finding.ReleaseKey([]string{finding.ReleaseIdentity(orderBestHash, "https://nyaa.si/view/1")})
 			if want.PlaceCause != "" && !reflect.DeepEqual(got.Holds, view.Holds{}) {
 				t.Errorf("holds of a copy not placed = %+v, want none: it was judged on no episodes", got.Holds)
+			}
+			if strings.HasPrefix(want.PlaceCause, "order_") && got.RecommendedGroup() == "" {
+				t.Error("the copy names no recommended group, so its alert would never be told")
 			}
 			got.Holds, got.Offers, got.Releases, got.MatchedBy, got.Tier, got.Finding, got.Monitored = view.Holds{}, nil, nil, "", "", "", nil
 			if !reflect.DeepEqual(got, want) {

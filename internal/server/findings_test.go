@@ -59,7 +59,7 @@ func TestFindingReadLinks(t *testing.T) {
 	k := view.Key{Arr: "sonarr", AniListID: frieren}
 	f.write(t, func(tx *store.Tx) error {
 		c := frierenCopy()
-		c.Judged.Action, c.Judged.PlaceCause, c.Judged.OrderName = string(wire.ActionUnverifiable), "not_placed", "DVD"
+		c.Judged.Action, c.Judged.PlaceCause, c.Judged.OrderName = string(wire.ActionNoneNotJudged), "order_not_in_order", "DVD Order"
 		c.Judged.Offers = []view.Offer{
 			{Group: "Best", Tracker: "Nyaa", URL: "https://nyaa.si/view/1", Best: true},
 			{Group: "Best", Tracker: "AB", URL: "https://animebytes.tv/torrent/2/group", Pos: 1, Best: true},
@@ -73,7 +73,7 @@ func TestFindingReadLinks(t *testing.T) {
 		t.Fatalf("the read = %d %s", w.Code, w.Body)
 	}
 	links := []wire.FindingLink{{Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}, {Tracker: "AB", URL: "https://animebytes.tv/torrent/2/group"}}
-	if !reflect.DeepEqual(got.Links, links) || got.PlaceCause != wire.PlaceNotPlaced || got.OrderName != "DVD" {
-		t.Errorf("links %+v, cause %q, order %q; want %+v, not_placed and DVD", got.Links, got.PlaceCause, got.OrderName, links)
+	if !reflect.DeepEqual(got.Links, links) || got.PlaceCause != wire.PlaceOrderNotInOrder || got.OrderName != "DVD Order" {
+		t.Errorf("links %+v, cause %q, order %q; want %+v, order_not_in_order and DVD Order", got.Links, got.PlaceCause, got.OrderName, links)
 	}
 }

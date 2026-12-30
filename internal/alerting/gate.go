@@ -28,17 +28,21 @@ type judgement struct {
 	FullCheck bool
 }
 
-// classOf is the firing rule's class for an action; an action that is not
-// alerted has none.
-func classOf(action string) (Class, bool) {
-	switch wire.Action(action) {
+// classOf is the firing rule's class for a copy; one that is not alerted has none.
+// A copy whose series Sonarr numbers in an order the entry does not map to cannot be
+// compared, so what SeaDex recommends for it is told as Unverifiable. The action
+// unverifiable is another matter, a group nobody names, and tells nothing.
+func classOf(r *Release) (Class, bool) {
+	switch wire.Action(r.Action) {
 	case wire.ActionBetterRelease, wire.ActionNewerRevision:
 		return BetterRelease, true
 	case wire.ActionMixedGroupManual:
 		return MixedGroup, true
-	case wire.ActionUnverifiable:
-		return Unverifiable, true
-	case wire.ActionIncomplete, wire.ActionTheoreticalBest, wire.ActionNoneAtBest, wire.ActionNoneFiltered, wire.ActionNoneUnobtainable, wire.ActionNoneNotJudged:
+	case wire.ActionNoneNotJudged:
+		if r.Order != "" && r.Cause != "" && r.Cause != string(wire.PlaceNotPlaced) && r.RecommendedGroup != "" {
+			return Unverifiable, true
+		}
+	case wire.ActionUnverifiable, wire.ActionIncomplete, wire.ActionTheoreticalBest, wire.ActionNoneAtBest, wire.ActionNoneFiltered, wire.ActionNoneUnobtainable:
 	}
 	return "", false
 }
@@ -76,7 +80,7 @@ func (t *Tables) apply(tx *store.Tx, s judgement) error {
 // one of c. It reports whether it forfeited a new one.
 func (t *Tables) gateCopy(tx *store.Tx, c *judged, now store.Millis) (forfeit bool, err error) {
 	firing := ""
-	if class, ok := classOf(c.Release.Action); ok && !c.Ignored {
+	if class, ok := classOf(&c.Release); ok && !c.Ignored {
 		rel := c.Release
 		rel.Class = class
 		firing = rel.Finding()

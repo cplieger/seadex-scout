@@ -1,6 +1,7 @@
 package alerting
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -143,10 +144,15 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 		}
 	})
 
-	t.Run("an unverifiable copy is keyed by its release key and labels its cause and order", func(t *testing.T) {
+	unplaced := func() view.Copy {
+		c := storedCopy(wire.ActionNoneNotJudged)
+		c.Judged.Verdict, c.Judged.Finding = "unattributed", ""
+		c.Judged.PlaceCause, c.Judged.OrderName = "order_not_in_order", "2009 Order"
+		return c
+	}
+	t.Run("a copy in an order SeaDex does not map to is told once for each recommendation", func(t *testing.T) {
 		f := newLedger(t)
-		c := storedCopy(wire.ActionUnverifiable)
-		c.Judged.PlaceCause, c.Judged.OrderName = "order_not_in_order", "Absolute"
+		c := unplaced()
 		f.putCopy(t, sonarr21, &c, false)
 		f.gateKeys(t, t0, sonarr21)
 		k, r := one(t, f)
@@ -154,8 +160,40 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 		if k != want.Finding() {
 			t.Errorf("key %v, want the release key's %v", k, want.Finding())
 		}
-		if r.Labels.Cause != "order_not_in_order" || r.Labels.Order != "Absolute" {
-			t.Errorf("cause %q order %q, want order_not_in_order and Absolute", r.Labels.Cause, r.Labels.Order)
+		if r.Labels.Cause != "order_not_in_order" || r.Labels.Order != "2009 Order" || r.Labels.RecommendedGroup != "Group" || !strings.HasPrefix(r.Labels.SeadexTags, "unverifiable") {
+			t.Errorf("labels %+v, want the cause, the order, the group and the word unverifiable", r.Labels)
+		}
+
+		c.Judged.PlaceCause = "order_no_sonarr_id"
+		f.putCopy(t, sonarr21, &c, false)
+		f.gateKeys(t, t0.Add(time.Hour), sonarr21)
+		if _, again := one(t, f); again.ResolvedAt != 0 || again.Labels != r.Labels {
+			t.Errorf("after another cause the row is %+v, want it as it was", again)
+		}
+
+		c.Judged.ReleaseKey = "rk2"
+		f.putCopy(t, sonarr21, &c, false)
+		f.gateKeys(t, t0.Add(2*time.Hour), sonarr21)
+		if rows := f.rows(t); len(rows) != 2 || rows[k].ResolvedAt == 0 {
+			t.Errorf("after a new recommendation the ledger holds %+v, want the old one resolved and a new one", rows)
+		}
+	})
+
+	t.Run("what else is not compared is not told", func(t *testing.T) {
+		for name, change := range map[string]func(*view.Judged){
+			"no episode in any order":   func(j *view.Judged) { j.PlaceCause = "not_placed" },
+			"the aired order":           func(j *view.Judged) { j.PlaceCause, j.OrderName = "", "" },
+			"nothing SeaDex recommends": func(j *view.Judged) { j.Offers = j.Offers[:1] },
+			"a group nobody names":      func(j *view.Judged) { j.Action = string(wire.ActionUnverifiable) },
+		} {
+			f := newLedger(t)
+			c := unplaced()
+			change(&c.Judged)
+			f.putCopy(t, sonarr21, &c, false)
+			f.gateKeys(t, t0, sonarr21)
+			if rows := f.rows(t); len(rows) != 0 {
+				t.Errorf("%s: the ledger holds %+v, want nothing", name, rows)
+			}
 		}
 	})
 

@@ -243,9 +243,9 @@ func statusWord(action string) string {
 		return "newer-revision"
 	case wire.ActionMixedGroupManual:
 		return "mixed-group"
-	case wire.ActionUnverifiable:
+	case wire.ActionNoneNotJudged:
 		return "unverifiable"
-	case wire.ActionIncomplete, wire.ActionTheoreticalBest, wire.ActionNoneAtBest, wire.ActionNoneFiltered, wire.ActionNoneUnobtainable, wire.ActionNoneNotJudged:
+	case wire.ActionUnverifiable, wire.ActionIncomplete, wire.ActionTheoreticalBest, wire.ActionNoneAtBest, wire.ActionNoneFiltered, wire.ActionNoneUnobtainable:
 	}
 	return ""
 }
