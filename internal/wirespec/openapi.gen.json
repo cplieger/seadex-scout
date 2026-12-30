@@ -37308,8 +37308,7 @@
           "scope": "view"
         },
         "x-changes": [
-          "copy",
-          "entry"
+          "finding"
         ]
       }
     },
@@ -37647,6 +37646,7 @@
           "gate_state",
           "health",
           "run_progress",
+          "settings",
           "store_health",
           "upstream"
         ]
@@ -38001,6 +38001,7 @@
           "gate_state",
           "health",
           "run_progress",
+          "settings",
           "store_health",
           "upstream"
         ]
@@ -48167,7 +48168,7 @@
       "title": "Sending a write again"
     },
     {
-      "description": "A `Stream` row answers `text/event-stream`, the [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) format. Its operation's 200 lists each event it sends under `x-events`, with the event's name and the schema of its `data`, one JSON value. httpwire does not write or check an event: the server's publisher keeps each event's `data` within its schema's bounds and writes its sets sorted by wire text, repeats dropped.\n\nA page learns that a list changed by the list's version. Every 2xx of a read that names lists (`x-changes`) carries `List-Version`, an [RFC 9651](https://www.rfc-editor.org/rfc/rfc9651) dictionary with the version of each, such as `tasks=\"7KQ2M9XW4RTB.41\"`, taken before the rows were read. `lists.live` says at which version each list the client asks for is: when the stream opens, after each change, and at least every 15 seconds. `lists.now` answers the same once. A client compares the two versions, and reads the list again when they differ. The part of a version before the first dot names the run of the server. When a read has another one than the last word of the stream, that stream leads to a server that is gone, and the client opens a new one. A version says nothing else, and the higher of two is not the newer one. A list missing from what they say may not be read by the caller.\n",
+      "description": "A `Stream` row answers `text/event-stream`, the [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) format. Its operation's 200 lists each event it sends under `x-events`, with the event's name and the schema of its `data`, one JSON value. httpwire does not write or check an event: the server's publisher keeps each event's `data` within its schema's bounds and writes its sets sorted by wire text, repeats dropped.\n\nA page learns that a list changed by the list's version. Every 2xx, 404 and 410 of a read that names lists (`x-changes`) carries `List-Version`, an [RFC 9651](https://www.rfc-editor.org/rfc/rfc9651) dictionary with the version of each, such as `tasks=\"7KQ2M9XW4RTB.41\"`, taken before the rows were read. `lists.live` says at which version each list the client asks for is: when the stream opens, after each change, and at least every 15 seconds. `lists.now` answers the same once. A client compares the two versions, and reads the list again when they differ. The part of a version before the first dot names the run of the server. When a read has another one than the last word of the stream, that stream leads to a server that is gone, and the client opens a new one. A version says nothing else, and the higher of two is not the newer one. A list missing from what they say may not be read by the caller.\n",
       "id": "streams",
       "title": "Streams and live lists"
     },

@@ -34,7 +34,7 @@ RUN mkdir -p web/node_modules/@cplieger/reactive && \
     rm /tmp/cplieger-reactive.tgz
 # This pin and web/package.json's track the same exact version.
 # renovate: datasource=npm depName=@cplieger/httpwire
-ARG CPLIEGER_HTTPWIRE_VERSION=1.0.0-dev.123
+ARG CPLIEGER_HTTPWIRE_VERSION=1.0.0-dev.125
 RUN mkdir -p web/node_modules/@cplieger/httpwire && \
     wget -q -O /tmp/cplieger-httpwire.tgz \
       "https://registry.npmjs.org/@cplieger/httpwire/-/httpwire-${CPLIEGER_HTTPWIRE_VERSION}.tgz" && \
