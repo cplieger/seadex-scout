@@ -19,6 +19,7 @@ import (
 
 	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/gates"
@@ -230,6 +231,15 @@ func TestSettingsRoutesRefusals(t *testing.T) {
 		}
 		if after := p.getPart(t, owner, settings.PartChecks); after.Version != before.Version {
 			t.Errorf("the invalid save left version %d, want %d", after.Version, before.Version)
+		}
+	})
+	t.Run("an address the client refuses is answered in its words", func(t *testing.T) {
+		before := p.getPart(t, owner, settings.PartConnections)
+		w := p.putVersioned(t, owner, "/api/settings/connections", uint64(before.Version),
+			partBody(t, settings.PartConnections, wire.ConnectionsSettings{Sonarr: wire.ArrConnection{Enabled: true, URL: "http://nas/a%2Fb"}}))
+		env := decodeAnswer[httpwire.Envelope](t, "the invalid save", w, http.StatusBadRequest)
+		if want := "sonarr.url: " + (&httpclient.BaseURLError{Reason: httpclient.BaseURLPath}).Advice(); env.Message != want {
+			t.Errorf("the save answered %q, want %q", env.Message, want)
 		}
 	})
 	for _, target := range []string{"/api/settings/alerting", "/api/settings/display"} {

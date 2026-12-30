@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/seadex-scout/internal/settings"
 )
 
@@ -194,8 +195,8 @@ func TestValidateStoresWireSafeTags(t *testing.T) {
 }
 
 func TestArrURLRefusesWhatASaveRefuses(t *testing.T) {
-	if got, err := settings.ArrURL("  http://sonarr:8989/base/ "); err != nil || got != "http://sonarr:8989/base/" {
-		t.Errorf("ArrURL of a saved form = %q, %v; want it trimmed", got, err)
+	if got, err := settings.ArrURL("  http://sonarr:8989/base/ "); err != nil || got != "http://sonarr:8989/base" {
+		t.Errorf("ArrURL of a saved form = %q, %v; want the form a save keeps", got, err)
 	}
 	for _, raw := range []string{"", "sonarr:8989", "http://user:pw@sonarr:8989", "http://sonarr:8989/?apikey=x", "http://sonarr:8989/a/../b", "http://sonarr:8989/#x"} {
 		_, err := settings.ArrURL(raw)
@@ -206,6 +207,55 @@ func TestArrURLRefusesWhatASaveRefuses(t *testing.T) {
 		saved := fieldCodes(t, &settings.Connections{Sonarr: settings.Arr{URL: raw, Enabled: true}})
 		if len(saved) == 0 {
 			t.Errorf("a save of %q is accepted while ArrURL refuses it", raw)
+		}
+	}
+}
+
+// addressPart is a part with address in one of its fields, by the field's path.
+var addressPart = map[string]func(address string) settings.Part{
+	"sonarr.url": func(a string) settings.Part {
+		return &settings.Connections{Sonarr: settings.Arr{URL: a, Enabled: true}}
+	},
+	"radarr.url": func(a string) settings.Part {
+		return &settings.Connections{Radarr: settings.Arr{URL: a, Enabled: true}}
+	},
+	"sonarr.public_url": func(a string) settings.Part { return &settings.Connections{Sonarr: settings.Arr{PublicURL: a}} },
+	"nyaa_torznab_url":  func(a string) settings.Part { return &settings.Indexer{NyaaTorznabURL: a} },
+	"ab_torznab_url":    func(a string) settings.Part { return &settings.Indexer{ABTorznabURL: a} },
+}
+
+// TestASaveTakesTheAddressesTheClientTakes: an address the client refuses, once saved,
+// leaves an arr unread with nothing but a line in the log.
+func TestASaveTakesTheAddressesTheClientTakes(t *testing.T) {
+	for _, address := range []string{
+		" http://sonarr:8989 ", "http://sönarr", "http://sonarr:08989", "http://sonarr:", "http://sonarr.:8989",
+		"http://[2001:db8::10]:8989", "http://my_sonarr:8989", "HTTP://Sonarr:80/", "http://nas/tv shows/sonarr",
+		"http://nas/fernsehen für mich", "http://nas/%40home/sonarr", "http://nas/a|b", "http://nas/a//sonarr",
+	} {
+		if _, err := httpclient.ParseBaseURL(strings.TrimSpace(address), httpclient.AllowPlaintext(true)); err != nil {
+			t.Fatalf("the client refuses %q: %v", address, err)
+		}
+		for path, part := range addressPart {
+			if _, err := settings.Validate(part(address)); err != nil {
+				t.Errorf("%s %q: %v, want it saved", path, address, err)
+			}
+		}
+	}
+	for _, address := range []string{
+		"http://kim:made-up@sonarr:8989", "http://kim@nas/@home", "http://nas/@home/sonarr", "http://sonarr:0", "ftp://sonarr",
+		"http://nas/a%2Fb", "http://nas/a/../sonarr", `http://nas/a\b`, "http://",
+	} {
+		_, err := httpclient.ParseBaseURL(address, httpclient.AllowPlaintext(true))
+		refused, ok := errors.AsType[*httpclient.BaseURLError](err)
+		if !ok {
+			t.Fatalf("the client takes %q", address)
+		}
+		for path, part := range addressPart {
+			_, err := settings.Validate(part(address))
+			ie, ok := errors.AsType[*settings.InvalidError](err)
+			if want := path + ": " + refused.Advice(); !ok || ie.Advice != want {
+				t.Errorf("%s %q: %#v, want the refusal %q", path, address, err, want)
+			}
 		}
 	}
 }

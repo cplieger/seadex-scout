@@ -201,7 +201,7 @@ func pathShaped(rooted string) bool {
 func pathSegments(p string) int {
 	n := 0
 	for seg := range strings.SplitSeq(p, "/") {
-		if seg == "" || IsDotSegment(seg) {
+		if seg == "" || isDotSegment(seg) {
 			continue
 		}
 		n++
@@ -209,12 +209,12 @@ func pathSegments(p string) int {
 	return n
 }
 
-// IsDotSegment reports whether one path segment is a relative dot segment -
+// isDotSegment reports whether one path segment is a relative dot segment -
 // "." or ".." - including the percent-encoded spellings a client decodes before
 // resolving ("%2e", "%2E%2e"), which is the same DECODED reading
 // internal/indexer's pathHasDotSegments applies to the same untrusted SeaDex
 // urls. It is the one reading of a dot segment for links and saved URLs alike.
-func IsDotSegment(seg string) bool {
+func isDotSegment(seg string) bool {
 	decoded, err := url.PathUnescape(seg)
 	if err != nil {
 		return false

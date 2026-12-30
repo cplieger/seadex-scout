@@ -102,6 +102,9 @@ func bindJSON[P, Q, B, R any](b *binder, name string, h httpwire.Handler[P, Q, B
 		if fields := refusalFields(err); len(fields) > 0 {
 			if e := ownerRefusal(ep.Owners, err); e != nil {
 				e.Fields = fields
+				if ie, ok := errors.AsType[*settings.InvalidError](err); ok {
+					e.Message = cmp.Or(ie.Advice, e.Message)
+				}
 				return resp, e
 			}
 		}

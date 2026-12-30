@@ -16,7 +16,6 @@ import (
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
-	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -152,7 +151,7 @@ func TestConnectionTestLineAddress(t *testing.T) {
 		{name: "a secret in the path", address: "http://other:8989/" + key, held: key, want: "http://other:8989"},
 		{name: "a secret in the host", address: "http://" + key + ".lan:8989", held: key},
 		{name: "a held value as the port", address: "http://other:8989", held: "8989"},
-		{name: "an address that is not plain", address: "http://%C3%A9xample.lan:8989", held: key, want: logattr.NotShown},
+		{name: "a name in other letters", address: "http://éxample.lan:8989", held: key, want: "http://xn--xample-9ua.lan:8989"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var buf bytes.Buffer

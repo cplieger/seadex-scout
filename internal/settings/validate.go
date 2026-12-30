@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"errors"
 	"maps"
 	"math"
 	"net/url"
@@ -11,10 +12,9 @@ import (
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/go/core/urlform"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/seadex-scout/internal/credname"
-	"github.com/cplieger/seadex-scout/internal/displaylink"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
-	"github.com/cplieger/seadex-scout/internal/trackerlink"
 )
 
 // The bounds a part's values are validated against.
@@ -35,8 +35,8 @@ func Validate(p Part) (Part, error) {
 	c := clonePart(p)
 	var errs fieldErrors
 	c.normalize(&errs)
-	if len(errs.list) > 0 {
-		return nil, &InvalidError{Part: p.PartName(), Fields: errs.list}
+	if err := errs.refusal(p.PartName()); err != nil {
+		return nil, err
 	}
 	return c, nil
 }
@@ -74,56 +74,47 @@ func (a *Arr) normalize(name string, errs *fieldErrors) {
 	case a.URL == "" && a.Enabled:
 		errs.add(name+".url", errcode.FieldRequired)
 	case a.URL != "":
-		checkURL(errs, name+".url", a.URL, true)
+		a.URL, _ = checkAddress(errs, name+".url", a.URL)
 	}
 	if a.PublicURL != "" {
-		checkURL(errs, name+".public_url", a.PublicURL, true)
+		a.PublicURL, _ = checkAddress(errs, name+".public_url", a.PublicURL)
 	}
 }
 
-// ArrURL is raw as an arr's saved URL would hold it, trimmed, or an
-// *InvalidError of the Connections part naming the field url, the refusal a
-// save of raw would give.
+// ArrURL is raw as an arr's saved URL would hold it, or an *InvalidError of the
+// Connections part naming the field url, the refusal a save of raw would give.
 func ArrURL(raw string) (string, error) {
 	var errs fieldErrors
-	raw = strings.TrimSpace(raw)
-	if !checkURL(&errs, "url", raw, true) {
-		return "", &InvalidError{Part: PartConnections, Fields: errs.list}
-	}
-	return raw, nil
+	address, _ := checkAddress(&errs, "url", strings.TrimSpace(raw))
+	return address, errs.refusal(PartConnections)
 }
 
-// checkURL adds a field error at path, and reports whether it added none,
-// when raw is a URL the HTTP clients or a browser cannot use: one a browser
-// reads differently from net/url (a backslash, an embedded tab or newline),
-// not absolute http or https with a host, a fragment (never sent), a port
-// outside 1 to 65535, or, when noQuery, a query. It also refuses user info or
-// a credential-named query parameter, because a stored setting is sent to the
-// browser and every secret belongs in its own write-only field.
-func checkURL(errs *fieldErrors, path, raw string, noQuery bool) bool {
-	before := len(errs.list)
-	f := urlform.Classify(raw)
-	u, err := url.Parse(raw)
-	switch {
-	case f.HasBackslash, f.HasTabOrNewline, err != nil,
-		!displaylink.VouchSanitizingForm(&f), u.Hostname() == "",
-		strings.Contains(raw, "#"), hasDotSegment(u.EscapedPath()), !validPort(u.Port()),
-		u.User != nil, queryNamesCredential(u.RawQuery),
-		noQuery && (u.RawQuery != "" || u.ForceQuery):
-		errs.add(path, errcode.FieldMalformed)
+// checkAddress is raw in the form the HTTP client sends its calls to, which a gate
+// compares each one with. For one the client refuses it adds a field error at path, in
+// the client's words.
+func checkAddress(errs *fieldErrors, path, raw string) (address string, ok bool) {
+	base, err := httpclient.ParseBaseURL(raw, httpclient.AllowPlaintext(true))
+	if refused, isRefused := errors.AsType[*httpclient.BaseURLError](err); isRefused {
+		errs.addAddress(path, refused.Advice())
+		return raw, false
 	}
-	return len(errs.list) == before
+	return base.String(), true
 }
 
-// hasDotSegment reports whether an escaped path holds a "." or ".."
-// segment, encoded or not.
-func hasDotSegment(p string) bool {
-	for seg := range strings.SplitSeq(p, "/") {
-		if trackerlink.IsDotSegment(seg) {
-			return true
-		}
+// checkTorznabURL is checkAddress for an address that may end in a query, to which each
+// call adds its own. A credential in it is refused, because a stored setting is sent to
+// the browser.
+func checkTorznabURL(errs *fieldErrors, path, raw string) string {
+	address, query, _ := strings.Cut(raw, "?")
+	address, ok := checkAddress(errs, path, address)
+	if !ok || query == "" {
+		return address
 	}
-	return false
+	whole := address + "?" + query
+	if _, err := url.Parse(whole); err != nil || strings.Contains(query, "#") || queryNamesCredential(query) {
+		errs.addAddress(path, "behind the ? it must not hold a key, a passkey or a #")
+	}
+	return whole
 }
 
 func queryNamesCredential(rawQuery string) bool {
@@ -133,14 +124,6 @@ func queryNamesCredential(rawQuery string) bool {
 		}
 	}
 	return false
-}
-
-func validPort(port string) bool {
-	if port == "" {
-		return true
-	}
-	n, err := strconv.ParseUint(port, 10, 16)
-	return err == nil && n > 0
 }
 
 func (c *Checks) normalize(errs *fieldErrors) {
@@ -247,9 +230,9 @@ func (x *Indexer) normalize(errs *fieldErrors) {
 	x.NyaaTorznabURL = strings.TrimSpace(x.NyaaTorznabURL)
 	x.ABTorznabURL = strings.TrimSpace(x.ABTorznabURL)
 	if x.NyaaTorznabURL != "" {
-		checkURL(errs, "nyaa_torznab_url", x.NyaaTorznabURL, false)
+		x.NyaaTorznabURL = checkTorznabURL(errs, "nyaa_torznab_url", x.NyaaTorznabURL)
 	}
 	if x.ABTorznabURL != "" {
-		checkURL(errs, "ab_torznab_url", x.ABTorznabURL, false)
+		x.ABTorznabURL = checkTorznabURL(errs, "ab_torznab_url", x.ABTorznabURL)
 	}
 }

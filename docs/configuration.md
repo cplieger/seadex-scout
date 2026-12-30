@@ -114,7 +114,7 @@ seadex-scout sends each call to Sonarr, Radarr, Prowlarr, SeaDex, AniList and Gi
 
 An API key a service refuses with `401` is turned off at once when Sonarr or Radarr itself sent the refusal, and after three refusals in a row otherwise, with 5 and then 30 minutes between them; [Monitoring and alerts](monitoring.md#notes-on-each-alert) explains how to tell the two apart. A turned-off key is never sent again, across restarts too, until Test connection passes or you save a new key in Settings, Connections or Indexer.
 
-seadex-scout sends a call only under the address you entered. With `sonarr.url` set to `http://192.0.2.10:8989/sonarr`, it reaches `/sonarr/api/v3/` and nothing beside it, and a redirect to any other path fails with nothing sent there. A `sonarr.url`, `radarr.url` or Torznab URL with a `.` or `..` path segment, written out or encoded as `%2e`, is refused when saved. An address stored before this rule that it would refuse leaves the start running, and that connection shows as failing with `destination_refused` until a save corrects it.
+seadex-scout sends a call only under the address you entered. With `sonarr.url` set to `http://192.0.2.10:8989/sonarr`, it reaches `/sonarr/api/v3/` and nothing beside it, and a redirect to any other path fails with nothing sent there. An address is refused when saved, with what to change, if its path has a `.` or `..` segment, a backslash or an encoded slash (`%2F`), or if it holds a user name. seadex-scout keeps it as its calls use it, so `http://NAS:80/tv shows/` is shown as `http://nas/tv%20shows`. An address stored before this rule that it would refuse leaves the start running, and that connection shows as failing with `destination_refused` until a save corrects it.
 
 ## Scheduling
 

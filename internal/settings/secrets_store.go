@@ -94,7 +94,7 @@ func withFieldErrors(name PartName, err error, extra []errcode.Field) error {
 	if !ok {
 		return err
 	}
-	return &InvalidError{Part: name, Fields: append(slices.Clone(ie.Fields), extra...)}
+	return &InvalidError{Part: name, Fields: append(slices.Clone(ie.Fields), extra...), Advice: ie.Advice}
 }
 
 // Secrets reads every stored secret, each opened with the bound key file:

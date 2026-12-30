@@ -3,6 +3,7 @@ package settings
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/cplieger/go/core/errcode"
@@ -22,6 +23,9 @@ var ErrStaleVersion = errors.New("settings: the part was saved since it was load
 type InvalidError struct {
 	Part   PartName
 	Fields errcode.FieldErrors
+	// Advice says of each refused address, by its path, what to change, and never
+	// holds the address; "" where none is refused.
+	Advice string
 }
 
 func (e *InvalidError) Error() string { return "settings: invalid " + string(e.Part) + " part" }
@@ -45,11 +49,26 @@ func (*StaleError) Is(target error) bool { return target == ErrStaleVersion }
 
 // fieldErrors collects a part's field errors in the order found.
 type fieldErrors struct {
-	list errcode.FieldErrors
+	list   errcode.FieldErrors
+	advice []string
 }
 
 func (e *fieldErrors) add(path string, code errcode.Code) {
 	e.list = append(e.list, errcode.Field{Path: path, Code: code})
+}
+
+// addAddress refuses the address at path, saying what to change.
+func (e *fieldErrors) addAddress(path, advice string) {
+	e.add(path, errcode.FieldMalformed)
+	e.advice = append(e.advice, path+": "+advice)
+}
+
+// refusal is the refusal of part for the errors found, nil for none.
+func (e *fieldErrors) refusal(part PartName) error {
+	if len(e.list) == 0 {
+		return nil
+	}
+	return &InvalidError{Part: part, Fields: e.list, Advice: strings.Join(e.advice, "; ")}
 }
 
 // addRange refuses a count outside least to most.

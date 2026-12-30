@@ -85,9 +85,9 @@ func TestConnectionTestOfAnotherAddress(t *testing.T) {
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	key, owner := p.ownerKey(t, working...), p.ownerSession(t, time.Now())
-	// The saved URL with a trailing slash: another address to compare, the
-	// same fake to answer.
-	other := `{"url":"` + up.radarr.URL + `/"}`
+	// Another address of the same fake.
+	otherURL := strings.Replace(up.radarr.URL, "127.0.0.1", "localhost", 1)
+	other := `{"url":"` + otherURL + `"}`
 
 	t.Run("a key without the right is refused and nothing is sent", func(t *testing.T) {
 		before := up.fakeCalls(fakeRadarr)
@@ -116,7 +116,7 @@ func TestConnectionTestOfAnotherAddress(t *testing.T) {
 				lines = append(lines, attrs["arr"]+" "+attrs["url"]+" "+attrs["saved"])
 			}
 		}
-		want := "radarr " + up.radarr.URL + " false"
+		want := "radarr " + otherURL + " false"
 		if len(lines) != 1 || lines[0] != want {
 			t.Errorf("connection test lines %q, want one %q", lines, want)
 		}

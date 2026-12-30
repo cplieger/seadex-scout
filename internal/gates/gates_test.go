@@ -23,6 +23,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/seadex"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
@@ -424,6 +425,36 @@ func TestDestinations(t *testing.T) {
 	}
 	if got := fake.seen()[len(before):]; !slices.Equal(got, []string{"GET /sonarr/away"}) {
 		t.Errorf("requests for the redirect = %v, want only the first hop", got)
+	}
+}
+
+// TestASavedAddressReachesItsServer: the gate compares the address of each call with the
+// saved one byte by byte, so a save keeps it in the form the calls go out in.
+func TestASavedAddressReachesItsServer(t *testing.T) {
+	for _, address := range []string{
+		"http://sönarr", "http://sonarr:08989", "http://sonarr:", "http://sonarr.:8989", "http://[2001:DB8::10]:8989",
+		"HTTP://Sonarr:80/", "http://nas/tv shows/sonarr", "http://nas/fernsehen für mich", "http://nas/a|b", "http://nas/a//sonarr/",
+	} {
+		t.Run(strings.ReplaceAll(address, "/", " "), func(t *testing.T) {
+			part, err := settings.Validate(&settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: address}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved := part.(*settings.Connections).Sonarr.URL
+			f := newFixture(t, URLs{Sonarr: saved})
+			g := f.gs.Gate(Sonarr)
+			arr := &fakeArr{}
+			arr.set(status(http.StatusOK, "4.0.0.0"))
+			key := masked.NewSecret("sentinel-key")
+			c, err := sonarr.New(saved, key, sonarr.WithMaxAttempts(1), sonarr.WithHTTPClient(&http.Client{Transport: g.Wrap(arr)}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = walk(t.Context(), g.Bind(t.Context(), key), c)
+			if len(arr.seen()) == 0 {
+				t.Errorf("nothing was sent to %s, saved as %s", address, saved)
+			}
+		})
 	}
 }
 
