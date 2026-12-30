@@ -201,7 +201,7 @@ func TestDecodePageRefusesARepeatedName(t *testing.T) {
 		"files":  `{"items":[{"alID":7,"expand":{"trs":[{"files":[{"name":"a","length":1}],"files":null}]}}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got, _, err := decodePage([]byte(body), maxTotalElements); err == nil {
+			if got, _, err := decodePage([]byte(body)); err == nil {
 				t.Errorf("decodePage(%s) = %+v, want it refused", body, got)
 			}
 		})

@@ -58,23 +58,16 @@ func FuzzDecodePage(f *testing.F) {
 		`{} []`,
 	}
 	for _, s := range seeds {
-		f.Add([]byte(s), uint16(200))
-		f.Add([]byte(s), uint16(5))
+		f.Add([]byte(s))
 	}
-	f.Add([]byte(fileNamePage(strings.Repeat("d/", 15)+"x.mkv")), uint16(200))
-	f.Add([]byte(fileNamePage(strings.Repeat("d/", 16)+"x.mkv")), uint16(200))
-	f.Add([]byte(filesPage(named(namesOf(32, 4096, "n")...))), uint16(200))
-	f.Add([]byte(filesPage(named(append(namesOf(32, 4096, "n"), "x")...))), uint16(200))
-	f.Fuzz(func(t *testing.T, body []byte, limit uint16) {
-		if limit == 0 {
-			return // zero reads as jsonx's default limit, and the walk never hands it on
-		}
-		got, elems, err := decodePage(body, int(limit))
+	f.Add([]byte(fileNamePage(strings.Repeat("d/", 15) + "x.mkv")))
+	f.Add([]byte(fileNamePage(strings.Repeat("d/", 16) + "x.mkv")))
+	f.Add([]byte(filesPage(named(namesOf(32, 4096, "n")...))))
+	f.Add([]byte(filesPage(named(append(namesOf(32, 4096, "n"), "x")...))))
+	f.Fuzz(func(t *testing.T, body []byte) {
+		got, elems, err := decodePage(body)
 		if err != nil {
 			return
-		}
-		if elems > int(limit) {
-			t.Errorf("decodePage(%q, %d) charged %d elements, over the budget it was handed", body, limit, elems)
 		}
 		if retained := retainedElements(got); elems != retained {
 			t.Errorf("decodePage(%q) charged %d elements and kept %d", body, elems, retained)

@@ -79,9 +79,9 @@ const (
 	maxFetchDuration = time.Hour
 )
 
-// Cardinality caps. maxTotalElements is held before the decode builds anything, the
-// others over the decoded page (decodePage). Every value is headroom over the honest
-// catalogue, not a tuning knob; a page crossing one aborts the fetch.
+// Cardinality caps. maxPageElements is held before the decode builds anything, the
+// others over the decoded page (decodePage, fetchAndAppend). Every value is headroom
+// over the honest catalogue, not a tuning knob; a page crossing one aborts the fetch.
 const (
 	// maxTorrentsPerEntry bounds one entry's expanded trs relation (honest
 	// data: tens at most, one torrent per episode on unpacked seasons).
@@ -101,10 +101,12 @@ const (
 	// its depth times its length: these bounds keep that linear in name bytes.
 	maxFileNameBytes = 4096
 	maxFileNameDepth = 16
-	// maxTotalElements bounds the array elements kept from the WHOLE fetch plus every
-	// element and member of the page being decoded: compact pages would otherwise
-	// amplify into structs that OOM-kill the container. The live catalogue keeps 164,000
-	// elements, and its largest page holds 117,000 elements and members.
+	// maxPageElements bounds every element and member of one page, since compact ones
+	// decode into many times their bytes. The largest live page holds 117,000.
+	maxPageElements = 250_000
+	// maxTotalElements bounds the array elements kept from the WHOLE fetch: a per-page
+	// cap alone still lets dozens of compact pages amplify into structs that OOM-kill
+	// the container. It keeps ~3x headroom over the live catalogue.
 	maxTotalElements = 500_000
 )
 
@@ -639,12 +641,15 @@ func (c *Client) fetchAndAppend(ctx context.Context, page int, all []seadex.Entr
 	if tot.elements >= maxTotalElements {
 		return all, false, pageFetchError(errCumulativeElements, page, len(all))
 	}
-	list, n, elems, err := c.fetchPage(ctx, *cur, min(int64(maxPageBytes), bytesLeft), maxTotalElements-tot.elements, opts)
+	list, n, elems, err := c.fetchPage(ctx, *cur, min(int64(maxPageBytes), bytesLeft), opts)
 	if err != nil {
 		return all, false, pageFetchError(err, page, len(all))
 	}
 	tot.bytes += n
 	tot.elements += elems
+	if tot.elements > maxTotalElements {
+		return all, false, pageFetchError(errCumulativeElements, page, len(all))
+	}
 	if list.TotalItems != nil {
 		tot.reportedTotal = max(tot.reportedTotal, *list.TotalItems)
 	}
@@ -749,8 +754,8 @@ func chunkComplete(page, itemCount, fetched, reportedTotal int) (done bool, err 
 // cursor's filter is what advances the walk, so no numbered offset can go stale under a
 // concurrent delete. wireLimit is THIS chunk's cap, already reduced to the remaining
 // cumulative budget - so tripping a reduced limit is the cumulative cap while tripping
-// the full bound stays a per-page violation. elemLimit is what the element budget has left.
-func (c *Client) fetchPage(ctx context.Context, cur cursor, wireLimit int64, elemLimit int, opts options) (list pbList, bodyBytes, elems int, err error) {
+// the full bound stays a per-page violation.
+func (c *Client) fetchPage(ctx context.Context, cur cursor, wireLimit int64, opts options) (list pbList, bodyBytes, elems int, err error) {
 	q := url.Values{
 		"expand":  {"trs"},
 		"page":    {"1"},
@@ -780,19 +785,16 @@ func (c *Client) fetchPage(ctx context.Context, cur cursor, wireLimit int64, ele
 		return pbList{}, 0, 0, err
 	}
 
-	list, elems, err = decodePage(body, elemLimit)
-	if refused, ok := errors.AsType[*jsonx.Error](err); ok && refused.Kind == jsonx.TooManyElements {
-		return pbList{}, 0, 0, errCumulativeElements
-	}
+	list, elems, err = decodePage(body)
 	return list, len(body), elems, err
 }
 
-// decodePage decodes one page body of at most elemLimit elements and members, and
-// refuses one that crosses a cardinality or file-name bound. It returns the page's
+// decodePage decodes one page body, and refuses one that crosses a cardinality or
+// file-name bound. It returns the page's
 // count of array elements, which the fetch-wide budget is charged.
-func decodePage(body []byte, elemLimit int) (pbList, int, error) {
+func decodePage(body []byte) (pbList, int, error) {
 	var list pbList
-	lim := jsonx.Limits{MaxBytes: maxPageBytes, MaxElements: elemLimit}
+	lim := jsonx.Limits{MaxBytes: maxPageBytes, MaxElements: maxPageElements}
 	if err := jsonx.Unmarshal(body, &list, lim); err != nil {
 		return pbList{}, 0, fmt.Errorf("decode page: %w", err)
 	}

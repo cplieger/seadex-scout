@@ -157,7 +157,7 @@ func TestDecodePageFileNameBounds(t *testing.T) {
 	longest := strings.Repeat("b", 4096)
 	wide := strings.Repeat("\u00e9", 2048)
 	for _, name := range []string{deepest, longest, wide} {
-		list, _, err := decodePage([]byte(fileNamePage(name)), maxTotalElements)
+		list, _, err := decodePage([]byte(fileNamePage(name)))
 		if err != nil {
 			t.Fatalf("decodePage(%d bytes, %d slashes) = %v, want it decoded", len(name), strings.Count(name, "/"), err)
 		}
@@ -167,7 +167,7 @@ func TestDecodePageFileNameBounds(t *testing.T) {
 	}
 	doubled := strings.Repeat("d/", 14) + "d//x.mkv"
 	for _, name := range []string{"d/" + deepest, "/" + deepest, doubled, longest + "b", wide + "\u00e9"} {
-		_, _, err := decodePage([]byte(fileNamePage(name)), maxTotalElements)
+		_, _, err := decodePage([]byte(fileNamePage(name)))
 		if !errors.Is(err, errOverBound) {
 			t.Errorf("decodePage(%d bytes, %d slashes) = %v, want errOverBound", len(name), strings.Count(name, "/"), err)
 		}
@@ -220,7 +220,7 @@ func TestDecodePageTorrentFileBounds(t *testing.T) {
 	}
 	for _, tc := range accepted {
 		t.Run(tc.name, func(t *testing.T) {
-			list, _, err := decodePage([]byte(tc.page), maxTotalElements)
+			list, _, err := decodePage([]byte(tc.page))
 			if err != nil {
 				t.Fatalf("decodePage = %v, want it decoded", err)
 			}
@@ -240,7 +240,7 @@ func TestDecodePageTorrentFileBounds(t *testing.T) {
 	}
 	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, _, err := decodePage([]byte(tc.page), maxTotalElements); !errors.Is(err, tc.want) {
+			if _, _, err := decodePage([]byte(tc.page)); !errors.Is(err, tc.want) {
 				t.Errorf("decodePage = %v, want errors.Is %v", err, tc.want)
 			}
 		})
@@ -396,6 +396,51 @@ func TestFetchAndAppendExhaustedElementBudgetErrors(t *testing.T) {
 	}
 	if len(out) != 1 || out[0].AniListID != 1 {
 		t.Errorf("out = %+v, want the accumulated entries untouched", out)
+	}
+}
+
+// TestFetchEntriesPerPageElementCapErrors: one page with more elements and members
+// than maxPageElements is that page's fault, never the fetch-wide budget's, whose
+// message tells the reader to raise another cap.
+func TestFetchEntriesPerPageElementCapErrors(t *testing.T) {
+	page := `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[]}}],"pad":[` + strings.Repeat("0,", maxPageElements) + `0]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, page) }))
+	defer server.Close()
+
+	entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context())
+	if err == nil || entries != nil {
+		t.Fatalf("FetchEntries = %d entries, %v, want the page refused", len(entries), err)
+	}
+	if errors.Is(err, errCumulativeElements) || !strings.Contains(err.Error(), "fetch page 1") {
+		t.Errorf("error = %v, want page 1 named and not the fetch-wide budget", err)
+	}
+}
+
+// TestFetchAndAppendCountsKeptElementsAlone: the fetch-wide budget takes what a page
+// adds to the catalogue and nothing else the page holds, so an honest catalogue meets
+// the budget warning before the cap.
+func TestFetchAndAppendCountsKeptElementsAlone(t *testing.T) {
+	page := `{"totalPages":1,"totalItems":2,"items":[` +
+		`{"alID":1,"id":"a","created":"2026-01-01 00:00:00.000Z","expand":{"trs":[]}},` +
+		`{"alID":2,"id":"b","created":"2026-01-02 00:00:00.000Z","expand":{"trs":[]}}],"pad":[` + strings.Repeat("0,", 1000) + `0]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, page) }))
+	defer server.Close()
+	c := NewClient(server.Client(), server.URL)
+	for _, tc := range []struct {
+		name  string
+		spent int
+		want  error
+	}{
+		{"room for both entries", maxTotalElements - 2, nil},
+		{"room for one", maxTotalElements - 1, errCumulativeElements},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tot := fetchTotals{elements: tc.spent}
+			var cur cursor
+			if _, _, err := c.fetchAndAppend(t.Context(), 1, nil, &tot, &cur, options{}); !errors.Is(err, tc.want) {
+				t.Errorf("error = %v, want %v", err, tc.want)
+			}
+		})
 	}
 }
 
