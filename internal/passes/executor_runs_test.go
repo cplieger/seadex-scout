@@ -504,14 +504,13 @@ func TestFirstPass(t *testing.T) {
 		facts passes.StartFacts
 		want  passes.Kind
 	}{
-		"a new file":                                {passes.StartFacts{Now: now, NoCatalogue: true}, passes.KindFull},
-		"no completed full check yet":               {passes.StartFacts{Now: now}, passes.KindFull},
-		"no catalogue with a recent full":           {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Hour), NoCatalogue: true}, passes.KindFull},
-		"a completed full check just over 24 h old": {passes.StartFacts{Now: now, CompletedFull: now.Add(-24*time.Hour - time.Millisecond)}, passes.KindFull},
-		"a completed full check exactly 24 h old":   {passes.StartFacts{Now: now, CompletedFull: now.Add(-24 * time.Hour)}, passes.KindQuick},
-		"a stale full check and a new build":        {passes.StartFacts{Now: now, CompletedFull: now.Add(-25 * time.Hour), BuildChanged: true}, passes.KindFull},
-		"a new build":                               {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Hour), BuildChanged: true}, passes.KindReevaluate},
-		"nothing changed":                           {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Hour)}, passes.KindQuick},
+		"a new file":                            {passes.StartFacts{Now: now, NoCatalogue: true}, passes.KindFull},
+		"no completed full check yet":           {passes.StartFacts{Now: now}, passes.KindFull},
+		"no catalogue with a recent full":       {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Minute), NoCatalogue: true}, passes.KindFull},
+		"a completed full check 15 minutes old": {passes.StartFacts{Now: now, CompletedFull: now.Add(-15 * time.Minute)}, passes.KindFull},
+		"an older full check and a new build":   {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Hour), BuildChanged: true}, passes.KindFull},
+		"a younger full check":                  {passes.StartFacts{Now: now, CompletedFull: now.Add(-15*time.Minute + time.Millisecond)}, passes.KindQuick},
+		"a younger full check and a new build":  {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Minute), BuildChanged: true}, passes.KindReevaluate},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := passes.FirstPass(tc.facts); got != tc.want {

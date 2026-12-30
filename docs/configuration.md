@@ -130,7 +130,7 @@ seadex-scout sends a call only under the address you entered. With the `url` of 
 
 ## Scheduling
 
-By default, seadex-scout runs its own schedule. `quick_interval_minutes` sets how often it checks SeaDex for changes, 15 minutes by default and at least 15. Once a day it also runs a full pass that rereads the whole SeaDex list and your library. That daily pass is fixed and is not a setting. [How seadex-scout works](how-it-works.md#checks-and-full-passes) explains the two kinds of pass.
+By default, seadex-scout runs its own schedule. `quick_interval_minutes` sets how often it checks SeaDex for changes, 15 minutes by default and at least 15. At each start, and once a day after that, it also runs a full pass that rereads the whole SeaDex list and your library. That daily pass is fixed and is not a setting. [How seadex-scout works](how-it-works.md#checks-and-full-passes) explains the two kinds of pass.
 
 To run each check from an outside scheduler instead, turn on `trigger_only` in Checks. The container keeps running and still runs the daily full pass itself, and the scheduler runs the `poll` subcommand in it for each check. `poll` asks the running container to run the check, waits for it, and exits with `0` when the check succeeded or `1` when it failed. `poll --full` asks for a full pass instead. With no running container, `poll` exits with `1` and logs that no seadex-scout daemon is listening. With [Ofelia](https://github.com/mcuadros/ofelia), label the service:
 
