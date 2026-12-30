@@ -166,7 +166,7 @@ func TestChecksCarryNoCode(t *testing.T) {
 				t.Errorf("a check's sentence is the code %q", c2)
 			}
 		}
-		if strings.Contains(c.Reason, "/config") {
+		if strings.Contains(c.Reason, "/data") {
 			t.Errorf("a check's sentence %q names a path", c.Reason)
 		}
 		for id := range loopSentences {

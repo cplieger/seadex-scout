@@ -285,7 +285,7 @@ func (ix *Indexer) query(ctx context.Context, q url.Values, scope string, cfg *U
 	}
 	// Nothing here LOADS. The served snapshot is installed off the request path, so a
 	// request is one atomic read of whatever is current: no syscall, no gate, no
-	// wait. That is why a wedged /config mount can no longer strand a handler.
+	// wait. That is why a wedged data folder can no longer strand a handler.
 	if enabled && ix.unavailable() {
 		return nil, queryStats{answered: true}, snapshotUnavailableFault()
 	}

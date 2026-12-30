@@ -1,22 +1,25 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/core/envx"
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/core/slogx/capture"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
-	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/signin"
@@ -203,22 +206,65 @@ func TestStoreResetKeepsTheOwner(t *testing.T) {
 	}
 }
 
-// TestKeyPath: KEY_PATH is edge-trimmed, defaults to a keys
-// folder beside the store file, logs no warning about where the key sits,
-// and a relative path ends the start with an error naming the variable.
-func TestKeyPath(t *testing.T) {
-	if got, want := filepath.Dir(filepath.Dir(defaultKeyPath)), defaultDataDir; got != want {
-		t.Errorf("the default key file's folder is in %s, want %s, the data folder", got, want)
-	}
+// TestDataDir: DATA_DIR is edge-trimmed and defaults to /data, and the key file and both
+// sockets lie in it.
+func TestDataDir(t *testing.T) {
+	t.Setenv(envKeyPath.String(), "")
+	t.Setenv(envAdminSocket.String(), "")
 	for _, c := range []struct{ name, env, want string }{
-		{name: "unset", want: "/config/keys/seadex-scout.key"},
+		{name: "unset", want: "/data"},
+		{name: "trimmed", env: "  /srv/scout\n", want: "/srv/scout"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv(envDataDir.String(), c.env)
+			dir, err := readDataDir()
+			key, kerr := readKeyPath(dir)
+			if err := errors.Join(err, kerr); err != nil {
+				t.Fatal(err)
+			}
+			got := []string{dir, key, adminSocketPath(dir), pollSocketPath(dir)}
+			want := []string{c.want, c.want + "/keys/seadex-scout.key", c.want + "/admin/admin.sock", c.want + "/admin/poll.sock"}
+			if !slices.Equal(got, want) {
+				t.Errorf("the data folder, the key file and the sockets are %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// TestARelativePathEndsTheStart: a path that is not absolute ends the start with one
+// line that names its variable.
+func TestARelativePathEndsTheStart(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []envx.Key{envDataDir, envKeyPath} {
+		t.Run(k.String(), func(t *testing.T) {
+			cmd := exec.CommandContext(t.Context(), self)
+			cmd.Env = append(os.Environ(), mainHelperArgsEnv+"=", envDataDir.String()+"="+t.TempDir(), k.String()+"=data", childGORACE())
+			out, err := cmd.CombinedOutput()
+			if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
+				t.Fatalf("the start with %s=data: %v, want exit 1; output:\n%s", k, err, out)
+			}
+			if want := `"fix":"` + k.String() + ` must be an absolute path"`; !strings.Contains(string(out), want) {
+				t.Errorf("the log does not say %s:\n%s", want, out)
+			}
+		})
+	}
+}
+
+// TestKeyPath: KEY_PATH is edge-trimmed, and a key file on another disk than the data
+// folder is no warning.
+func TestKeyPath(t *testing.T) {
+	for _, c := range []struct{ name, env, want string }{
+		{name: "unset", want: "/data/keys/seadex-scout.key"},
 		{name: "trimmed", env: "  /secrets/app.key\n", want: "/secrets/app.key"},
-		{name: "on /config", env: "/config/other/app.key", want: "/config/other/app.key"},
+		{name: "in the data folder", env: "/data/other/app.key", want: "/data/other/app.key"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			rec := capture.Default(t)
 			t.Setenv(envKeyPath.String(), c.env)
-			got, err := readKeyPath()
+			got, err := readKeyPath(defaultDataDir)
 			if err != nil || got != c.want {
 				t.Errorf("readKeyPath = %q, %v; want %q", got, err, c.want)
 			}
@@ -227,22 +273,14 @@ func TestKeyPath(t *testing.T) {
 			}
 		})
 	}
-	t.Run("relative", func(t *testing.T) {
-		t.Setenv(envKeyPath.String(), "keys/seadex-scout.key")
-		marks := healthmark.New()
-		t.Cleanup(marks.Close)
-		if _, err := daemonDeps(marks, daemonClock()); err == nil || !strings.Contains(err.Error(), envKeyPath.String()) {
-			t.Errorf("daemonDeps = %v, want an error naming %s", err, envKeyPath)
-		}
-	})
 }
 
-// keysMount matches a path rooted at /keys, a key mount apart from /config;
-// /config/keys and /api/feed/keys do not match.
+// keysMount matches a path rooted at /keys, a key mount apart from /data;
+// /data/keys and /api/feed/keys do not match.
 var keysMount = regexp.MustCompile(`(^|[^\w/.-])/keys\b`)
 
 // TestNoKeysMount: the README, compose file, image and docs name no /keys
-// mount and no step that creates a key folder beside ./config.
+// mount and no step that creates a key folder beside ./data.
 func TestNoKeysMount(t *testing.T) {
 	t.Chdir(repoRoot)
 	files := []string{"README.md", "compose.yaml", "Dockerfile", "tests/image-smoke.conf"}

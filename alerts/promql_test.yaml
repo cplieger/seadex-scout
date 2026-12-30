@@ -90,7 +90,7 @@ tests:
           - exp_labels: {severity: warning, instance: "b:8119", code: backup_failed}
             exp_annotations:
               summary: "seadex-scout could not back up its store"
-              description: "The last backup failed, most often because /config is full or cannot be written. seadex-scout tries again every hour, and the alert resolves with the next good backup."
+              description: "The last backup failed, most often because /data is full or cannot be written. seadex-scout tries again every hour, and the alert resolves with the next good backup."
           - exp_labels: {severity: warning, instance: "c:8119", code: backup_late}
             exp_annotations:
               summary: "seadex-scout's nightly backup is over 2 hours late"
@@ -377,7 +377,7 @@ tests:
           - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119"}
             exp_annotations:
               summary: "seadex-scout restarted 3 times in an hour"
-              description: "seadex-scout restarted 3 times in the last hour. A write it could not save, usually on a full disk or a read-only /config volume, restarts it on each write. Check free space and permissions on /config. The log's ERROR line before each restart names the write and its cause."
+              description: "seadex-scout restarted 3 times in the last hour. A write it could not save, usually on a full disk or a read-only /data volume, restarts it on each write. Check free space and permissions on /data. The log's ERROR line before each restart names the write and its cause."
       - eval_time: 80m
         alertname: SeadexScoutRestarting
         exp_alerts: []

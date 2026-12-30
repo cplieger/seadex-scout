@@ -4,7 +4,7 @@ This page lists every seadex-scout setting and environment variable, and shows h
 
 ## Where settings live
 
-Settings live in seadex-scout's store, the folder `/config/sqlite-live`, in seven sections: Sonarr, Radarr, Indexer, Checks, Filters, Display and Log. Each section is saved on its own. It reads as the defaults below until it is first saved, so a new install serves no feed.
+Settings live in seadex-scout's store, the folder `/data/sqlite-live`, in seven sections: Sonarr, Radarr, Indexer, Checks, Filters, Display and Log. Each section is saved on its own. It reads as the defaults below until it is first saved, so a new install serves no feed.
 
 A save is checked before anything is stored. A value that fails a check is refused with an error naming the field and why, and the section keeps what it has. A save made from a page loaded before another save of the same section is refused as stale, so two tabs never overwrite each other's change unseen. seadex-scout keeps the last 1,000 changes, each with who made it, when, and which fields, never a value.
 
@@ -24,7 +24,7 @@ A save takes effect without a restart:
 
 An API key saves settings over the HTTP API as you do in the web UI, with the right for it: `connections` for Sonarr, Radarr and Indexer, and `settings` for the others ([The HTTP API](api.md)).
 
-The addresses of SeaDex, animap and AniList, how often they are asked, and the file locations under `/config` are fixed. They are not settings.
+The addresses of SeaDex, animap and AniList, how often they are asked, and the file locations under `/data` are fixed. They are not settings.
 
 ## Environment variables
 
@@ -41,12 +41,13 @@ The environment holds only what seadex-scout needs before anyone can sign in:
 | `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, such as `127.0.0.1:9200`. `seadex-scout health`, the image's healthcheck, asks the same address. | `:8119` |
 | `ALLOWED_HOSTS` | Optional. The names seadex-scout answers to beside its IP address and `localhost`, separated by commas, such as `seadex-scout,nas.lan`. It needs the name of the web UI behind a reverse proxy, the container's name when Sonarr, Radarr or Prowlarr calls the feed by it, such as `http://seadex-scout:9118/nyaa`, and the name a scraper or an uptime probe uses. | _(unset)_ |
 | `TRUSTED_PROXIES` | Optional. The IP addresses or networks of your reverse proxies, separated by commas, such as `192.0.2.10,172.18.0.0/16`. Only what a listed proxy says about its caller counts. `0.0.0.0/0` and the like are refused. | _(unset)_ |
-| `KEY_PATH` | The key file, as an absolute path. It seals the secrets in the settings and in the accounts. The first start writes it at mode 0600 in a 0700 directory and logs its path. Keep a protected copy apart from your backups: losing every copy loses every stored secret. A start with this file and without a store waits for you instead of starting empty, because the store was lost. A path that is not absolute stops the start with an error naming the variable. | `/config/keys/seadex-scout.key` |
-| `ADMIN_SOCKET` | The socket of the [admin commands](hardening.md#when-you-cannot-sign-in). The socket of `poll` lies beside it. seadex-scout makes the folder. | `/config/admin/admin.sock` |
+| `DATA_DIR` | The folder in the container that holds everything seadex-scout keeps, as an absolute path. Mount your folder there. A container with nothing mounted there stops at its first start, because everything in it would be gone at the next update. A volume without a name counts as nothing. To try seadex-scout without keeping anything, mount a `tmpfs`. | `/data` |
+| `KEY_PATH` | The key file, as an absolute path. It seals the secrets in the settings and in the accounts. The first start writes it at mode 0600 in a 0700 directory and logs its path. Keep a protected copy apart from your backups: losing every copy loses every stored secret. A start with this file and without a store waits for you instead of starting empty, because the store was lost. | `keys/seadex-scout.key` in `DATA_DIR` |
+| `ADMIN_SOCKET` | The socket of the [admin commands](hardening.md#when-you-cannot-sign-in). The socket of `poll` lies beside it. seadex-scout makes the folder. | `admin/admin.sock` in `DATA_DIR` |
 | `TZ` | Optional. The time zone of the nightly backup at 3 o'clock, such as `Europe/Paris`. The log stays in UTC. | `UTC` |
 | `LOG_FORMAT` | `json` or `text`. | `json` |
 
-Spaces at either end of a value are cut. An unrecognized `LOG_FORMAT` logs a warning naming the variable and uses the default. An entry of `ALLOWED_HOSTS` or `TRUSTED_PROXIES` that cannot be used is ignored with an error naming the variable and the entry's position, never the entry itself, and the status page shows it under Access until a restart. A change to any variable needs a restart.
+Spaces at either end of a value are cut. A `DATA_DIR` or `KEY_PATH` that is not absolute stops the start with an error naming the variable. An unrecognized `LOG_FORMAT` logs a warning naming the variable and uses the default. An entry of `ALLOWED_HOSTS` or `TRUSTED_PROXIES` that cannot be used is ignored with an error naming the variable and the entry's position, never the entry itself, and the status page shows it under Access until a restart. A change to any variable needs a restart.
 
 Two of the three addresses on one port stop the start with an error naming both variables. So does a port another program holds, as [Monitoring and alerts](monitoring.md#knowing-the-app-is-alive) describes.
 
@@ -142,14 +143,16 @@ To run each check from an outside scheduler instead, turn on `trigger_only` in C
       ofelia.job-exec.seadex-poll.user: "1000:1000"
 ```
 
-Any scheduler works. The whole contract is `docker exec --user <PUID>:<PGID> seadex-scout /seadex-scout poll`. The `--user` must match the user the container runs as: the check runs over an owner-only socket in `/config/admin`, and `poll` as another user exits with `1` and says the socket refused it. Ofelia's `job-exec` runs as `root` unless `user` is set.
+Any scheduler works. The whole contract is `docker exec --user <PUID>:<PGID> seadex-scout /seadex-scout poll`. The `--user` must match the user the container runs as: the check runs over an owner-only socket in `/data/admin`, and `poll` as another user exits with `1` and says the socket refused it. Ofelia's `job-exec` runs as `root` unless `user` is set.
 
-The folder `/config/admin` holds the sockets of `poll` and of the admin commands. seadex-scout makes it for the user the container runs as. When it cannot put a socket there, everything else goes on and one `error` line says so: `the app's own commands do not work until its next start`, with the reason in `error_kind`. That is so for `unsupported`, a folder that takes no sockets, such as one shared from Windows or macOS by Docker Desktop. Let `ADMIN_SOCKET` name a place inside the container then, such as `/tmp/seadex-scout/admin.sock`. It moves both sockets. In a container with `read_only: true`, that place needs a writable mount, such as `tmpfs: ["/tmp:mode=1777"]`. If others can change `/config`, one warning says so and the commands work, because seadex-scout checks who is at the other end.
+The folder `/data/admin` holds the sockets of `poll` and of the admin commands. seadex-scout makes it for the user the container runs as. When it cannot put a socket there, everything else goes on and one `error` line says so: `the app's own commands do not work until its next start`, with the reason in `error_kind`. That is so for `unsupported`, a folder that takes no sockets, such as one shared from Windows or macOS by Docker Desktop. Let `ADMIN_SOCKET` name a place inside the container then, such as `/tmp/seadex-scout/admin.sock`. It moves both sockets. In a container with `read_only: true`, that place needs a writable mount, such as `tmpfs: ["/tmp:mode=1777"]`. If others can change `/data`, one warning says so and the commands work, because seadex-scout checks who is at the other end.
 
 In this mode each check still runs in the container, so its log lines go to the container's log as usual, and only `poll`'s own exit line goes to the scheduler. The alert rules need no change for an outside scheduler. With `trigger_only` set, the check deadline they read is 27 hours after the last full check, as [Monitoring and alerts](monitoring.md#notes-on-each-alert) explains.
 
 ## Upgrading from v2
 
-v3 starts empty: it reads nothing v2 left in `/config`, and never changes, renames or deletes any of it. Enter your addresses, keys and choices once in Settings. A match correction from v2's `overrides.json` can be brought over with [Import](fixing-a-mapping.md#importing-and-exporting-overridesjson), which reads the same form. Delete `state.json`, `feed.json`, `config.yaml`, `overrides.json`, `cycle.lock`, `cycle.queued` and `reports/` once you no longer plan to go back to v2.
+v3 keeps everything in a new folder, `/data`. Mount one there, and leave the old folder, `/config`, where it is: v3 does not read it, and you need it to go back to v2.
 
-v3 also writes a key file that v2 did not have. The first start makes it at `/config/keys/seadex-scout.key`, unless [`KEY_PATH`](#environment-variables) moves it, so the upgrade needs no new volume ([Security](hardening.md#the-key-file)).
+v3 starts empty. Enter your addresses, keys and choices once in Settings. A match correction from v2's `overrides.json` can be brought over with [Import](fixing-a-mapping.md#importing-and-exporting-overridesjson), which reads the same form. Once you no longer plan to go back to v2, delete the old folder. Its `config.yaml` and `feed.json` can hold keys.
+
+v3 also writes a key file that v2 did not have. The first start makes it at `/data/keys/seadex-scout.key`, unless [`KEY_PATH`](#environment-variables) moves it ([Security](hardening.md#the-key-file)).

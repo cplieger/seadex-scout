@@ -146,9 +146,9 @@ func (u *upstream) serveNewBest(t *testing.T) {
 	}
 }
 
-// cliEnv is the environment of a command run against the config directory
+// cliEnv is the environment of a command run against the data folder
 // dir: the directory alone, so no upstream or listener setting applies.
-func cliEnv(dir string) []string { return []string{"SEADEX_SCOUT_TEST_CONFIG_DIR=" + dir} }
+func cliEnv(dir string) []string { return []string{"DATA_DIR=" + dir} }
 
 // env is the daemon's environment over dir with u's origins, plus vars.
 func (u *upstream) env(dir string, vars ...string) []string {

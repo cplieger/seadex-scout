@@ -29,6 +29,7 @@ import (
 	"github.com/cplieger/go/health/v2/probe"
 	"github.com/cplieger/go/ownersock"
 	"github.com/cplieger/go/scheduler/v3/trigger"
+	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/storecmd"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/indexer"
@@ -68,10 +69,15 @@ func main() {
 	}
 
 	args := os.Args[1:]
+	dir, err := readDataDir()
+	if err != nil {
+		logFailure(err)
+		os.Exit(1)
+	}
 	if len(args) > 0 && args[0] == modeStore {
 		// Its answers are for a person, so no JSON line stands between them.
 		setLogger(slogx.Options{Format: slogx.Text, Output: os.Stderr, Level: slog.LevelWarn})
-		os.Exit(runStoreCommand(args[1:], defaultDataDir, os.Stdout, os.Stderr))
+		os.Exit(runStoreCommand(args[1:], dir, os.Stdout, os.Stderr))
 	}
 	if err := validateInvocation(args); err != nil {
 		logInvalidInvocation(err)
@@ -82,11 +88,11 @@ func main() {
 		os.Exit(code)
 	}
 
-	// poll is only a client of the daemon: it opens nothing under /config, so
+	// poll is only a client of the daemon: it opens nothing of the store, so
 	// it cannot become a second writer.
 	if len(args) > 0 && args[0] == modePoll {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		code := runPollClient(ctx, args[1:], pollSocketPath())
+		code := runPollClient(ctx, args[1:], pollSocketPath(dir))
 		stop()
 		os.Exit(code)
 	}
@@ -94,17 +100,30 @@ func main() {
 	// admin, like poll, is only a client of the daemon.
 	if len(args) > 0 && args[0] == modeAdmin {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		code := runAdminClient(ctx, args[1:], adminSocketPath(), os.Stdout, os.Stderr)
+		code := runAdminClient(ctx, args[1:], adminSocketPath(dir), os.Stdout, os.Stderr)
 		stop()
 		os.Exit(code)
 	}
 
 	setupLogging(os.Stdout)
-	if err := run(); err != nil {
-		level, msg := dispatchOutcome(err)
-		slog.Log(context.Background(), level, msg, "error", err)
+	if err := run(dir); err != nil {
+		logFailure(err)
 		os.Exit(1)
 	}
+}
+
+// logFailure writes the one line of a start that failed, with what helps when a person
+// has to change the container for it.
+func logFailure(err error) {
+	level, msg := dispatchOutcome(err)
+	attrs := []slog.Attr{slog.Any("error", err)}
+	if errors.Is(err, sqlitestore.ErrNotMounted) {
+		attrs = append(attrs, slog.String("fix", storecmd.Explain("seadex-scout", err)))
+	}
+	if e, ok := errors.AsType[*relativePathError](err); ok {
+		attrs = append(attrs, slog.String("fix", e.Error()))
+	}
+	slog.LogAttrs(context.Background(), level, msg, attrs...)
 }
 
 // --- Startup: invocation validation ---
@@ -225,10 +244,10 @@ func dispatchOutcome(err error) (level slog.Level, msg string) {
 
 // --- Daemon mode: passes, the trigger socket and the listener ---
 
-// run wires up the daemon and runs passes until a signal or an unknown
+// run wires up the daemon over the data folder dir and runs passes until a signal or an unknown
 // commit ends it. It returns a startup failure, or errUnknownCommit after the
 // shutdown's drain wrote the answers in flight.
-func run() (err error) {
+func run(dir string) (err error) {
 	sig, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithCancelCause(sig)
@@ -246,11 +265,11 @@ func run() (err error) {
 
 	// Bound before anything starts a goroutine: trigger.Listen swaps the
 	// process umask while it binds.
-	sockets := listenSockets()
+	sockets := listenSockets(dir)
 
 	marks := healthmark.New()
 
-	deps, err := daemonDeps(marks, daemonClock())
+	deps, err := daemonDeps(marks, daemonClock(), dir)
 	if err != nil {
 		sockets.close()
 		return err
@@ -355,11 +374,11 @@ type daemonSockets struct {
 
 // listenSockets binds the trigger socket and the admin socket. One ERROR names
 // the commands whose socket it cannot bind.
-func listenSockets() daemonSockets {
+func listenSockets(dir string) daemonSockets {
 	var s daemonSockets
 	var err1, err2 error
-	s.trigger, err1 = passes.ListenTrigger(pollSocketPath())
-	s.admin, err2 = ownersock.Listen(ownersock.Config{Path: adminSocketPath()})
+	s.trigger, err1 = passes.ListenTrigger(pollSocketPath(dir))
+	s.admin, err2 = ownersock.Listen(ownersock.Config{Path: adminSocketPath(dir)})
 	var without []string
 	if err1 != nil {
 		without = append(without, modePoll)
@@ -369,7 +388,7 @@ func listenSockets() daemonSockets {
 	}
 	if len(without) > 0 {
 		slog.Error("the app's own commands do not work until its next start; the checks by the timer go on",
-			"commands", strings.Join(without, ", "), "folder", filepath.Dir(adminSocketPath()), "error", errors.Join(err1, err2))
+			"commands", strings.Join(without, ", "), "folder", filepath.Dir(adminSocketPath(dir)), "error", errors.Join(err1, err2))
 	}
 	return s
 }

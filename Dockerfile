@@ -62,6 +62,9 @@ COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md ./
 COPY scripts/collect-licenses.sh scripts/
 RUN --mount=type=cache,target=/go/pkg/mod \
     sh scripts/collect-licenses.sh --name seadex-scout ./cmd/seadex-scout
+# A named volume and a tmpfs take the mode of the folder they cover, so it is open to
+# whatever user the container runs as. The store's own folder in it is closed.
+RUN mkdir -p /out/data
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
 
@@ -69,6 +72,7 @@ COPY --chmod=755 --from=builder /seadex-scout /seadex-scout
 COPY --from=builder /out/usr/share/licenses /usr/share/licenses
 # The licence and notice files of every npm package the bundle ships.
 COPY --from=builder /src/internal/webui/dist/licenses/ /usr/share/licenses/seadex-scout-web/
+COPY --chmod=1777 --from=builder /out/data /data
 USER nonroot:nonroot
 EXPOSE 9119 9118 8119
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=15s \

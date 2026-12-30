@@ -59,7 +59,7 @@ func TestOneClock(t *testing.T) {
 func TestDaemonDepsOneClock(t *testing.T) {
 	t.Parallel()
 	far := time.Date(2031, 6, 1, 9, 30, 0, 0, time.UTC)
-	d, err := daemonDeps(nil, &harnessClock{t: far})
+	d, err := daemonDeps(nil, &harnessClock{t: far}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

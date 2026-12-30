@@ -76,7 +76,7 @@ groups:
             restore <backup>`. The same command with `store backups` lists
             them.
             {{- else if eq $labels.code "backup_failed" -}}
-            The last backup failed, most often because /config is full or
+            The last backup failed, most often because /data is full or
             cannot be written. seadex-scout tries again every hour, and the
             alert resolves with the next good backup.
             {{- else if eq $labels.code "backup_late" -}}
@@ -290,7 +290,7 @@ groups:
             wrong and what to do.
 
       # A store write that fails ends the process, and the restart policy
-      # starts it again, so a full disk or a read-only /config shows as
+      # starts it again, so a full disk or a read-only /data shows as
       # restarts. Three in an hour is past a deploy's or an upgrade's one.
       - alert: SeadexScoutRestarting
         expr: changes(process_start_time_seconds{job="seadex-scout"}[1h]) > 2
@@ -301,9 +301,9 @@ groups:
           summary: "seadex-scout restarted 3 times in an hour"
           description: >-
             seadex-scout restarted 3 times in the last hour. A write it could
-            not save, usually on a full disk or a read-only /config volume,
+            not save, usually on a full disk or a read-only /data volume,
             restarts it on each write. Check free space and permissions on
-            /config. The log's ERROR line before each restart names the write
+            /data. The log's ERROR line before each restart names the write
             and its cause.
 
       # The release rules read the last value of the past 12h. A restart or

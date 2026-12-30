@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/cplieger/go/core/masked"
@@ -20,15 +19,11 @@ import (
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
-// The tagged binary's environment. Each is read only by applyTestHooks. An
-// unset one keeps the daemon's own value, but for testConfigDirEnv, without
-// which nothing starts.
+// The tagged binary's own environment, read by applyTestHooks alone. An unset one keeps
+// the daemon's own value.
 const (
-	// testConfigDirEnv moves every path under /config into the named
-	// directory. The ports follow their own variables as in production.
-	testConfigDirEnv = "SEADEX_SCOUT_TEST_CONFIG_DIR"
-	testSeaDexEnv    = "SEADEX_SCOUT_TEST_SEADEX_URL"
-	testAniListEnv   = "SEADEX_SCOUT_TEST_ANILIST_URL"
+	testSeaDexEnv  = "SEADEX_SCOUT_TEST_SEADEX_URL"
+	testAniListEnv = "SEADEX_SCOUT_TEST_ANILIST_URL"
 	// testAnimapEnv is the animap release host's https origin, and
 	// testAnimapCAEnv a PEM file holding the certificate it presents.
 	testAnimapEnv   = "SEADEX_SCOUT_TEST_ANIMAP_URL"
@@ -41,16 +36,13 @@ const (
 	testSecretsEnv     = "SEADEX_SCOUT_TEST_SECRETS" //nolint:gosec // G101: a variable's name, not a credential
 )
 
-// applyTestHooks points the daemon's paths and upstreams at what
-// the test environment names. No config directory is an error, and so is an
-// animap origin with no readable certificate, since every mapping fetch would
-// then fail TLS.
+// applyTestHooks points the daemon's upstreams at what the test environment names. No
+// data folder is an error, and so is an animap origin with no readable certificate,
+// since every mapping fetch would then fail TLS.
 func applyTestHooks() error {
-	dir := os.Getenv(testConfigDirEnv)
-	if dir == "" {
-		return errors.New(testConfigDirEnv + " is not set, and a test never opens the real /config")
+	if os.Getenv(envDataDir.String()) == "" {
+		return errors.New(envDataDir.String() + " is not set, and a test never opens the real " + defaultDataDir)
 	}
-	moveConfigDir(dir)
 	animap, transport, err := animapFromEnv()
 	if err != nil {
 		return err
@@ -76,12 +68,6 @@ func applyTestHooks() error {
 		d.seed = seed
 	}
 	return applyE2EHooks()
-}
-
-// moveConfigDir moves every path under /config into dir.
-func moveConfigDir(dir string) {
-	defaultDataDir = dir
-	defaultKeyPath = filepath.Join(dir, "keys", "seadex-scout.key")
 }
 
 // animapFromEnv is the animap origin the environment names and the

@@ -70,7 +70,7 @@ func TestHoldAnswersEveryPageAndTheFeedWithOneText(t *testing.T) {
 					t.Errorf("the hold text lacks %q:\n%s", want, text)
 				}
 			}
-			for _, banned := range []string{"<html", "<!doctype", "{", ".db", "/config/"} {
+			for _, banned := range []string{"<html", "<!doctype", "{", ".db", "/data"} {
 				if strings.Contains(text, banned) {
 					t.Errorf("the hold text holds %q, which no fixed text carries:\n%s", banned, text)
 				}
@@ -83,7 +83,7 @@ func TestHoldTextNamesEachClassRemedy(t *testing.T) {
 	for class, want := range map[store.Reason]string{
 		store.ReasonUnreadable:   "Restore a backup or reset the store",
 		store.ReasonFormat:       "Start the build of seadex-scout that wrote the file",
-		store.ReasonUpdateFailed: "Free space on /config and restart",
+		store.ReasonUpdateFailed: "Free space in the data folder and restart",
 	} {
 		s, _ := holdServer(t, class)
 		if body := serve(secure(t, s), http.MethodGet, "192.0.2.10:9119", "/", nil).Body.String(); !strings.Contains(body, want) {

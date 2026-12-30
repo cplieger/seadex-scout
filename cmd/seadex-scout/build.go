@@ -222,10 +222,10 @@ func (d *composeDeps) runSeed(ctx context.Context, st *store.Store) error {
 }
 
 // daemonDeps is the daemon's composeDeps: the environment's secrets and
-// listener settings, the deployment's paths, the public upstreams, clock,
+// listener settings, the paths in the data folder dir, the public upstreams, clock,
 // and the schema, whose tables stamp from clock too.
-func daemonDeps(marks *healthmark.Status, clock passes.Clock) (composeDeps, error) {
-	keyPath, err := readKeyPath()
+func daemonDeps(marks *healthmark.Status, clock passes.Clock, dir string) (composeDeps, error) {
+	keyPath, err := readKeyPath(dir)
 	if err != nil {
 		return composeDeps{}, err
 	}
@@ -236,7 +236,7 @@ func daemonDeps(marks *healthmark.Status, clock passes.Clock) (composeDeps, erro
 		level:   logLevel,
 		listen:  readListenEnv(),
 		schema:  newStoreSchema(clock.Now),
-		dir:     defaultDataDir,
+		dir:     dir,
 		open:    store.Options{Build: buildName()},
 		upstream: upstreams{
 			seadex:  seadex.DefaultBaseURL,
@@ -1587,8 +1587,8 @@ const holdLogInterval = 10 * time.Minute
 
 // openOrHold opens d's store. An *OpenError is answered with the hold state:
 // its class is set on d.marks and the error, which keeps the file's lock, is
-// returned with a nil error. Any other error, ErrLocked among them, is the
-// daemon's exit.
+// returned with a nil error. Any other error is the daemon's exit: another process
+// has the store, or nobody mounted the data folder, which would hold for nothing.
 func openOrHold(ctx context.Context, d *composeDeps) (openedStore, *store.OpenError, error) {
 	opts := d.open
 	opts.Now = d.clock.Now

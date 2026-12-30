@@ -6,7 +6,7 @@ The web UI reads and changes everything through seadex-scout's HTTP API, and a s
 
 The API is on port `9119`, under `/api/`, over HTTPS alone. It answers to the names the web UI answers to ([Security](hardening.md#what-the-ports-expose)). Over plain HTTP, on port `9118`, a request with a credential or a change gets `403` with the code `auth_https_required`, in the home network too.
 
-The certificate is seadex-scout's own, so a script has to trust it. Give it the file `/config/tls-public/bundle.pem`, such as `curl --cacert bundle.pem`.
+The certificate is seadex-scout's own, so a script has to trust it. Give it the file `/data/tls-public/bundle.pem`, such as `curl --cacert bundle.pem`.
 
 The API describes itself with no sign-in: `/api/reference` is a page to read, the same as [this one](api-reference.md), and `/api/openapi.json` is the OpenAPI document for a program. `/.well-known/api-catalog` leads to both, and every API answer names them in a `Link` header.
 

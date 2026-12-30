@@ -46,7 +46,11 @@ func runTestCommand(args []string) (int, bool) {
 	if len(args) != 1 || args[0] != testStateCommand {
 		return 0, false
 	}
-	st, err := readTestState(context.Background(), defaultDataDir)
+	dir, err := readDataDir()
+	var st TestState
+	if err == nil {
+		st, err = readTestState(context.Background(), dir)
+	}
 	if err == nil {
 		err = json.NewEncoder(os.Stdout).Encode(st)
 	}

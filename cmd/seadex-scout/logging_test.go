@@ -38,10 +38,10 @@ func TestErrorAttrIsKind(t *testing.T) {
 	refused := &url.Error{Op: "Get", URL: "https://h/api?apikey=SECRET", Err: &net.OpError{
 		Op: "dial", Net: "tcp", Addr: &net.TCPAddr{IP: net.IPv4(10, 9, 8, 7), Port: 8989}, Err: syscall.ECONNREFUSED,
 	}}
-	pathErr := &fs.PathError{Op: "open", Path: "/config/seadex-scout.db", Err: syscall.EACCES}
+	pathErr := &fs.PathError{Op: "open", Path: "/data/seadex-scout.db", Err: syscall.EACCES}
 	var syntaxErr error
 	if err := json.Unmarshal([]byte(`{"apikey": SECRET}`), new(any)); err != nil {
-		syntaxErr = fmt.Errorf("decode /config/x.json: %w", err)
+		syntaxErr = fmt.Errorf("decode /data/x.json: %w", err)
 	}
 	cases := []struct {
 		name string
@@ -52,7 +52,7 @@ func TestErrorAttrIsKind(t *testing.T) {
 		{"an upstream URL error names its cause", func(l *slog.Logger) { l.Warn("probe", "error", refused) }, "error_kind", "upstream_refused"},
 		{"a path error names its op and errno", func(l *slog.Logger) { l.Error("probe", "error", pathErr) }, "error_kind", "open: permission denied"},
 		{"stored bytes around ErrFull name the store's sentinel", func(l *slog.Logger) {
-			l.Error("probe", "error", fmt.Errorf("put row %q at /config/seadex-scout.db: %w", "stored-bytes-SECRET", store.ErrFull))
+			l.Error("probe", "error", fmt.Errorf("put row %q at /data/seadex-scout.db: %w", "stored-bytes-SECRET", store.ErrFull))
 		}, "error_kind", "store.ErrFull"},
 		{"a wrapped deadline", func(l *slog.Logger) {
 			l.Warn("probe", "error", fmt.Errorf("GET https://h/api?apikey=SECRET: %w", context.DeadlineExceeded))
@@ -109,7 +109,7 @@ func TestErrorAttrIsKind(t *testing.T) {
 					setLogger(slogx.Options{Format: format, Output: &out, Level: slog.LevelDebug})
 					tc.log(slog.Default())
 					line := out.String()
-					for _, leak := range []string{"SECRET", "apikey", "/config", "10.9.8.7", "stored-bytes"} {
+					for _, leak := range []string{"SECRET", "apikey", "/data", "10.9.8.7", "stored-bytes"} {
 						if strings.Contains(line, leak) {
 							t.Errorf("line holds %q: %s", leak, line)
 						}
@@ -226,7 +226,7 @@ func lineHolds(t *testing.T, line, sub string) bool {
 // refusal is class over cause in filesafe's NameError unwrap order, wrapped
 // by its caller: filesafe's own error types are built only inside filesafe.
 func refusal(class, cause error) error {
-	return fmt.Errorf("socket directory /config/run: %w", errors.Join(class, cause))
+	return fmt.Errorf("socket directory /data/run: %w", errors.Join(class, cause))
 }
 
 // attrOf reads the dotted key from one rendered line.

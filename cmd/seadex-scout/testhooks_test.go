@@ -14,20 +14,10 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 )
 
-// TestTestHooks pins the tagged binary's environment: one config directory
-// moves every daemon path, and the upstream origins point compose at the fakes.
+// TestTestHooks pins the tagged binary's environment: the upstream origins point
+// compose at the fakes, and without a data folder nothing starts.
 func TestTestHooks(t *testing.T) {
-	saved := []*string{&defaultDataDir, &defaultKeyPath}
-	before := make([]string, len(saved))
-	for i, p := range saved {
-		before[i] = *p
-	}
-	t.Cleanup(func() {
-		for i, p := range saved {
-			*p = before[i]
-		}
-		testDeps, testClock = nil, nil
-	})
+	t.Cleanup(func() { testDeps, testClock = nil, nil })
 	f := fakeup.Start()
 	t.Cleanup(f.Close)
 	ca := filepath.Join(t.TempDir(), "animap.pem")
@@ -35,7 +25,7 @@ func TestTestHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	t.Setenv(testConfigDirEnv, dir)
+	t.Setenv(envDataDir.String(), dir)
 	t.Setenv(testSeaDexEnv, f.SeaDex.URL())
 	t.Setenv(testAniListEnv, f.AniList.URL())
 	t.Setenv(testAnimapEnv, f.Animap.URL())
@@ -44,22 +34,9 @@ func TestTestHooks(t *testing.T) {
 	if err := applyTestHooks(); err != nil {
 		t.Fatal(err)
 	}
-	for name, got := range map[string]string{
-		dir:                                      defaultDataDir,
-		filepath.Join(dir, "admin", "poll.sock"): pollSocketPath(),
-		filepath.Join(dir, "admin", "admin.sock"):      adminSocketPath(),
-		filepath.Join(dir, "keys", "seadex-scout.key"): defaultKeyPath,
-	} {
-		if got != name {
-			t.Errorf("path = %q, want %q", got, name)
-		}
-	}
-	d, err := daemonDeps(nil, passes.WallClock{})
+	d, err := daemonDeps(nil, passes.WallClock{}, dir)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if d.dir != defaultDataDir || d.keyPath != defaultKeyPath {
-		t.Errorf("daemonDeps paths = %q, %q", d.dir, d.keyPath)
 	}
 	up := d.upstream
 	if up.seadex != f.SeaDex.URL() || up.anilist != f.AniList.URL() || up.mapping.Base != f.Animap.URL() || up.mapping.Repo != mapping.DefaultRepo {
@@ -70,10 +47,10 @@ func TestTestHooks(t *testing.T) {
 		t.Errorf("the animap fake through the hooked transport: %+v, %v", rel, err)
 	}
 
-	t.Run("no config directory is an error", func(t *testing.T) {
-		t.Setenv(testConfigDirEnv, "")
-		if err := applyTestHooks(); err == nil || !strings.Contains(err.Error(), testConfigDirEnv) {
-			t.Errorf("applyTestHooks with no config directory = %v, want an error that names %s", err, testConfigDirEnv)
+	t.Run("no data folder is an error", func(t *testing.T) {
+		t.Setenv(envDataDir.String(), "")
+		if err := applyTestHooks(); err == nil || !strings.Contains(err.Error(), envDataDir.String()) {
+			t.Errorf("applyTestHooks with no data folder = %v, want an error that names %s", err, envDataDir)
 		}
 	})
 	t.Run("a file holding no certificate is an error", func(t *testing.T) {

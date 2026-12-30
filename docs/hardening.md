@@ -18,7 +18,7 @@ A change made in a browser has to come from seadex-scout's own page. One sent fr
 
 ### HTTPS and the certificate
 
-seadex-scout makes a certificate of its own at the first start and renews it by itself. It lies in `/config/tls`, which no other program should read. Its public half, for a proxy or a device that should trust it, is `/config/tls-public/bundle.pem`.
+seadex-scout makes a certificate of its own at the first start and renews it by itself. It lies in `/data/tls`, which no other program should read. Its public half, for a proxy or a device that should trust it, is `/data/tls-public/bundle.pem`.
 
 A browser does not know this certificate and warns once. To see that it is the right one, compare the fingerprint the browser shows with the line `certificate` of this command:
 
@@ -31,7 +31,7 @@ The certificate is signed by a root of seadex-scout's own, whose fingerprint is 
 ### Behind a reverse proxy
 
 1. Put the name people open into `ALLOWED_HOSTS`, such as `scout.example.com`, and the proxy's IP address into `TRUSTED_PROXIES`. For a proxy on the same server, put both containers into one Docker network and list that network, such as `172.18.0.0/16`. Through the published port such a proxy arrives with the address of the network's gateway, which never counts.
-2. Give the proxy the file `config/tls-public/bundle.pem`, so that it knows seadex-scout's certificate. It has to check the certificate for the name `seadex-scout.internal`, which is always in it.
+2. Give the proxy the file `data/tls-public/bundle.pem`, so that it knows seadex-scout's certificate. It has to check the certificate for the name `seadex-scout.internal`, which is always in it.
 3. Point the proxy at port `9119` over HTTPS. From another machine that is `https://<server>:9119`, as in the examples below. In one Docker network with seadex-scout it is `https://seadex-scout:9119`, the name of its container. Let the proxy pass the visitor's `Host`, `X-Forwarded-Proto` and `X-Forwarded-For`. Without `X-Forwarded-Proto`, seadex-scout answers `forwarded_proto_required`. What anybody else sends in these headers does not count.
 
 In Caddy, which sets the two `X-Forwarded` headers by itself:
@@ -126,7 +126,7 @@ Whoever runs the server can always let you back in. The commands talk to the run
 
 `docker exec seadex-scout /seadex-scout admin help` lists every command. The secret alone goes to standard output and every other word to standard error. The exit code is `1` for a refusal and `2` for a command that does not exist. The log says that a command ran, never what it printed.
 
-If `/config/sqlite-live/accounts.db` cannot be read, nobody can sign in and no API key works, but the checks and the feed go on. The log and the alert `SeadexScoutAccessFault` say so. Restore the newest `seadex-scout-accounts-` file as [Backups](../README.md#backups) shows. Add `--without-today=accounts` when the damaged file is still there. Your account comes back without a password, so set it up again with the code that `admin setup-token` prints. Without a backup, `docker compose run --rm seadex-scout store reset accounts` makes a new, empty file, and you set up a new account the same way.
+If `/data/sqlite-live/accounts.db` cannot be read, nobody can sign in and no API key works, but the checks and the feed go on. The log and the alert `SeadexScoutAccessFault` say so. Restore the newest `seadex-scout-accounts-` file as [Backups](../README.md#backups) shows. Add `--without-today=accounts` when the damaged file is still there. Your account comes back without a password, so set it up again with the code that `admin setup-token` prints. Without a backup, `docker compose run --rm seadex-scout store reset accounts` makes a new, empty file, and you set up a new account the same way.
 
 If the store of the findings cannot be opened, you can still sign in. Everything that needs that store answers `503` with the command that helps.
 
@@ -134,13 +134,13 @@ If the store of the findings cannot be opened, you can still sign in. Everything
 
 seadex-scout sends the Prowlarr API key in a request header, never in a logged URL, and never writes it to the logs. Sonarr and Radarr keys are never logged either, only whether each is set. An error message written by Sonarr, Radarr or Prowlarr can quote a URL with a tracker passkey in it, or what was searched for, so no log line carries one: a failed call is logged by its class and status only. seadex-scout stores that message, and every other text one of them writes into a failure, a download's progress or end, or a rejection, with every URL cut to its host and every secret it has held since its start replaced by `[redacted]`, so neither the store nor a backup keeps a passkey or a key the arr quoted. The UI shows the text the same way. A secret you replace stays held until the next restart: after it, an arr message that quotes the old value outside a link is stored as written.
 
-The indexer keeps its feed in the store. It stores the items without their download links, and rebuilds the AnimeBytes links from the current AnimeBytes passkey in Settings, Indexer when it serves them. This version no longer reads or writes `/config/feed.json`. Delete one an earlier version left, because it can hold passkey links.
+The indexer keeps its feed in the store. It stores the items without their download links, and rebuilds the AnimeBytes links from the current AnimeBytes passkey in Settings, Indexer when it serves them. This version has no `feed.json`. The one that v2 left in its folder `/config` can hold passkey links, so delete it when you no longer need v2.
 
 ## The key file
 
-The key file at `KEY_PATH` (default `/config/keys/seadex-scout.key`) seals the secrets in both files of `/config/sqlite-live`, so nothing secret in them opens without it. The first start makes the `keys` folder inside `/config` at mode 0700 and writes the key file in it at mode 0600, then logs its path. If others can read or change the key file, the store or the certificate's folder, seadex-scout goes on and logs one warning for each at the start. Many a NAS gives every file such rights, and who may open your folders is yours to decide.
+The key file at `KEY_PATH` (default `/data/keys/seadex-scout.key`) seals the secrets in both files of `/data/sqlite-live`, so nothing secret in them opens without it. The first start makes the `keys` folder inside `/data` at mode 0700 and writes the key file in it at mode 0600, then logs its path. If others can read or change the key file, the store or the certificate's folder, seadex-scout goes on and logs one warning for each at the start. Many a NAS gives every file such rights, and who may open your folders is yours to decide.
 
-A copy of `/config` carries the key with the values it seals, so encrypt it. The [backups](../README.md#backups) seadex-scout makes in `/config/backups` hold none of these values, only that each was set. They do hold your settings with the addresses of your services, the hash of each feed key, and your user name. An older copy of the store needs the key that sealed it, so keep a protected copy of the key, apart from that store copy, after the first start and after every rotation. Losing every copy loses every stored secret, because the app never makes a new key for a store that holds sealed values.
+A copy of `/data` carries the key with the values it seals, so encrypt it. The [backups](../README.md#backups) seadex-scout makes in `/data/backups` hold none of these values, only that each was set. They do hold your settings with the addresses of your services, the hash of each feed key, and your user name. An older copy of the store needs the key that sealed it, so keep a protected copy of the key, apart from that store copy, after the first start and after every rotation. Losing every copy loses every stored secret, because the app never makes a new key for a store that holds sealed values.
 
 A start that finds no key file beside something sealed, in the store or in the accounts, makes no new one. It logs an error naming the path, sign-in answers `503`, and the Torznab feed keeps serving. Put your copy back at the path and restart.
 
@@ -154,4 +154,4 @@ The image is distroless, with no shell, and runs as a non-root user. Add these l
     security_opt: ["no-new-privileges:true"]
 ```
 
-`/config` stays writable through its volume. seadex-scout writes nowhere else.
+`/data` stays writable through its volume. seadex-scout writes nowhere else.

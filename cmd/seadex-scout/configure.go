@@ -40,46 +40,57 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-// The daemon's fixed paths and the default ones. Vars only so the functional and
-// e2e builds' applyTestHooks can move them.
+// defaultDataDir is the data folder of the image. Everything the app keeps lies in the
+// data folder, so no other path stands in the code.
+const defaultDataDir = "/data"
+
+// The variables of the data folder, the key file and the admin socket.
 var (
-	defaultDataDir = "/config"
-	defaultKeyPath = "/config/keys/seadex-scout.key"
+	envDataDir     = envx.K("DATA_DIR")
+	envKeyPath     = envx.K("KEY_PATH")
+	envAdminSocket = envx.K("ADMIN_SOCKET")
 )
 
-// envKeyPath names the key file's path; unset, it is defaultKeyPath.
-var envKeyPath = envx.K("KEY_PATH")
+// relativePathError is a variable that holds a path which is not absolute.
+type relativePathError struct{ variable string }
 
-// readKeyPath reads the key file's path once at start, edge-trimmed. A path
-// that is not absolute is an error naming the variable.
-func readKeyPath() (string, error) {
-	path := strings.TrimSpace(envx.String(envKeyPath))
-	if path == "" {
-		path = defaultKeyPath
-	}
+func (e *relativePathError) Error() string { return e.variable + " must be an absolute path" }
+
+// readPath is the absolute path k holds, edge-trimmed, or unset while it holds none.
+func readPath(k envx.Key, unset string) (string, error) {
+	path := cmp.Or(strings.TrimSpace(envx.String(k)), unset)
 	if !filepath.IsAbs(path) {
-		return "", fmt.Errorf("%s must be an absolute path", envKeyPath)
+		return "", &relativePathError{variable: k.String()}
 	}
 	return path, nil
 }
 
-// The variables of the ports and the admin socket.
+// readDataDir is the data folder.
+func readDataDir() (string, error) { return readPath(envDataDir, defaultDataDir) }
+
+// readKeyPath is the key file's path, by default in a folder of its own in dir.
+func readKeyPath(dir string) (string, error) {
+	return readPath(envKeyPath, filepath.Join(dir, "keys", "seadex-scout.key"))
+}
+
+// The variables of the ports.
 var (
 	envListen      = envx.K(server.ListenVar)
 	envPlainListen = envx.K(server.PlainListenVar)
 	envOpsListen   = envx.K(server.OpsListenVar)
 	envAllowed     = envx.K(wire.AllowedHostsVar)
-	envAdminSocket = envx.K("ADMIN_SOCKET")
 )
 
-// adminSocketPath is the admin socket of the daemon and of its client, in a
-// folder of its own inside the data folder, which the start makes.
-func adminSocketPath() string {
-	return cmp.Or(strings.TrimSpace(envx.String(envAdminSocket)), filepath.Join(defaultDataDir, "admin", "admin.sock"))
+// adminSocketPath is the admin socket of the daemon and of its client, by default in a
+// folder of its own in dir, the data folder, which the start makes.
+func adminSocketPath(dir string) string {
+	return cmp.Or(strings.TrimSpace(envx.String(envAdminSocket)), filepath.Join(dir, "admin", "admin.sock"))
 }
 
 // pollSocketPath is the socket of poll, beside the admin socket.
-func pollSocketPath() string { return filepath.Join(filepath.Dir(adminSocketPath()), "poll.sock") }
+func pollSocketPath(dir string) string {
+	return filepath.Join(filepath.Dir(adminSocketPath(dir)), "poll.sock")
+}
 
 // healthProbeAddr is the ops listener's address, as the daemon reads it.
 func healthProbeAddr() string { return server.OpsAddr(envx.String(envOpsListen)) }

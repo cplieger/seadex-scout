@@ -29,7 +29,7 @@ try {
 }
 
 const child = spawn(binary, [], {
-  env: { ...process.env, SEADEX_SCOUT_TEST_CONFIG_DIR: config },
+  env: { ...process.env, DATA_DIR: config },
   stdio: ["ignore", "inherit", "inherit"],
 });
 for (const signal of ["SIGTERM", "SIGINT"] as const) {

@@ -207,7 +207,7 @@ func TestHoldState(t *testing.T) {
 					Reasons []string `json:"reasons"`
 				}
 				if err := json.Unmarshal([]byte(body), &got); err != nil || code != http.StatusServiceUnavailable ||
-					got.Status != "unhealthy" || !slices.Equal(got.Reasons, []string{sentence}) || strings.Contains(body, "/config") {
+					got.Status != "unhealthy" || !slices.Equal(got.Reasons, []string{sentence}) || strings.Contains(body, dir) {
 					t.Errorf("/healthz in the hold state = %d %s, want 503 naming only %q", code, body, sentence)
 				}
 				errorLine := func(when string, want int) {

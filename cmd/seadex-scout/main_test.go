@@ -929,10 +929,6 @@ func TestDispatchOutcome(t *testing.T) {
 // arguments.
 const mainHelperArgsEnv = "SEADEX_SCOUT_TEST_MAIN_ARGS"
 
-// mainHelperDirEnv is the folder that stands for /config in that process. The
-// tagged builds' hooks read it too.
-const mainHelperDirEnv = "SEADEX_SCOUT_TEST_CONFIG_DIR"
-
 // childGORACE is the GORACE entry for a re-exec'd test binary: a race-built
 // child that exits 0 sleeps atexit_sleep_ms (1 s by default) first, so it is
 // zeroed after the parent's own options
@@ -943,12 +939,10 @@ func childGORACE() string {
 
 func TestMain(m *testing.M) {
 	if args, ok := os.LookupEnv(mainHelperArgsEnv); ok {
-		dir := os.Getenv(mainHelperDirEnv)
-		if dir == "" {
-			fmt.Fprintln(os.Stderr, mainHelperDirEnv+" is not set")
+		if os.Getenv(envDataDir.String()) == "" {
+			fmt.Fprintln(os.Stderr, envDataDir.String()+" is not set")
 			os.Exit(1)
 		}
-		defaultDataDir, defaultKeyPath = dir, filepath.Join(dir, "keys", "key")
 		os.Args = append([]string{"seadex-scout"}, strings.Fields(args)...)
 		main()
 		os.Exit(0)
@@ -1044,7 +1038,7 @@ func TestPollLosesTheDaemon(t *testing.T) {
 
 // TestReportIsAnUnknownSubcommand: `report` meets the refusal every unknown
 // word meets, exit 2 naming the valid invocations, before anything in the
-// config folder opens.
+// data folder opens.
 func TestReportIsAnUnknownSubcommand(t *testing.T) {
 	self, err := os.Executable()
 	if err != nil {
@@ -1054,7 +1048,7 @@ func TestReportIsAnUnknownSubcommand(t *testing.T) {
 		t.Run(word, func(t *testing.T) {
 			dir := t.TempDir()
 			cmd := exec.CommandContext(t.Context(), self)
-			cmd.Env = append(os.Environ(), mainHelperArgsEnv+"="+word, mainHelperDirEnv+"="+dir, childGORACE())
+			cmd.Env = append(os.Environ(), mainHelperArgsEnv+"="+word, envDataDir.String()+"="+dir, childGORACE())
 			out, err := cmd.CombinedOutput()
 			var exitErr *exec.ExitError
 			if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 {
@@ -1072,7 +1066,7 @@ func TestReportIsAnUnknownSubcommand(t *testing.T) {
 				t.Errorf("the line has no error_kind: %s", lines[0])
 			}
 			if made, err := os.ReadDir(dir); err != nil || len(made) > 0 {
-				t.Errorf("%s made %v in the config folder, %v; want nothing", word, made, err)
+				t.Errorf("%s made %v in the data folder, %v; want nothing", word, made, err)
 			}
 		})
 	}
@@ -1086,7 +1080,7 @@ func TestAdminResetPasswordIsUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), self)
-	cmd.Env = append(os.Environ(), mainHelperArgsEnv+"=admin reset-password --keep-keys", mainHelperDirEnv+"="+t.TempDir(), childGORACE())
+	cmd.Env = append(os.Environ(), mainHelperArgsEnv+"=admin reset-password --keep-keys", envDataDir.String()+"="+t.TempDir(), childGORACE())
 	out, err := cmd.CombinedOutput()
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 {

@@ -33,10 +33,10 @@ The image is on GitHub Container Registry and on Docker Hub as `cplieger/seadex-
 ```yaml
 services:
   seadex-scout:
-    image: ghcr.io/cplieger/seadex-scout:v3
+    image: ghcr.io/cplieger/seadex-scout:dev
     container_name: seadex-scout
     restart: unless-stopped  # a failed store write restarts seadex-scout; a capped policy such as on-failure:3 leaves it down after its last retry
-    # Create ./config and run "sudo chown 1000:1000 config" before the first start,
+    # Create ./data and run "sudo chown 1000:1000 data" before the first start,
     # or the container restarts in a loop. If you set PUID and PGID in .env, use those numbers.
     user: "${PUID:-1000}:${PGID:-1000}"
     environment:
@@ -49,10 +49,10 @@ services:
       # bind it to a LAN address, such as "192.0.2.10:8119:8119".
       - "127.0.0.1:8119:8119"
     volumes:
-      - "./config:/config"  # settings, accounts, their backups, the certificate and the key file
+      - "./data:/data"  # settings, accounts, their backups, the certificate and the key file
 ```
 
-1. In the folder that holds `compose.yaml`, create the config folder: `mkdir config && sudo chown 1000:1000 config`. If your `.env` sets `PUID` and `PGID`, use those numbers instead of `1000`. The first start writes the key file `config/keys/seadex-scout.key`, which seals the secrets, so a backup of `config` carries the key with them: encrypt it ([Security](docs/hardening.md#the-key-file)).
+1. In the folder that holds `compose.yaml`, create the data folder: `mkdir data && sudo chown 1000:1000 data`. If your `.env` sets `PUID` and `PGID`, use those numbers instead of `1000`. The first start writes the key file `data/keys/seadex-scout.key`, which seals the secrets, so a backup of `data` carries the key with them: encrypt it ([Security](docs/hardening.md#the-key-file)).
 2. Run `docker compose up -d`. Then open `https://<server>:9119` from a device in your home network, with the IP address of your server, such as `https://192.0.2.10:9119`. Your browser warns you, because seadex-scout made its certificate itself. To be sure it is the right one, run `docker exec seadex-scout /seadex-scout admin fingerprint` and compare the line `certificate` with the SHA-256 fingerprint the browser shows. Then accept the warning. You do this once.
 3. Set up your account: a mail address as your user name, such as `anna@example.com`, a password, and an authenticator app as the second factor. seadex-scout sends no mail today. If the page asks for a setup code, run `docker exec seadex-scout /seadex-scout admin setup-token` on the server and enter the code it prints. It asks everybody who does not come straight from your home network by the IP address ([The first account](docs/hardening.md#the-first-account)).
 4. In Settings, turn on Sonarr and enter its address and API key, then save. The address is the one you open Sonarr at from another device on your network, such as `http://192.0.2.10:8989`, not `localhost`. The API key is on Sonarr's Settings, General page. Add Radarr the same way.
@@ -82,7 +82,7 @@ Right after setup, the indexer's RSS list is empty. It lists only picks SeaDex a
 
 ## Configuration reference
 
-Settings live in seadex-scout's store, the folder `/config/sqlite-live`, and each section is saved on its own. A save takes effect without a restart. A section reads as its defaults until it is first saved, so a new install checks nothing and serves no feed. The Sonarr, Radarr and Prowlarr API keys and the AnimeBytes passkey are write-only fields: nobody reads them back. The environment holds only what seadex-scout needs before you can sign in.
+Settings live in seadex-scout's store, the folder `/data/sqlite-live`, and each section is saved on its own. A save takes effect without a restart. A section reads as its defaults until it is first saved, so a new install checks nothing and serves no feed. The Sonarr, Radarr and Prowlarr API keys and the AnimeBytes passkey are write-only fields: nobody reads them back. The environment holds only what seadex-scout needs before you can sign in.
 
 | Variable | Description | Default |
 | --- | --- | --- |
@@ -91,6 +91,7 @@ Settings live in seadex-scout's store, the folder `/config/sqlite-live`, and eac
 | `LISTEN_ADDR` | The address of the web UI and the API over HTTPS, as `host:port`. | `:9119` |
 | `PLAIN_LISTEN_ADDR` | The address of the feed over plain HTTP. Everything else there leads to HTTPS. | `:9118` |
 | `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, such as `127.0.0.1:9200`. `seadex-scout health`, the image's healthcheck, asks the same address. | `:8119` |
+| `DATA_DIR` | Optional. The folder in the container that holds everything seadex-scout keeps, as an absolute path. Mount your folder there. | `/data` |
 | `TZ` | Optional. The time zone of the nightly backup at 3 o'clock, such as `Europe/Paris`. The log stays in UTC. | `UTC` |
 | `LOG_FORMAT` | `json` or `text`. | `json` |
 
@@ -113,7 +114,7 @@ The settings most people change:
 
 | Mount | Description |
 | --- | --- |
-| `/config` | The folder `sqlite-live` with two files, `seadex-scout.db` for the settings, the overrides and the feed, and `accounts.db` for your account. Their backups in `backups`, the certificate in `tls`, its public half in `tls-public`, the key file `keys/seadex-scout.key`, which `KEY_PATH` moves, and `admin` with the sockets of `poll` and of the admin commands. |
+| `/data` | The folder `sqlite-live` with two files, `seadex-scout.db` for the settings, the overrides and the feed, and `accounts.db` for your account. Their backups in `backups`, the certificate in `tls`, its public half in `tls-public`, the key file `keys/seadex-scout.key`, which `KEY_PATH` moves, and `admin` with the sockets of `poll` and of the admin commands. |
 
 | Port | Description |
 | --- | --- |
@@ -123,11 +124,13 @@ The settings most people change:
 
 ## Upgrading from v2
 
-v3 starts empty. It reads nothing v2 left in `/config` and changes none of it, so enter your addresses, keys and choices once in Settings, as on a new install. The feed key your Sonarr and Radarr send has to be made again in Settings, Indexer.
+v3 keeps everything in a new folder, `/data`, so mount one there, as the quick start shows. The old folder, `/config`, stays where it is. v3 does not read it, and you can keep it to go back to v2.
+
+v3 starts empty, so enter your addresses, keys and choices once in Settings, as on a new install. The feed key your Sonarr and Radarr send has to be made again in Settings, Indexer.
 
 The web UI moved to HTTPS on port `9119`. Port `9118` serves the feed, so the addresses in Sonarr and Radarr stay.
 
-`/healthz` and `/metrics` moved from port `9118` to their own port, `8119`. Move a scrape or uptime probe of `:9118` to `:8119`, and publish `8119` to your monitoring network only, as the comment in the quick start's `compose.yaml` shows. The Docker healthcheck follows by itself. On Unraid, an existing install keeps the ports it saved, so add port mappings for the container ports `9119` and `8119` by hand.
+`/healthz` and `/metrics` moved from port `9118` to their own port, `8119`. Move a scrape or uptime probe of `:9118` to `:8119`, and publish `8119` to your monitoring network only, as the comment in the quick start's `compose.yaml` shows. The Docker healthcheck follows by itself. On Unraid, an existing install keeps the ports and the path it saved, so add a path for the container path `/data` and port mappings for the container ports `9119` and `8119` by hand.
 
 The indexer now answers only to the names in `ALLOWED_HOSTS`. A Torznab URL by IP address keeps working. One that names the container, such as `http://seadex-scout:9118/nyaa`, or a host name such as `nyaa.example.com`, needs that name in `ALLOWED_HOSTS`, then a restart. Until then the indexer answers it with an error that names both remedies, which Sonarr, Radarr and Prowlarr show as the indexer's error. A name per tracker, such as `nyaa.example.com`, now leads to the feed only through your reverse proxy or over HTTPS. On port `9118` take the path, such as `http://192.0.2.10:9118/nyaa`.
 
@@ -147,27 +150,28 @@ seadex-scout never logs an API key, and sends the Prowlarr key in a request head
 
 The image has a Docker healthcheck. [Knowing the app is alive](docs/monitoring.md#knowing-the-app-is-alive) says what it proves and who is told. A failed read of your Sonarr or Radarr library, or a SeaDex outage, keeps the container healthy, because a restart cannot fix either. The web UI and the alert rules report them, and your existing findings stay.
 
-- The container restarts in a loop at the first start. The `config` folder does not belong to the container user. Run the `chown` from the quick start.
+- The container restarts in a loop at the first start. The `data` folder does not belong to the container user. Run the `chown` from the quick start.
+- The container restarts in a loop, and `fix` in the log says `the data folder is not mounted`. seadex-scout does not start where everything it saves would be gone at the next update. Mount a folder or a named volume at `/data`, as the example shows.
 - The log says `sonarr is enabled but its API key is not set; sonarr is not walked until one is saved in Settings`. Save the key in Settings.
 - The log says `sonarr ping failed at startup`. Use Sonarr's network address, not `localhost`, and check that Sonarr is running.
 - The log says `sonarr API unsupported`. Sonarr answered, but seadex-scout cannot read its API. The `reason` attribute names the fix, and [Monitoring and alerts](docs/monitoring.md#logs) lists each one.
 - The indexer finds nothing on searches. Tick **Anime Standard Format Search** on the indexer in Sonarr.
-- The container restarts on each save, and the log says `store write failed` with `cause` `ENOSPC`, `EROFS` or `EIO`. `/config` is full, read-only or failing. Free space or fix the volume; the write that failed answered that it may have been saved, so check it once seadex-scout is back.
-- The container restarts in a loop, and the log says `seadex-scout failed`. Another program holds one of the ports `9119`, `9118` and `8119`, which happens under host networking, or two of the three addresses are the same. Stop that program, or move the port with `LISTEN_ADDR`, `PLAIN_LISTEN_ADDR` or `OPS_LISTEN_ADDR`.
+- The container restarts on each save, and the log says `store write failed` with `cause` `ENOSPC`, `EROFS` or `EIO`. `/data` is full, read-only or failing. Free space or fix the volume; the write that failed answered that it may have been saved, so check it once seadex-scout is back.
+- The container restarts in a loop, and the log says `seadex-scout failed` without a `fix`. Another program holds one of the ports `9119`, `9118` and `8119`, which happens under host networking, or two of the three addresses are the same. Stop that program, or move the port with `LISTEN_ADDR`, `PLAIN_LISTEN_ADDR` or `OPS_LISTEN_ADDR`.
 - You opened seadex-scout by a name, and it does not answer. Open it by IP address, or add the name to `ALLOWED_HOSTS` and restart.
-- The log says `the store cannot be opened`. The folder `/config/sqlite-live` is gone or damaged. The same line names the newest backup and the commands that help. To begin anew, run `docker compose run --rm seadex-scout store reset seadex-scout`.
+- The log says `the store cannot be opened`. The folder `/data/sqlite-live` is gone or damaged. The same line names the newest backup and the commands that help. To begin anew, run `docker compose run --rm seadex-scout store reset seadex-scout`.
 - The browser says that the connection is not safe. That is seadex-scout's own certificate, as step 2 of the quick start explains.
 - Behind a reverse proxy, the web UI answers `forwarded_proto_required`. Set the proxy to send the header `X-Forwarded-Proto`, with `https` for a visitor who came over HTTPS.
 - Sonarr runs on the same server and the feed refuses it over plain HTTP. [The Torznab guide](docs/torznab-indexer.md#when-sonarr-runs-on-the-same-server) shows what to do.
-- The web UI and the indexer answer `503` with `seadex-scout's store cannot be opened`, the log repeats `the store cannot be opened` every 10 minutes, and the container is unhealthy. The store in `/config/sqlite-live` is unreadable, was written by another version, or an update could not change it. seadex-scout holds: it runs no check, keeps the store locked and changes nothing in it. The 503 text and the log's `reason` name the cause. With `store_format`, start the version that wrote the store. With `store_update_failed`, free space on `/config` and restart. Otherwise stop the container and run `docker compose run --rm seadex-scout store check`, which says what is wrong and what to do. [Backups](#backups) has the other commands.
+- The web UI and the indexer answer `503` with `seadex-scout's store cannot be opened`, the log repeats `the store cannot be opened` every 10 minutes, and the container is unhealthy. The store in `/data/sqlite-live` is unreadable, was written by another version, or an update could not change it. seadex-scout holds: it runs no check, keeps the store locked and changes nothing in it. The 503 text and the log's `reason` name the cause. With `store_format`, start the version that wrote the store. With `store_update_failed`, free space on `/data` and restart. Otherwise stop the container and run `docker compose run --rm seadex-scout store check`, which says what is wrong and what to do. [Backups](#backups) has the other commands.
 
 ### Backups
 
-seadex-scout backs up what it keeps at 3 o'clock every night, by the time zone in `TZ`, and once right after the first start. It makes a missed backup after the next start and tries a failed one again every hour. The backups lie in `/config/backups`. Each night makes two files: `seadex-scout-<UTC time>.db` for the settings and findings, and `seadex-scout-accounts-<UTC time>.db` for your account. The newest 7 of each stay. When nothing has changed since the night before, the new backup takes the place of that one, so the 7 reach further back. While a backup is made, `/config` needs room for up to two more copies of what is backed up.
+seadex-scout backs up what it keeps at 3 o'clock every night, by the time zone in `TZ`, and once right after the first start. It makes a missed backup after the next start and tries a failed one again every hour. The backups lie in `/data/backups`. Each night makes two files: `seadex-scout-<UTC time>.db` for the settings and findings, and `seadex-scout-accounts-<UTC time>.db` for your account. The newest 7 of each stay. When nothing has changed since the night before, the new backup takes the place of that one, so the 7 reach further back. While a backup is made, `/data` needs room for up to two more copies of what is backed up.
 
 The first file holds your settings, overrides, feed keys, dismissals and history. The second holds your user name. Neither holds a password, a second factor, an API key or another secret, nor anything the next full check reads again.
 
-Let your own backup program copy `/config/backups` and leave out `/config/sqlite-live`, whose files are in use. Leave out names that begin with `.partial-` too, which are backups still being made. To save the secrets and the key file as well, copy `/config` while the container is stopped.
+Let your own backup program copy `/data/backups` and leave out `/data/sqlite-live`, whose files are in use. Leave out names that begin with `.partial-` too, which are backups still being made. To save the secrets and the key file as well, copy `/data` while the container is stopped.
 
 To check, restore or empty the store, first stop the container with `docker compose stop seadex-scout`. Then run one of these commands, and start the container again with `docker compose up -d seadex-scout`.
 
@@ -180,7 +184,7 @@ To check, restore or empty the store, first stop the container with `docker comp
 | `docker compose run --rm seadex-scout store back` | Returns to the store from before the last update, restore or reset, with the API keys it held. The feed keys you have now stay. |
 | `docker compose run --rm seadex-scout store reset seadex-scout` | Starts a new, empty store. You enter the settings again. |
 
-While seadex-scout runs, `backups` still lists, and every other command answers `seadex-scout is running. Stop it first.` and changes nothing. What `restore`, `back` and `reset` replace stays in `/config/sqlite-live` for 30 days. After a reset, the backups of the old store stay until you delete them. `store help` lists every command and option.
+While seadex-scout runs, `backups` still lists, and every other command answers `seadex-scout is running. Stop it first.` and changes nothing. What `restore`, `back` and `reset` replace stays in `/data/sqlite-live` for 30 days. After a reset, the backups of the old store stay until you delete them. `store help` lists every command and option.
 
 A restore replaces what was saved since the backup, with these exceptions:
 
@@ -191,7 +195,7 @@ A restore replaces what was saved since the backup, with these exceptions:
 
 If the current store is damaged, `restore` says so and changes nothing. Add `--without-today=seadex-scout` to go on without it, as the command says itself. Then enter every API key and other secret again. Revoke again each feed key you revoked after the backup, because the backup brings it back. The same holds for a restore after a reset.
 
-On a new server, put your saved backups into `/config/backups` before the first start. If you copied them as another user, run `sudo chown -R 1000:1000 config`, or seadex-scout cannot read them. seadex-scout then waits for a restore instead of starting empty. Give `restore` both files of a night. If you have only one, give that one, and `restore` makes the other new and empty. Your account comes back without a password, because a backup holds no secret. After the start, set it up again with the setup code, under your old address if you like, and enter every API key and other secret. A backup you downloaded goes into the same folder.
+On a new server, put your saved backups into `/data/backups` before the first start. If you copied them as another user, run `sudo chown -R 1000:1000 data`, or seadex-scout cannot read them. seadex-scout then waits for a restore instead of starting empty. Give `restore` both files of a night. If you have only one, give that one, and `restore` makes the other new and empty. Your account comes back without a password, because a backup holds no secret. After the start, set it up again with the setup code, under your old address if you like, and enter every API key and other secret. A backup you downloaded goes into the same folder.
 
 ## Monitoring
 

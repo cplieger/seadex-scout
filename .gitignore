@@ -7,9 +7,8 @@
 .env
 *.env
 
-# Bind-mounted runtime config from the compose example (generated config.yaml
-# can hold API keys; state/feed/reports are runtime data) — never commit it
-/config/
+# The data folder of the compose example, which holds the store and its key file
+/data/
 
 # go.work / go.work.sum are local-dev only (never committed)
 go.work

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -179,15 +178,12 @@ func appPart() sqlitestore.Part {
 
 // Open opens the store in dir and, when dir holds nothing of a store and no
 // backup and the app never ran here, makes it. Its error matches ErrLocked when
-// another process has the store open and is an *OpenError for every other
-// failure.
+// another process has the store open, sqlitestore.ErrNotMounted when a new store would
+// be gone with the container, and is an *OpenError for every other failure.
 func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint:gocritic // hugeParam: the store keeps a copy
 	st := &Store{opts: o, turn: make(chan struct{}, 1), joined: map[uint64]func(){}, opening: rand.Text()}
 	st.conf = BackupConfig(dir, &st.opts)
 	st.conf.Open = func() *sqlitestore.Set { return st.set }
-	if err := os.MkdirAll(st.conf.Store.Dir, 0o700); err != nil {
-		return nil, &OpenError{Reason: ReasonUnreadable, Err: err}
-	}
 	var err error
 	if st.backups, err = backup.New(st.conf); err != nil {
 		return nil, &OpenError{Reason: ReasonUnreadable, Err: err}
@@ -260,7 +256,7 @@ func (st *Store) People() (*sqlitestore.DB, error) { return st.set.DB(peopleName
 
 func classifyOpen(err error, set *sqlitestore.Set) error {
 	switch {
-	case errors.Is(err, sqlitestore.ErrLocked):
+	case errors.Is(err, sqlitestore.ErrLocked), errors.Is(err, sqlitestore.ErrNotMounted):
 		return err
 	case errors.Is(err, sqlitestore.ErrNewer), errors.Is(err, sqlitestore.ErrEdited):
 		return &OpenError{Reason: ReasonFormat, Err: err, set: set}
