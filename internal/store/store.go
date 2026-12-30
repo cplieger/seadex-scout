@@ -27,7 +27,8 @@ var schema string
 // The files in the live folder: the app's own, and that of the people who may
 // use it. Each opens without the other.
 const (
-	fileName   = "seadex-scout"
+	// FileName is the app's own, by which its backups name it too.
+	FileName   = "seadex-scout"
 	peopleName = "accounts"
 )
 
@@ -138,7 +139,7 @@ func config(dir string, o *Options) sqlitestore.Config {
 		Dir: LiveDir(dir), Version: o.Build,
 		Files: []sqlitestore.File{
 			{Name: peopleName, Parts: []sqlitestore.Part{accessdb.Part(), signin.Part}},
-			{Name: fileName, Parts: []sqlitestore.Part{appPart()}},
+			{Name: FileName, Parts: []sqlitestore.Part{appPart()}},
 		},
 	}
 }
@@ -179,10 +180,10 @@ func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint
 	if err != nil {
 		return nil, classifyOpen(err, nil)
 	}
-	if st.db, err = st.set.DB(fileName); err != nil {
+	if st.db, err = st.set.DB(FileName); err != nil {
 		return nil, classifyOpen(err, st.set)
 	}
-	from, at, _, err := st.backups.Source(ctx, fileName)
+	from, at, _, err := st.backups.Source(ctx, FileName)
 	if err != nil {
 		return nil, classifyOpen(err, st.set)
 	}

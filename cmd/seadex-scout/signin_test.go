@@ -6,13 +6,17 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/passes"
+	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -272,5 +276,82 @@ func TestRestoreKeepsTodaysPeople(t *testing.T) {
 	}
 	if w := b.ask(t, http.MethodGet, "/api/library", ""); w.Code != http.StatusOK {
 		t.Errorf("today's session = %d %s, want 200", w.Code, w.Body)
+	}
+}
+
+// fromBackups is an app on a new server that took back the files of a night of
+// another app, with the person set up there and one override.
+func fromBackups(t *testing.T, files ...string) *passHarness {
+	t.Helper()
+	old := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+	old.atHomeBrowser().setUp(t, "")
+	old.saveOverride(t, 1, movieOverride(1, 11))
+	made, err := old.c.db.db.Backups().Run(t.Context(), backup.ByHand, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.close(t)
+	dir := t.TempDir()
+	if err := os.CopyFS(store.BackupsDir(dir), os.DirFS(store.BackupsDir(old.dir))); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"restore"}
+	for _, b := range made {
+		if slices.Contains(files, b.File) {
+			args = append(args, b.Name)
+		}
+	}
+	if len(args) != len(files)+1 {
+		t.Fatalf("the night made %+v, want %v among them", made, files)
+	}
+	var said strings.Builder
+	if code := runStoreCommand(args, dir, &said, &said); code != 0 {
+		t.Fatalf("store restore exits %d: %s", code, said.String())
+	}
+	return openPassHarness(t, dir, newUpstreamFakes(t), harnessOptions{noSeed: true})
+}
+
+// TestRestoreOnANewServer: whichever files of a night come back, somebody can
+// set the app up, and only with the code. The people come back with nothing
+// secret of theirs, so nobody signs in as before.
+func TestRestoreOnANewServer(t *testing.T) {
+	const app, people = "seadex-scout", "accounts"
+	for name, tc := range map[string]struct {
+		files       []string
+		app, people bool
+	}{
+		"both":               {files: []string{app, people}, app: true, people: true},
+		"the app's alone":    {files: []string{app}, app: true},
+		"the people's alone": {files: []string{people}, people: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := fromBackups(t, tc.files...)
+			if _, found := p.storedOverride(t, 1); found != tc.app {
+				t.Errorf("the override is there: %t, want %t", found, tc.app)
+			}
+			err := p.peopleRows(t).View(t.Context(), func(r account.Tx) error {
+				anna, found, err := r.UserByUsername(t.Context(), harnessOwner)
+				if err == nil && (found != tc.people || found && (anna.Enabled || anna.Owner || len(anna.Rights) > 0)) {
+					t.Errorf("anna = %+v (found %t), want her there: %t, switched off and without rights", anna, found, tc.people)
+				}
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if w := p.atHomeBrowser().ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, madeUpPassword, "")); w.Code != http.StatusUnauthorized {
+				t.Errorf("signing in as before the restore = %d %s, want 401", w.Code, w.Body)
+			}
+			b := p.atHomeBrowser()
+			if !asksForTheCode(t, b) {
+				t.Fatal("no setup code is asked for")
+			}
+			code, out, errs := adminRun(t, p.adminSocket(t), "setup-token")
+			if code != 0 {
+				t.Fatalf("setup-token: exit %d, %s", code, errs)
+			}
+			b.name = "berta@example.com"
+			b.setUp(t, strings.TrimSpace(out))
+		})
 	}
 }

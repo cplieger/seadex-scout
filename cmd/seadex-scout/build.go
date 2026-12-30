@@ -1547,7 +1547,8 @@ func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError) {
 	}
 }
 
-// newestBackup is the name of the newest backup this build can take back,
+// newestBackup is the name of the newest backup of the app's own file this
+// build can take back, not that of the people's,
 // "none" for none and "unreadable" when the backups cannot be listed.
 func newestBackup(ctx context.Context, d *composeDeps) string {
 	b, err := backup.New(store.BackupConfig(d.dir, &d.open))
@@ -1560,7 +1561,7 @@ func newestBackup(ctx context.Context, d *composeDeps) string {
 		return "unreadable"
 	}
 	for i := range f.Backups {
-		if f.Backups[i].Fits == "" {
+		if f.Backups[i].Fits == "" && f.Backups[i].File == store.FileName {
 			return f.Backups[i].Name
 		}
 	}

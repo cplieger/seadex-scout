@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base32"
 	"encoding/json"
 	"net/http"
@@ -268,7 +269,11 @@ type browser struct {
 	// proto is what a proxy before the app says of the browser's own connection.
 	proto string
 	hint  string
+	// name is who setUp makes, the harness's owner when empty.
+	name string
 }
+
+func (b *browser) person() string { return cmp.Or(b.name, harnessOwner) }
 
 // atHomeBrowser is a browser in the home network that opened the address in
 // numbers.
@@ -343,7 +348,7 @@ func passwordBody(user, password, code string) string {
 // the oldest code that counts, which leaves two.
 func (b *browser) setUp(t testing.TB, code string) (authenticator string) {
 	t.Helper()
-	s := stepOf(t, b.ask(t, http.MethodPost, "/api/auth/setup/password", passwordBody(harnessOwner, madeUpPassword, code)))
+	s := stepOf(t, b.ask(t, http.MethodPost, "/api/auth/setup/password", passwordBody(b.person(), madeUpPassword, code)))
 	if s.Pending == nil || s.Pending.Next != "enrol" {
 		t.Fatalf("after the password: %+v, want the second factor to be set up", s)
 	}
@@ -370,7 +375,7 @@ func (b *browser) enrol(t testing.TB, ticket string) (authenticator string) {
 	user, found := access.User{}, false
 	err = b.p.peopleRows(t).View(t.Context(), func(r account.Tx) (err error) {
 		var u *access.User
-		u, found, err = r.UserByUsername(t.Context(), harnessOwner)
+		u, found, err = r.UserByUsername(t.Context(), b.person())
 		if found {
 			user = *u
 		}

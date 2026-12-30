@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -67,6 +68,29 @@ func heldServer(t *testing.T, d *composeDeps, held *store.OpenError) *server.Ser
 		t.Fatal(err)
 	}
 	return srv
+}
+
+// TestHoldNamesNoBackupOfThePeople: a night makes a file of the people too,
+// and that one brings back no store.
+func TestHoldNamesNoBackupOfThePeople(t *testing.T) {
+	dir := t.TempDir()
+	truncatedStore(t, dir)
+	marks := healthmark.New()
+	defer marks.Close()
+	d := storeDeps(t, dir, marks)
+	if err := os.Remove(filepath.Join(store.BackupsDir(dir), backUp(t, dir))); err != nil {
+		t.Fatal(err)
+	}
+	b, err := backup.New(store.BackupConfig(dir, &d.open))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, err := b.List(t.Context()); err != nil || len(f.Backups) != 1 || f.Backups[0].Fits != "" {
+		t.Fatalf("the backups = %+v, %v; want the people's alone, which fits", f.Backups, err)
+	}
+	if got := newestBackup(t.Context(), &d); got != "none" {
+		t.Errorf("newestBackup = %q, want none", got)
+	}
 }
 
 func TestHoldState(t *testing.T) {

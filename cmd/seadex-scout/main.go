@@ -189,10 +189,10 @@ func runPollClient(ctx context.Context, flags []string, socket string) int {
 	// Submit wraps the dial error, and an owner-only socket refuses another
 	// uid with EACCES under the same ErrUnreachable a missing daemon gives.
 	case errors.Is(err, syscall.EACCES):
-		slog.Error("the trigger socket "+socket+" refused this user: run `docker exec --user <PUID>:<PGID> <container> seadex-scout poll`; with Ofelia, set the job's `user` (`ofelia.job-exec.<job>.user`)", //nolint:gosec,nolintlint // G706: socket is the fixed trigger path or a test's temp path
+		slog.Error("the trigger socket "+socket+" refused this user: run `docker exec --user <PUID>:<PGID> <container> /seadex-scout poll`; with Ofelia, set the job's `user` (`ofelia.job-exec.<job>.user`)", //nolint:gosec,nolintlint // G706: socket is the fixed trigger path or a test's temp path
 			"error", err)
 	case errors.Is(err, trigger.ErrUnreachable):
-		slog.Error("no seadex-scout daemon is listening on "+socket+": start the container, then run `docker exec <container> seadex-scout poll`", //nolint:gosec,nolintlint // G706: socket is the fixed trigger path or a test's temp path
+		slog.Error("no seadex-scout daemon is listening on "+socket+": start the container, then run `docker exec <container> /seadex-scout poll`", //nolint:gosec,nolintlint // G706: socket is the fixed trigger path or a test's temp path
 			"error", err)
 	case errors.Is(err, trigger.ErrConnectionLost):
 		slog.Error("lost the connection to the seadex-scout daemon before the pass finished; the daemon's log says how it ended",
@@ -490,5 +490,17 @@ func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	o := store.Options{Build: buildName()}
-	return storecmd.Run(ctx, store.BackupConfig(dir, &o), args, out, errs)
+	code := storecmd.Run(ctx, store.BackupConfig(dir, &o), args, out, errs)
+	if code != storecmd.Done || args[0] != "restore" {
+		return code
+	}
+	made, err := store.MakeMissing(ctx, dir, &o)
+	if err != nil {
+		fmt.Fprintf(errs, "the other file of the store is missing and could not be made: %v\n", err)
+		return storecmd.Failed
+	}
+	for _, name := range made {
+		fmt.Fprintf(out, "There was no %s.db, so a new, empty one was made. If you have a backup of it, take that back as well.\n", name)
+	}
+	return storecmd.Done
 }

@@ -19,7 +19,7 @@ func BackupsDir(dir string) string { return filepath.Join(dir, "backups") }
 // in dir, for the running app and for the command `store` of a stopped one.
 func BackupConfig(dir string, o *Options) backup.Config {
 	return backup.Config{
-		Store: config(dir, o), App: fileName, Dir: BackupsDir(dir),
+		Store: config(dir, o), App: FileName, Dir: BackupsDir(dir),
 		Open:    func() *sqlitestore.Set { return nil },
 		Changed: o.OnFactsChanged,
 	}
@@ -95,9 +95,30 @@ func (st *Store) Snapshot(ctx context.Context) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(made, func(b backup.Backup) bool { return b.File == fileName })
+	i := slices.IndexFunc(made, func(b backup.Backup) bool { return b.File == FileName })
 	if i < 0 {
 		return nil, errors.New("store: the backup has none of the app's file")
 	}
 	return os.Open(filepath.Join(c.Dir, made[i].Name))
+}
+
+// MakeMissing puts a new, empty file in the place of each that is not there at
+// all, as after a restore of only one on a new server, and answers their names.
+// A file whose log is still there is left to a person.
+func MakeMissing(ctx context.Context, dir string, o *Options) ([]string, error) {
+	conf := config(dir, o)
+	all, err := sqlitestore.Examine(ctx, conf)
+	if err != nil {
+		return nil, err
+	}
+	var missing []string
+	for i := range all {
+		if errors.Is(all[i].Err, sqlitestore.ErrMissing) && !errors.Is(all[i].Err, sqlitestore.ErrLogAlone) {
+			missing = append(missing, all[i].File)
+		}
+	}
+	if len(missing) == 0 {
+		return nil, nil
+	}
+	return missing, sqlitestore.Reset(ctx, conf, missing...)
 }

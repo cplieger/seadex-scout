@@ -20,7 +20,6 @@ import (
 	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/gates"
 	"github.com/cplieger/seadex-scout/internal/overrides"
@@ -400,24 +399,23 @@ func TestStoreRoutes(t *testing.T) {
 			t.Fatalf("the backup download = %d %q, want 200 application/octet-stream", w.Code, w.Header().Get("Content-Type"))
 		}
 		s, dir := newStoreSchema(time.Now), t.TempDir()
-		backups, err := backup.New(store.BackupConfig(dir, &store.Options{Build: "test"}))
-		if err != nil {
-			t.Fatal(err)
-		}
 		if err := os.Mkdir(store.BackupsDir(dir), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(store.BackupsDir(dir), "download.db"), w.Body.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := backups.Restore(t.Context(), backup.Choice{Names: []string{"download.db"}}); err != nil {
-			t.Fatalf("the download does not restore: %v", err)
+		if code := runStoreCommand([]string{"restore", "download.db"}, dir, t.Output(), t.Output()); code != 0 {
+			t.Fatalf("restoring the download exits %d", code)
 		}
 		dl, err := store.Open(t.Context(), dir, store.Options{Build: "test"})
 		if err != nil {
 			t.Fatalf("the download does not open: %v", err)
 		}
 		defer func() { _ = dl.Close() }()
+		if _, err := dl.People(); err != nil {
+			t.Errorf("beside the download the people's file = %v, want an empty one", err)
+		}
 		var c settings.Checks
 		if err := dl.View(t.Context(), func(r *store.ReadTx) (err error) {
 			c, err = s.settings.Checks(r)
