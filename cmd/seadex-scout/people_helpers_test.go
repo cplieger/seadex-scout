@@ -115,7 +115,7 @@ func (p *passHarness) ownerKey(t harnessT, rights ...string) credential {
 // storeKey is ownerKey under a label, ending at expires when that is set.
 func (p *passHarness) storeKey(t harnessT, label string, rights []string, expires time.Time) credential {
 	t.Helper()
-	g, err := access.GenerateAPIKey("ssc_")
+	g, err := access.GenerateAPIKey("seadex_scout_")
 	if err != nil {
 		t.Fatalf("GenerateAPIKey: %v", err)
 	}

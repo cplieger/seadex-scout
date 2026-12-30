@@ -76,9 +76,9 @@ func TestFeedRefusals(t *testing.T) {
 		}{
 			"missing key":         {"/nyaa?t=caps", nil},
 			"wrong key":           {"/nyaa?t=caps&apikey=wrong", nil},
-			"owner API key":       {"/nyaa?t=caps&apikey=ssc_0123456789abcdef", nil},
+			"owner API key":       {"/nyaa?t=caps&apikey=seadex_scout_0123456789abcdef", nil},
 			"bearer only":         {"/nyaa?t=caps", http.Header{"Authorization": {"Bearer k"}}},
-			"session cookie only": {"/nyaa?t=search", http.Header{"Cookie": {"__Host-ssc_session=a-session"}}},
+			"session cookie only": {"/nyaa?t=search", http.Header{"Cookie": {"__Host-seadex_scout_session=a-session"}}},
 		} {
 			rec := handle(ix, c.target, c.hdr)
 			if rec.Code != http.StatusOK || rec.Body.String() != badKeyBody {

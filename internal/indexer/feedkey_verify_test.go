@@ -99,7 +99,7 @@ func TestFeedKeysOnTheStore(t *testing.T) {
 	t.Run("a UI API key is refused", func(t *testing.T) {
 		ks := openKeyStore(t)
 		ks.create(t, "Sonarr", "sonarr-key")
-		ui, err := access.GenerateAPIKey("ssc_")
+		ui, err := access.GenerateAPIKey("seadex_scout_")
 		if err != nil {
 			t.Fatal(err)
 		}

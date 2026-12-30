@@ -137,7 +137,7 @@ func (c *credentials) bearer(t testing.TB, expires time.Time, rights ...string) 
 
 func (c *credentials) labelledKey(t testing.TB, label string, expires time.Time, rights ...string) (caller, int64) {
 	t.Helper()
-	g, err := access.GenerateAPIKey("ssc_")
+	g, err := access.GenerateAPIKey("seadex_scout_")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -58,7 +58,7 @@ type Options struct {
 
 const (
 	cookieName         = "seadex_scout_session"
-	keyPrefix          = "ssc_"
+	keyPrefix          = "seadex_scout_"
 	maxSessionsPerUser = 50
 )
 

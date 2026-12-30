@@ -88,7 +88,7 @@ func TestVerifier(t *testing.T) {
 		if _, err := f.create(t, feedkeys.New{Name: "Sonarr", Hash: storedHash("sonarr-key")}, t0); err != nil {
 			t.Fatal(err)
 		}
-		ui, err := access.GenerateAPIKey("ssc_")
+		ui, err := access.GenerateAPIKey("seadex_scout_")
 		if err != nil {
 			t.Fatal(err)
 		}
