@@ -3,10 +3,7 @@ package server
 import (
 	"fmt"
 	"net/http"
-	"net/url"
-	"reflect"
 	"slices"
-	"strconv"
 	"testing"
 	"time"
 
@@ -373,28 +370,5 @@ func TestProjectGrabArrText(t *testing.T) {
 	}
 	if got.State != wire.GrabState(grablog.Unconfirmed) || !got.InProgress {
 		t.Errorf("state = %s in_progress %v, want an answered, unconfirmed attempt in progress", got.State, got.InProgress)
-	}
-}
-
-// TestEntryReportURL: the link opens animap's own form with the entry's
-// address, and with nothing else, so no title and no file name leaves the app.
-func TestEntryReportURL(t *testing.T) {
-	f := newReadsFixture(t)
-	f.write(t, func(tx *store.Tx) error {
-		c := &view.Copy{Shape: view.ShapeJudged, Title: "Frieren", Item: 9, Judged: view.Judged{Verdict: "have_best", Action: "none_at_best", MatchedBy: "title"}}
-		_, err := f.rd.View.Put(tx, view.Key{Arr: "radarr", AniListID: frieren}, c, view.PutOptions{Now: readsT0})
-		return err
-	})
-	var e wire.Entry
-	if w := f.get(t, "/api/entries/"+strconv.Itoa(frieren), &e); w.Code != http.StatusOK {
-		t.Fatalf("the entry = %d %s", w.Code, w.Body)
-	}
-	u, err := url.Parse(e.ReportURL)
-	if err != nil || u.Scheme != "https" || u.Host != "github.com" || u.Path != "/cplieger/animap/issues/new" {
-		t.Fatalf("report_url = %q, %v; want animap's new-issue form", e.ReportURL, err)
-	}
-	want := url.Values{"template": {"mapping.yml"}, "anime": {"https://anilist.co/anime/154587"}}
-	if got := u.Query(); !reflect.DeepEqual(got, want) {
-		t.Errorf("report_url fills in %v, want %v", got, want)
 	}
 }

@@ -2,9 +2,7 @@ package server
 
 import (
 	"context"
-	"net/url"
 	"os"
-	"strconv"
 	"time"
 
 	"github.com/cplieger/go/health/v2"
@@ -179,7 +177,7 @@ func (rd *Reads) entry(ctx context.Context, c httpwire.Call[wire.EntryParams, no
 	id := int(c.Params.ALID)
 	out := wire.Entry{
 		ALID: wire.ALID(id), Copies: []wire.Copy{}, Dismissals: []wire.Dismissal{}, Items: []wire.ArrItem{},
-		Grabs: []wire.CopyGrabs{}, ReportURL: reportURL(id),
+		Grabs: []wire.CopyGrabs{},
 	}
 	held := false
 	err := rd.read(ctx, &out.Envelope, func(r *store.ReadTx) error {
@@ -275,6 +273,11 @@ func (rd *Reads) entryRecords(r *store.ReadTx, id int, out *wire.Entry) (bool, e
 		w := projectMapping(&m)
 		out.Mapping = &w
 	}
+	says, err := rd.mapSays(r, &m, found)
+	if err != nil {
+		return false, err
+	}
+	out.ReportURL = reportURL(id, says)
 	seen = seen || found
 	o, found, err := rd.Overrides.Get(r, id)
 	if err != nil {
@@ -288,14 +291,6 @@ func (rd *Reads) entryRecords(r *store.ReadTx, id int, out *wire.Entry) (bool, e
 		out.Override = &w
 	}
 	return seen || found, nil
-}
-
-// reportURL is animap's form for a wrong or missing match, filled in with the
-// entry id. The person's browser opens it; the server never fetches it.
-func reportURL(id int) string {
-	return "https://github.com/cplieger/animap/issues/new?" + url.Values{
-		"template": {"mapping.yml"}, "anime": {"https://anilist.co/anime/" + strconv.Itoa(id)},
-	}.Encode()
 }
 
 var feedScopes = []string{feedscope.Nyaa, feedscope.AB}

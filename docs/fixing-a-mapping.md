@@ -122,9 +122,9 @@ animap keeps its own mapping of each AniList entry to its AniDB episodes, and of
 
 ### Report to animap
 
-An entry's Mapping tab has a Report to animap link. It opens animap's form for a wrong or missing match on GitHub in a new tab, with the entry's AniList address filled in. The link carries nothing else, so no title and no file name leaves seadex-scout. You file the report under your own GitHub account.
+An entry's Mapping tab has a Report to animap link. It opens animap's form for a wrong or missing match on GitHub in a new tab, with the entry's AniList address and what the map says of it now filled in, such as `TheTVDB 81797, season 1, episodes 1 to 13`. The link carries nothing else, so no title and no file name leaves seadex-scout. You file the report under your own GitHub account.
 
-Add the episode when only one is wrong, and say in your own words what the file says and what it should say. A link to the AniDB, TVDB or TMDB page that shows it helps. For a TVDB placement, link the season page in Aired Order.
+Add the episode when only one is wrong, and say in your own words what the map should say. A link to the AniDB, TVDB or TMDB page that shows it helps. For a TVDB placement, link the season page in Aired Order.
 
 animap reads the reports in its weekly run, checks those matches again and answers in the report how many it checked and changed. That takes one to five weeks.
 
