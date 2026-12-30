@@ -31,14 +31,14 @@ type EntryInfo struct {
 	// Withheld is why Sonarr is offered nothing under a film's entry.
 	Withheld Withheld
 	// Seasons are the TVDB seasons this entry's episodes fall into, as runs
-	// of entry episodes from the map; nil for a film, when the map names none
-	// or under NonAiredOrder. The RANGES, never a scalar: three measured
+	// of entry episodes from the map; nil for a film or when the map names
+	// none. The RANGES, never a scalar: three measured
 	// entries need 6, 8 and 2 distinct seasons across their packs, so one
 	// season per entry mislabels most of them.
 	Seasons []SeasonRange
 	// TwinEpisodes are the TVDB episodes of season TwinSeason of SeriesTitle
-	// this entry is, ascending, nil when the map states none or under
-	// NonAiredOrder. TwinEntryEpisodes is the entry episode count they answer,
+	// this entry is, ascending, nil when the map states none.
+	// TwinEntryEpisodes is the entry episode count they answer,
 	// 0 when unknown. They let the feed serve a release a second time as
 	// "<SeriesTitle> SxxEyy", which Sonarr can parse.
 	TwinEpisodes      []int
@@ -63,11 +63,6 @@ type EntryInfo struct {
 	SomeSpecials bool
 	SeasonKnown  bool
 	Kind         MediaKind
-	// NonAiredOrder reports that Sonarr numbers the series TvdbID names in
-	// another order than TheTVDB's aired one. The producer then sets no season
-	// fact, and the entry's titles get no placement and no twin
-	// (wantedPlacement, listingTwin).
-	NonAiredOrder bool
 }
 
 // namesEpisodes reports whether the map names episodes of a series this entry

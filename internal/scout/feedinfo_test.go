@@ -525,40 +525,32 @@ func TestFeedEntryInfoProjectsTheEpisodeFacts(t *testing.T) {
 // arrapi's recorded testdata/sonarr/v5-api-v5/series-monogatari.json has it.
 var monogatariOrder = &library.Order{Type: "alternate", Name: "Book Order"}
 
-// TestFeedEntryInfoPlacesNothingInAnotherOrder: animap places episodes in
-// TheTVDB's aired order, so an entry of a series Sonarr numbers in another one
-// states no season, no range and no run, and a film among them why Sonarr is
-// not offered it. A series in the aired order keeps its facts.
-func TestFeedEntryInfoPlacesNothingInAnotherOrder(t *testing.T) {
-	ranges := []mapping.SeasonRange{{Season: 2, First: 1, Last: 26, Episode: 1}}
+// TestFeedEntryInfoIsTheAiredOneInEveryOrder: the feed labels a release in
+// TheTVDB's aired seasons whatever order Sonarr numbers the series in, a season
+// and a film's special alike, and leaves the rest to Sonarr.
+func TestFeedEntryInfoIsTheAiredOneInEveryOrder(t *testing.T) {
+	seasons := []mapping.SeasonRange{{Season: 2, First: 1, Last: 26, Episode: 1}}
 	idx := mapping.NewIndex(mapping.Source{Records: []mapping.Record{
 		{AniListID: 1, TvdbID: 102261, AniDBID: 9001, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 2},
 		{AniListID: 2, TvdbID: 102261, TmdbMovies: []int{5528}, AniDBID: 6008, SeasonKind: mapping.SeasonPresent},
-		{AniListID: 3, TvdbID: 79525, AniDBID: 9003, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 2},
 	}, Mappings: map[int]mapping.Mapping{
-		9001: {Seasons: ranges, SeasonsTvdb: 102261},
+		9001: {Seasons: seasons, SeasonsTvdb: 102261},
 		6008: {Specials: []int{4}, SpecialsTvdb: 102261, SpecialsEpisodes: 1},
-		9003: {Seasons: ranges, SeasonsTvdb: 79525},
 	}})
-	lib := &library.Snapshot{Items: []library.Item{
-		{Arr: library.ArrSonarr, ArrID: 2189, TvdbID: 102261, Title: "Monogatari", Year: 2009, Order: monogatariOrder},
-		{Arr: library.ArrSonarr, ArrID: 3, TvdbID: 79525, Title: "Code Geass", Year: 2006},
-		{Arr: library.ArrRadarr, ArrID: 11, TmdbID: 5528, Title: "Kizumonogatari", Year: 2016},
-	}}
-	info := feedInfo(idx, lib, match.Memo{}).Entry
-	for _, tc := range []struct {
-		name string
-		want indexer.EntryInfo
-		alID int
-	}{
-		{name: "a season", alID: 1, want: indexer.EntryInfo{Title: "Monogatari", Year: 2009, Kind: indexer.KindSeries, TvdbID: 102261, NonAiredOrder: true}},
-		{name: "a film", alID: 2, want: indexer.EntryInfo{Title: "Kizumonogatari", Year: 2016, Kind: indexer.KindMovie, TvdbID: 102261, NonAiredOrder: true, Withheld: indexer.WithheldNoStatedRun}},
-		{name: "a season in the aired order", alID: 3, want: indexer.EntryInfo{
-			Title: "Code Geass", Year: 2006, Kind: indexer.KindSeries, TvdbID: 79525, Season: 2, SeasonKnown: true, Seasons: []indexer.SeasonRange{{Season: 2, First: 1, Last: 26, Episode: 1}},
-		}},
-	} {
-		if got := info(tc.alID); !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("%s: %+v, want %+v", tc.name, got, tc.want)
+	want := map[int]indexer.EntryInfo{
+		1: {Title: "Monogatari", Year: 2009, Kind: indexer.KindSeries, TvdbID: 102261, Season: 2, SeasonKnown: true, Seasons: []indexer.SeasonRange{{Season: 2, First: 1, Last: 26, Episode: 1}}},
+		2: {Title: "Kizumonogatari", Year: 2016, Kind: indexer.KindMovie, TvdbID: 102261, SeasonKnown: true, TwinEpisodes: []int{4}, TwinEntryEpisodes: 1, SeriesTitle: "Monogatari"},
+	}
+	for name, order := range map[string]*library.Order{"aired": nil, "book": monogatariOrder} {
+		lib := &library.Snapshot{Items: []library.Item{
+			{Arr: library.ArrSonarr, ArrID: 2189, TvdbID: 102261, Title: "Monogatari", Year: 2009, Order: order},
+			{Arr: library.ArrRadarr, ArrID: 11, TmdbID: 5528, Title: "Kizumonogatari", Year: 2016},
+		}}
+		info := feedInfo(idx, lib, match.Memo{}).Entry
+		for alID, want := range want {
+			if got := info(alID); !reflect.DeepEqual(got, want) {
+				t.Errorf("%s order, entry %d: %+v, want %+v", name, alID, got, want)
+			}
 		}
 	}
 }

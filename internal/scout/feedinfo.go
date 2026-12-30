@@ -54,17 +54,15 @@ func entryInfo(idx *mapping.Index, lib *library.Snapshot, memo match.Memo) index
 
 // applyRecordFacts sets rec's routing facts on info and returns the library
 // copy whose title the original item carries: the Radarr film for an entry
-// with a Radarr route, else the Sonarr series.
+// with a Radarr route, else the Sonarr series. The facts are TheTVDB's aired ones
+// whatever order Sonarr numbers the series in: what a label means there is Sonarr's
+// to read.
 func applyRecordFacts(idx *mapping.Index, rec *mapping.Record, li *match.LibIndex, info *indexer.EntryInfo) *library.Item {
 	film, series := rec.RadarrRoute(), li.Sonarr(rec)
 	info.Kind = recordKind(rec)
 	info.TvdbID = rec.TvdbID
-	if series != nil && series.Order != nil {
-		info.NonAiredOrder, info.Withheld = true, indexer.WithheldNoStatedRun
-	} else {
-		info.Season, info.SeasonKnown = resolvedSeason(rec)
-		info.Withheld = applyEpisodeFacts(idx, rec, series, info)
-	}
+	info.Season, info.SeasonKnown = resolvedSeason(rec)
+	info.Withheld = applyEpisodeFacts(idx, rec, series, info)
 	if !film || !rec.SonarrRoute() {
 		info.Withheld = ""
 	}

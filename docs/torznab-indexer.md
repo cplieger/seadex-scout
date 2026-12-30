@@ -127,11 +127,7 @@ The titles seadex-scout writes, for RSS items and the series-titled items such a
 
 ## Series in another episode order
 
-Sonarr 5 lets you number a series in another episode order than TheTVDB's aired one, such as a DVD or book order. Sonarr then reads a release's season and episode numbers in that order. The feed's own labels come from TheTVDB's aired seasons, so for such a series the feed writes no season or episode label at all.
-
-An RSS item of such a series carries the series title with no numbers, or its file's name without the episode numbers when it has no series title. Sonarr does not grab such an item by itself. A search result keeps the tracker's own title, which Sonarr reads as it reads any indexer's. A film or special filed under the series gets no second item, such as `S00Exx`, and a Sonarr search for one of its specials is not answered from SeaDex's own list.
-
-seadex-scout reads each series' order at every full check. It does not read a series your tag filter leaves out, so the releases of such a series keep the labels of the aired order. The report, unlike the feed, compares such a series on its own order's episodes, as [Series in another episode order](how-it-works.md#series-in-another-episode-order) explains.
+Sonarr 5 lets you number a series in another episode order than TheTVDB's aired one, such as a DVD or book order. The feed labels every release in TheTVDB's aired seasons whatever order your Sonarr series uses: season 1 is season 1. That holds for the season and episode in a title, for the second item of a film or special, such as `S00E04`, and for the answers to a Sonarr search for one of the series' specials. Sonarr reads those numbers in the series' own order, so for such a series a label can name another episode there. The report, unlike the feed, compares such a series on its own order's episodes, as [Series in another episode order](how-it-works.md#series-in-another-episode-order) explains.
 
 ## Per-tracker search gating
 

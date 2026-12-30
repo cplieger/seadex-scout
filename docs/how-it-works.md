@@ -203,7 +203,7 @@ A film or special that TVDB files under a series you have in Sonarr is also serv
 
 A film whose episodes the map names, on a series you have in Sonarr, still reaches Sonarr when its release gets no such item. Its second item then carries the film's own title and states no episode. When another entry that is no film holds the same release, the item carries that entry's title instead. Sonarr then decides which episode it is, and leaves the release alone when it cannot tell. A film the map names no episode for reaches Radarr only, unless such an entry holds its release. It reaches Sonarr once animap places its episodes on TVDB.
 
-A series Sonarr numbers in another episode order gets no second item for its films and specials, and its releases get no season label from the map, as [Torznab feed setup](torznab-indexer.md#series-in-another-episode-order) explains.
+A series Sonarr numbers in another episode order is labeled in TheTVDB's aired seasons like any other, as [Torznab feed setup](torznab-indexer.md#series-in-another-episode-order) explains.
 
 Sonarr and Radarr each get only their own item, told apart by the categories they ask for. A request for Anime or TV only gets the second item in place of the film's or special's own. A request for Movies only gets the film under its own title. A request that names neither, such as Prowlarr's save test, gets both. A film with no second item reaches Radarr alone. In a search, such a film keeps the tracker's title for Sonarr, unless every entry holding it is a film the map names no episode for: then Sonarr gets nothing.
 
@@ -247,11 +247,11 @@ seadex-scout serves its own title, in RSS and in a search. Only the quality can 
 
 The tracker's season and episode are not used, because uploaders number them in many ways. Sonarr reads `Mob Psycho 100 III` as episode 100 of Mob Psycho.
 
-A series release whose own title names no season or episode is the one exception. It is served under the tracker's title as the tracker wrote it, and Sonarr decides. A film keeps its own title.
+A series release whose own title names no season or episode is the one exception. It is served under the tracker's title as the tracker wrote it, and Sonarr decides. seadex-scout adds only a revision its files show, such as `v2`, and only when the title names a whole season: `Show S01 [Blu-ray]` becomes `Show S01 [v2] [Blu-ray]`. A film keeps its own title.
 
 For RSS, seadex-scout looks up a tracker's title on Nyaa and AnimeBytes in the daily full check, and only when its own title lacks a quality, or a series' season or episode.
 
-An entry the ID map gives no TVDB series gets no season or episode label from seadex-scout, even when its file names carry one. Another SeaDex entry holding the same release may be filed under a series Sonarr numbers in another order. Its RSS item starts under the show title alone, or under its file's name without the episode numbers when the entry has no title, and takes the tracker's title once the lookup found it. A search result for it keeps the tracker's title.
+An entry the ID map gives no TVDB series gets no season or episode label from seadex-scout, even when its file names carry one. Its RSS item starts under the show title alone, or under its file's name without the episode numbers when the entry has no title, and takes the tracker's title once the lookup found it. A search result for it keeps the tracker's title.
 
 A title seadex-scout writes ends with the release's flags: its resolution, its source and Remux, its video and audio format, `Dual Audio`, and the group in brackets, such as `Legend of the Galactic Heroes: Die Neue These S04 1080p BluRay Remux DTS [-ZR-]`. The source is one of `BluRay`, `WEB-DL`, `WEBRip`, `HDTV` and `DVD`. The source and Remux come from the release's own file and folder names, because SeaDex's tags name neither. Sonarr then judges the release by your quality profile at its real quality, so a profile that leaves Remux out does not grab a Remux.
 

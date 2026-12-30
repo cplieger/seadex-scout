@@ -2348,13 +2348,11 @@ func TestRebuildDropsStoredCarriedItemWithBadGUID(t *testing.T) {
 }
 
 // TestAnEntryWithNoSonarrRoutePlacesNothing: one release, bytes H, as
-// nyaa:11 under an entry no mapping record names and as nyaa:12 under a
-// series Sonarr numbers in DVD order. With no route of its own, entry 11 gets
-// no app-made numbers though its files name S01E07: a page-only search
-// serves the tracker title, RSS the show title alone. With a route in
-// aired order, RSS places the item; a search places it only where every
-// listing agrees: the page reaches the DVD-order listing through the shared
-// hash, which vetoes the swap, and an aired-order one does not.
+// nyaa:11 under an entry no mapping record names and as nyaa:12 under one that
+// has a series. With no route of its own, entry 11 gets no app-made numbers though
+// its files name S01E07: a page-only search serves the tracker title, RSS the show
+// title alone. With a route RSS places the item, and a search too, since every
+// listing agrees.
 func TestAnEntryWithNoSonarrRoutePlacesNothing(t *testing.T) {
 	hash := strings.Repeat("7", 40)
 	torrent := func(view string) seadex.Torrent {
@@ -2380,17 +2378,15 @@ func TestAnEntryWithNoSonarrRoutePlacesNothing(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		route        int
-		otherAired   bool
 		search, feed string
 	}{
 		"no route":           {search: "Show [G]", feed: "Show [G]"},
-		"a route of its own": {route: 502, search: "Show [G]", feed: "Show S01E07 [G]"},
-		"a route of its own, the other listing in aired order": {route: 502, otherAired: true, search: "Show S01E07 [G]", feed: "Show S01E07 [G]"},
+		"a route of its own": {route: 502, search: "Show S01E07 [G]", feed: "Show S01E07 [G]"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			info := func(alID int) EntryInfo {
-				if alID == 12 && !tc.otherAired {
-					return EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: 501, NonAiredOrder: true}
+				if alID == 12 {
+					return EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: 502}
 				}
 				return EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: tc.route}
 			}
@@ -2402,30 +2398,6 @@ func TestAnEntryWithNoSonarrRoutePlacesNothing(t *testing.T) {
 				t.Errorf("RSS serves %q, want [%q]", got, tc.feed)
 			}
 		})
-	}
-}
-
-// TestALiveRenderUnderANonAiredOrderPlacesNothing: a live numbered release of
-// a series in a non-aired order gets no app-made placement, no swap title and
-// no twin, though its files name an episode: RSS serves the show title alone.
-func TestALiveRenderUnderANonAiredOrderPlacesNothing(t *testing.T) {
-	tor, aired := showTorrent(), showInfo(7)
-	const placed = "Show S01E01 1080p [G]"
-	if rss, swap := synthesizeTitle(&tor, &aired, true), swapTitle(&tor, &aired); rss != placed || swap != placed {
-		t.Fatalf("aired order: RSS title %q, swap title %q, want both %q", rss, swap, placed)
-	}
-	nonAired := aired
-	nonAired.NonAiredOrder, nonAired.SeasonKnown = true, false
-	if rss, swap := synthesizeTitle(&tor, &nonAired, true), swapTitle(&tor, &nonAired); rss != "Show 1080p [G]" || swap != "" {
-		t.Errorf("non-aired order: RSS title %q, swap title %q, want %q and none", rss, swap, "Show 1080p [G]")
-	}
-	special, twin := twinTorrent(), twinInfo(7)
-	if got := twinTitle(&special, &twin); got != "Code Geass S00E04 1080p [G]" {
-		t.Fatalf("aired order: twin %q, want one", got)
-	}
-	twin.NonAiredOrder = true
-	if got := twinTitle(&special, &twin); got != "" {
-		t.Errorf("non-aired order: twin %q, want none", got)
 	}
 }
 

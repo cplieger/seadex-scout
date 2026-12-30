@@ -30,7 +30,6 @@ type routeFacts struct {
 	twinEntry     int
 	kind          MediaKind
 	seasonKnown   bool
-	nonAired      bool
 }
 
 // entryInfoOf is the one place this file builds an EntryInfo.
@@ -38,7 +37,6 @@ func entryInfoOf(f *routeFacts) EntryInfo {
 	return EntryInfo{
 		Title: f.title, Year: f.year, Kind: f.kind, TvdbID: f.tvdb, Season: f.season, SeasonKnown: f.seasonKnown,
 		Seasons: f.seasons, SeriesTitle: f.series, TwinEpisodes: f.twinEpisodes, TwinEntryEpisodes: f.twinEntry, TwinSeason: f.twinSeason,
-		NonAiredOrder: f.nonAired,
 	}
 }
 
@@ -153,7 +151,6 @@ var (
 	factsInitialD = routeFacts{title: "Initial D Third Stage", year: 2001, kind: KindMovie, tvdb: 70900, season: 3, seasonKnown: true, twinSeason: 3, twinEpisodes: []int{1}, series: "Initial D"}
 	facts619      = routeFacts{title: "OVA 619", year: 1990, kind: KindMovie, tvdb: 398170, season: 1, seasonKnown: true}
 	factsInfinity = routeFacts{title: "Demon Slayer: Kimetsu no Yaiba Infinity Castle", year: 2025, kind: KindMovie, tvdb: 348545}
-	factsFMAOrder = routeFacts{title: routeFMAFilm, year: 2011, kind: KindMovie, tvdb: 85249, nonAired: true}
 	factsFMAAlone = routeFacts{title: routeFMAFilm, year: 2011, kind: KindMovie, tvdb: 85249}
 	factsGITS43   = routeFacts{title: routeGITS, kind: KindSeries, seasonKnown: true, tvdb: 73749, twinEpisodes: []int{1}, twinEntry: 6, series: routeGITS}
 	factsGITS44   = routeFacts{title: routeGITS, kind: KindSeries, seasonKnown: true, tvdb: 73749, twinEpisodes: []int{2}, twinEntry: 6, series: routeGITS}
@@ -286,10 +283,6 @@ func feedRouteCases() []feedRouteCase {
 		sonarr: []want{placeholder}, radarr: []want{film("Demon Slayer: Kimetsu no Yaiba Infinity Castle (2025) 1080p [GrpA]", 348545)},
 		any: []want{film("Demon Slayer: Kimetsu no Yaiba Infinity Castle (2025) 1080p [GrpA]", 348545)},
 	}, 178788, factsInfinity, routeTorrent(178788, "Infinity Castle (1080p) [GrpA].mkv"))
-	add(feedRouteCase{
-		name:   "both, series in a non-aired order (9135)",
-		sonarr: []want{placeholder}, radarr: []want{film(fmaFilmTitle, 85249)}, any: []want{film(fmaFilmTitle, 85249)},
-	}, 9135, factsFMAOrder, fmaFile)
 	add(feedRouteCase{
 		name:   "both, Sonarr series not in the library (9135)",
 		sonarr: []want{placeholder}, radarr: []want{film(fmaFilmTitle, 85249)}, any: []want{film(fmaFilmTitle, 85249)},

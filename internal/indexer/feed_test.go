@@ -1361,9 +1361,8 @@ func TestAShowTitleIsServedWhateverSonarrReadsInIt(t *testing.T) {
 	season1 := func(title string) EntryInfo {
 		return EntryInfo{TvdbID: routedTvdbID, Title: title, Kind: KindSeries, Season: 1, SeasonKnown: true}
 	}
-	noRoute, nonAired := season1("Show"), season1("Show")
+	noRoute := season1("Show")
 	noRoute.TvdbID = 0
-	nonAired.NonAiredOrder = true
 	revised := filesTorrent("Show - S01E01v2.mkv")
 	revised.ReleaseGroup = ""
 	for name, tc := range map[string]struct {
@@ -1383,7 +1382,6 @@ func TestAShowTitleIsServedWhateverSonarrReadsInIt(t *testing.T) {
 		"two seasons are no place":       {season1("Show"), "Show 1080p [G]", filesTorrent("Show - S01E12 (1080p).mkv", "Show - S02E01 (1080p).mkv")},
 		"episodes 0 and 1 are no season": {season1("Show"), "Show 1080p [G]", filesTorrent("Show - S01E00 (1080p).mkv", "Show - S01E01 (1080p).mkv")},
 		"no Sonarr route is no place":    {noRoute, "Show 1080p [G]", filesTorrent("Show - S01E05 (1080p) [G].mkv")},
-		"a non-aired order is no place":  {nonAired, "Show 1080p [G]", filesTorrent("Show - S01E05 (1080p) [G].mkv")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := synthesizeTitle(&tc.tor, &tc.meta, true); got != tc.want {
@@ -1402,7 +1400,6 @@ func TestAFileNameKeepsOnlyAPlaceItCanStand(t *testing.T) {
 	routed := EntryInfo{TvdbID: routedTvdbID}
 	season1 := EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}
 	special := EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}
-	nonAired := EntryInfo{TvdbID: routedTvdbID, NonAiredOrder: true}
 	noGroup := filesTorrent("S01E05.mkv")
 	noGroup.ReleaseGroup = ""
 	for name, tc := range map[string]struct {
@@ -1446,7 +1443,6 @@ func TestAFileNameKeepsOnlyAPlaceItCanStand(t *testing.T) {
 			meta: season1, want: "D.Gray-man (2006) (DVD Remux 480p)",
 		},
 		"no Sonarr route":                    {tor: filesTorrent("Show S01E05 (1080p).mkv"), meta: EntryInfo{}, want: "Show (1080p)"},
-		"a non-aired order":                  {tor: filesTorrent("Show S01E05 (1080p).mkv"), meta: nonAired, want: "Show (1080p)"},
 		"holders that dispute a special":     {tor: filesTorrent("Show OVA - 01 (1080p).mkv"), meta: offeredSpecial(false, 1, 5), disputed: true, want: "Show OVA (1080p)"},
 		"two numbers apart":                  {tor: filesTorrent("Show S02E00 Cut - S01E05 (1080p).mkv"), meta: EntryInfo{}, want: "Show Cut (1080p)"},
 		"two absolute numbers in a row":      {tor: filesTorrent("Show - 01 - 02 (1080p).mkv"), meta: EntryInfo{}, want: "Show (1080p)"},

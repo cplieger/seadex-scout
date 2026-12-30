@@ -28,9 +28,8 @@ type wanted struct {
 
 // placeable reports whether an entry's titles may carry a placement this app
 // writes, which a file's numbers can make name other episodes: only when the
-// entry has a Sonarr route of its own (TvdbID), whatever other holders map,
-// and Sonarr numbers that series in the aired order.
-func placeable(meta *EntryInfo) bool { return meta.TvdbID > 0 && !meta.NonAiredOrder }
+// entry has a Sonarr route of its own (TvdbID), whatever other holders map.
+func placeable(meta *EntryInfo) bool { return meta.TvdbID > 0 }
 
 // wantedPlacement is the placement a series title for t is built for. Under
 // a resolved season 0 it is the mapped special run t is (twinRun), the one
