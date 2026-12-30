@@ -4,6 +4,8 @@ github.com/cplieger/arrapi/v4 v4.0.0-dev.97 h1:cmkkikaKdwc2JPb/EDse+K/WsSgYBpk06
 github.com/cplieger/arrapi/v4 v4.0.0-dev.97/go.mod h1:j/bFQuUIxzQahPen0++XjP1sn/fCenGG6tRrN23lpZw=
 github.com/cplieger/go/core v1.0.0-dev.4 h1:bSLaeljRZmOgeYPta8bbSnHhf7yT5mnARlAHPYlVjwo=
 github.com/cplieger/go/core v1.0.0-dev.4/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
+github.com/cplieger/go/health v1.1.0 h1:vG4wM0JVBXvDXxGm9fnhyn8yA0BuiyB99LE3CPulA4s=
+github.com/cplieger/go/health v1.1.0/go.mod h1:7eOprE7L510iSRZBJabPD4V06TftKymjdtLnLTZPTiY=
 github.com/cplieger/go/health/v2 v2.1.0-dev.19 h1:lLBPjt0HDiuk9teDiGZl4Pk025lavITCiiyc+PLJri4=
 github.com/cplieger/go/health/v2 v2.1.0-dev.19/go.mod h1:+bLmDExfVXiVWZgu4uoNivKxvOCyUnSuBlNeYXJdQPA=
 github.com/cplieger/go/httpclient/v2 v2.0.0-dev.45 h1:zhDx0YOPNSp9dbkSessPepr4ntsYqLxvBcRSxi5O0Mk=

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
-	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/go/health"
 )
 
 // TestWatchdogLease pins the daemon's freshness lease: external mode arms no watchdog, an
@@ -79,11 +79,14 @@ func TestStartWedgeWatchdog(t *testing.T) {
 	// staleMarker returns a healthy marker whose mtime is an hour old - exactly
 	// what a wedged loop looks like from outside, since only a COMPLETED pass
 	// refreshes it.
-	staleMarker := func(t *testing.T) (*health.Status, string) {
+	staleMarker := func(t *testing.T) (*health.Marker, string) {
 		t.Helper()
 		path := filepath.Join(t.TempDir(), ".healthy")
-		marker := NewStatus(path)
+		marker := health.NewMarker(path)
 		marker.Set(true)
+		if !marker.Healthy() {
+			t.Fatal("marker not healthy after Set(true)")
+		}
 		old := time.Now().Add(-time.Hour)
 		if err := os.Chtimes(path, old, old); err != nil {
 			t.Fatalf("backdating the marker: %v", err)
@@ -94,7 +97,7 @@ func TestStartWedgeWatchdog(t *testing.T) {
 
 	t.Run("a zero lease disables it", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), ".healthy")
-		stop := StartWedgeWatchdog(t.Context(), NewStatus(path), path, 0)
+		stop := StartWedgeWatchdog(t.Context(), health.NewMarker(path), path, 0)
 		stop() // must not block: external mode arms no goroutine
 	})
 
@@ -132,7 +135,7 @@ func TestStartWedgeWatchdog(t *testing.T) {
 	t.Run("a fresh marker clears the latch and stays healthy", func(t *testing.T) {
 		rec := capture.Default(t)
 		path := filepath.Join(t.TempDir(), ".healthy")
-		marker := NewStatus(path)
+		marker := health.NewMarker(path)
 		marker.Set(true)
 
 		if checkMarkerAge(marker, path, time.Hour, true) {
@@ -165,7 +168,7 @@ func TestStartWedgeWatchdog(t *testing.T) {
 		}
 		for state, path := range paths {
 			t.Run(state, func(t *testing.T) {
-				marker := NewStatus(path)
+				marker := health.NewMarker(path)
 				for _, warned := range []bool{false, true} {
 					if got := checkMarkerAge(marker, path, time.Minute, warned); got != warned {
 						t.Errorf("checkMarkerAge(%s, warned=%t) = %t, want %t (not this goroutine's to interpret)", state, warned, got, warned)

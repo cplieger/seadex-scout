@@ -26,7 +26,7 @@ import (
 	"syscall"
 
 	"github.com/cplieger/go/core/filesafe"
-	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/go/health"
 	"github.com/cplieger/seadex-scout/internal/config"
 	"github.com/cplieger/seadex-scout/internal/cycle"
 	"github.com/cplieger/seadex-scout/internal/pathredact"
@@ -74,7 +74,7 @@ func main() {
 	if runHealthProbe(args) {
 		// Fail closed and name the cause: docker records only the probe's own output.
 		slog.Error("health probe returned without exiting; reporting unhealthy",
-			"path", cycle.MarkerPath)
+			"path", health.DefaultPath)
 		os.Exit(1)
 	}
 
@@ -126,7 +126,7 @@ func runHealthProbe(args []string) bool {
 	if len(args) != 1 || args[0] != "health" {
 		return false
 	}
-	health.RunProbe(cycle.MarkerPath)
+	health.RunProbe(health.DefaultPath)
 	return true
 }
 
@@ -338,7 +338,7 @@ func runPoll(cfg *config.Config) error {
 	if err != nil {
 		return err
 	}
-	return cycle.RunOnce(ctx, ex, b.scout, cycle.OutsideDaemon(cycle.MarkerPath))
+	return cycle.RunOnce(ctx, ex, b.scout, health.NewMarker(health.DefaultPath))
 }
 
 // dispatchOutcome classifies a dispatch error into the slog level a Loki alert
@@ -381,8 +381,9 @@ func run(cfg *config.Config) error {
 		}
 	}()
 
-	status := cycle.NewStatus(cycle.MarkerPath)
-	defer status.BeginDrain()
+	marker := health.NewMarker(health.DefaultPath)
+	marker.Set(false)
+	defer marker.Cleanup()
 
 	// Built BEFORE the scout because the compare cycle publishes each completed
 	// snapshot straight into it, which keeps the snapshot file off the serving path.
@@ -402,7 +403,7 @@ func run(cfg *config.Config) error {
 	// Resident-idle (poll_interval: off): no internal timer; healthy on boot and
 	// cycles are triggered out-of-band via the `poll` subcommand.
 	if cfg.PollExternal {
-		status.Set(true)
+		marker.Set(true)
 		slog.Info("seadex-scout started (resident-idle; trigger a cycle with the `poll` subcommand)",
 			"indexer", cfg.IndexerConfigured())
 		<-ctx.Done()
@@ -417,13 +418,13 @@ func run(cfg *config.Config) error {
 	if err != nil {
 		return err
 	}
-	status.Set(true)
+	marker.Set(true)
 	slog.Info("seadex-scout started", "poll_interval", cfg.PollInterval.String(), "indexer", cfg.IndexerConfigured())
 
-	stopWatchdog := cycle.StartWedgeWatchdog(ctx, status, cycle.MarkerPath, cycle.WatchdogLease(cfg.PollInterval))
+	stopWatchdog := cycle.StartWedgeWatchdog(ctx, marker, health.DefaultPath, cycle.WatchdogLease(cfg.PollInterval))
 	defer stopWatchdog()
 
-	cycle.RunLoop(ctx, cfg.PollInterval, ex, b.scout, status.Set)
+	cycle.RunLoop(ctx, cfg.PollInterval, ex, b.scout, marker)
 	normalShutdown = true
 	return nil
 }

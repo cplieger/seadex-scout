@@ -15,9 +15,14 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/cplieger/go/health"
 	"github.com/cplieger/go/scheduler/v3"
 	"github.com/cplieger/seadex-scout/internal/shutdown"
 )
+
+// errRecordPollHealth marks a health-marker WRITE failure so the shutdown-wins
+// branch in RunOnce can tell it apart from an ordinary cycle error.
+var errRecordPollHealth = errors.New("record poll health")
 
 // --- Cycle coalescing: the cross-process lock shared by poll and the daemon ---
 
@@ -66,11 +71,11 @@ func runOnce(ctx context.Context, sc Cycler) (healthy bool, err error) {
 // Each execution commits its OWN health verdict inside the locked body
 // (recordRunHealth), so no verdict outlives the lock that ordered the cycle
 // producing it.
-func executeRuns(ctx context.Context, ex *scheduler.Exclusive, sc Cycler, record func(healthy bool)) (outcome scheduler.Outcome, runs int, own, exErr error) {
+func executeRuns(ctx context.Context, ex *scheduler.Exclusive, sc Cycler, marker *health.Marker) (outcome scheduler.Outcome, runs int, own, exErr error) {
 	outcome, exErr = ex.Run(func() error {
 		healthy, err := runOnce(ctx, sc)
 		runs++
-		err = recordRunHealth(ctx, record, healthy, err)
+		err = recordRunHealth(ctx, marker, healthy, runs, err)
 		if runs == 1 {
 			own = err
 		} else if err != nil {
@@ -82,25 +87,41 @@ func executeRuns(ctx context.Context, ex *scheduler.Exclusive, sc Cycler, record
 }
 
 // recordRunHealth commits ONE cycle's health verdict to the shared marker, and
-// only when the result is trustworthy. It is called from inside Exclusive's
-// locked job body, because the lock must cover the write.
-func recordRunHealth(ctx context.Context, record func(healthy bool), healthy bool, cycleErr error) error {
+// only when the result is trustworthy: it is called from inside Exclusive's
+// locked job body.
+//
+// The lock must cover the write.
+func recordRunHealth(ctx context.Context, marker *health.Marker, healthy bool, runs int, cycleErr error) error {
 	if ctx.Err() != nil {
 		if shutdown.Is(ctx, cycleErr) {
 			return cycleErr
 		}
 		return shutdown.Interrupted(ctx)
 	}
-	record(healthy)
-	return cycleErr
+	err := marker.SetChecked(healthy)
+	if err == nil {
+		return cycleErr
+	}
+	err = fmt.Errorf("%w: %w", errRecordPollHealth, err)
+	if runs > 1 {
+		// A health-marker write failure is not a cycle fault's class: a cycle error
+		// already logs its own ERROR, whereas this write is the marker's only report, it
+		// has no exit code to surface through, and it does not self-heal.
+		slog.Error("queued rerun could not record poll health", "error", err)
+		return cycleErr
+	}
+	return err
 }
 
 // warnCoordinationError logs the coordination-infrastructure diagnostic for an
-// invocation whose run still stands despite the error (Ran/RanQueued/Skipped),
-// or for one Exclusive failed before recording its demand (anything else -
-// reachable only from RunOnce's shutdown branch).
+// invocation whose demand or run still stands despite the error: demand was
+// recorded (Queued/Discarded), a run completed (Ran/RanQueued/Skipped), or
+// Exclusive failed before recording demand (anything else - reachable only
+// from RunOnce's shutdown branch).
 func warnCoordinationError(outcome scheduler.Outcome, err error) {
 	switch outcome {
+	case scheduler.OutcomeQueued, scheduler.OutcomeDiscarded:
+		slog.Warn("cycle coordination error after queueing; demand stands", "outcome", outcome.String(), "error", err)
 	case scheduler.OutcomeRan, scheduler.OutcomeRanQueued, scheduler.OutcomeSkipped:
 		slog.Warn("cycle coordination error after run", "outcome", outcome.String(), "error", err)
 	default:
@@ -109,11 +130,15 @@ func warnCoordinationError(outcome scheduler.Outcome, err error) {
 }
 
 // nonRunResult maps the coalescing outcomes that end a RunOnce WITHOUT an
-// own run to its exit contract: Queued/Discarded log success and Gated applies
-// the uniform interruption contract.
-func nonRunResult(ctx context.Context, outcome scheduler.Outcome) (handled bool, err error) {
+// own run to its exit contract: Queued/Discarded log success (any
+// coordination error is a stands-anyway diagnostic) and Gated applies the
+// uniform interruption contract.
+func nonRunResult(ctx context.Context, outcome scheduler.Outcome, exErr error) (handled bool, err error) {
 	switch outcome {
 	case scheduler.OutcomeQueued, scheduler.OutcomeDiscarded:
+		if exErr != nil {
+			warnCoordinationError(outcome, exErr)
+		}
 		msg := "compare cycle already in flight; demand queued for the active runner"
 		if outcome == scheduler.OutcomeDiscarded {
 			msg = "compare cycle already in flight; demand already covered by the queued rerun"
@@ -134,29 +159,35 @@ func nonRunResult(ctx context.Context, outcome scheduler.Outcome) (handled bool,
 //   - Ran (or ran plus queued reruns): the exit code reflects this
 //     invocation's OWN (first) run - a healthy cycle exits 0, an unhealthy or
 //     interrupted one non-zero (see runOnce).
-//
-// record commits each run's health verdict (OutsideDaemon).
-func RunOnce(ctx context.Context, ex *scheduler.Exclusive, sc Cycler, record func(healthy bool)) error {
+func RunOnce(ctx context.Context, ex *scheduler.Exclusive, sc Cycler, marker *health.Marker) error {
 	// A pre-cancelled invocation must not enqueue demand: Exclusive's gate refuses the
 	// RUN, not the queue insertion, so a cancelled poll would add work after shutdown.
 	if ctx.Err() != nil {
 		return shutdown.Interrupted(ctx)
 	}
-	outcome, runs, own, exErr := executeRuns(ctx, ex, sc, record)
+	outcome, runs, own, exErr := executeRuns(ctx, ex, sc, marker)
 	if ctx.Err() != nil {
 		// Cancellation observed by the time Run returns wins over EVERY outcome, whether
 		// it coordinated with a busy owner or serviced another process's queued rerun.
 		if exErr != nil {
+			// Outcome-specific diagnostics: "demand stands" is only true when demand was
+			// actually recorded, and OutcomeNone means Exclusive failed before recording it.
 			warnCoordinationError(outcome, exErr)
 		}
 		if own != nil && !errors.Is(own, context.Canceled) {
 			// The interruption replaces this invocation's own result, so the
 			// own run's error has no exit code left to report through.
+			if errors.Is(own, errRecordPollHealth) {
+				// A marker-WRITE failure needs an operator; every other own
+				// error either self-heals or already logged its own ERROR
+				// inside Cycle.
+				slog.Error("own cycle could not record poll health before shutdown", "error", own)
+			}
 			slog.Warn("own cycle reported an error before shutdown", "error", own)
 		}
 		return shutdown.Interrupted(ctx)
 	}
-	if handled, err := nonRunResult(ctx, outcome); handled {
+	if handled, err := nonRunResult(ctx, outcome, exErr); handled {
 		return err
 	}
 	if runs == 0 {
@@ -173,15 +204,19 @@ func RunOnce(ctx context.Context, ex *scheduler.Exclusive, sc Cycler, record fun
 
 // RunLoop runs a cycle on each tick of a POLL_INTERVAL timer with ±10%
 // jitter until ctx is cancelled. The first iteration fires immediately so a
-// cycle runs promptly on boot; record commits each cycle's health verdict.
-func RunLoop(ctx context.Context, interval time.Duration, ex *scheduler.Exclusive, sc Cycler, record func(healthy bool)) {
+// cycle runs promptly on boot; the marker is set to each cycle's health.
+func RunLoop(ctx context.Context, interval time.Duration, ex *scheduler.Exclusive, sc Cycler, marker *health.Marker) {
 	scheduler.RunLoop(ctx, func(ctx context.Context) {
 		outcome, err := ex.RunOrSkip(func() error {
 			healthy, _ := runCycle(ctx, sc)
 			if !healthy && ctx.Err() != nil {
 				return nil // shutdown mid-cycle: cancellation is not an ingest fault
 			}
-			record(healthy)
+			if err := marker.SetChecked(healthy); err != nil {
+				// The tick has no exit code to report the write through and a
+				// marker-write failure does not self-heal, so ERROR is its only signal.
+				slog.Error("tick could not record cycle health", "error", err)
+			}
 			return nil
 		})
 		switch {
