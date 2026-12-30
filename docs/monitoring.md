@@ -37,7 +37,7 @@ A failed library read marks the container unhealthy, because a restart or a conf
 
 A library read can fail on a cause that clears by itself, for example Sonarr or Radarr refusing connections while it starts, a request that timed out, a 503 answer, or Sonarr answering as another version after an upgrade. After such a failed read, the full check reads that app again after 15 seconds, then after 30 seconds, 1 minute, 2 minutes and 4 minutes. Sonarr and Radarr share these waits, so they add up to 7 minutes 45 seconds at most, plus the time the reads take.
 
-Each time the full check schedules another try, it logs `library walk failed; retrying` at `warn`, with the `arr` that failed and `retry_in`. The container keeps its health while the tries run. If the last try fails too, the full check ends and marks the container unhealthy. A read refused for another reason, such as a wrong `api_key`, marks it unhealthy at once.
+Each time the full check schedules another try, it logs `library walk failed; retrying` at `warn`, with the `arr` that failed, `retry_in` and `cause`. `cause` says in one word why Sonarr or Radarr did not answer, such as `refused`, `dns` or `timeout`, and `unknown` for anything else. The container keeps its health while the tries run. If the last try fails too, the full check ends and marks the container unhealthy. A read refused for another reason, such as a wrong `api_key`, marks it unhealthy at once.
 
 If only a few episode-file reads fail, the read does not fail and is not tried again. The pass keeps those series as they were, as the `partial-walk` reason describes. A pass that the `poll` subcommand runs reads the library once, because the scheduler that runs it decides when the next pass runs. The same holds with `poll_interval: off`.
 
@@ -161,7 +161,7 @@ The messages in this table are the log contract. The rules in [`alerts/logql.yam
 | `cycle complete` | a full pass compared, matched by `SeadexScoutScanStalled` | `duration`, `library_items`, `findings`, `specials_unread` |
 | `cycle degraded` | a full pass ran but could not compare, matched by `SeadexScoutScanStalled` | `reason`, `duration`, `library_items`, `findings`, `specials_unread` |
 | `the files of a listed title changed; running the full pass early` | an import or a deletion in Sonarr or Radarr brought the next full pass forward | `arr`, `id` |
-| `import history could not be read; each check tries again` | at `warn`, once when Sonarr or Radarr stops answering the quick checks. The rest of the check runs as usual | `arr`, `error` |
+| `import history could not be read; each check tries again` | at `warn`, once when Sonarr or Radarr stops answering the quick checks. The rest of the check runs as usual | `arr`, `error`, `cause` |
 | `tick complete` | a quick check compared, matched by `SeadexScoutScanStalled` | |
 | `tick degraded` | a quick check ran but could not compare, matched by `SeadexScoutScanStalled` | `reason` |
 | `reconcile started` | a full pass started, also matched by `SeadexScoutScanStalled` | |

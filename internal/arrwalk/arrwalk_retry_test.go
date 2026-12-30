@@ -279,6 +279,9 @@ func TestWalkWithRetriesReadsAFailedSideAgain(t *testing.T) {
 				if got := recorder.AttrValuesExact(retryMsg, "error"); len(got) != len(tc.waits) || slices.Contains(got, "") {
 					t.Errorf("%q error = %q, want one per retry, none empty", retryMsg, got)
 				}
+				if got := recorder.AttrValuesExact(retryMsg, "cause"); len(got) != len(tc.waits) || slices.Contains(got, "") {
+					t.Errorf("%q cause = %q, want one per retry, none empty", retryMsg, got)
+				}
 				if n := recorder.CountLevel(slog.LevelWarn, retryMsg); n != len(tc.waits) {
 					t.Errorf("%q WARN lines = %d, want %d", retryMsg, n, len(tc.waits))
 				}

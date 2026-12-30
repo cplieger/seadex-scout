@@ -1304,6 +1304,27 @@ func TestReportArrsUnreachableArrWarns(t *testing.T) {
 	}
 }
 
+// TestReportArrsSaysWhyNobodyAnswered: the line for a Sonarr or Radarr that is
+// off has the sentence for people and the one word for a search. Serial (swaps
+// slog.Default).
+func TestReportArrsSaysWhyNobodyAnswered(t *testing.T) {
+	off := httptest.NewServer(http.NotFoundHandler())
+	off.Close()
+	rec := capture.Default(t)
+
+	reportArrs(t.Context(), newTestSonarr(t, off.URL), newTestRadarr(t, off.URL))
+
+	for _, arr := range []string{"sonarr", "radarr"} {
+		msg := capture.Message(arr + " ping failed at startup")
+		if got, _ := rec.AttrValueExact(msg, "error"); !strings.HasSuffix(got, "Nothing answers at the server's address and port.") {
+			t.Errorf("%s error = %q, want the shared sentence at its end", arr, got)
+		}
+		if got, _ := rec.AttrValueExact(msg, "cause"); got != "refused" {
+			t.Errorf("%s cause = %q, want %q", arr, got, "refused")
+		}
+	}
+}
+
 // TestRunReportRefusesWhenLockHeld pins the report concurrency refusal end to
 // end: with another run holding the report lock, runReport returns
 // ErrReportRunning before building any component, so the refusal is

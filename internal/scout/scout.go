@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/textsafe"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/audit"
@@ -491,7 +492,7 @@ const attrError = "error"
 // walkFailureAttrs builds the attribute set shared by the walk-failure log
 // boundaries: the error plus a bounded `arr` attribute naming the failed side.
 func walkFailureAttrs(walkErr error) []any {
-	attrs := []any{attrError, arrwalk.LogError(walkErr)}
+	attrs := []any{attrError, arrwalk.LogError(walkErr), "cause", httpclient.CauseOf(walkErr)}
 	if arr := arrwalk.WalkErrArr(walkErr); arr != "" {
 		attrs = append(attrs, "arr", arr)
 	}

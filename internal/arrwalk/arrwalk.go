@@ -304,7 +304,7 @@ func (r *retrier) read(ctx context.Context, arr string, read func() (sideResult,
 		}
 		wait := r.waits[0]
 		r.waits = r.waits[1:]
-		r.log.Warn("library walk failed; retrying", "error", LogError(err), "arr", arr, "retry_in", wait.String())
+		r.log.Warn("library walk failed; retrying", "error", LogError(err), "cause", httpclient.CauseOf(err), "arr", arr, "retry_in", wait.String())
 		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
@@ -623,7 +623,8 @@ func (w *Walker) fetchSeriesItem(ctx context.Context, pass SonarrPass, s *sonarr
 		if ctx.Err() != nil {
 			return nil, nil
 		}
-		w.log.Warn("sonarr episode fetch failed; series kept as failed placeholder", "series", logattr.Cap(s.Title), "id", s.ID, "error", LogError(err))
+		w.log.Warn("sonarr episode fetch failed; series kept as failed placeholder",
+			"series", logattr.Cap(s.Title), "id", s.ID, "error", LogError(err), "cause", httpclient.CauseOf(err))
 		// seriesItem with no files yields the identity fields and no file
 		// data - exactly the Failed placeholder shape.
 		placeholder := w.seriesItem(s, nil)
@@ -658,11 +659,11 @@ func (w *Walker) addEpisodes(ctx context.Context, pass SonarrPass, s *sonarr.Ser
 		return
 	case err != nil && holdsSpecials:
 		w.log.Warn("sonarr episode list read failed; this series' upgrade sizes and episode listing are unknown and its films and specials stay uncompared",
-			"series", logattr.Cap(s.Title), "id", s.ID, "error", LogError(err))
+			"series", logattr.Cap(s.Title), "id", s.ID, "error", LogError(err), "cause", httpclient.CauseOf(err))
 		return
 	case err != nil:
 		w.log.Warn("sonarr episode list read failed; this series' upgrade sizes and episode listing are unknown",
-			"series", logattr.Cap(s.Title), "id", s.ID, "error", LogError(err))
+			"series", logattr.Cap(s.Title), "id", s.ID, "error", LogError(err), "cause", httpclient.CauseOf(err))
 		return
 	}
 	byID := filesByID(files)

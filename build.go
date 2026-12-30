@@ -356,7 +356,7 @@ func logArrStartupFailure(arr string, err error) {
 		slog.Error(arr+" API unsupported", "error", safeErr)
 		return
 	}
-	slog.Warn(arr+" ping failed at startup", "error", safeErr)
+	slog.Warn(arr+" ping failed at startup", "error", safeErr, "cause", httpclient.CauseOf(err))
 }
 
 // filterOptions builds the content-filter policy from config. The AnimeBytes
