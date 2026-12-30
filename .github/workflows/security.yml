@@ -1,9 +1,5 @@
 # Synced from cplieger/ci/.github/workflow-templates/security.yml — DO NOT EDIT.
 # Dependency and vulnerability review on Go dependency changes.
-#
-# This template predates the sync-header convention (2026-06-02) and was one of
-# two that never got one backfilled, so nothing warned an editor that the next
-# chore(sync) would clobber a local change. Edit it HERE.
 name: Security
 
 on:
@@ -28,4 +24,6 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    uses: cplieger/ci/.github/workflows/security-scan.yaml@d37b39d4cef7590577e4f89c1a79c931cb24fb55 # v3
+    uses: cplieger/ci/.github/workflows/security-scan.yaml@9830d9934d073a0199ac3c7e3a2a0da3caab9d4f # v3
+    with:
+      runner: ${{ vars.CI_RUNNER }}
