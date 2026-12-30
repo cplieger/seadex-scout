@@ -93,6 +93,24 @@ func TestALostStoreIsNoFirstStart(t *testing.T) {
 	}
 }
 
+// TestAKeyFileOnADiskThatIsGoneIsNoFirstStart: a key file that is a link to a disk that
+// is not there still says that the app has run here.
+func TestAKeyFileOnADiskThatIsGoneIsNoFirstStart(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+	p.close(t)
+	if err := errors.Join(
+		os.RemoveAll(store.LiveDir(p.dir)), os.RemoveAll(store.BackupsDir(p.dir)),
+		os.Remove(p.deps.keyPath), os.Symlink(filepath.Join(t.TempDir(), "gone", "key"), p.deps.keyPath),
+	); err != nil {
+		t.Fatal(err)
+	}
+	db, held, err := openOrHold(t.Context(), &p.deps)
+	if err != nil || held == nil || held.Reason != store.ReasonUnreadable {
+		t.Fatalf("open = a store %t, hold %v, error %v; want the hold state", db.db != nil, held, err)
+	}
+	_ = held.Release()
+}
+
 // TestHoldNamesNoBackupOfThePeople: a night makes a file of the people too,
 // and that one brings back no store.
 func TestHoldNamesNoBackupOfThePeople(t *testing.T) {

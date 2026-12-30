@@ -1544,7 +1544,8 @@ const holdLogInterval = 10 * time.Minute
 func openOrHold(ctx context.Context, d *composeDeps) (openedStore, *store.OpenError, error) {
 	opts := d.open
 	opts.Now = d.clock.Now
-	if _, err := os.Stat(d.keyPath); !errors.Is(err, fs.ErrNotExist) {
+	// Lstat: a link to a disk that is not there is a key file too.
+	if _, err := os.Lstat(d.keyPath); !errors.Is(err, fs.ErrNotExist) {
 		opts.RanBefore = true
 	}
 	db, err := openStore(ctx, &d.schema, d.dir, opts)
