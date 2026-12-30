@@ -89,15 +89,26 @@ func NewStoreState(db *store.Store, t StoreTables) *StoreState {
 // SkippedArrs are the arrs Connections turns off, so only a full check,
 // which replaces them, deletes their stored library. Any error, a cancel
 // included, makes Save refuse until a Load succeeds.
-func (s *StoreState) Load(ctx context.Context) (State, error) {
+func (s *StoreState) Load(ctx context.Context) (State, error) { return s.load(ctx, true) }
+
+// LoadBare is Load with neither StoredCatalogue nor the library's items.
+func (s *StoreState) LoadBare(ctx context.Context) (State, error) { return s.load(ctx, false) }
+
+func (s *StoreState) load(ctx context.Context, lists bool) (State, error) {
 	st := s.memory()
 	err := s.db.View(ctx, func(r *store.ReadTx) error {
-		var err error
-		if st.StoredCatalogueAt, err = s.t.Inputs.CatalogueFetchedAt(r); err != nil {
+		on, off, err := s.arrsOn(r)
+		if err != nil {
 			return err
 		}
-		if st.StoredCatalogue, err = s.t.Inputs.Catalogue(r); err != nil {
-			return err
+		st.SkippedArrs = off
+		if lists {
+			if err := s.readCatalogue(r, &st); err != nil {
+				return err
+			}
+			if st.Library.Items, err = s.libraryOf(r, on); err != nil {
+				return err
+			}
 		}
 		if st.Memo, err = s.t.Inputs.Memo(r); err != nil {
 			return err
@@ -105,12 +116,6 @@ func (s *StoreState) Load(ctx context.Context) (State, error) {
 		if st.Mapping, err = s.t.Inputs.MappingCache(r); err != nil {
 			return err
 		}
-		items, off, err := s.storedLibrary(r)
-		if err != nil {
-			return err
-		}
-		st.Library.Items = append(st.Library.Items, items...)
-		st.SkippedArrs = off
 		if st.Policy, err = s.policy(r); err != nil {
 			return err
 		}
@@ -122,6 +127,42 @@ func (s *StoreState) Load(ctx context.Context) (State, error) {
 	}
 	st.Mapping.FetchedAt = s.mem.Mapping.FetchedAt
 	return st, nil
+}
+
+// LoadLibrary reads the stored library items of arrs into st. A failure makes Save
+// refuse, as Load's does.
+func (s *StoreState) LoadLibrary(ctx context.Context, st *State, arrs []string) error {
+	s.loadErr = s.db.View(ctx, func(r *store.ReadTx) (err error) {
+		st.Library.Items, err = s.libraryOf(r, arrs)
+		return err
+	})
+	return s.loadErr
+}
+
+// LoadCatalogue is LoadLibrary for the stored catalogue.
+func (s *StoreState) LoadCatalogue(ctx context.Context, st *State) error {
+	s.loadErr = s.db.View(ctx, func(r *store.ReadTx) error { return s.readCatalogue(r, st) })
+	return s.loadErr
+}
+
+// libraryOf is the stored items of arrs.
+func (s *StoreState) libraryOf(r *store.ReadTx, arrs []string) (items []library.Item, err error) {
+	for _, arr := range arrs {
+		stored, err := s.t.Inputs.Library(r, arr)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, stored...)
+	}
+	return items, nil
+}
+
+func (s *StoreState) readCatalogue(r *store.ReadTx, st *State) (err error) {
+	if st.StoredCatalogueAt, err = s.t.Inputs.CatalogueFetchedAt(r); err != nil {
+		return err
+	}
+	st.StoredCatalogue, err = s.t.Inputs.Catalogue(r)
+	return err
 }
 
 // Save writes st in one transaction, the publish: when a settings save
@@ -292,28 +333,21 @@ func (s *StoreState) dropGone(tx *store.Tx, cw copyWriter, gone []arrwalk.ItemRe
 	return nil
 }
 
-// storedLibrary reads through r the stored library items of each arr the
-// Connections part r holds enables and names the arrs it left out. A disabled arr's rows judge
-// no copy.
-func (s *StoreState) storedLibrary(r *store.ReadTx) ([]library.Item, []string, error) {
+// arrsOn are the arrs the Connections part r holds enables, and off the others, whose
+// stored rows judge no copy.
+func (s *StoreState) arrsOn(r *store.ReadTx) (on, off []string, err error) {
 	conn, err := s.t.Settings.Connections(r)
 	if err != nil {
 		return nil, nil, err
 	}
-	var items []library.Item
-	var off []string
 	for _, arr := range libraryArrs(nil) {
-		if !conn.Enabled(arr) {
+		if conn.Enabled(arr) {
+			on = append(on, arr)
+		} else {
 			off = append(off, arr)
-			continue
 		}
-		stored, err := s.t.Inputs.Library(r, arr)
-		if err != nil {
-			return nil, nil, err
-		}
-		items = append(items, stored...)
 	}
-	return items, off, nil
+	return on, off, nil
 }
 
 // writeJudgement writes j, keeping a copy from the finish time of the last

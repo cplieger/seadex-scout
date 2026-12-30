@@ -2,11 +2,14 @@ package scout
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"slices"
 	"testing"
 	"weak"
 
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
@@ -73,4 +76,45 @@ func TestACheckLeavesNoListBehind(t *testing.T) {
 			runtime.KeepAlive(f)
 		})
 	}
+}
+
+// TestAFullCheckReadsAStoredListOnlyInPlaceOfAnother: the stored library and the stored
+// SeaDex list are as big as the ones a full check fetches, so it reads a library only for
+// an arr that failed, and the list only when SeaDex did.
+func TestAFullCheckReadsAStoredListOnlyInPlaceOfAnother(t *testing.T) {
+	run := func(t *testing.T, sea *fakeSeaDex, sonarr *fakeSonarr, listErr error) (*fakeStore, bool) {
+		t.Helper()
+		deps, st := tickDeps(scoutTestLogger(), sea, nil, 1)
+		if sonarr != nil {
+			films := &fakeRadarr{movies: []radarr.Movie{{ID: 1, Title: "Film", IDs: radarr.ExternalIDs{TMDB: 5}}}}
+			deps.Library = arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Radarr: films, Logger: scoutTestLogger()})
+		}
+		st.st.StoredCatalogue, st.st.Library.Items = seadexFrierenEntry(), []library.Item{{Arr: library.ArrSonarr, ArrID: 7, Title: "Frieren", TvdbID: 123}}
+		st.listErr = listErr
+		return st, newScout(deps).Run(t.Context(), passes.Request{Kind: passes.KindFull}).Failed
+	}
+	t.Run("all answer", func(t *testing.T) {
+		st, failed := run(t, &fakeSeaDex{entries: seadexFrierenEntry()}, nil, nil)
+		if failed || len(st.libraries) != 0 || st.catalogues != 0 {
+			t.Errorf("failed %t, read the stored libraries of %v and the stored list %d times; want neither", failed, st.libraries, st.catalogues)
+		}
+	})
+	t.Run("Sonarr fails", func(t *testing.T) {
+		st, failed := run(t, &fakeSeaDex{entries: seadexFrierenEntry()}, &fakeSonarr{listErr: errors.New("refused")}, nil)
+		if failed || !slices.Equal(st.libraries, []string{library.ArrSonarr}) || st.catalogues != 0 {
+			t.Errorf("failed %t, read the stored libraries of %v and the stored list %d times; want Sonarr's library alone", failed, st.libraries, st.catalogues)
+		}
+	})
+	t.Run("SeaDex fails", func(t *testing.T) {
+		st, failed := run(t, &fakeSeaDex{err: errors.New("down")}, nil, nil)
+		if failed || len(st.libraries) != 0 || st.catalogues != 1 {
+			t.Errorf("failed %t, read the stored libraries of %v and the stored list %d times; want the list once", failed, st.libraries, st.catalogues)
+		}
+	})
+	t.Run("a stored list that cannot be read fails the check", func(t *testing.T) {
+		st, failed := run(t, &fakeSeaDex{err: errors.New("down")}, nil, errors.New("disk"))
+		if !failed || st.saves != 0 {
+			t.Errorf("failed %t after %d saves, want a failed check that stored nothing", failed, st.saves)
+		}
+	})
 }

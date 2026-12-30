@@ -42,6 +42,11 @@ func (s *timedStore) Load(ctx context.Context) (State, error) {
 	return s.StateStore.Load(ctx)
 }
 
+func (s *timedStore) LoadBare(ctx context.Context) (State, error) {
+	time.Sleep(work)
+	return s.StateStore.LoadBare(ctx)
+}
+
 func (s *timedStore) Save(ctx context.Context, st *State) error {
 	time.Sleep(work)
 	if s.failSave != nil {

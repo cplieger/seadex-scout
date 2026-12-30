@@ -66,6 +66,12 @@ var _ SeaDexSource = (*seadexapi.Client)(nil)
 // transitions with an in-memory fake.
 type StateStore interface {
 	Load(ctx context.Context) (State, error)
+	// LoadBare is Load without the stored library and catalogue, as big as the ones a
+	// full check fetches. LoadLibrary reads the stored library of arrs into st,
+	// and LoadCatalogue the stored catalogue, for a check that could not fetch its own.
+	LoadBare(ctx context.Context) (State, error)
+	LoadLibrary(ctx context.Context, st *State, arrs []string) error
+	LoadCatalogue(ctx context.Context, st *State) error
 	Save(ctx context.Context, st *State) error
 }
 
@@ -260,8 +266,10 @@ func (s *Scout) beginFetch() {
 // load is the stored state with the policy's Connections and Filters versions
 // the ones the running pass's arr walk was built from, so the publish finds a
 // save of either that committed after the pass took its walk.
-func (s *Scout) load(ctx context.Context) (State, error) {
-	st, err := s.store.Load(ctx)
+func (s *Scout) load(ctx context.Context) (State, error) { return s.loadWith(ctx, s.store.Load) }
+
+func (s *Scout) loadWith(ctx context.Context, read func(context.Context) (State, error)) (State, error) {
+	st, err := read(ctx)
 	if err != nil {
 		s.saveErr = err
 	}
@@ -275,7 +283,7 @@ func (s *Scout) load(ctx context.Context) (State, error) {
 func (s *Scout) reconcile(ctx context.Context) bool {
 	start := time.Now()
 	s.log.Debug("reconcile started")
-	st, ok := s.loadState(ctx)
+	st, ok := s.stateRead(ctx, s.store.LoadBare)
 	if !ok {
 		return false
 	}
@@ -310,10 +318,16 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 	}
 
 	errs := cycleOutcomes{mapping: mapErr, seadex: seaErr}
-	if seaErr != nil && ctx.Err() == nil && len(st.StoredCatalogue) > 0 {
+	if seaErr != nil && ctx.Err() == nil {
+		if err := s.store.LoadCatalogue(ctx, &st); err != nil && ctx.Err() == nil {
+			s.storeUnread(err)
+			return false
+		}
 		// A failed fetch re-judges every copy against the stored catalogue,
 		// marked stale; only an arr's own list deletes.
-		entries, errs.staleAt = st.StoredCatalogue, st.StoredCatalogueAt
+		if len(st.StoredCatalogue) > 0 {
+			entries, errs.staleAt = st.StoredCatalogue, st.StoredCatalogueAt
+		}
 	}
 	s.req.Reached(passes.PhaseBuildingFeed)
 	s.rebuildFeed(ctx, entries, idx, &snap, &st, errs)
@@ -420,7 +434,13 @@ func (s *Scout) skipArrs(ctx context.Context, st *State, snap *library.Snapshot,
 	}
 	st.SkippedArrs = skippedNames(s.skipped)
 	st.Listed = slices.DeleteFunc(enabled, func(arr string) bool { return slices.Contains(st.SkippedArrs, arr) })
-	snap.Items = carryStoredItems(snap.Items, st.Library.Items, st.SkippedArrs)
+	if len(st.SkippedArrs) > 0 {
+		if err := s.store.LoadLibrary(ctx, st, st.SkippedArrs); err != nil && ctx.Err() == nil {
+			s.storeUnread(err)
+			return false, false
+		}
+		snap.Items = carryStoredItems(snap.Items, st.Library.Items, st.SkippedArrs)
+	}
 	return true, true
 }
 
@@ -997,15 +1017,25 @@ func (s *Scout) aniStats() AniListStats {
 // by the shutdown is no fault: it returns an empty state, and the next
 // context-aware stage reports the shutdown once at WARN.
 func (s *Scout) loadState(ctx context.Context) (st State, ok bool) {
-	st, err := s.load(ctx)
+	return s.stateRead(ctx, s.store.Load)
+}
+
+func (s *Scout) stateRead(ctx context.Context, read func(context.Context) (State, error)) (st State, ok bool) {
+	st, err := s.loadWith(ctx, read)
 	switch {
 	case err == nil:
 		return st, true
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), ctx.Err() != nil:
 		return State{}, true
 	}
-	s.warnUnlogged("stored state not read; the check ends", err)
+	s.storeUnread(err)
 	return State{}, false
+}
+
+// storeUnread notes that the check ends because the store could not be read.
+func (s *Scout) storeUnread(err error) {
+	s.saveErr = err
+	s.warnUnlogged("stored state not read; the check ends", err)
 }
 
 // degradedSave closes a pass that cannot establish its set, degraded by

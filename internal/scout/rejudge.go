@@ -69,7 +69,11 @@ func (s *StoreState) storedInputs(r *store.ReadTx) (in storedInputs, found bool,
 		return storedInputs{}, false, err
 	}
 	in.cache = &cache
-	items, off, err := s.storedLibrary(r)
+	on, off, err := s.arrsOn(r)
+	if err != nil {
+		return storedInputs{}, false, err
+	}
+	items, err := s.libraryOf(r, on)
 	if err != nil {
 		return storedInputs{}, false, err
 	}

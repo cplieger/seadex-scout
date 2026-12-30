@@ -238,6 +238,11 @@ type fakeStore struct {
 	// keepCatalogue folds each save's fetch into StoredCatalogue, as the
 	// store's catalogue table does.
 	keepCatalogue bool
+	// libraries are the arrs whose stored library was read by itself, catalogues
+	// counts such reads of the catalogue, and listErr fails both.
+	libraries  []string
+	catalogues int
+	listErr    error
 }
 
 func (f *fakeStore) Load(ctx context.Context) (State, error) {
@@ -248,6 +253,28 @@ func (f *fakeStore) Load(ctx context.Context) (State, error) {
 		return State{}, f.loadErr
 	}
 	return f.st, nil
+}
+
+func (f *fakeStore) LoadBare(ctx context.Context) (State, error) {
+	st, err := f.Load(ctx)
+	st.Library.Items, st.StoredCatalogue, st.StoredCatalogueAt = nil, nil, time.Time{}
+	return st, err
+}
+
+func (f *fakeStore) LoadLibrary(_ context.Context, st *State, arrs []string) error {
+	f.libraries = append(f.libraries, arrs...)
+	for _, it := range f.st.Library.Items {
+		if slices.Contains(arrs, it.Arr) {
+			st.Library.Items = append(st.Library.Items, it)
+		}
+	}
+	return f.listErr
+}
+
+func (f *fakeStore) LoadCatalogue(_ context.Context, st *State) error {
+	f.catalogues++
+	st.StoredCatalogue, st.StoredCatalogueAt = f.st.StoredCatalogue, f.st.StoredCatalogueAt
+	return f.listErr
 }
 
 func (f *fakeStore) Save(ctx context.Context, st *State) error {
@@ -263,11 +290,17 @@ func (f *fakeStore) Save(ctx context.Context, st *State) error {
 			return err
 		}
 	}
-	stored := f.st.StoredCatalogue
+	stored := f.st
 	f.st = *st
+	// As the store's tables do, a save leaves what st does not replace.
+	f.st.StoredCatalogue, f.st.StoredCatalogueAt = stored.StoredCatalogue, stored.StoredCatalogueAt
+	f.st.Library.Items = carryStoredItems(st.Library.Items, stored.Library.Items, st.SkippedArrs)
+	if st.KeepInputs {
+		f.st.Library, f.st.Mapping, f.st.Memo = stored.Library, stored.Mapping, stored.Memo
+	}
 	if c := st.Catalogue; f.keepCatalogue && c != nil {
 		if c.Window {
-			f.st.StoredCatalogue = withEntries(stored, c.Entries)
+			f.st.StoredCatalogue = withEntries(stored.StoredCatalogue, c.Entries)
 		} else {
 			f.st.StoredCatalogue = slices.Clone(c.Entries)
 		}
@@ -731,6 +764,7 @@ func TestWalkFailureLogsCarryArrIdentity(t *testing.T) {
 // and succeeds on any later attempt, counting attempts, so a test can tell a
 // single failed attempt apart from a failed-then-retried pair.
 type failOnceStore struct {
+	StateStore
 	st       State
 	attempts int
 }
@@ -818,6 +852,7 @@ func TestLoadStateDeadlineExceededIsNotAFault(t *testing.T) {
 // before reporting the cancellation, then records the deadline its retry was
 // handed - the only way to observe how much grace the second attempt was given.
 type slowCancelStore struct {
+	StateStore
 	spend        time.Duration
 	retryBudget  time.Duration
 	attempts     int
