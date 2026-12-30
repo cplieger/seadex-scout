@@ -135,7 +135,7 @@ The indexer keeps its feed in the store. It stores the items without their downl
 
 ## The key file
 
-The key file at `KEY_PATH` (default `/config/keys/seadex-scout.key`) seals the secrets in both files of `/config/sqlite-live`, so nothing secret in them opens without it. The first start makes the `keys` folder inside `/config` at mode 0700 and writes the key file in it at mode 0600, then logs its path. seadex-scout refuses a key file or folder another user could read or replace, and then sign-in stays unavailable.
+The key file at `KEY_PATH` (default `/config/keys/seadex-scout.key`) seals the secrets in both files of `/config/sqlite-live`, so nothing secret in them opens without it. The first start makes the `keys` folder inside `/config` at mode 0700 and writes the key file in it at mode 0600, then logs its path. If others can read or change the key file, the store or the certificate's folder, seadex-scout goes on and logs one warning for each at the start. Many a NAS gives every file such rights, and who may open your folders is yours to decide.
 
 A copy of `/config` carries the key with the values it seals, so encrypt it. The [backups](../README.md#backups) seadex-scout makes in `/config/backups` hold none of these values, only that each was set. They do hold your settings with the addresses of your services, the hash of each feed key, and the names of the people. An older copy of the store needs the key that sealed it, so keep a protected copy of the key, apart from that store copy, after the first start and after every rotation. Losing every copy loses every stored secret, because the app never makes a new key for a store that holds sealed values.
 
