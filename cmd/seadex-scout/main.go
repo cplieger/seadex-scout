@@ -478,7 +478,7 @@ func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 	defer stop()
 	o := store.Options{Build: buildName()}
 	code := storecmd.Run(ctx, store.BackupConfig(dir, &o), args, out, errs)
-	if code != storecmd.Done || args[0] != "restore" {
+	if code != storecmd.Done || len(args) == 0 || args[0] != "restore" && args[0] != "reset" {
 		return code
 	}
 	made, err := store.MakeMissing(ctx, dir, &o)

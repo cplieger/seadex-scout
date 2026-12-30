@@ -109,6 +109,9 @@ type Options struct {
 	Now func() time.Time
 	// Build names this build.
 	Build string
+	// RanBefore says that the app has run here, so that a folder with no store
+	// has lost it and gets no new one.
+	RanBefore bool
 }
 
 func (o *Options) now() time.Time {
@@ -161,7 +164,7 @@ func appPart() sqlitestore.Part {
 }
 
 // Open opens the store in dir and, when dir holds nothing of a store and no
-// backup, makes it. Its error matches ErrLocked when
+// backup and the app never ran here, makes it. Its error matches ErrLocked when
 // another process has the store open and is an *OpenError for every other
 // failure.
 func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint:gocritic // hugeParam: the store keeps a copy
@@ -197,9 +200,12 @@ func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint
 	return st, nil
 }
 
-// firstStart reports that there is no backup: a store that is gone beside
-// its backups is an outage, never a new install.
+// firstStart reports that nothing says the app has run here: a store that is
+// gone beside its backups or its key file is an outage, never a new install.
 func (st *Store) firstStart(ctx context.Context) bool {
+	if st.opts.RanBefore {
+		return false
+	}
 	found, err := st.HasBackup(ctx)
 	return err == nil && !found
 }

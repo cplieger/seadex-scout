@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -342,7 +343,9 @@ func TestRestoreKeepsTodaysPeople(t *testing.T) {
 
 // fromBackups is an app on a new server that took back the files of a night of
 // another app, with the person set up there and one override.
-func fromBackups(t *testing.T, files ...string) *passHarness {
+//
+// Each of restores is one restore, which names the files it takes back.
+func fromBackups(t *testing.T, restores ...[]string) *passHarness {
 	t.Helper()
 	old := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
 	old.atHomeBrowser().setUp(t, "")
@@ -356,18 +359,23 @@ func fromBackups(t *testing.T, files ...string) *passHarness {
 	if err := os.CopyFS(store.BackupsDir(dir), os.DirFS(store.BackupsDir(old.dir))); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"restore"}
-	for _, b := range made {
-		if slices.Contains(files, b.File) {
-			args = append(args, b.Name)
+	for i, files := range restores {
+		if i > 0 { // somebody looks at what came back before they take the next
+			openPassHarness(t, dir, newUpstreamFakes(t), harnessOptions{noSeed: true}).close(t)
 		}
-	}
-	if len(args) != len(files)+1 {
-		t.Fatalf("the night made %+v, want %v among them", made, files)
-	}
-	var said strings.Builder
-	if code := runStoreCommand(args, dir, &said, &said); code != 0 {
-		t.Fatalf("store restore exits %d: %s", code, said.String())
+		args := []string{"restore"}
+		for _, b := range made {
+			if slices.Contains(files, b.File) {
+				args = append(args, b.Name)
+			}
+		}
+		if len(args) != len(files)+1 {
+			t.Fatalf("the night made %+v, want %v among them", made, files)
+		}
+		var said strings.Builder
+		if code := runStoreCommand(args, dir, &said, &said); code != 0 {
+			t.Fatalf("store restore of %v exits %d: %s", files, code, said.String())
+		}
 	}
 	return openPassHarness(t, dir, newUpstreamFakes(t), harnessOptions{noSeed: true})
 }
@@ -378,15 +386,17 @@ func fromBackups(t *testing.T, files ...string) *passHarness {
 func TestRestoreOnANewServer(t *testing.T) {
 	const app, people = "seadex-scout", "accounts"
 	for name, tc := range map[string]struct {
-		files       []string
+		restores    [][]string
 		app, people bool
 	}{
-		"both":               {files: []string{app, people}, app: true, people: true},
-		"the app's alone":    {files: []string{app}, app: true},
-		"the people's alone": {files: []string{people}, people: true},
+		"both":                         {restores: [][]string{{app, people}}, app: true, people: true},
+		"the app's alone":              {restores: [][]string{{app}}, app: true},
+		"the people's alone":           {restores: [][]string{{people}}, people: true},
+		"the people's after the app's": {restores: [][]string{{app}, {people}}, app: true, people: true},
+		"the app's after the people's": {restores: [][]string{{people}, {app}}, app: true, people: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p := fromBackups(t, tc.files...)
+			p := fromBackups(t, tc.restores...)
 			if _, found := p.storedOverride(t, 1); found != tc.app {
 				t.Errorf("the override is there: %t, want %t", found, tc.app)
 			}
@@ -413,6 +423,34 @@ func TestRestoreOnANewServer(t *testing.T) {
 			}
 			b.name = "berta@example.com"
 			b.setUp(t, strings.TrimSpace(out))
+		})
+	}
+}
+
+// TestSetUpAgainAfterARestoreOnANewServer: the owner of before sets up with
+// their own address, which the restored accounts hold already.
+func TestSetUpAgainAfterARestoreOnANewServer(t *testing.T) {
+	p := fromBackups(t, []string{"seadex-scout", "accounts"})
+	code, out, errs := adminRun(t, p.adminSocket(t), "setup-token")
+	if code != 0 {
+		t.Fatalf("setup-token: exit %d, %s", code, errs)
+	}
+	p.atHomeBrowser().setUp(t, strings.TrimSpace(out))
+	if !p.ownerUser.Owner || !p.ownerUser.Enabled {
+		t.Errorf("after the setup anna = %+v, want her the owner", p.ownerUser)
+	}
+}
+
+// TestStoreCommandMakesNoFilesUnasked: only a restore or a reset that was done
+// makes the file that is missing beside another.
+func TestStoreCommandMakesNoFilesUnasked(t *testing.T) {
+	for name, args := range map[string][]string{"nothing": nil, "restore's help": {"restore", "--help"}, "help": {"help"}, "check": {"check"}} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			code := runStoreCommand(args, dir, t.Output(), t.Output())
+			if found, err := filepath.Glob(filepath.Join(store.LiveDir(dir), "*.db")); err != nil || len(found) != 0 {
+				t.Errorf("exit %d and the files %v (%v), want none", code, found, err)
+			}
 		})
 	}
 }

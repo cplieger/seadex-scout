@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"os"
 	"runtime/debug"
 	"slices"
 	"sync/atomic"
@@ -1492,6 +1494,9 @@ const holdLogInterval = 10 * time.Minute
 func openOrHold(ctx context.Context, d *composeDeps) (openedStore, *store.OpenError, error) {
 	opts := d.open
 	opts.Now = d.clock.Now
+	if _, err := os.Stat(d.keyPath); !errors.Is(err, fs.ErrNotExist) {
+		opts.RanBefore = true
+	}
 	db, err := openStore(ctx, &d.schema, d.dir, opts)
 	if err == nil {
 		return db, nil, nil

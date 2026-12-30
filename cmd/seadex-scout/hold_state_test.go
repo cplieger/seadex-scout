@@ -70,6 +70,29 @@ func heldServer(t *testing.T, d *composeDeps, held *store.OpenError) *server.Ser
 	return srv
 }
 
+// TestALostStoreIsNoFirstStart: with the live folder gone and no backup, the key
+// file still says that the app has run here, so it holds. A reset then makes a
+// new store, in which somebody can set up an account.
+func TestALostStoreIsNoFirstStart(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+	p.close(t)
+	if err := errors.Join(os.RemoveAll(store.LiveDir(p.dir)), os.RemoveAll(store.BackupsDir(p.dir))); err != nil {
+		t.Fatal(err)
+	}
+	_, held, err := openOrHold(t.Context(), &p.deps)
+	if err != nil || held == nil || held.Reason != store.ReasonUnreadable {
+		t.Fatalf("open = hold %v, error %v; want the hold state", held, err)
+	}
+	_ = held.Release()
+	if code := runStoreCommand([]string{"reset", "seadex-scout"}, p.dir, t.Output(), t.Output()); code != 0 {
+		t.Fatalf("store reset exits %d", code)
+	}
+	p.compose(t, harnessOptions{noSeed: true})
+	if w := p.atHomeBrowser().ask(t, http.MethodGet, "/api/auth/state", ""); !strings.Contains(w.Body.String(), `"setup_required":true`) {
+		t.Errorf("the state of the sign-in after a reset = %d %s, want a setup", w.Code, w.Body)
+	}
+}
+
 // TestHoldNamesNoBackupOfThePeople: a night makes a file of the people too,
 // and that one brings back no store.
 func TestHoldNamesNoBackupOfThePeople(t *testing.T) {
