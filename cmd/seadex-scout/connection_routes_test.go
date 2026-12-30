@@ -137,6 +137,8 @@ func TestConnectionTestTurnsAKeyBackOn(t *testing.T) {
 	p.run(t.Context(), passes.KindFull)
 	if v := p.keyVerdict(t, owner, settings.SecretSonarrAPIKey); v.Verdict != wire.KeyCredentialDisabled {
 		t.Fatalf("Sonarr's key after the signed 401 = %+v, want credential_disabled", v)
+	} else if v.Disable != wire.DisableRefused || v.Status != http.StatusUnauthorized || v.DisabledAt == nil {
+		t.Errorf("Sonarr's key after the signed 401 = %+v, want when, that it was refused and the 401", v)
 	}
 	up.mu.Lock()
 	up.sonarrStatus = 0

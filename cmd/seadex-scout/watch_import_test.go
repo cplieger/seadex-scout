@@ -137,6 +137,30 @@ func TestAnotherRadarrErasesNothingBeforeAFullCheck(t *testing.T) {
 	}
 }
 
+// TestASaveSentAgainOwesNoOtherFullCheck: whoever lost the answer sends the save
+// again, which changes nothing, so the full check since then still counts.
+func TestASaveSentAgainOwesNoOtherFullCheck(t *testing.T) {
+	h := newImportHarness(t)
+	h.clock.advance(time.Minute)
+	save := h.settingsSave(t, &settings.Connections{
+		Sonarr: settings.Arr{Enabled: true, URL: h.up.sonarr.URL}, Radarr: settings.Arr{Enabled: true, URL: h.up.radarr.URL, PublicURL: "https://radarr.example"},
+	}, settings.SecretEdit{})
+	save.Against.Attempt = "made-up-attempt"
+	for _, when := range []string{"the save", "the same save again"} {
+		if _, err := h.c.SaveSettings(t.Context(), save); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		if when == "the save" {
+			h.clock.advance(time.Minute)
+			submit(t, h.c.ex, passes.KindFull)
+			h.clock.advance(time.Minute)
+		}
+	}
+	if h.c.fetch.fullCheckOwed(h.c.ex.LastFullFinished()) {
+		t.Error("another full check is owed")
+	}
+}
+
 // TestATitleNeverReadWholeGoesWithItsArrsWord: Sonarr listed the series and never
 // gave its episodes. Once it is deleted there, an entry check drops it.
 func TestATitleNeverReadWholeGoesWithItsArrsWord(t *testing.T) {

@@ -1346,7 +1346,7 @@ func keyRead(on []keyGate, states map[string]callgate.State) healthstate.KeyRead
 	for i, kg := range on {
 		s := states[kg.component]
 		if c := keyCode(s.Code); i == 0 || keyRank(c) > keyRank(k.Code) {
-			k = healthstate.KeyRead{Code: c, Upstream: kg.component}
+			k = healthstate.KeyRead{Code: c, Upstream: kg.component, Disable: s.Disable, Status: s.Status}
 			if c == callgate.StateCredentialWait {
 				k.Until = s.Until
 			}

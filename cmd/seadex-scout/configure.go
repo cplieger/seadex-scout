@@ -418,7 +418,10 @@ func (f *fetchConfig) committed(p settings.Part, version uint64, secrets []setti
 	defer f.mu.Unlock()
 	switch v := p.(type) {
 	case *settings.Connections:
-		f.saved.connections, f.saved.connectionsVersion, f.saved.connectionsAt = *v, version, f.now()
+		if version != f.saved.connectionsVersion { // a save sent again changed nothing
+			f.saved.connectionsAt = f.now()
+		}
+		f.saved.connections, f.saved.connectionsVersion = *v, version
 	case *settings.Indexer:
 		f.saved.indexer = *v
 	case *settings.Filters:
