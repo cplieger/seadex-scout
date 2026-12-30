@@ -68,10 +68,20 @@ type Option struct {
 	Best         bool
 }
 
+// Unplaced is what SeaDex recommends for a copy its series' order leaves unplaced:
+// the bests the filters keep, and the one that stands for them in Headline, a
+// Finding with no status.
+type Unplaced struct {
+	Bests    []seadex.Torrent
+	Headline Finding
+}
+
 // Outcome is the comparison of one in-library copy: exactly one of Finding and
 // NoAction is set.
 type Outcome struct {
-	Finding   *Finding
+	Finding *Finding
+	// Unplaced is nil for every other copy, and when the filters keep no best.
+	Unplaced  *Unplaced
 	NoAction  NoAction
 	Filter    Filter
 	NotJudged NotJudged

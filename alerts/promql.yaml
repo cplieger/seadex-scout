@@ -375,8 +375,10 @@ groups:
             for {{ $labels.title }}
             {{- if $labels.season }} season {{ $labels.season }}{{ end }}, but
             {{ if $labels.arr_url }}[{{ $labels.arr }}]({{ $labels.arr_url }}){{ else }}{{ $labels.arr }}{{ end }}
-            numbers it by {{ $labels.order }}, which does not map to
-            SeaDex's episodes ({{ $labels.cause }}). Check by hand which release
-            you have.
+            numbers it by {{ $labels.order }}
+            {{- if eq $labels.cause "order_no_sonarr_id" }} and lacks an episode's TVDB ID, so refresh the series there.
+            {{- else if eq $labels.cause "order_no_mapping_id" }} and animap lacks an episode's TVDB ID.
+            {{- else }}, which SeaDex's episodes do not map to.
+            {{- end }} Check by hand which release you have.
             {{- if $labels.entry_url }} [Open]({{ $labels.entry_url }}){{ end }}
             {{- if $labels.app_url }} [Finding]({{ $labels.app_url }}/findings/{{ $labels.finding }}){{ end }}

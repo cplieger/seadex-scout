@@ -200,6 +200,16 @@ const (
 	PlaceOrderNotInOrder  PlaceCause = "order_not_in_order"
 )
 
+// Order reports a cause the series' own episode order gives.
+func (c PlaceCause) Order() bool {
+	switch c {
+	case PlaceOrderNoMappingID, PlaceOrderNoSonarrID, PlaceOrderNotInOrder:
+		return true
+	case PlaceNotPlaced:
+	}
+	return false
+}
+
 // Values lists the PlaceCause members in wire order.
 func (PlaceCause) Values() []string {
 	return []string{

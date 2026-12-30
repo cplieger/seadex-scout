@@ -404,3 +404,40 @@ func TestMeta(t *testing.T) {
 		return nil
 	})
 }
+
+// TestKnownRecommendationOfAnUnplacedCopy: a copy its series' order leaves unplaced
+// is news only when SeaDex lists a best it did not list before.
+func TestKnownRecommendationOfAnUnplacedCopy(t *testing.T) {
+	bests := func(ids ...string) []view.FeedRelease {
+		out := []view.FeedRelease{{Release: "alt"}}
+		for _, id := range ids {
+			out = append(out, view.FeedRelease{Release: id, Best: true})
+		}
+		return out
+	}
+	unplaced := func(key string, ids ...string) view.Copy {
+		c := judged("unattributed", "none_not_judged", "", key)
+		c.Judged.PlaceCause, c.Judged.Releases = "order_not_in_order", bests(ids...)
+		return c
+	}
+	compared := judged("have_best", "none_at_best", "", "k1")
+	compared.Judged.Releases = bests("a", "b")
+	for name, tc := range map[string]struct {
+		before, after view.Copy
+		known         bool
+	}{
+		"the series got another order":  {compared, unplaced("k1", "a", "b"), true},
+		"SeaDex dropped one of two":     {unplaced("k1", "a", "b"), unplaced("k2", "a"), true},
+		"SeaDex recommends another too": {unplaced("k1", "a", "b"), unplaced("k2", "a", "b", "c"), false},
+		"an alt became the best":        {unplaced("k1", "a", "b"), unplaced("k2", "alt"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := openStore(t)
+			f.put(t, frieren, tc.before, view.PutOptions{Now: t0})
+			f.put(t, frieren, tc.after, view.PutOptions{Now: t0.Add(time.Hour)})
+			if got := f.get(t, frieren); got.Baseline != tc.known {
+				t.Errorf("known = %v, want %v", got.Baseline, tc.known)
+			}
+		})
+	}
+}

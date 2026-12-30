@@ -1100,6 +1100,41 @@ func TestCompareNonAiredOrderSeries(t *testing.T) {
 			t.Errorf("Compare(not placed) = %+v, want no finding, not judged as not placed", out)
 		}
 	})
+	t.Run("what SeaDex recommends for a copy not placed", func(t *testing.T) {
+		m := copyOf(orderedSeries(0, 0))
+		remux := best
+		remux.ReleaseGroup, remux.URL = "RemuxGrp", "https://nyaa.si/view/2"
+		remux.Files = []seadex.File{{Name: "Monogatari - S02E01 (BD Remux 1080p).mkv", Length: 1 << 30}}
+		for name, tc := range map[string]struct {
+			torrents []seadex.Torrent
+			group    string
+			bests    int
+		}{
+			"the best the filters keep": {[]seadex.Torrent{remux, best}, "SubsPlease", 1},
+			"nothing the filters keep":  {[]seadex.Torrent{remux}, "", 0},
+			"nothing SeaDex calls best": {[]seadex.Torrent{{ReleaseGroup: "Alt", Tracker: "Nyaa", URL: "https://nyaa.si/view/3"}}, "", 0},
+		} {
+			m.Entry.Torrents = tc.torrents
+			u := comparer(filter.Options{ExcludeRemux: true}).Compare([]match.Match{m})[0].Unplaced
+			if tc.bests == 0 {
+				if u != nil {
+					t.Errorf("%s: %+v, want none", name, u)
+				}
+				continue
+			}
+			if u == nil || len(u.Bests) != tc.bests || u.Headline.RecommendedGroup != tc.group {
+				t.Errorf("%s: %+v, want %s", name, u, tc.group)
+			}
+		}
+	})
+	t.Run("nothing downloaded", func(t *testing.T) {
+		item := orderedSeries(0, 0)
+		item.HasFile, item.Groups, item.SeasonGroups, item.Listed = false, nil, nil, nil
+		out := comparer(filter.Options{}).Compare([]match.Match{copyOf(item)})[0]
+		if out.NotJudged != NotJudgedNoFile || out.Unplaced != nil {
+			t.Errorf("Compare(no file) = %+v, want not judged for want of a file, and nothing told", out)
+		}
+	})
 }
 
 // TestCompareAniListExcludedEntryEmitsNothing pins the AniList guard on the

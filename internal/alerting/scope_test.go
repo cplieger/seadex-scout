@@ -164,7 +164,7 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 			t.Errorf("labels %+v, want the cause, the order, the group and the word unverifiable", r.Labels)
 		}
 
-		c.Judged.PlaceCause = "order_no_sonarr_id"
+		c.Judged.PlaceCause, c.Judged.OrderName, c.Judged.OrderType = "order_no_sonarr_id", "", "alternate"
 		f.putCopy(t, sonarr21, &c, false)
 		f.gateKeys(t, t0.Add(time.Hour), sonarr21)
 		if _, again := one(t, f); again.ResolvedAt != 0 || again.Labels != r.Labels {
@@ -179,12 +179,23 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 		}
 	})
 
+	t.Run("an order Sonarr gives no name is told by its type", func(t *testing.T) {
+		f := newLedger(t)
+		c := unplaced()
+		c.Judged.OrderName, c.Judged.OrderType = "", "dvd"
+		f.putCopy(t, sonarr21, &c, false)
+		f.gateKeys(t, t0, sonarr21)
+		if _, r := one(t, f); r.Labels.Order != "dvd" {
+			t.Errorf("order %q, want dvd", r.Labels.Order)
+		}
+	})
+
 	t.Run("what else is not compared is not told", func(t *testing.T) {
 		for name, change := range map[string]func(*view.Judged){
-			"no episode in any order":   func(j *view.Judged) { j.PlaceCause = "not_placed" },
-			"the aired order":           func(j *view.Judged) { j.PlaceCause, j.OrderName = "", "" },
-			"nothing SeaDex recommends": func(j *view.Judged) { j.Offers = j.Offers[:1] },
-			"a group nobody names":      func(j *view.Judged) { j.Action = string(wire.ActionUnverifiable) },
+			"no episode in any order":  func(j *view.Judged) { j.PlaceCause = "not_placed" },
+			"the aired order":          func(j *view.Judged) { j.PlaceCause, j.OrderName = "", "" },
+			"nothing the filters keep": func(j *view.Judged) { j.ReleaseKey = "" },
+			"a group nobody names":     func(j *view.Judged) { j.Action = string(wire.ActionUnverifiable) },
 		} {
 			f := newLedger(t)
 			c := unplaced()

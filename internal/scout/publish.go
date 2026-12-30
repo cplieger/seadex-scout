@@ -223,12 +223,18 @@ func judgedCopy(cv *audit.CopyVerdict, o *compare.Outcome) view.Copy {
 			return view.Episode{Season: p.Season, Episode: p.Episode}
 		})
 	}
-	bests := bestIdentities(&m.Entry)
+	bests := bestIdentities(m.Entry.Torrents)
+	if wire.PlaceCause(j.PlaceCause).Order() {
+		bests = nil
+	}
 	if o != nil {
 		j.Action, j.ActionReason, j.Filter = o.Code(), string(o.NotJudged), string(o.Filter)
 		j.Offers = offers(o.Options)
 		if f := o.Finding; f != nil {
 			j.Finding, j.Tier, j.Headline = finding.Identity(f), string(f.Tier), headline(f)
+		}
+		if u := o.Unplaced; u != nil {
+			bests, j.Headline = bestIdentities(u.Bests), headline(&u.Headline)
 		}
 	}
 	if j.Finding != "" || len(bests) > 0 {
@@ -354,11 +360,11 @@ func offers(options []compare.Option) []view.Offer {
 	return out
 }
 
-// bestIdentities are the release identities of every best e lists.
-func bestIdentities(e *seadex.Entry) []string {
+// bestIdentities are the release identities of every best among torrents.
+func bestIdentities(torrents []seadex.Torrent) []string {
 	var ids []string
-	for i := range e.Torrents {
-		if t := &e.Torrents[i]; t.IsBest {
+	for i := range torrents {
+		if t := &torrents[i]; t.IsBest {
 			ids = append(ids, finding.ReleaseIdentity(t.InfoHash, t.URL))
 		}
 	}

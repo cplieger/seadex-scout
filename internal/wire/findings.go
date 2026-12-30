@@ -30,8 +30,8 @@ type FindingParams struct {
 
 // Finding is GET /api/findings/{finding}'s answer: one finding the alerts told
 // of, with the facts as they were at AnnouncedAt. ResolvedAt is absent while it
-// is open. Action says what was better, PlaceCause and OrderName why an
-// unverifiable copy could not be told. HeldGroups are the groups the copy
+// is open. Action says what was better, PlaceCause and OrderName why a
+// copy in another episode order could not be compared. HeldGroups are the groups the copy
 // held, RecommendedGroup the one SeaDex recommends, and Tags what its release
 // is: a newer revision's name, its kind, its resolution and dual-audio. Season
 // is absent for a film, and Links are the releases' tracker pages.

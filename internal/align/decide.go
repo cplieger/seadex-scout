@@ -207,6 +207,9 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 		}
 		return d
 	}
+	if t != nil && t.Cause != Placed && !item.HasFile && !item.Failed {
+		return Decision{Kind: ScopeEpisodes, Standing: StandingNoFile, Outcome: OutcomeNoFile, NoBest: noBest}
+	}
 	if t != nil && t.Cause != Placed {
 		return Decision{Kind: ScopeEpisodes, Standing: StandingUnverified, Outcome: OutcomeNotPlaced, Translated: t, NoBest: noBest}
 	}

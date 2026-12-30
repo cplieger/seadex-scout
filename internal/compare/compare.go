@@ -224,6 +224,10 @@ func (c *Comparer) compareOne(m *match.Match) Outcome {
 	if d.Kind == align.ScopeOffered || d.Outcome == align.OutcomeNotPlaced {
 		o.NoAction, o.NotJudged = NoneNotJudged, NotJudgedNotPlaced
 		o.Options = c.options(m, &d, false)
+		if d.Outcome == align.OutcomeNotPlaced && d.Translated.Cause != align.NotPlaced && len(recommended) > 0 {
+			o.Unplaced = &Unplaced{Bests: torrentsOf(recommended)}
+			fillBest(&o.Unplaced.Headline, recommended, groupSet(recommended))
+		}
 		return o
 	}
 	if d.Withheld == align.WithheldAniList {

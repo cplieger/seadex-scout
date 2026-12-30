@@ -112,8 +112,8 @@ type FeedRelease struct {
 	Best    bool   `json:"best,omitempty"`
 }
 
-// Headline is the one torrent a copy's finding recommends, as its judgement
-// chose it, and every label describing the recommended release reads it:
+// Headline is the one torrent a copy's finding recommends, or SeaDex for a copy its
+// series' order leaves unplaced, as its judgement chose it, and every label describing the recommended release reads it:
 // Release is its release identity, in Releases' form; URL its URL as SeaDex
 // lists it, which tells apart two torrents of one info hash; Link its
 // published link on Tracker; Group its group; Revision its own revision, set
@@ -245,7 +245,7 @@ func stamp(tx *store.Tx, row, old *copyRow, found bool, o PutOptions) (bool, err
 	if err != nil {
 		return false, err
 	}
-	row.StateSince, row.StateSeq, row.Baseline = store.MillisOrZero(o.Now), seq, o.Baseline
+	row.StateSince, row.StateSeq, row.Baseline = store.MillisOrZero(o.Now), seq, o.Baseline || found && known(old, row)
 	row.LastChange = lastChange(old, found, row)
 	return true, nil
 }
@@ -268,19 +268,22 @@ func stateOf(r *copyRow) state {
 		shape: r.Shape, verdict: j.Verdict, qualifier: j.Qualifier, placeCause: j.PlaceCause,
 		action: j.Action, tier: j.Tier, finding: j.Finding,
 	}
-	if orderCause(j.PlaceCause) {
+	if wire.PlaceCause(j.PlaceCause).Order() {
 		s.orderKey = j.ReleaseKey
 	}
 	return s
 }
 
-func orderCause(c string) bool {
-	switch wire.PlaceCause(c) {
-	case wire.PlaceOrderNoMappingID, wire.PlaceOrderNoSonarrID, wire.PlaceOrderNotInOrder:
-		return true
-	case wire.PlaceNotPlaced:
+// known reports a copy its series' order leaves unplaced for which SeaDex lists no
+// best the stored copy did not have: the series got another order, or a filter
+// changed, and nothing new was posted.
+func known(old, row *copyRow) bool {
+	if !wire.PlaceCause(row.Judged.PlaceCause).Order() {
+		return false
 	}
-	return false
+	return !slices.ContainsFunc(row.Judged.Releases, func(r FeedRelease) bool {
+		return r.Best && !slices.ContainsFunc(old.Judged.Releases, func(o FeedRelease) bool { return o.Best && o.Release == r.Release })
+	})
 }
 
 func lastChange(old *copyRow, found bool, next *copyRow) LastChange {

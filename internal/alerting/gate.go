@@ -29,8 +29,8 @@ type judgement struct {
 }
 
 // classOf is the firing rule's class for a copy; one that is not alerted has none.
-// A copy whose series Sonarr numbers in an order the entry does not map to cannot be
-// compared, so what SeaDex recommends for it is told as Unverifiable. The action
+// A copy its series' order leaves unplaced is told as Unverifiable, unless the filters
+// keep nothing SeaDex recommends for it, which leaves it no release_key. The action
 // unverifiable is another matter, a group nobody names, and tells nothing.
 func classOf(r *Release) (Class, bool) {
 	switch wire.Action(r.Action) {
@@ -39,7 +39,7 @@ func classOf(r *Release) (Class, bool) {
 	case wire.ActionMixedGroupManual:
 		return MixedGroup, true
 	case wire.ActionNoneNotJudged:
-		if r.Order != "" && r.Cause != "" && r.Cause != string(wire.PlaceNotPlaced) && r.RecommendedGroup != "" {
+		if wire.PlaceCause(r.Cause).Order() && r.ReleaseKey != "" {
 			return Unverifiable, true
 		}
 	case wire.ActionUnverifiable, wire.ActionIncomplete, wire.ActionTheoreticalBest, wire.ActionNoneAtBest, wire.ActionNoneFiltered, wire.ActionNoneUnobtainable:

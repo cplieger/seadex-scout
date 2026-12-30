@@ -1,6 +1,7 @@
 package alerting
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -101,7 +102,7 @@ func releaseOf(k view.Key, c *view.Copy, arrURL, publicURL string) Release {
 		AniListID: k.AniListID, Arr: k.Arr, Title: c.Title, Season: jd.Scope.Season,
 		SeadexURL: seadex.EntryURL(k.AniListID), ArrURL: arrURL,
 		Action: jd.Action, HeldGroups: jd.Holds.Groups, FindingIdentity: jd.Finding, ReleaseKey: jd.ReleaseKey,
-		Cause: jd.PlaceCause, Order: jd.OrderName, RecommendedGroup: jd.RecommendedGroup(),
+		Cause: jd.PlaceCause, Order: cmp.Or(jd.OrderName, jd.OrderType), RecommendedGroup: jd.RecommendedGroup(),
 	}
 	if publicURL != "" {
 		r.EntryURL = strings.TrimRight(publicURL, "/") + "/entry/" + strconv.Itoa(k.AniListID) + "#" + k.Arr
