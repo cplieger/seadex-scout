@@ -2,6 +2,7 @@ package scout
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/mapping"
@@ -186,7 +187,8 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time) bool {
 	s.req.Reached(passes.PhaseFetchingWindow)
 	entries, err := s.seadex.FetchEntries(ctx,
 		seadexapi.Options{Mode: seadexapi.FetchWindow, Since: since})
-	if err != nil {
+	whole := !errors.Is(err, seadexapi.ErrNotWhole)
+	if err != nil && whole {
 		if ctx.Err() != nil {
 			// A redeploy cancelled the fetch: the CAUSE is the shutdown, not
 			// SeaDex. The symmetric sibling of the probe's arm in tick.
@@ -201,14 +203,20 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time) bool {
 	// The fast path READ the upstream, so this is where its unreachability streak
 	// ends - a reset at the probe would cancel this boundary's own increment.
 	s.resetUnreachable()
-	st.Catalogue = &CatalogueFetch{FetchedAt: s.now(), Entries: entries, Window: true}
+	if whole {
+		st.Catalogue = &CatalogueFetch{FetchedAt: s.now(), Entries: entries, Window: true}
+	}
 	if !mapUsable(mapErr) {
 		// The gate runs BEFORE the feed advance deliberately; see
 		// tickMappingUnusable for the rule and for all three of its effects.
 		return s.tickMappingUnusable(ctx, mapErr, &st, &mapCache)
 	}
 	s.req.Reached(passes.PhaseAdvancingFeed)
-	s.advanceFeed(ctx, entries, idx, &st)
+	if whole {
+		s.advanceFeed(ctx, entries, idx, &st)
+	} else {
+		s.log.Warn("SeaDex's changes did not come whole in one answer; the feed stays as it is", "entries", len(entries))
+	}
 	feedMemo := st.Memo
 	s.req.Reached(passes.PhaseMatching)
 	result := st.Policy.matcher(s.matcher).Match(ctx, entries, &st.Library, idx, st.Memo)
@@ -250,7 +258,7 @@ func (s *Scout) saveTick(ctx context.Context, st *State, mapCache *mapping.Cache
 	// A refused load always publishes, so the mapping rule re-reads the failed
 	// run's age and turns Failing without another change.
 	refused := st.Observed.Mapping != nil && st.Observed.Mapping.Refused
-	if st.Catalogue == nil && !st.Memo.Changed() && !refused && !mappingWorthPersisting(&st.Mapping, mapCache) {
+	if st.Catalogue == nil && st.Judge == nil && !st.Memo.Changed() && !refused && !mappingWorthPersisting(&st.Mapping, mapCache) {
 		s.log.Debug("tick learned nothing to persist; skipping the save")
 		return false
 	}

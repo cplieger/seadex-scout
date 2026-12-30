@@ -551,7 +551,7 @@ func (tr *pagedRecordingTransport) RoundTrip(req *http.Request) (*http.Response,
 }
 
 // TestFetchEntriesCleanFetchEmitsNoWarnings pins the OFF state of the client's
-// aggregate degradation gates (count mismatch, the window shortfall, the
+// aggregate degradation gates (count mismatch, the
 // cross-fetch shrink signal): a fully healthy fetch with counts agreeing must
 // emit none of those WARN lines, so none of them reads as a fault on a clean
 // cycle.
@@ -571,7 +571,6 @@ func TestFetchEntriesCleanFetchEmitsNoWarnings(t *testing.T) {
 	}
 	for _, msg := range []string{
 		"seadex catalogue count mismatch",
-		"seadex change window delivered fewer entries than it reported selecting; this tick's freshness is incomplete and the next reconcile is the backstop",
 		"seadex catalogue shrank against this process's previous fetch; upstream may be serving a truncated catalogue",
 	} {
 		if got := recorder.CountExact(msg); got != 0 {

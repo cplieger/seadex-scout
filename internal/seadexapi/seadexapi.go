@@ -404,6 +404,11 @@ func advanceCursor(items []pbEntry, prev cursor) (cursor, error) {
 	return pos, nil
 }
 
+// ErrNotWhole comes with the entries of a FetchWindow that did not arrive in one response
+// counting exactly them: what it left out is unknown, so an entry it does not hold may
+// have changed too.
+var ErrNotWhole = errors.New("seadex: the change window did not come whole in one response")
+
 // FetchMode selects a fetch's COMPLETENESS POLICY. The wire request is the same either
 // way - one filter conjunct apart - but what counts as a valid result is not, and
 // conflating them is how a windowed fetch would inherit whole-catalogue guards.
@@ -416,7 +421,8 @@ const (
 	FetchFull FetchMode = iota
 	// FetchWindow walks only the records changed since Options.Since. It is legitimately
 	// EMPTY (measured: 6 of 90 days upstream had no change), so the empty-catalogue and
-	// no-reported-total guards must not apply; every STRUCTURAL guard still does.
+	// no-reported-total guards must not apply; every STRUCTURAL guard still does. One that
+	// does not come whole answers ErrNotWhole beside its entries.
 	FetchWindow
 	// FetchIDs walks only the entries of Options.AniListIDs. It is legitimately empty
 	// (SeaDex no longer lists the entry). Every structural guard applies, and the answer
@@ -604,28 +610,16 @@ func (c *Client) finishFetch(all []seadex.Entry, tot fetchTotals, mode FetchMode
 		c.logFinishedFetchWarnings(len(all), tot)
 		c.warnCatalogueShrink(len(all))
 	case FetchWindow:
-		c.warnWindowShortfall(len(all), tot)
+		// Each response counts the records behind its own cursor, so only a single one
+		// says how many the window holds.
+		if tot.chunks != 1 || len(all) != tot.reportedTotal {
+			return all, ErrNotWhole
+		}
 	case FetchIDs:
 	}
 	c.log.Debug("seadex entries fetched", "entries", len(all),
 		"bytes", tot.bytes, "elements", tot.elements)
 	return all, nil
-}
-
-// warnWindowShortfall reports a ONE-CHUNK window that delivered fewer entries than the
-// same response claimed to be selecting, since the tick would otherwise log a count
-// indistinguishable from a complete pass. Gated on ONE chunk, the sound case: delivered
-// items and the totalItems counting them arrive in the same response. A WARN rather than
-// a refusal, because a short window cannot falsely resolve anything.
-func (c *Client) warnWindowShortfall(count int, tot fetchTotals) {
-	// A non-positive reported total needs no arm: count is a slice length, so
-	// count >= tot.reportedTotal already returns for it, the empty window included.
-	if tot.chunks != 1 || count >= tot.reportedTotal {
-		return
-	}
-	c.log.Warn("seadex change window delivered fewer entries than it reported selecting; "+
-		"this tick's freshness is incomplete and the next reconcile is the backstop",
-		"got", count, "want", tot.reportedTotal)
 }
 
 // reportedTotalFitsPages is the one catalogue-metadata guard BOTH fetch modes keep:

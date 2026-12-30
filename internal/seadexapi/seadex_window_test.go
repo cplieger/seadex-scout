@@ -70,8 +70,8 @@ func TestFetchWindowRequestContract(t *testing.T) {
 	defer server.Close()
 
 	entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context(), windowOptions())
-	if err != nil {
-		t.Fatalf("FetchEntries returned error: %v", err)
+	if !errors.Is(err, ErrNotWhole) {
+		t.Fatalf("FetchEntries = %v, want what two responses delivered and that it is not whole", err)
 	}
 	if len(entries) != perPage+1 {
 		t.Errorf("entries = %d, want %d", len(entries), perPage+1)
@@ -160,8 +160,8 @@ func TestFetchWindowBelowHalfShortfallSucceeds(t *testing.T) {
 	logger, recorder := capture.New()
 	client := NewClient(server.Client(), server.URL, WithLogger(logger))
 	entries, err := client.FetchEntries(t.Context(), windowOptions())
-	if err != nil {
-		t.Fatalf("windowed FetchEntries returned error: %v (the below-half shortfall is a full-mode guard)", err)
+	if !errors.Is(err, ErrNotWhole) {
+		t.Fatalf("windowed FetchEntries = %v, want what came and that it is not whole (the below-half shortfall is a full-mode guard)", err)
 	}
 	if len(entries) != 1 {
 		t.Errorf("entries = %d, want 1", len(entries))
@@ -562,133 +562,6 @@ func TestCountWindowUpstreamFailureErrors(t *testing.T) {
 	}
 }
 
-// TestFetchWindowWarnsOnAOneChunkShortfall pins the shortfall diagnostic on the
-// measured scenario: a probe reports 300 changed records, the window fetches its
-// single page, THREE arrive, and without the WARN the tick logs
-// `tick complete seadex_entries=3` with nothing to distinguish it from a complete
-// pass, so the freshness half of the product goes missing silently. What makes
-// the signal sound: in a ONE-chunk walk the delivered items and the totalItems
-// that counts them arrive in the SAME response, so a well-behaved page cannot
-// legitimately disagree. Across chunks it can, hence the chunk-count gate.
-func TestFetchWindowWarnsOnAOneChunkShortfall(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"totalItems":300,"totalPages":1,"items":[`+
-			`{"alID":1,"id":"rec000001","created":"2026-01-02 03:04:05.000Z","expand":{"trs":[]}},`+
-			`{"alID":2,"id":"rec000002","created":"2026-01-02 03:04:05.000Z","expand":{"trs":[]}},`+
-			`{"alID":3,"id":"rec000003","created":"2026-01-02 03:04:05.000Z","expand":{"trs":[]}}]}`)
-	}))
-	defer server.Close()
-
-	logger, recorder := capture.New()
-	entries, err := NewClient(server.Client(), server.URL, WithLogger(logger)).
-		FetchEntries(t.Context(), Options{Mode: FetchWindow, Since: time.Now().Add(-48 * time.Hour)})
-	if err != nil {
-		t.Fatalf("FetchEntries returned error: %v (a short window must keep the freshness it DID deliver)", err)
-	}
-	if len(entries) != 3 {
-		t.Fatalf("entries = %d, want the 3 delivered", len(entries))
-	}
-	const msg = "seadex change window delivered fewer entries than it reported selecting; " +
-		"this tick's freshness is incomplete and the next reconcile is the backstop"
-	if got := recorder.CountExact(msg); got != 1 {
-		t.Errorf("window-shortfall WARN count = %d, want exactly 1", got)
-	}
-	// It must NOT borrow the catalogue-scale signal: that one is a whole-collection
-	// comparison a window legitimately fails, so reusing it would fire on ordinary
-	// ticks and poison the alert the next full walk depends on.
-	if got := recorder.CountExact("seadex catalogue count mismatch"); got != 0 {
-		t.Errorf("window logged the catalogue-scale mismatch %d times, want 0", got)
-	}
-}
-
-// TestFetchWindowDoesNotWarnOnACompleteWindow is the OFF state: a window that
-// delivered everything it claimed must be silent, or the WARN is worthless as an
-// alert.
-func TestFetchWindowDoesNotWarnOnACompleteWindow(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"totalItems":2,"totalPages":1,"items":[`+
-			`{"alID":1,"id":"rec000001","created":"2026-01-02 03:04:05.000Z","expand":{"trs":[]}},`+
-			`{"alID":2,"id":"rec000002","created":"2026-01-02 03:04:05.000Z","expand":{"trs":[]}}]}`)
-	}))
-	defer server.Close()
-
-	logger, recorder := capture.New()
-	if _, err := NewClient(server.Client(), server.URL, WithLogger(logger)).
-		FetchEntries(t.Context(), Options{Mode: FetchWindow, Since: time.Now().Add(-48 * time.Hour)}); err != nil {
-		t.Fatalf("FetchEntries returned error: %v", err)
-	}
-	for _, msg := range []string{
-		"seadex change window delivered fewer entries than it reported selecting; this tick's freshness is incomplete and the next reconcile is the backstop",
-		"seadex catalogue count mismatch",
-	} {
-		if got := recorder.CountExact(msg); got != 0 {
-			t.Errorf("complete window logged %q %d times, want 0", msg, got)
-		}
-	}
-}
-
-// TestFetchWindowEmptyWindowDoesNotWarn guards the most common shape of all: the
-// measured upstream has runs of 154 consecutive empty ticks, and an empty window
-// reports totalItems 0, so a shortfall test keyed on a non-positive total would
-// have fired on nearly every tick.
-func TestFetchWindowEmptyWindowDoesNotWarn(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"totalItems":0,"totalPages":1,"items":[]}`)
-	}))
-	defer server.Close()
-
-	logger, recorder := capture.New()
-	entries, err := NewClient(server.Client(), server.URL, WithLogger(logger)).
-		FetchEntries(t.Context(), Options{Mode: FetchWindow, Since: time.Now().Add(-48 * time.Hour)})
-	if err != nil {
-		t.Fatalf("FetchEntries returned error: %v (an empty window is a completed tick)", err)
-	}
-	if len(entries) != 0 {
-		t.Errorf("entries = %d, want 0", len(entries))
-	}
-	if got := recorder.CountExact("seadex change window delivered fewer entries than it reported selecting; this tick's freshness is incomplete and the next reconcile is the backstop"); got != 0 {
-		t.Errorf("empty window logged the shortfall WARN %d times, want 0", got)
-	}
-}
-
-// TestFetchWindowDoesNotWarnAcrossChunks pins the SOUNDNESS boundary of the
-// shortfall guard, and it is why that guard is gated on the chunk count. Across
-// MULTIPLE chunks a shortfall is legitimately explainable: a record edited between
-// chunk requests newly matches `updated > since` while the immutable keyset cursor
-// has already paged past its `created`, so the reported total can honestly exceed
-// what the walk delivers, and warning there would fire on benign upstream
-// activity. Here a full chunk plus a short one delivers perPage+1 against a
-// reported perPage+9, a real shortfall, and it must stay silent.
-func TestFetchWindowDoesNotWarnAcrossChunks(t *testing.T) {
-	var reqs int
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		reqs++
-		total := perPage + 9
-		if reqs == 1 {
-			fmt.Fprintf(w, `{"totalItems":%d,"totalPages":2,"items":[%s]}`, total, fullKeysetChunk(1))
-			return
-		}
-		fmt.Fprintf(w, `{"totalItems":%d,"totalPages":2,"items":[%s]}`, total, keysetRecords(perPage+1, 1))
-	}))
-	defer server.Close()
-
-	logger, recorder := capture.New()
-	entries, err := NewClient(server.Client(), server.URL, WithLogger(logger)).
-		FetchEntries(t.Context(), Options{Mode: FetchWindow, Since: time.Now().Add(-48 * time.Hour)})
-	if err != nil {
-		t.Fatalf("FetchEntries returned error: %v", err)
-	}
-	if len(entries) != perPage+1 {
-		t.Errorf("entries = %d, want %d across two chunks", len(entries), perPage+1)
-	}
-	if reqs < 2 {
-		t.Fatalf("the walk made %d request(s); the fixture is vacuous unless it spans two chunks", reqs)
-	}
-	if got := recorder.CountExact("seadex change window delivered fewer entries than it reported selecting; this tick's freshness is incomplete and the next reconcile is the backstop"); got != 0 {
-		t.Errorf("multi-chunk window logged the shortfall WARN %d times, want 0: a record edited between chunks explains the gap honestly", got)
-	}
-}
-
 // TestFetchRefusesAPageWithNothingOfAList: a body that is JSON but no page of
 // the collection is a broken upstream, never an empty window, whose success
 // would clear the failure streak.
@@ -707,6 +580,63 @@ func TestFetchRefusesAPageWithNothingOfAList(t *testing.T) {
 			entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context(), windowOptions())
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("FetchEntries = %v, %v; want an error with %q", entries, err, tc.want)
+			}
+		})
+	}
+}
+
+// windowServer serves a window walk: response n (1-based) reports totals[n-1] as its
+// totalItems and delivers chunks[n-1] records numbered on from the last.
+func windowServer(t *testing.T, totals, chunks []int) *httptest.Server {
+	t.Helper()
+	var reqs, next int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if reqs >= len(chunks) {
+			t.Errorf("request %d, want at most %d", reqs+1, len(chunks))
+			fmt.Fprint(w, `{"totalItems":0,"totalPages":1,"items":[]}`)
+			return
+		}
+		n := chunks[reqs]
+		fmt.Fprintf(w, `{"totalItems":%d,"totalPages":%d,"items":[%s]}`, totals[reqs], len(chunks), keysetRecords(next+1, n))
+		reqs++
+		next += n
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+// TestFetchWindowIsWholeOnlyWhenOneResponseDeliversIt: a window is whole when one
+// response counted exactly the records it delivered. Each keyset response counts only the
+// records behind its own cursor, so no sum of several makes a window whole. One that is
+// not keeps the entries it did deliver, and never borrows the catalogue's own warning.
+func TestFetchWindowIsWholeOnlyWhenOneResponseDeliversIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		totals, chunks []int
+		whole          bool
+	}{
+		"empty":                               {totals: []int{0}, chunks: []int{0}, whole: true},
+		"one response, every record":          {totals: []int{2}, chunks: []int{2}, whole: true},
+		"one response, one short":             {totals: []int{3}, chunks: []int{2}},
+		"one response, far short":             {totals: []int{300}, chunks: []int{3}},
+		"one response, one more than counted": {totals: []int{1}, chunks: []int{2}},
+		"two responses whose counts add up":   {totals: []int{perPage + 1, 1}, chunks: []int{perPage, 1}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := windowServer(t, tc.totals, tc.chunks)
+			logger, recorder := capture.New()
+			entries, err := NewClient(server.Client(), server.URL, WithLogger(logger)).FetchEntries(t.Context(), windowOptions())
+			if whole := !errors.Is(err, ErrNotWhole); whole != tc.whole || whole && err != nil {
+				t.Errorf("FetchEntries = %v, want whole %t", err, tc.whole)
+			}
+			delivered := 0
+			for _, n := range tc.chunks {
+				delivered += n
+			}
+			if len(entries) != delivered {
+				t.Errorf("entries = %d, want the %d delivered", len(entries), delivered)
+			}
+			if n := recorder.CountExact("seadex catalogue count mismatch"); n != 0 {
+				t.Errorf("the window logged the catalogue's mismatch %d times, want 0", n)
 			}
 		})
 	}
