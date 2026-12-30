@@ -85,7 +85,7 @@ func TestAFailedSearchIsSentAgain(t *testing.T) {
 		"401":                             {status(http.StatusUnauthorized, ""), 1, 0},
 		"404":                             {status(http.StatusNotFound, ""), 1, 0},
 		"a refused connection":            {func(*http.Request) (*http.Response, error) { return nil, syscall.ECONNREFUSED }, searchTries, backoff},
-		"no answer":                       {stalled, searchTries, backoff},
+		"no answer":                       {stalled, 1, 0},
 		"a body that is no feed":          {body("<rss><channel><item><title>trunc"), searchTries, backoff},
 		"a document that refuses it":      {document("201"), 1, 0},
 		"a document that refuses the key": {document("100"), 1, 0},
@@ -163,7 +163,7 @@ func TestASearchEndsWithinItsTime(t *testing.T) {
 		took    time.Duration
 		answers bool
 	}{
-		"Prowlarr never answers": {season: stalled, sends: []string{"season", "season"}, took: searchReplyBudget},
+		"Prowlarr never answers": {season: stalled, sends: []string{"season"}, took: upstreamAttemptTimeout},
 		"only the season is answered": {
 			season: func(r *http.Request) (*http.Response, error) {
 				time.Sleep(20 * time.Second)
@@ -195,6 +195,60 @@ func TestASearchEndsWithinItsTime(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// TestASearchPassesTheGatesPause: Prowlarr takes some 20 seconds to start again, in which
+// Sonarr asks for two shows. Their sends are six failures, and five begin a pause of a
+// minute at the gate, which holds up the title harvest and no search.
+func TestASearchPassesTheGatesPause(t *testing.T) {
+	waitForReal(t)
+	synctest.Test(t, func(t *testing.T) {
+		const address, key = "http://prowlarr.test/1/api", "sentinel-key"
+		starting := true
+		rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if starting {
+				return nil, syscall.ECONNREFUSED
+			}
+			return answer(r, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, emptyTorznab()) }), nil
+		})
+		log, _ := capture.New()
+		ups := on(UpstreamConfig{NyaaTorznabURL: address, ProwlarrAPIKey: key, Gates: map[string]ScopeGate{upstreamNyaa: observedGate(t, address, 0, key, callgate.Observer{})}})
+		u := newWiring(&http.Client{Transport: rt}, log, time.Now, &ups, callgate.Person).upstream(ups.Live(), upstreamNyaa)
+		search := func() error {
+			_, _, err := u.searchAgain(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
+			return err
+		}
+		for range 2 {
+			if search() == nil {
+				t.Fatal("a search of a Prowlarr that is away succeeded")
+			}
+		}
+		if got := ups.Live().Gates[upstreamNyaa].Gate.State(); got.Code != callgate.StateUnreachable {
+			t.Fatalf("the gate is %+v, want it to pause", got)
+		}
+		starting = false
+		if err := search(); err != nil {
+			t.Errorf("the search after the start = %v, want it sent and answered", err)
+		}
+	})
+}
+
+// TestTheSearchWithoutTheSeasonIsSentAgain: one failure of the second query left out the
+// packs that name no season.
+func TestTheSearchWithoutTheSeasonIsSentAgain(t *testing.T) {
+	var all atomic.Int32
+	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if !r.URL.Query().Has("season") && all.Add(1) == 1 {
+			return nil, syscall.ECONNRESET
+		}
+		return answer(r, packUnder(searchPackTitle, searchPackURL)), nil
+	})
+	log, rec := capture.New()
+	ix := New(&Config{Feed: servedEmpty(), Keys: envKey("k"), Upstreams: on(UpstreamConfig{NyaaTorznabURL: "http://prowlarr.test/1/api"})}, log, &http.Client{Transport: rt})
+	serveRaw(ix, "/nyaa", "t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070")
+	if n := rec.CountExact("search without the season failed"); all.Load() != 2 || n != 0 {
+		t.Errorf("sent %d times with %d warnings, want the second one to answer", all.Load(), n)
 	}
 }
 

@@ -591,7 +591,7 @@ func (ix *Indexer) broadResults(ctx context.Context, u *upstream, params url.Val
 	}
 	ctx, cancel := context.WithTimeout(ctx, left)
 	defer cancel()
-	items, fetched, err := u.search(ctx, params)
+	items, fetched, err := u.searchAgain(ctx, params)
 	if err != nil {
 		ix.log.Warn("search without the season failed", u.failureAttrs(err)...)
 		return nil, 0

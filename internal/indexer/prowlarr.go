@@ -156,10 +156,11 @@ func (u *upstream) searchAgain(ctx context.Context, params url.Values) (items []
 var againWait = httpclient.SleepCtx
 
 // pauseAfter reports whether a search that failed with err is sent again, and the pause
-// Prowlarr asked for. A gate holds a 429 that names none for a minute at least.
+// Prowlarr asked for. A gate holds a 429 that names none for a minute at least, and after
+// a search that ran into its time limit there is too little time left for another.
 func pauseAfter(err error) (pause time.Duration, again bool) {
 	status, pause := statusOf(err)
-	return pause, pause <= longestPause && (httpclient.IsTransient(err) || status == http.StatusTooManyRequests && pause > 0)
+	return pause, pause <= longestPause && !httpclient.IsAttemptTimeout(err) && (httpclient.IsTransient(err) || status == http.StatusTooManyRequests && pause > 0)
 }
 
 // fetchAndParse performs ONE search attempt: a single bounded HTTP fetch followed by
