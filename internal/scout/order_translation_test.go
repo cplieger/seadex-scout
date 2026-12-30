@@ -283,10 +283,10 @@ func TestJudgeTranslatesANonAiredOrder(t *testing.T) {
 			if want.PlaceCause != "" && !reflect.DeepEqual(got.Holds, view.Holds{}) {
 				t.Errorf("holds of a copy not placed = %+v, want none: it was judged on no episodes", got.Holds)
 			}
-			if strings.HasPrefix(want.PlaceCause, "order_") && got.Headline.Release == "" {
-				t.Error("the copy names no release SeaDex recommends, so its alert could not name one")
+			if strings.HasPrefix(want.PlaceCause, "order_") != (len(got.Unplaced) == 1) {
+				t.Errorf("Unplaced = %+v, want the one best for a copy its order leaves unplaced, and none elsewhere", got.Unplaced)
 			}
-			got.Headline, got.Holds, got.Offers, got.Releases, got.MatchedBy, got.Tier, got.Finding, got.Monitored = view.Headline{}, view.Holds{}, nil, nil, "", "", "", nil
+			got.Unplaced, got.Holds, got.Offers, got.Releases, got.MatchedBy, got.Tier, got.Finding, got.Monitored = nil, view.Holds{}, nil, nil, "", "", "", nil
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("copy row\n got %+v\nwant %+v", got, want)
 			}

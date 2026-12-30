@@ -148,6 +148,7 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 		c := storedCopy(wire.ActionNoneNotJudged)
 		c.Judged.Verdict, c.Judged.Finding = "unattributed", ""
 		c.Judged.PlaceCause, c.Judged.OrderName = "order_not_in_order", "2009 Order"
+		c.Judged.Unplaced = []view.Headline{{Release: "r1", Group: "Group", Tracker: "Nyaa", Link: "https://nyaa.si/view/1"}}
 		return c
 	}
 	t.Run("a copy in an order SeaDex does not map to is told once for each recommendation", func(t *testing.T) {
@@ -156,9 +157,9 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 		f.putCopy(t, sonarr21, &c, false)
 		f.gateKeys(t, t0, sonarr21)
 		k, r := one(t, f)
-		want := Release{Class: Unverifiable, AniListID: 21, Arr: "sonarr", ReleaseKey: "rk1"}
+		want := Release{Class: Unverifiable, AniListID: 21, Arr: "sonarr", ReleaseKey: finding.ReleaseKey([]string{"r1"})}
 		if k != want.Finding() {
-			t.Errorf("key %v, want the release key's %v", k, want.Finding())
+			t.Errorf("key %v, want that of what SeaDex recommends, %v", k, want.Finding())
 		}
 		if r.Labels.Cause != "order_not_in_order" || r.Labels.Order != "2009 Order" || r.Labels.RecommendedGroup != "Group" || !strings.HasPrefix(r.Labels.SeadexTags, "unverifiable") {
 			t.Errorf("labels %+v, want the cause, the order, the group and the word unverifiable", r.Labels)
@@ -171,11 +172,14 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 			t.Errorf("after another cause the row is %+v, want it as it was", again)
 		}
 
-		c.Judged.ReleaseKey = "rk2"
+		c.Judged.Releases = append(c.Judged.Releases, view.FeedRelease{Release: "r9", Best: true})
+		c.Judged.Unplaced = append(c.Judged.Unplaced, view.Headline{Release: "r9", Group: "New", Tracker: "Nyaa", Link: "https://nyaa.si/view/9"})
 		f.putCopy(t, sonarr21, &c, false)
 		f.gateKeys(t, t0.Add(2*time.Hour), sonarr21)
-		if rows := f.rows(t); len(rows) != 2 || rows[k].ResolvedAt == 0 {
-			t.Errorf("after a new recommendation the ledger holds %+v, want the old one resolved and a new one", rows)
+		rows := f.rows(t)
+		next := rows[(&Release{Class: Unverifiable, AniListID: 21, Arr: "sonarr", ReleaseKey: finding.ReleaseKey([]string{"r1", "r9"})}).Finding()]
+		if len(rows) != 2 || rows[k].ResolvedAt == 0 || next.Labels.RecommendedGroup != "New" || next.Labels.NyaaURL != "https://nyaa.si/view/9" {
+			t.Errorf("after a new recommendation the ledger holds %+v, want the old one resolved and one that names New", rows)
 		}
 	})
 
@@ -190,11 +194,24 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 		}
 	})
 
+	t.Run("a series that gets an order SeaDex does not map to tells nothing old", func(t *testing.T) {
+		f := newLedger(t)
+		before := storedCopy(wire.ActionNoneAtBest)
+		f.putCopy(t, sonarr21, &before, false)
+		f.gateKeys(t, t0, sonarr21)
+		c := unplaced()
+		f.putCopy(t, sonarr21, &c, false)
+		f.gateKeys(t, t0.Add(time.Hour), sonarr21)
+		if _, r := one(t, f); !r.Forfeited {
+			t.Errorf("row %+v, want it forfeited", r)
+		}
+	})
+
 	t.Run("what else is not compared is not told", func(t *testing.T) {
 		for name, change := range map[string]func(*view.Judged){
 			"no episode in any order":  func(j *view.Judged) { j.PlaceCause = "not_placed" },
 			"the aired order":          func(j *view.Judged) { j.PlaceCause, j.OrderName = "", "" },
-			"nothing the filters keep": func(j *view.Judged) { j.ReleaseKey = "" },
+			"nothing the filters keep": func(j *view.Judged) { j.Unplaced = nil },
 			"a group nobody names":     func(j *view.Judged) { j.Action = string(wire.ActionUnverifiable) },
 		} {
 			f := newLedger(t)

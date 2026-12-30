@@ -317,7 +317,7 @@ func TestDecideAniListGuardReadsTheTranslatedScope(t *testing.T) {
 
 // TestHoldsFileReadsTheTranslatedScope pins HoldsFile on a series in another
 // order: the files on the translated pairs decide, and a copy that does not
-// translate holds one, its files not being placed.
+// translate holds one when the series has any, its files not being placed.
 func TestHoldsFileReadsTheTranslatedScope(t *testing.T) {
 	f := loadOrders(t)
 	book := f.listing(t, "monogatari-book")
@@ -329,7 +329,8 @@ func TestHoldsFileReadsTheTranslatedScope(t *testing.T) {
 	}{
 		{"a file on Book S3, which aired S2 is", orderSeries(book, bookOrder, "x", align.Pair{Season: 3, Episode: 1}), orderEntry(f, t, "11597", seasonRecord(11597, 2)), true},
 		{"files on Book S2 only, the aired season's number", orderSeries(book, bookOrder, "x", run(2, 1, 3)...), orderEntry(f, t, "11597", seasonRecord(11597, 2)), false},
-		{"a copy that does not translate", orderSeries(f.listing(t, "bebop-dvd-no-ids"), bookOrder, "x"), orderEntry(f, t, "1", seasonRecord(1, 1)), true},
+		{"a copy that does not translate", orderSeries(f.listing(t, "bebop-dvd-no-ids"), bookOrder, "x", align.Pair{Season: 1, Episode: 1}), orderEntry(f, t, "1", seasonRecord(1, 1)), true},
+		{"a copy that does not translate, of a series with no file", orderSeries(f.listing(t, "bebop-dvd-no-ids"), bookOrder, "x"), orderEntry(f, t, "1", seasonRecord(1, 1)), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := align.HoldsFile(&tc.item, tc.entry); got != tc.want {

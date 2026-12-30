@@ -570,10 +570,10 @@ func PlacedInSeries(e *Entry) bool {
 }
 
 // HoldsFile reports whether item may hold e's file on the unit Decide judges
-// it on, false when that unit provably holds none. A placeholder, a series
-// in another order that is unread or does not translate, and a withheld
-// comparison hold one whatever the placement: their files are unknown, not
-// placed or not trusted to be e's. A translated copy holds one when its
+// it on, false when that unit provably holds none. A placeholder, a series in
+// another order that is unread, and a withheld comparison hold one whatever the
+// placement: their files are unknown or not trusted to be e's. A copy that does
+// not translate holds one when the series has any, a translated one when its
 // translated scope does. Otherwise a Sonarr series e is not PlacedInSeries
 // holds none, and unread season-0 episodes of a specials placement hold one.
 func HoldsFile(item *library.Item, e *Entry) bool {
@@ -582,8 +582,10 @@ func HoldsFile(item *library.Item, e *Entry) bool {
 	}
 	t := Translate(item, e)
 	switch {
-	case withholding(item, e, t) != WithheldNone, t != nil && t.Cause != Placed:
+	case withholding(item, e, t) != WithheldNone:
 		return true
+	case t != nil && t.Cause != Placed:
+		return !holdsNothing(item)
 	case t != nil:
 		scoped, known := translatedScope(item, t)
 		return !known || scoped.HasFile

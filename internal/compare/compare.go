@@ -224,9 +224,8 @@ func (c *Comparer) compareOne(m *match.Match) Outcome {
 	if d.Kind == align.ScopeOffered || d.Outcome == align.OutcomeNotPlaced {
 		o.NoAction, o.NotJudged = NoneNotJudged, NotJudgedNotPlaced
 		o.Options = c.options(m, &d, false)
-		if d.Outcome == align.OutcomeNotPlaced && d.Translated.Cause != align.NotPlaced && len(recommended) > 0 {
-			o.Unplaced = &Unplaced{Bests: torrentsOf(recommended)}
-			fillBest(&o.Unplaced.Headline, recommended, groupSet(recommended))
+		if d.Outcome == align.OutcomeNotPlaced && d.Translated.Cause != align.NotPlaced {
+			o.Unplaced = ranked(recommended)
 		}
 		return o
 	}
@@ -604,6 +603,28 @@ func representative(pool []candidate) candidate {
 		}
 	}
 	return pool[bestIdx]
+}
+
+// ranked is each of pool as a Finding with no status, in headline order.
+func ranked(pool []candidate) []Finding {
+	order := make([]*candidate, len(pool))
+	for i := range pool {
+		order[i] = &pool[i]
+	}
+	slices.SortStableFunc(order, func(a, b *candidate) int {
+		switch {
+		case betterCandidate(a, b):
+			return -1
+		case betterCandidate(b, a):
+			return 1
+		}
+		return 0
+	})
+	out := make([]Finding, len(order))
+	for i, c := range order {
+		fillFromCandidate(&out[i], c)
+	}
+	return out
 }
 
 // betterCandidate reports whether a should outrank b as the headline

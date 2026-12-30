@@ -378,7 +378,7 @@ func TestAlertGatingLabelsTheHeadlineRelease(t *testing.T) {
 			torrents: []seadex.Torrent{best("Trim ", "https://nyaa.si/view/101", "[Trim] Series 1 - 01 (BD Remux 1080p).mkv", true)},
 		},
 		{
-			name: "a best with no group", id: 2, group: "NOGRP", tags: "unverifiable · remux · 1080p", nyaa: "https://nyaa.si/view/201",
+			name: "a best with no group, which raises no alert", id: 2,
 			torrents: []seadex.Torrent{best("", "https://nyaa.si/view/201", "Series 2 - 01 (BD Remux 1080p).mkv", false)},
 		},
 		{
@@ -427,6 +427,12 @@ func TestAlertGatingLabelsTheHeadlineRelease(t *testing.T) {
 		c := &cases[i]
 		t.Run(c.name, func(t *testing.T) {
 			s, ok := exported[findingKey(view.Key{Arr: library.ArrSonarr, AniListID: c.id})]
+			if c.tags == "" {
+				if ok && s.value == 1 {
+					t.Errorf("series %d's finding = %+v, want none exported", c.id, s)
+				}
+				return
+			}
 			if !ok || s.value != 1 {
 				t.Fatalf("series %d's finding = %+v (present %t), want it exported at 1", c.id, s, ok)
 			}

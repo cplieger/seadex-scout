@@ -207,11 +207,8 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 		}
 		return d
 	}
-	if t != nil && t.Cause != Placed && !item.HasFile && !item.Failed {
-		return Decision{Kind: ScopeEpisodes, Standing: StandingNoFile, Outcome: OutcomeNoFile, NoBest: noBest}
-	}
 	if t != nil && t.Cause != Placed {
-		return Decision{Kind: ScopeEpisodes, Standing: StandingUnverified, Outcome: OutcomeNotPlaced, Translated: t, NoBest: noBest}
+		return unplaced(item, t, noBest)
 	}
 	scoped, known := scope(item, e.Record, e.Specials, e.Episodes), !OrderUnread(item)
 	if t != nil {
@@ -496,6 +493,28 @@ func wholeSeriesStanding(s *summary) Standing {
 	default:
 		return StandingBest
 	}
+}
+
+// unplaced is the decision on an item whose order t leaves the entry unplaced in.
+func unplaced(item *library.Item, t *Translation, noBest bool) Decision {
+	if holdsNothing(item) {
+		return Decision{Kind: ScopeEpisodes, Standing: StandingNoFile, Outcome: OutcomeNoFile, NoBest: noBest}
+	}
+	return Decision{Kind: ScopeEpisodes, Standing: StandingUnverified, Outcome: OutcomeNotPlaced, Translated: t, NoBest: noBest}
+}
+
+// holdsNothing reports a series proven to have no file: Sonarr sent none, and its
+// episode list, read whole, names none.
+func holdsNothing(item *library.Item) bool {
+	if item.HasFile || item.Failed || item.SpecialsFileUnknown {
+		return false
+	}
+	for season := range item.EpisodeTVDB {
+		if _, read := item.Listed[season]; season > 0 && !read {
+			return false
+		}
+	}
+	return true
 }
 
 // outcomeOf linearizes a standing into the shared branch order: file presence

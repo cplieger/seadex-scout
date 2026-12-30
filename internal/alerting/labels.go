@@ -84,8 +84,8 @@ type Release struct {
 	EntryURL         string `json:"entry_url,omitempty"`
 	Cause            string `json:"cause,omitempty"`
 	Order            string `json:"order,omitempty"`
-	// FindingIdentity is finding.Identity's value; ReleaseKey is the copy's
-	// release_key, the identity of an Unverifiable finding.
+	// FindingIdentity is finding.Identity's value; ReleaseKey digests an unplaced
+	// copy's Unplaced, the identity of an Unverifiable finding.
 	FindingIdentity string   `json:"-"`
 	ReleaseKey      string   `json:"-"`
 	Tags            []string `json:"tags,omitempty"`

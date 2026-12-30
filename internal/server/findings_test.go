@@ -60,6 +60,7 @@ func TestFindingReadLinks(t *testing.T) {
 	f.write(t, func(tx *store.Tx) error {
 		c := frierenCopy()
 		c.Judged.Action, c.Judged.PlaceCause, c.Judged.OrderName = string(wire.ActionNoneNotJudged), "order_not_in_order", "DVD Order"
+		c.Judged.Unplaced = []view.Headline{{Release: "r1", Group: "Best", Tracker: "Nyaa", Link: "https://nyaa.si/view/1"}}
 		c.Judged.Offers = []view.Offer{
 			{Group: "Best", Tracker: "Nyaa", URL: "https://nyaa.si/view/1", Best: true},
 			{Group: "Best", Tracker: "AB", URL: "https://animebytes.tv/torrent/2/group", Pos: 1, Best: true},

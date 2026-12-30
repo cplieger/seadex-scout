@@ -74,7 +74,7 @@ func (t *Tables) judge(r *store.ReadTx, s Scope) (judgement, error) {
 		_, ignored := s.Ignore[k.AniListID]
 		j.Copies = append(j.Copies, judged{
 			Release: releaseOf(k, &c, arrURL, publicURL),
-			Ignored: ignored, Baseline: c.Baseline,
+			Ignored: ignored, Baseline: c.Baseline || c.Known,
 			tags: func() ([]string, error) { return t.tags(r, k, &c.Judged) },
 		})
 	}
@@ -101,8 +101,8 @@ func releaseOf(k view.Key, c *view.Copy, arrURL, publicURL string) Release {
 	r := Release{
 		AniListID: k.AniListID, Arr: k.Arr, Title: c.Title, Season: jd.Scope.Season,
 		SeadexURL: seadex.EntryURL(k.AniListID), ArrURL: arrURL,
-		Action: jd.Action, HeldGroups: jd.Holds.Groups, FindingIdentity: jd.Finding, ReleaseKey: jd.ReleaseKey,
-		Cause: jd.PlaceCause, Order: cmp.Or(jd.OrderName, jd.OrderType), RecommendedGroup: jd.RecommendedGroup(),
+		Action: jd.Action, HeldGroups: jd.Holds.Groups, FindingIdentity: jd.Finding, ReleaseKey: unplacedKey(jd.Unplaced),
+		Cause: jd.PlaceCause, Order: cmp.Or(jd.OrderName, jd.OrderType, "another order"), RecommendedGroup: jd.RecommendedGroup(),
 	}
 	if publicURL != "" {
 		r.EntryURL = strings.TrimRight(publicURL, "/") + "/entry/" + strconv.Itoa(k.AniListID) + "#" + k.Arr
@@ -114,6 +114,18 @@ func releaseOf(k view.Key, c *view.Copy, arrURL, publicURL string) Release {
 	}
 	setLinks(&r, jd)
 	return r
+}
+
+// unplacedKey is the release key of what is told of an unplaced copy, "" for nothing.
+func unplacedKey(list []view.Headline) string {
+	if len(list) == 0 {
+		return ""
+	}
+	ids := make([]string, len(list))
+	for i := range list {
+		ids[i] = list[i].Release
+	}
+	return finding.ReleaseKey(ids)
 }
 
 // linkSlot is the tracker link label a link lands in.

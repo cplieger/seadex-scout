@@ -1105,34 +1105,39 @@ func TestCompareNonAiredOrderSeries(t *testing.T) {
 		remux := best
 		remux.ReleaseGroup, remux.URL = "RemuxGrp", "https://nyaa.si/view/2"
 		remux.Files = []seadex.File{{Name: "Monogatari - S02E01 (BD Remux 1080p).mkv", Length: 1 << 30}}
+		other := best
+		other.ReleaseGroup, other.URL = "Other", "https://nyaa.si/view/4"
+		best.Files = []seadex.File{{Name: "Monogatari - S02E01 (WEB 720p).mkv", Length: 1 << 30}}
+		other.Files = []seadex.File{{Name: "Monogatari - S02E01 (WEB 1080p).mkv", Length: 1 << 30}}
 		for name, tc := range map[string]struct {
 			torrents []seadex.Torrent
-			group    string
-			bests    int
+			want     []string
 		}{
-			"the best the filters keep": {[]seadex.Torrent{remux, best}, "SubsPlease", 1},
-			"nothing the filters keep":  {[]seadex.Torrent{remux}, "", 0},
-			"nothing SeaDex calls best": {[]seadex.Torrent{{ReleaseGroup: "Alt", Tracker: "Nyaa", URL: "https://nyaa.si/view/3"}}, "", 0},
+			"the bests the filters keep, the highest resolution first": {[]seadex.Torrent{remux, best, other}, []string{"Other", "SubsPlease"}},
+			"nothing the filters keep":                                 {[]seadex.Torrent{remux}, nil},
+			"nothing SeaDex calls best":                                {[]seadex.Torrent{{ReleaseGroup: "Alt", Tracker: "Nyaa", URL: "https://nyaa.si/view/3"}}, nil},
 		} {
 			m.Entry.Torrents = tc.torrents
-			u := comparer(filter.Options{ExcludeRemux: true}).Compare([]match.Match{m})[0].Unplaced
-			if tc.bests == 0 {
-				if u != nil {
-					t.Errorf("%s: %+v, want none", name, u)
-				}
-				continue
+			var got []string
+			for _, f := range comparer(filter.Options{ExcludeRemux: true}).Compare([]match.Match{m})[0].Unplaced {
+				got = append(got, f.RecommendedGroup)
 			}
-			if u == nil || len(u.Bests) != tc.bests || u.Headline.RecommendedGroup != tc.group {
-				t.Errorf("%s: %+v, want %s", name, u, tc.group)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("%s: %q, want %q", name, got, tc.want)
 			}
 		}
 	})
 	t.Run("nothing downloaded", func(t *testing.T) {
 		item := orderedSeries(0, 0)
-		item.HasFile, item.Groups, item.SeasonGroups, item.Listed = false, nil, nil, nil
+		item.HasFile, item.Groups, item.SeasonGroups = false, nil, nil
+		item.Listed = map[int]map[int]library.ListedEpisode{2: {1: {}, 2: {}}}
 		out := comparer(filter.Options{}).Compare([]match.Match{copyOf(item)})[0]
 		if out.NotJudged != NotJudgedNoFile || out.Unplaced != nil {
 			t.Errorf("Compare(no file) = %+v, want not judged for want of a file, and nothing told", out)
+		}
+		item.Listed = nil
+		if out := comparer(filter.Options{}).Compare([]match.Match{copyOf(item)})[0]; out.NotJudged != NotJudgedNotPlaced {
+			t.Errorf("Compare(a list that names a file Sonarr did not send) = %+v, want it not placed, never without a file", out)
 		}
 	})
 }

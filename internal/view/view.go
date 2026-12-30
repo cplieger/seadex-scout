@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/cplieger/go/keyenc"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -131,25 +132,29 @@ type Headline struct {
 type Judged struct {
 	// Monitored says whether the arr watches the title and something of what
 	// the copy covers, nil when that was not read. No judgement reads it.
-	Monitored    *bool         `json:"monitored,omitempty"`
-	Verdict      string        `json:"verdict"`
-	Qualifier    string        `json:"qualifier,omitempty"`
-	Withheld     string        `json:"withheld,omitempty"`
-	PlaceCause   string        `json:"place_cause,omitempty"`
-	OrderType    string        `json:"order_type,omitempty"`
-	OrderName    string        `json:"order_name,omitempty"`
-	Numbering    string        `json:"numbering,omitempty"`
-	ReleaseKey   string        `json:"release_key,omitempty"`
-	Action       string        `json:"action"`
-	Tier         string        `json:"tier,omitempty"`
-	ActionReason string        `json:"action_reason,omitempty"`
-	Filter       string        `json:"filter,omitempty"`
-	Finding      string        `json:"finding,omitempty"`
-	MatchedBy    string        `json:"matched_by,omitempty"`
-	Headline     Headline      `json:"headline,omitzero"`
-	Aired        []Episode     `json:"aired,omitempty"`
-	Offers       []Offer       `json:"offers,omitempty"`
-	Releases     []FeedRelease `json:"releases,omitempty"`
+	Monitored    *bool    `json:"monitored,omitempty"`
+	Verdict      string   `json:"verdict"`
+	Qualifier    string   `json:"qualifier,omitempty"`
+	Withheld     string   `json:"withheld,omitempty"`
+	PlaceCause   string   `json:"place_cause,omitempty"`
+	OrderType    string   `json:"order_type,omitempty"`
+	OrderName    string   `json:"order_name,omitempty"`
+	Numbering    string   `json:"numbering,omitempty"`
+	ReleaseKey   string   `json:"release_key,omitempty"`
+	Action       string   `json:"action"`
+	Tier         string   `json:"tier,omitempty"`
+	ActionReason string   `json:"action_reason,omitempty"`
+	Filter       string   `json:"filter,omitempty"`
+	Finding      string   `json:"finding,omitempty"`
+	MatchedBy    string   `json:"matched_by,omitempty"`
+	Headline     Headline `json:"headline,omitzero"`
+	// Unplaced is each release SeaDex recommends and the filters keep, in headline
+	// order, for a copy its series' order leaves unplaced. Put chooses the Headline
+	// of such a copy from it, one that is new before one that is not.
+	Unplaced []Headline    `json:"unplaced,omitempty"`
+	Aired    []Episode     `json:"aired,omitempty"`
+	Offers   []Offer       `json:"offers,omitempty"`
+	Releases []FeedRelease `json:"releases,omitempty"`
 	// Feed is what a read renders from Releases; Put ignores it.
 	Feed        []FeedOffering `json:"-"`
 	Scope       Scope          `json:"scope,omitzero"`
@@ -160,7 +165,7 @@ type Judged struct {
 }
 
 // Copy is one copy as the view holds it. Put sets StateSince, StateSeq,
-// LastChange, Baseline and Version and ignores the caller's values.
+// LastChange, Baseline, Known and Version and ignores the caller's values.
 type Copy struct {
 	StateSince   time.Time
 	KeptFrom     time.Time
@@ -175,6 +180,9 @@ type Copy struct {
 	Item         int
 	Year         int
 	Baseline     bool
+	// Known reports an unplaced copy whose state began with nothing SeaDex had not
+	// recommended before.
+	Known bool
 }
 
 // ReleaseKey is the copy's release_key: a hidden copy has none.
@@ -239,13 +247,17 @@ func stateLine(tx *store.Tx, k Key, r *copyRow) {
 func stamp(tx *store.Tx, row, old *copyRow, found bool, o PutOptions) (bool, error) {
 	if found && stateOf(old) == stateOf(row) {
 		row.StateSince, row.StateSeq, row.Baseline, row.LastChange = old.StateSince, old.StateSeq, old.Baseline, old.LastChange
+		if len(row.Judged.Unplaced) > 0 {
+			row.Known, row.Judged.Headline = old.Known, old.Judged.Headline
+		}
 		return false, nil
 	}
 	seq, err := tx.Seq()
 	if err != nil {
 		return false, err
 	}
-	row.StateSince, row.StateSeq, row.Baseline = store.MillisOrZero(o.Now), seq, o.Baseline || found && known(old, row)
+	row.StateSince, row.StateSeq, row.Baseline = store.MillisOrZero(o.Now), seq, o.Baseline
+	row.Known = headUnplaced(row, old, found)
 	row.LastChange = lastChange(old, found, row)
 	return true, nil
 }
@@ -259,7 +271,7 @@ type state struct {
 	action     string
 	tier       string
 	finding    string
-	orderKey   string
+	unplaced   string
 }
 
 func stateOf(r *copyRow) state {
@@ -268,22 +280,36 @@ func stateOf(r *copyRow) state {
 		shape: r.Shape, verdict: j.Verdict, qualifier: j.Qualifier, placeCause: j.PlaceCause,
 		action: j.Action, tier: j.Tier, finding: j.Finding,
 	}
-	if wire.PlaceCause(j.PlaceCause).Order() {
-		s.orderKey = j.ReleaseKey
+	ids := make([]string, len(j.Unplaced))
+	for i := range j.Unplaced {
+		ids[i] = j.Unplaced[i].Release
 	}
+	slices.Sort(ids)
+	s.unplaced = keyenc.Join(slices.Compact(ids)...)
 	return s
 }
 
-// known reports a copy its series' order leaves unplaced for which SeaDex lists no
-// best the stored copy did not have: the series got another order, or a filter
-// changed, and nothing new was posted.
-func known(old, row *copyRow) bool {
-	if !wire.PlaceCause(row.Judged.PlaceCause).Order() {
+// headUnplaced gives row, an unplaced copy whose state begins, its Headline, and
+// reports whether nothing in Unplaced is new: another order for the series or
+// another filter begins a state too. A copy hidden until now has nothing to compare
+// with, so it tells nothing.
+func headUnplaced(row, old *copyRow, found bool) (known bool) {
+	list := row.Judged.Unplaced
+	if len(list) == 0 {
 		return false
 	}
-	return !slices.ContainsFunc(row.Judged.Releases, func(r FeedRelease) bool {
-		return r.Best && !slices.ContainsFunc(old.Judged.Releases, func(o FeedRelease) bool { return o.Best && o.Release == r.Release })
+	row.Judged.Headline = list[0]
+	if !found {
+		return false
+	}
+	i := slices.IndexFunc(list, func(h Headline) bool {
+		return !slices.ContainsFunc(old.Judged.Releases, func(r FeedRelease) bool { return r.Best && r.Release == h.Release })
 	})
+	if i < 0 || old.Shape == ShapeHidden {
+		return true
+	}
+	row.Judged.Headline = list[i]
+	return false
 }
 
 func lastChange(old *copyRow, found bool, next *copyRow) LastChange {
@@ -299,7 +325,7 @@ func lastChange(old *copyRow, found bool, next *copyRow) LastChange {
 	switch {
 	case now.finding != "" && now.finding != was.finding:
 		return ChangeFound
-	case now.orderKey != "" && now.orderKey != was.orderKey:
+	case now.unplaced != "" && now.unplaced != was.unplaced:
 		return ChangeFound
 	case was.finding != "" && now.finding == "" && now.action == string(wire.ActionNoneAtBest):
 		return ChangeResolved

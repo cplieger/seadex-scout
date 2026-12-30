@@ -25,6 +25,7 @@ type copyRow struct {
 	Item         uint64       `json:"item"`
 	Year         int          `json:"year,omitempty"`
 	Baseline     bool         `json:"baseline,omitempty"`
+	Known        bool         `json:"known,omitempty"`
 }
 
 // rowOf is next's row with the caller's state fields dropped and every
@@ -50,7 +51,7 @@ func copyOf(r *copyRow) Copy {
 	return Copy{
 		StateSince: r.StateSince.TimeOrZero(), KeptFrom: r.KeptFrom.TimeOrZero(), Shape: r.Shape, LastChange: r.LastChange,
 		Title: r.Title, HiddenReason: r.HiddenReason, KeptReason: r.KeptReason, Judged: r.Judged,
-		StateSeq: r.StateSeq, Version: r.Version, Item: int(r.Item), Year: r.Year, Baseline: r.Baseline, //nolint:gosec // rowOf refuses a negative item
+		StateSeq: r.StateSeq, Version: r.Version, Item: int(r.Item), Year: r.Year, Baseline: r.Baseline, Known: r.Known, //nolint:gosec // rowOf refuses a negative item
 	}
 }
 

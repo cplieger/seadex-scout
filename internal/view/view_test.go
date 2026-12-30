@@ -182,12 +182,12 @@ func TestPutStateFields(t *testing.T) {
 			t.Errorf("%q at %v, want verdict at t1", got.LastChange, got.StateSince)
 		}
 	})
-	t.Run("order-unplaced release key change is found", func(t *testing.T) {
+	t.Run("another recommendation for an unplaced copy is found", func(t *testing.T) {
 		f := openStore(t)
 		c := judged("unattributed", "none_not_judged", "", "k1")
-		c.Judged.PlaceCause = "order_not_in_order"
+		c.Judged.PlaceCause, c.Judged.Unplaced = "order_not_in_order", []view.Headline{{Release: "a"}}
 		f.put(t, frieren, c, view.PutOptions{Now: t0})
-		c.Judged.ReleaseKey = "k2"
+		c.Judged.Unplaced = []view.Headline{{Release: "b"}}
 		f.put(t, frieren, c, view.PutOptions{Now: t1})
 		if got := f.get(t, frieren); got.LastChange != view.ChangeFound || !got.StateSince.Equal(t1) {
 			t.Errorf("%q at %v, want found at t1", got.LastChange, got.StateSince)
@@ -405,38 +405,54 @@ func TestMeta(t *testing.T) {
 	})
 }
 
-// TestKnownRecommendationOfAnUnplacedCopy: a copy its series' order leaves unplaced
-// is news only when SeaDex lists a best it did not list before.
-func TestKnownRecommendationOfAnUnplacedCopy(t *testing.T) {
-	bests := func(ids ...string) []view.FeedRelease {
+// TestWhatIsNewAboutAnUnplacedCopy: a copy its series' order leaves unplaced is
+// headed by a release SeaDex did not recommend before, and is Known without one.
+func TestWhatIsNewAboutAnUnplacedCopy(t *testing.T) {
+	releases := func(bests ...string) []view.FeedRelease {
 		out := []view.FeedRelease{{Release: "alt"}}
-		for _, id := range ids {
+		for _, id := range bests {
 			out = append(out, view.FeedRelease{Release: id, Best: true})
 		}
 		return out
 	}
-	unplaced := func(key string, ids ...string) view.Copy {
-		c := judged("unattributed", "none_not_judged", "", key)
-		c.Judged.PlaceCause, c.Judged.Releases = "order_not_in_order", bests(ids...)
-		return c
+	// kept is what the filters keep of bests, the highest resolution first.
+	unplaced := func(bests []string, kept ...string) *view.Copy {
+		c := judged("unattributed", "none_not_judged", "", "k")
+		c.Judged.PlaceCause, c.Judged.Releases = "order_not_in_order", releases(bests...)
+		for _, id := range kept {
+			c.Judged.Unplaced = append(c.Judged.Unplaced, view.Headline{Release: id})
+		}
+		return &c
 	}
-	compared := judged("have_best", "none_at_best", "", "k1")
-	compared.Judged.Releases = bests("a", "b")
+	compared := judged("have_best", "none_at_best", "", "k")
+	compared.Judged.Releases = releases("a", "b")
+	hidden := view.Copy{Shape: view.ShapeHidden, Item: 42, Title: "Frieren", HiddenReason: "specials_off"}
+	ab := []string{"a", "b"}
 	for name, tc := range map[string]struct {
-		before, after view.Copy
+		before, after *view.Copy
+		headline      string
 		known         bool
 	}{
-		"the series got another order":  {compared, unplaced("k1", "a", "b"), true},
-		"SeaDex dropped one of two":     {unplaced("k1", "a", "b"), unplaced("k2", "a"), true},
-		"SeaDex recommends another too": {unplaced("k1", "a", "b"), unplaced("k2", "a", "b", "c"), false},
-		"an alt became the best":        {unplaced("k1", "a", "b"), unplaced("k2", "alt"), false},
+		"a new entry":                                 {nil, unplaced(ab, "a", "b"), "a", false},
+		"the series got another order":                {&compared, unplaced(ab, "a", "b"), "a", true},
+		"SeaDex dropped one of two":                   {unplaced(ab, "a", "b"), unplaced([]string{"a"}, "a"), "a", true},
+		"SeaDex added one at a lower resolution":      {unplaced(ab, "a", "b"), unplaced([]string{"a", "b", "c"}, "a", "b", "c"), "c", false},
+		"SeaDex put one the filters hide for another": {unplaced(ab, "a", "b"), unplaced([]string{"a", "remux"}, "a"), "a", true},
+		"a filter keeps one it hid":                   {unplaced(ab, "a"), unplaced(ab, "a", "b"), "a", true},
+		"an alt became the best":                      {unplaced(ab, "a", "b"), unplaced([]string{"alt"}, "alt"), "alt", false},
+		"the copy was hidden":                         {&hidden, unplaced(ab, "a", "b"), "a", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := openStore(t)
-			f.put(t, frieren, tc.before, view.PutOptions{Now: t0})
-			f.put(t, frieren, tc.after, view.PutOptions{Now: t0.Add(time.Hour)})
-			if got := f.get(t, frieren); got.Baseline != tc.known {
-				t.Errorf("known = %v, want %v", got.Baseline, tc.known)
+			if tc.before != nil {
+				f.put(t, frieren, *tc.before, view.PutOptions{Now: t0})
+			}
+			for _, at := range []time.Time{t1, t2} { // the second pass finds the same
+				f.put(t, frieren, *tc.after, view.PutOptions{Now: at})
+				got := f.get(t, frieren)
+				if got.Known != tc.known || got.Judged.Headline.Release != tc.headline || !got.StateSince.Equal(t1) || got.Baseline {
+					t.Errorf("known %v headed by %q since %v, want %v by %q since the first pass", got.Known, got.Judged.Headline.Release, got.StateSince, tc.known, tc.headline)
+				}
 			}
 		})
 	}

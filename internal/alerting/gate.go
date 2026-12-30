@@ -30,7 +30,7 @@ type judgement struct {
 
 // classOf is the firing rule's class for a copy; one that is not alerted has none.
 // A copy its series' order leaves unplaced is told as Unverifiable, unless the filters
-// keep nothing SeaDex recommends for it, which leaves it no release_key. The action
+// keep nothing SeaDex recommends for it, which leaves it no ReleaseKey. The action
 // unverifiable is another matter, a group nobody names, and tells nothing.
 func classOf(r *Release) (Class, bool) {
 	switch wire.Action(r.Action) {
