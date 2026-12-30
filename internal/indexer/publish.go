@@ -28,12 +28,12 @@ func Identities(t *seadex.Torrent) []string {
 // errNoStore marks a writer built without its store, tables or feed.
 var errNoStore = errors.New("indexer: feed writer has no store")
 
-// Publication is one built feed pass waiting for the publish transaction.
+// Publication is one built feed pass waiting for the publish transaction. It
+// holds nothing of what the pass worked with but entries and info: the rest is
+// as big as SeaDex's list, and a publish takes a while.
 type Publication struct {
 	now       time.Time
-	ev        *curationEvidence
 	info      FeedInfo
-	names     *namer
 	forfeited map[string]bool
 	// published is the identities this pass recorded, new or already known.
 	published map[string]bool
@@ -47,8 +47,10 @@ type Publication struct {
 	entries      []seadex.Entry
 	js           journalStats
 	inputEntries int
-	gen          uint64
-	baseline     bool
+	// curated and warned count the entries kept and the releases a tag left out.
+	curated, warned int
+	gen             uint64
+	baseline        bool
 }
 
 // Fresh reports whether p still stands over the feed r holds, under on: no

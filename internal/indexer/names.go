@@ -3,7 +3,7 @@ package indexer
 import (
 	"fmt"
 	"hash/maphash"
-	"maps"
+	"sync"
 
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
@@ -21,10 +21,12 @@ type namer struct {
 }
 
 // identityNames are the rows of one identity's keys and the owner records of
-// its listings, both filled as they are asked for.
+// its listings, both filled as they are asked for. Passes made from the same
+// share them, so mu guards both.
 type identityNames struct {
 	rows     map[string]namedRow
 	records  map[int]ownedRelease // by the listing's place among the identity's
+	mu       sync.Mutex
 	madeFrom uint64
 }
 
@@ -42,10 +44,9 @@ func (n *namer) of(root string) *identityNames {
 	if have := n.names[root]; have != nil {
 		return have
 	}
-	have := &identityNames{madeFrom: n.madeFrom(root), rows: map[string]namedRow{}, records: map[int]ownedRelease{}}
-	if last := n.last[root]; last != nil && last.madeFrom == have.madeFrom {
-		// Copies, since another pass may be reading the last one's.
-		have.rows, have.records = maps.Clone(last.rows), maps.Clone(last.records)
+	have, madeFrom := n.last[root], n.madeFrom(root)
+	if have == nil || have.madeFrom != madeFrom {
+		have = &identityNames{madeFrom: madeFrom, rows: map[string]namedRow{}, records: map[int]ownedRelease{}}
 	}
 	n.names[root] = have
 	return have
@@ -68,6 +69,8 @@ func (n *namer) madeFrom(root string) uint64 {
 // row is the journal row of key as a new release's.
 func (n *namer) row(key string) (journalItem, renderOutcome) {
 	names := n.of(n.ev.ids.of(key, ""))
+	names.mu.Lock()
+	defer names.mu.Unlock()
 	r, ok := names.rows[key]
 	if !ok {
 		r.item, r.outcome = renderJournalItem(key, n.ev, n.infoFor, nil, n.passkey)
@@ -93,17 +96,25 @@ func (n *namer) ownership() map[string][]ownedRelease {
 			if root == "" {
 				continue
 			}
-			names, at := n.of(root), seen[root]
+			at := seen[root]
 			seen[root]++
-			r, ok := names.records[at]
-			if !ok {
-				r = ownerRecord(t, &info, n.ev.seasonZero(root, n.infoFor))
-				names.records[at] = r
-			}
-			out[ownerKey(id)] = append(out[ownerKey(id)], r)
+			out[ownerKey(id)] = append(out[ownerKey(id)], n.record(root, at, t, &info))
 		}
 	}
 	return out
+}
+
+// record is the record of t, the listing at place at of the identity root.
+func (n *namer) record(root string, at int, t *seadex.Torrent, info *EntryInfo) ownedRelease {
+	names := n.of(root)
+	names.mu.Lock()
+	defer names.mu.Unlock()
+	r, ok := names.records[at]
+	if !ok {
+		r = ownerRecord(t, info, n.ev.seasonZero(root, n.infoFor))
+		names.records[at] = r
+	}
+	return r
 }
 
 // ownerRecord is the record of one listing of an entry known as info.

@@ -21,7 +21,7 @@ type ReleaseOffer struct {
 type offerKey struct{ item, arr string }
 
 // offers are the offerings of every release the pass decided.
-func (p *Publication) offers() map[offerKey]ReleaseOffer {
+func (p *Publication) offers(names *namer) map[offerKey]ReleaseOffer {
 	journal := map[string]*journalItem{}
 	for _, feed := range [][]journalItem{p.snap.NyaaFeed, p.snap.ABFeed} {
 		for i := range feed {
@@ -29,8 +29,8 @@ func (p *Publication) offers() map[offerKey]ReleaseOffer {
 		}
 	}
 	out := map[offerKey]ReleaseOffer{}
-	for _, key := range p.decidedKeys() {
-		if sonarr, radarr, ok := p.offer(key, journal[key]); ok {
+	for _, key := range decidedKeys(names.ev) {
+		if sonarr, radarr, ok := p.offer(names, key, journal[key]); ok {
 			out[offerKey{key, library.ArrSonarr}], out[offerKey{key, library.ArrRadarr}] = sonarr, radarr
 		}
 	}
@@ -40,7 +40,7 @@ func (p *Publication) offers() map[offerKey]ReleaseOffer {
 // offer is how the feed offers key to the copies of each arr; ok is false for
 // a tracker that is off and for a release no link can be built for. it is the
 // release's row in the feed, nil when it has none.
-func (p *Publication) offer(key string, it *journalItem) (sonarr, radarr ReleaseOffer, ok bool) {
+func (p *Publication) offer(names *namer, key string, it *journalItem) (sonarr, radarr ReleaseOffer, ok bool) {
 	scope := scopeOfKey(key)
 	if !p.info.Switches.On(scope) {
 		return ReleaseOffer{}, ReleaseOffer{}, false
@@ -49,14 +49,14 @@ func (p *Publication) offer(key string, it *journalItem) (sonarr, radarr Release
 		w := ReleaseOffer{Withheld: why}
 		return w, w, true
 	}
-	if _, filtered := p.ev.warned.keys[key]; filtered {
+	if _, filtered := names.ev.warned.keys[key]; filtered {
 		return kept(WithheldFiltered)
 	}
 	if scope == upstreamAB && !p.info.Switches.Passkey {
 		return kept(WithheldUnobtainable)
 	}
 	if it == nil {
-		rendered, outcome := p.names.row(key)
+		rendered, outcome := names.row(key)
 		if outcome != renderServed {
 			return ReleaseOffer{}, ReleaseOffer{}, false
 		}
@@ -66,16 +66,16 @@ func (p *Publication) offer(key string, it *journalItem) (sonarr, radarr Release
 }
 
 // decidedKeys are the feed keys of every release whose offering the
-// pass decided: each one its evidence holds, and each the tag policy
+// pass decided: each one ev holds, and each the tag policy
 // withheld.
-func (p *Publication) decidedKeys() []string {
+func decidedKeys(ev *curationEvidence) []string {
 	seen := map[string]bool{}
-	for key := range p.ev.warned.keys {
+	for key := range ev.warned.keys {
 		if key != "" {
 			seen[key] = true
 		}
 	}
-	entries := p.ev.kept
+	entries := ev.kept
 	for i := range entries {
 		for j := range entries[i].Torrents {
 			if key := journalKey(&entries[i].Torrents[j]); key != "" {

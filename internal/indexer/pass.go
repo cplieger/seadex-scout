@@ -131,10 +131,11 @@ func (w *FeedWriter) pass(ctx context.Context, prev *feedState, entries []seadex
 		entries: entries, info: info, gen: prev.gen,
 	}
 	ev := newEvidence(entries, info.Tags)
-	p.ev, p.baseline, p.now = ev, prev.baseline, w.now()
-	p.names = newNamer(ev, infoFor, info.Switches.Passkey, w.lastNames())
+	p.baseline, p.now = prev.baseline, w.now()
+	p.curated, p.warned = len(ev.kept), len(ev.warned.keys)
+	names := newNamer(ev, infoFor, info.Switches.Passkey, w.lastNames())
 	writes := passWrites{
-		owners:    p.names.ownership(),
+		owners:    names.ownership(),
 		titles:    prev.titles,
 		cursor:    prev.cursor,
 		published: map[string]bool{},
@@ -185,9 +186,9 @@ func (w *FeedWriter) pass(ctx context.Context, prev *feedState, entries []seadex
 	writes.titles = retainTitles(writes.titles, writes.nyaa, writes.ab)
 	p.published = writes.published
 	p.snap = buildSnapshot(prev, &writes)
-	p.offered = p.offers()
-	names := p.names.names // of its own: a pointer into the namer keeps all the pass read
-	w.names.Store(&names)
+	p.offered = p.offers(names)
+	last := names.names // of its own: a pointer into the namer keeps all the pass read
+	w.names.Store(&last)
 	return p
 }
 
@@ -203,10 +204,10 @@ func (p *Publication) queueLines(tx *store.Tx) {
 			"ab_held", js.abSkippedNoPasskey, "forfeited", forfeited)
 	}
 	tx.LineTo(w.log, slog.LevelDebug, "feed journal counts",
-		"input_entries", p.inputEntries, "curated_entries", len(p.ev.kept),
+		"input_entries", p.inputEntries, "curated_entries", p.curated,
 		"owners", len(snap.Owners),
 		"nyaa_feed", servedCount(snap.NyaaFeed, now), "ab_feed", servedCount(snap.ABFeed, now),
-		"warned_excluded", len(p.ev.warned.keys),
+		"warned_excluded", p.warned,
 		"journal_new", js.added, "journal_pruned", js.pruned, "journal_dropped", js.dropped,
 		"journal_warned_dropped", js.warned,
 		"journal_stored_decurated", js.storedDecurated,
