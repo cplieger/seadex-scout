@@ -518,3 +518,21 @@ func TestASaveIsToldOnceItIsInForce(t *testing.T) {
 		t.Errorf("the lists %v did not move once the save was in force", still)
 	}
 }
+
+// TestANewPersonHasSeenItAll: whoever gets an account on a store with a history
+// is told of nothing in it as new.
+func TestANewPersonHasSeenItAll(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	for _, f := range []libraryFixture{libraryBefore(), libraryAfter()} {
+		p.clock.advance(time.Hour)
+		f.serve(t, p.up, p.clock.now())
+		p.runExecuted(t, passes.KindFull)
+	}
+	p.clock.advance(time.Hour)
+	session := p.ownerSession(t, time.Now())
+	var got wire.Bootstrap
+	p.readAPI(t, session, "/api/bootstrap", &got)
+	if head := p.seqHead(t); uint64(got.LastSeen.Seq) != head {
+		t.Errorf("a new person's mark = %+v, want the store's head %d", got.LastSeen, head)
+	}
+}

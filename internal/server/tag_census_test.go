@@ -24,7 +24,7 @@ func TestTagsFollowTheStoredCatalogue(t *testing.T) {
 		return e
 	}
 	f.write(t, func(tx *store.Tx) error {
-		_, err := f.rd.Settings.Apply(tx, &settings.Filters{ExcludeTags: map[string][]string{"hdr": {"feed"}}}, 0, readsT0)
+		_, err := f.rd.Settings.Apply(tx, &settings.Filters{ExcludeTags: map[string][]string{"hdr": {"feed"}, "dub": {"feed"}}}, 0, readsT0)
 		return err
 	})
 	for _, step := range []struct {
@@ -39,7 +39,7 @@ func TestTagsFollowTheStoredCatalogue(t *testing.T) {
 					entry(1, []string{"Dual Audio", "dual audio"}, []string{"Dual Audio", "\u202e"}), entry(2, []string{" HDR "}),
 				}, readsT0)
 			},
-			want: map[string]int{"dual audio": 2, "hdr": 1},
+			want: map[string]int{"dual audio": 2, "hdr": 1, "dub": 0},
 		},
 		{
 			name: "a quick check's window counts beside the entries it left",
@@ -47,14 +47,22 @@ func TestTagsFollowTheStoredCatalogue(t *testing.T) {
 				_, err := f.rd.Inputs.PutEntries(tx, []seadex.Entry{entry(2, []string{"HDR"}, []string{"Remux"}), entry(3, []string{"Remux"})})
 				return err
 			},
-			want: map[string]int{"dual audio": 2, "hdr": 1, "remux": 2},
+			want: map[string]int{"dual audio": 2, "hdr": 1, "remux": 2, "dub": 0},
 		},
 		{
 			name: "a tag that went stays only while a filter names it",
 			write: func(tx *store.Tx) error {
 				return f.rd.Inputs.ReplaceCatalogue(tx, []seadex.Entry{entry(1, nil)}, readsT0)
 			},
-			want: map[string]int{"hdr": 0},
+			want: map[string]int{"hdr": 0, "dub": 0},
+		},
+		{
+			name: "one that is gone leaves with its last exclusion, and its neighbour stays",
+			write: func(tx *store.Tx) error {
+				_, err := f.rd.Settings.Apply(tx, &settings.Filters{ExcludeTags: map[string][]string{"dub": {"feed"}}}, 1, readsT0)
+				return err
+			},
+			want: map[string]int{"dub": 0},
 		},
 	} {
 		f.write(t, step.write)

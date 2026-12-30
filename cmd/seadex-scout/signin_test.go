@@ -2,24 +2,31 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
+	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -242,6 +249,7 @@ func TestPeopleUnreadableGoesOn(t *testing.T) {
 	if env := envelopeOf(w); w.Code != http.StatusServiceUnavailable || env.Code != wire.CodeAccountsUnavailable {
 		t.Errorf("signing in = %d %s, want 503 accounts_unavailable", w.Code, w.Body)
 	}
+	p.scrape(t).want(t, "with no people's file", seriesCondition, map[string]string{"code": healthstate.CodeAccountsUnavailable}, 1)
 	p.rssRead(t, keys.feedKey)
 	if rep := p.run(t.Context(), passes.KindFull); rep.Failed {
 		t.Errorf("a full check = %+v, want it to run", rep)
@@ -452,5 +460,167 @@ func TestStoreCommandMakesNoFilesUnasked(t *testing.T) {
 				t.Errorf("exit %d and the files %v (%v), want none", code, found, err)
 			}
 		})
+	}
+}
+
+// TestPeopleComeBackAfterARestoreOnANewServer: who sets the app up switches the
+// others on again and gives each a password that works once. Nothing secret of
+// theirs came with the backup.
+func TestPeopleComeBackAfterARestoreOnANewServer(t *testing.T) {
+	p := fromBackups(t, []string{"seadex-scout", "accounts"})
+	socket := p.adminSocket(t)
+	code, out, errs := adminRun(t, socket, "setup-token")
+	if code != 0 {
+		t.Fatalf("setup-token: exit %d, %s", code, errs)
+	}
+	berta := p.atHomeBrowser()
+	berta.name = "berta@example.com"
+	berta.setUp(t, strings.TrimSpace(out))
+	var anna *access.User
+	if err := p.peopleRows(t).View(t.Context(), func(r account.Tx) (err error) {
+		anna, _, err = r.UserByUsername(t.Context(), harnessOwner)
+		return err
+	}); err != nil || anna == nil {
+		t.Fatalf("anna = %v, %v", anna, err)
+	}
+	if w := berta.ask(t, http.MethodPost, "/api/auth/users/"+strconv.FormatInt(anna.ID, 10)+"/update", `{"enabled":true,"rights":["view"]}`); w.Code != http.StatusOK {
+		t.Fatalf("switching anna on = %d %s", w.Code, w.Body)
+	}
+	code, out, errs = adminRun(t, socket, "temporary-password", harnessOwner)
+	if code != 0 {
+		t.Fatalf("temporary-password: exit %d, %s", code, errs)
+	}
+	annas := p.atHomeBrowser()
+	s := stepOf(t, annas.ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, strings.TrimSpace(out), "")))
+	if s.Pending == nil || s.Pending.Next != "set_credential" {
+		t.Fatalf("after the temporary password: %+v, want one of her own asked for", s)
+	}
+	s = stepOf(t, annas.ask(t, http.MethodPost, "/api/auth/login/set-password", `{"ticket":"`+s.Pending.Ticket+`","password":"`+madeUpPassword+`"}`))
+	if s.Pending == nil || s.Pending.Next != "enrol" {
+		t.Fatalf("after her own password: %+v, want a new second factor to be set up, since the old one did not come back", s)
+	}
+	authenticator, w := annas.addFactor(t, s.Pending.Ticket)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "recovery_code") {
+		t.Fatalf("after her second factor = %d %s, want a new recovery code", w.Code, w.Body)
+	}
+	s = stepOf(t, annas.ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, madeUpPassword, "")))
+	if s.Pending == nil {
+		t.Fatalf("after her own password: %+v, want the second factor asked for", s)
+	}
+	stepOf(t, annas.ask(t, http.MethodPost, "/api/auth/login/code", `{"ticket":"`+s.Pending.Ticket+`","code":"`+totpCode(t, authenticator, 1)+`"}`))
+	if w := annas.ask(t, http.MethodGet, "/api/library", ""); w.Code != http.StatusOK {
+		t.Errorf("anna's library = %d %s, want 200", w.Code, w.Body)
+	}
+}
+
+// TestAPasswordIsNotTheAppsName: the app's own name, whatever numbers stand
+// around it, is what a stranger tries first.
+func TestAPasswordIsNotTheAppsName(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+	for _, word := range []string{"Seadex-Scout seadex-scout 2026", "SeaDex SeaDex SeaDex!"} {
+		w := p.atHomeBrowser().ask(t, http.MethodPost, "/api/auth/setup/password", passwordBody(harnessOwner, word, ""))
+		if w.Code == http.StatusOK || w.Code >= http.StatusInternalServerError {
+			t.Errorf("the password %s = %d %s, want it refused", word, w.Code, w.Body)
+		}
+	}
+	p.atHomeBrowser().setUp(t, "")
+}
+
+// TestTheFiftyFirstSessionEndsTheOldest: a program that signs in again and again
+// fills the store with no more than 50.
+func TestTheFiftyFirstSessionEndsTheOldest(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+	first := p.atHomeBrowser()
+	authenticator := first.setUp(t, "")
+	var newer credential
+	for i := range 49 {
+		newer = p.ownerSession(t, time.Now().Add(time.Duration(i+1)*time.Second))
+	}
+	last := p.atHomeBrowser()
+	s := stepOf(t, last.ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, madeUpPassword, "")))
+	stepOf(t, last.ask(t, http.MethodPost, "/api/auth/login/code", `{"ticket":"`+s.Pending.Ticket+`","code":"`+totpCode(t, authenticator, 1)+`"}`))
+	if w := last.ask(t, http.MethodGet, "/api/library", ""); w.Code != http.StatusOK {
+		t.Errorf("the 51st session = %d %s, want 200", w.Code, w.Body)
+	}
+	if w := p.call(t, newer, http.MethodGet, "/api/library", nil); w.Code != http.StatusOK {
+		t.Errorf("a newer session = %d %s, want 200", w.Code, w.Body)
+	}
+	if w := first.ask(t, http.MethodGet, "/api/library", ""); w.Code != http.StatusUnauthorized {
+		t.Errorf("the oldest session = %d %s, want 401", w.Code, w.Body)
+	}
+}
+
+// TestAStartWithoutTheAccountsKey: whatever is wrong with the key the accounts
+// keep, the start goes on and ends what the last process left open.
+func TestAStartWithoutTheAccountsKey(t *testing.T) {
+	for name, statement := range map[string]string{
+		"its first write fails": "create trigger refused before insert on scout_signin begin select raise(abort, 'made-up'); end",
+		"it cannot be read":     "insert into scout_signin (name, sealed_key) values ('key', 'made-up')",
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+			open := startedRun(passes.KindFull, passes.SourceTimer, p.clock.now())
+			p.write(t, func(tx *store.Tx) error { return p.c.schema.runs.Begin(tx, open) })
+			db, err := p.c.db.db.People()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Save(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+				for _, s := range []string{"delete from scout_signin", statement} {
+					if _, err := tx.ExecContext(ctx, s); err != nil {
+						return err
+					}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			p.reopen(t, harnessOptions{noSeed: true})
+			if p.c.reach.people != nil {
+				t.Error("people can sign in, so nothing here is tested")
+			}
+			if got := p.runByID(t, open.ID); got.Result != passes.ResultInterrupted {
+				t.Errorf("the open run = %q, want interrupted", got.Result)
+			}
+			if rep := p.run(t.Context(), passes.KindFull); rep.Failed {
+				t.Errorf("a full check = %+v, want it to run", rep)
+			}
+		})
+	}
+}
+
+// TestFoldersOthersCanOpenRefuseNothing: many a NAS gives every file such
+// rights. Everything opens, and the log says it of the key file.
+func TestFoldersOthersCanOpenRefuseNothing(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	storetest.Backup(t, p.c.db.db)
+	session := p.ownerSession(t, time.Now())
+	p.close(t)
+	if err := filepath.WalkDir(p.dir, func(path string, _ fs.DirEntry, err error) error {
+		return errors.Join(err, os.Chmod(path, 0o777))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Dir(p.deps.keyPath), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(p.deps.keyPath, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	rec := capture.Default(t)
+	p.compose(t, harnessOptions{noSeed: true})
+	if w := p.call(t, session, http.MethodGet, "/api/library", nil); w.Code != http.StatusOK {
+		t.Errorf("the library over open folders = %d %s, want 200", w.Code, w.Body)
+	}
+	if n := rec.CountLevel(slog.LevelError, ""); n != 0 {
+		t.Errorf("%d ERROR lines over open folders: %v", n, rec.Messages())
+	}
+	for _, line := range []string{"sealed.file.reachable", "sqlitestore.folder.reach_wide"} {
+		if rec.CountLevel(slog.LevelWarn, line) == 0 {
+			t.Errorf("no warning %s: %v", line, rec.Messages())
+		}
+	}
+	if _, err := p.c.db.db.Backups().List(t.Context()); err != nil {
+		t.Errorf("the backups do not list: %v", err)
 	}
 }

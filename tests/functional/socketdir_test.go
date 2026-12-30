@@ -79,7 +79,7 @@ func TestOpenRunDirIsRefused(t *testing.T) {
 func TestAConfigFolderOpenToEverybody(t *testing.T) {
 	u := startUpstream(t)
 	dir := t.TempDir()
-	if err := os.Chmod(dir, 0o777); err != nil { //nolint:gosec // G302: the case under test
+	if err := os.Chmod(dir, 0o777); err != nil {
 		t.Fatal(err)
 	}
 	socket := "ADMIN_SOCKET=" + filepath.Join(t.TempDir(), "run", "admin.sock")

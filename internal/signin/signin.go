@@ -46,6 +46,9 @@ type Options struct {
 	Keys *sealed.Sealer
 	// Trusted answers the proxies whose word on a client is taken.
 	Trusted func() []netip.Prefix
+	// Forwarder reports an address that passes on what others send, such as the
+	// gateway of a container's network; nil asks this machine's own routes.
+	Forwarder func(netip.Addr) bool
 	// Copy reports that the app is empty and finds a backup in its folder, so
 	// the first setup asks everybody for the code; nil looks for none.
 	Copy func(context.Context) bool
@@ -63,7 +66,10 @@ const (
 // a login service is a setting yet, so no link names one and no passkey is
 // offered, and everybody has a second factor.
 func rules(o *Options) account.Rules {
-	home := account.Locality{Forwarder: httpserver.NewForwarderCheck().IsForwarder, Copy: o.Copy}
+	home := account.Locality{Forwarder: o.Forwarder, Copy: o.Copy}
+	if home.Forwarder == nil {
+		home.Forwarder = httpserver.NewForwarderCheck().IsForwarder
+	}
 	return account.Rules{
 		SetupTokenRequired:  home.TokenRequired,
 		RequireSecondFactor: true,
@@ -191,15 +197,15 @@ func attrsOf(all ...slog.Attr) []slog.Attr {
 	return out
 }
 
-// actorOf is who caused e, without a session's id.
+// actorOf is who caused an event: an id, never a session's own.
 func actorOf(a *account.EventActor) string {
 	switch {
 	case a.OutOfBand != "":
 		return "out_of_band:" + a.OutOfBand
 	case a.KeyID != 0:
 		return "key:" + strconv.FormatInt(a.KeyID, 10)
-	case a.SessionID != "":
-		return "session"
+	case a.UserID != 0:
+		return "user:" + strconv.FormatInt(a.UserID, 10)
 	}
 	return ""
 }

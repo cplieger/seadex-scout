@@ -357,23 +357,12 @@ func (b *browser) setUp(t testing.TB, code string) (authenticator string) {
 
 func (b *browser) enrol(t testing.TB, ticket string) (authenticator string) {
 	t.Helper()
-	w := b.ask(t, http.MethodPost, "/api/auth/pending/totp/begin", `{"ticket":"`+ticket+`"}`)
-	var begun struct {
-		URI string `json:"uri"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &begun); err != nil || w.Code != http.StatusOK {
-		t.Fatalf("beginning the second factor = %d %s", w.Code, w.Body)
-	}
-	u, err := url.Parse(begun.URI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	authenticator = u.Query().Get("secret")
-	if s := stepOf(t, b.ask(t, http.MethodPost, "/api/auth/pending/totp/finish", `{"ticket":"`+ticket+`","code":"`+totpCode(t, authenticator, -1)+`"}`)); s.SignedIn == nil {
+	authenticator, w := b.addFactor(t, ticket)
+	if s := stepOf(t, w); s.SignedIn == nil {
 		t.Fatalf("after the second factor: %+v, want to be signed in", s)
 	}
 	user, found := access.User{}, false
-	err = b.p.peopleRows(t).View(t.Context(), func(r account.Tx) (err error) {
+	err := b.p.peopleRows(t).View(t.Context(), func(r account.Tx) (err error) {
 		var u *access.User
 		u, found, err = r.UserByUsername(t.Context(), b.person())
 		if found {
@@ -386,4 +375,23 @@ func (b *browser) enrol(t testing.TB, ticket string) (authenticator string) {
 	}
 	b.p.ownerUser = &user
 	return authenticator
+}
+
+// addFactor binds an authenticator app under ticket and answers its key and
+// what the app answered.
+func (b *browser) addFactor(t testing.TB, ticket string) (authenticator string, w *httptest.ResponseRecorder) {
+	t.Helper()
+	w = b.ask(t, http.MethodPost, "/api/auth/pending/totp/begin", `{"ticket":"`+ticket+`"}`)
+	var begun struct {
+		URI string `json:"uri"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &begun); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("beginning the second factor = %d %s", w.Code, w.Body)
+	}
+	u, err := url.Parse(begun.URI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authenticator = u.Query().Get("secret")
+	return authenticator, b.ask(t, http.MethodPost, "/api/auth/pending/totp/finish", `{"ticket":"`+ticket+`","code":"`+totpCode(t, authenticator, -1)+`"}`)
 }

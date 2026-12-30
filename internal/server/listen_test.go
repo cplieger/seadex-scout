@@ -411,3 +411,63 @@ func TestALineOutlivesTheWriteDeadline(t *testing.T) {
 	}
 	t.Errorf("the line ended (%v) before it told of a change after the write deadline", lines.Err())
 }
+
+// TestSixtyFourLines: one more than the limit is refused with its code, and the
+// place of one that ended is free again.
+func TestSixtyFourLines(t *testing.T) {
+	f := newReadsFixture(t)
+	ts := httptest.NewUnstartedServer(secure(t, f.srv))
+	ts.StartTLS()
+	t.Cleanup(ts.Close)
+	const perSession = 16 // access's own limit for one session
+	var as caller
+	opened := 0
+	open := func() (status int, body string, end func()) {
+		t.Helper()
+		if opened%perSession == 0 {
+			as = f.creds.ownerCaller(t)
+		}
+		opened++
+		ctx, cancel := context.WithCancel(t.Context())
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/lists/live?kind="+store.TopicHealth, http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		as(req)
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = resp.Body.Close() })
+		if resp.StatusCode != http.StatusOK {
+			b, _ := io.ReadAll(resp.Body)
+			body = string(b)
+		}
+		return resp.StatusCode, body, cancel
+	}
+	var end func()
+	for i := range streamsInTotal {
+		status, body, e := open()
+		if status != http.StatusOK {
+			t.Fatalf("line %d = %d %s, want it open", i+1, status, body)
+		}
+		t.Cleanup(e)
+		end = e
+	}
+	status, body, e := open()
+	e()
+	if status != http.StatusTooManyRequests || !strings.Contains(body, string(wire.CodeHeldLimit)) {
+		t.Fatalf("one line more = %d %s, want 429 %s", status, body, wire.CodeHeldLimit)
+	}
+	end()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		status, body, e := open()
+		t.Cleanup(e)
+		if status == http.StatusOK {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after one line ended the next = %d %s, want it open", status, body)
+		}
+	}
+}

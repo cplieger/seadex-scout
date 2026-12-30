@@ -80,6 +80,7 @@ func setUp(t *testing.T, s *signin.Service, host, peer string) error {
 // does everybody once an empty app has found a backup.
 func TestWhoNeedsTheCodeForTheFirstSetup(t *testing.T) {
 	found := func(context.Context) bool { return true }
+	gateway := func(a netip.Addr) bool { return a == netip.MustParseAddr("192.168.177.1") }
 	for name, c := range map[string]struct {
 		copy       func(context.Context) bool
 		host, peer string
@@ -88,11 +89,12 @@ func TestWhoNeedsTheCodeForTheFirstSetup(t *testing.T) {
 		"at home":                       {host: "192.0.2.2:9119", peer: "192.168.177.20"},
 		"on the machine itself":         {host: "localhost:9119", peer: "127.0.0.1"},
 		"at home, by a name":            {host: "scout.home.example:9119", peer: "192.168.177.20", code: true},
+		"behind Docker's gateway":       {host: "192.0.2.2:9119", peer: "192.168.177.1", code: true},
 		"from outside":                  {host: "192.0.2.2:9119", peer: "203.0.113.7", code: true},
 		"at home, with a backup around": {host: "192.0.2.2:9119", peer: "192.168.177.20", copy: found, code: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s, err := open(t, &signin.Options{DB: newDB(t), Keys: sealed.NewEphemeral(), Copy: c.copy})
+			s, err := open(t, &signin.Options{DB: newDB(t), Keys: sealed.NewEphemeral(), Copy: c.copy, Forwarder: gateway})
 			if err != nil {
 				t.Fatal(err)
 			}
