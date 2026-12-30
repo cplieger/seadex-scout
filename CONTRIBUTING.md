@@ -20,6 +20,7 @@ The web UI is `internal/webui`, a client of the API and nothing else. The client
 npm ci
 npx playwright install --with-deps chromium firefox webkit   # once, before the first npm test
 npm run typecheck
+npm run typecheck:tests
 npm run lint:eslint
 npm run lint:prettier
 npm run lint:knip
