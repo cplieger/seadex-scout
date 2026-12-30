@@ -16,9 +16,11 @@ import (
 const CodeAccountsUnavailable = "accounts_unavailable"
 
 // AccessCodes are what can be wrong with how people and programs reach the
-// app: httpserver's codes and the people's file.
+// app: httpserver's codes, but for those of a certificate from outside, which
+// nobody can choose yet, and the people's file.
 func AccessCodes() health.Codes {
-	return append(httpserver.ConditionCodes(), health.Code{
+	codes := slices.DeleteFunc(httpserver.ConditionCodes(), func(c health.Code) bool { return strings.HasPrefix(c.Name, "tls_files_") })
+	return append(codes, health.Code{
 		Name: CodeAccountsUnavailable, Level: health.LevelProblem,
 		Meaning: "The accounts cannot be read or are damaged, or their key file is not the right one, so nobody can sign in and API keys do not work. The checks and the feed go on.",
 	})
