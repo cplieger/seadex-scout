@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/seadex-scout/internal/fakeup"
@@ -73,6 +74,12 @@ func TestTestHooks(t *testing.T) {
 		t.Errorf("the animap fake through the hooked transport: %+v, %v", rel, err)
 	}
 
+	t.Run("no config directory is an error", func(t *testing.T) {
+		t.Setenv(testConfigDirEnv, "")
+		if err := applyTestHooks(); err == nil || !strings.Contains(err.Error(), testConfigDirEnv) {
+			t.Errorf("applyTestHooks with no config directory = %v, want an error that names %s", err, testConfigDirEnv)
+		}
+	})
 	t.Run("a file holding no certificate is an error", func(t *testing.T) {
 		bad := filepath.Join(dir, "bad.pem")
 		if err := os.WriteFile(bad, []byte("not a certificate"), 0o600); err != nil {

@@ -34,6 +34,7 @@ func TestE2EDaemonOneClock(t *testing.T) {
 	if err := os.WriteFile(ca, f.Animap.CertPEM(), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv(testConfigDirEnv, t.TempDir())
 	t.Setenv(testSeaDexEnv, f.SeaDex.URL())
 	t.Setenv(testAniListEnv, f.AniList.URL())
 	t.Setenv(testAnimapEnv, f.Animap.URL())

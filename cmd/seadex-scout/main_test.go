@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"maps"
 	"net"
@@ -971,6 +970,10 @@ func TestDispatchOutcome(t *testing.T) {
 // arguments.
 const mainHelperArgsEnv = "SEADEX_SCOUT_TEST_MAIN_ARGS"
 
+// mainHelperDirEnv is the folder that stands for /config in that process. The
+// tagged builds' hooks read it too.
+const mainHelperDirEnv = "SEADEX_SCOUT_TEST_CONFIG_DIR"
+
 // childGORACE is the GORACE entry for a re-exec'd test binary: a race-built
 // child that exits 0 sleeps atexit_sleep_ms (1 s by default) first, so it is
 // zeroed after the parent's own options
@@ -981,19 +984,19 @@ func childGORACE() string {
 
 func TestMain(m *testing.M) {
 	if args, ok := os.LookupEnv(mainHelperArgsEnv); ok {
+		dir := os.Getenv(mainHelperDirEnv)
+		if dir == "" {
+			fmt.Fprintln(os.Stderr, mainHelperDirEnv+" is not set")
+			os.Exit(1)
+		}
+		defaultDataDir, defaultKeyPath = dir, filepath.Join(dir, "keys", "key")
+		defaultTriggerSocketPath, defaultAdminSocketPath = filepath.Join(dir, "trigger.sock"), filepath.Join(dir, "admin.sock")
+		defaultSetupTokenPath = filepath.Join(dir, "setup-token")
 		os.Args = append([]string{"seadex-scout"}, strings.Fields(args)...)
 		main()
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
-}
-
-// fileState is what an invocation that opens nothing must leave unchanged
-// under /config.
-type fileState struct {
-	modTime time.Time
-	size    int64
-	mode    fs.FileMode
 }
 
 // startPollDaemon serves a real executor over a new store on sock until the
@@ -1083,8 +1086,8 @@ func TestPollLosesTheDaemon(t *testing.T) {
 }
 
 // TestReportIsAnUnknownSubcommand: `report` meets the refusal every unknown
-// word meets, exit 2 naming the valid invocations, before anything under
-// /config opens.
+// word meets, exit 2 naming the valid invocations, before anything in the
+// config folder opens.
 func TestReportIsAnUnknownSubcommand(t *testing.T) {
 	self, err := os.Executable()
 	if err != nil {
@@ -1092,9 +1095,9 @@ func TestReportIsAnUnknownSubcommand(t *testing.T) {
 	}
 	for _, word := range []string{"report", "reprot"} {
 		t.Run(word, func(t *testing.T) {
-			before := configState(t)
+			dir := t.TempDir()
 			cmd := exec.CommandContext(t.Context(), self)
-			cmd.Env = append(os.Environ(), mainHelperArgsEnv+"="+word, childGORACE())
+			cmd.Env = append(os.Environ(), mainHelperArgsEnv+"="+word, mainHelperDirEnv+"="+dir, childGORACE())
 			out, err := cmd.CombinedOutput()
 			var exitErr *exec.ExitError
 			if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 {
@@ -1111,8 +1114,8 @@ func TestReportIsAnUnknownSubcommand(t *testing.T) {
 			if line.ErrorKind == "" {
 				t.Errorf("the line has no error_kind: %s", lines[0])
 			}
-			if after := configState(t); !maps.Equal(before, after) {
-				t.Errorf("%s changed /config: before %v, after %v", word, before, after)
+			if made, err := os.ReadDir(dir); err != nil || len(made) > 0 {
+				t.Errorf("%s made %v in the config folder, %v; want nothing", word, made, err)
 			}
 		})
 	}
@@ -1126,7 +1129,7 @@ func TestAdminResetPasswordIsUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), self)
-	cmd.Env = append(os.Environ(), mainHelperArgsEnv+"=admin reset-password --keep-keys", childGORACE())
+	cmd.Env = append(os.Environ(), mainHelperArgsEnv+"=admin reset-password --keep-keys", mainHelperDirEnv+"="+t.TempDir(), childGORACE())
 	out, err := cmd.CombinedOutput()
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 {
@@ -1157,29 +1160,6 @@ func invalidInvocationLine(t *testing.T, line string) (rec struct {
 		t.Errorf("valid = %q, want %q", rec.Valid, validArgsHint)
 	}
 	return rec
-}
-
-// configState is the state of each path the daemon opens under /config and
-// of the run directory holding its sockets, absent paths left out, so a file
-// created, changed or removed there shows. /config itself is left out: on a
-// host with a live /config volume another process's write would change it.
-func configState(t *testing.T) map[string]fileState {
-	t.Helper()
-	out := map[string]fileState{}
-	for _, path := range []string{
-		store.LiveDir(defaultDataDir), store.BackupsDir(defaultDataDir),
-		filepath.Dir(defaultAdminSocketPath), defaultAdminSocketPath, defaultTriggerSocketPath, defaultSetupTokenPath,
-	} {
-		fi, err := os.Lstat(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		out[path] = fileState{modTime: fi.ModTime(), size: fi.Size(), mode: fi.Mode()}
-	}
-	return out
 }
 
 // getHealthz is s's ops answer to GET /healthz: the status and the trimmed

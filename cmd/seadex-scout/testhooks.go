@@ -20,8 +20,9 @@ import (
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
-// The tagged binary's environment. Each is read only by applyTestHooks, and
-// an unset one keeps the daemon's own value.
+// The tagged binary's environment. Each is read only by applyTestHooks. An
+// unset one keeps the daemon's own value, but for testConfigDirEnv, without
+// which nothing starts.
 const (
 	// testConfigDirEnv moves every path under /config into the named
 	// directory. testListenEnv moves the product port; the ops listener
@@ -44,12 +45,15 @@ const (
 )
 
 // applyTestHooks points the daemon's paths, product port and upstreams at what
-// the test environment names. An animap origin with no readable certificate
-// is an error, since every mapping fetch would then fail TLS.
+// the test environment names. No config directory is an error, and so is an
+// animap origin with no readable certificate, since every mapping fetch would
+// then fail TLS.
 func applyTestHooks() error {
-	if dir := os.Getenv(testConfigDirEnv); dir != "" {
-		moveConfigDir(dir)
+	dir := os.Getenv(testConfigDirEnv)
+	if dir == "" {
+		return errors.New(testConfigDirEnv + " is not set, and a test never opens the real /config")
 	}
+	moveConfigDir(dir)
 	animap, transport, err := animapFromEnv()
 	if err != nil {
 		return err
