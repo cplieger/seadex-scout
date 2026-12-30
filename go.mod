@@ -4,13 +4,13 @@ go 1.27.5
 
 require (
 	github.com/cplieger/animap/mapread v0.7.0-dev.3
-	github.com/cplieger/arrapi/v4 v4.0.0-dev.97
-	github.com/cplieger/go/core v1.0.0-dev.4
+	github.com/cplieger/arrapi/v4 v4.0.0-dev.98
+	github.com/cplieger/go/core v1.0.0-dev.8
 	github.com/cplieger/go/health v1.1.0
-	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.46
-	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.90
+	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.49
+	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.92
 	github.com/cplieger/go/keyenc v1.4.0-dev.4
-	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.36
+	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.37
 	github.com/cplieger/go/yamlenv v1.2.0-dev.3
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/text v0.45.0
@@ -20,6 +20,6 @@ require (
 require (
 	github.com/cplieger/go/health/v2 v2.1.0-dev.19 // indirect
 	github.com/cplieger/go/proxyrule v1.0.0-dev.4 // indirect
-	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.27 // indirect
+	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.28 // indirect
 	golang.org/x/net v0.65.0 // indirect
 )
