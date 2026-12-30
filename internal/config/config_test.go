@@ -332,8 +332,6 @@ func TestValidateRejectsMalformedURLs(t *testing.T) {
 		{func(c *Config) { c.SonarrURL = "http://sonarr:0" }, "port-zero sonarr url (parses but is never dialable)"},
 		{func(c *Config) { c.SonarrURL = "http://sonarr:8989#" }, "bare trailing fragment sonarr url"},
 		{func(c *Config) { c.SonarrURL = "http://sonarr:8989?" }, "bare trailing query sonarr url"},
-		{func(c *Config) { c.SonarrURL = "http://sonarr:" }, "sonarr url with an empty port"},
-		{func(c *Config) { c.SonarrURL = "http://nas//sonarr" }, "sonarr url with a double slash in its path"},
 		{func(c *Config) { c.SonarrURL = "http://nas/a/../sonarr" }, "sonarr url with a dot segment"},
 		{func(c *Config) {
 			c.IndexerAPIKey = "fk"

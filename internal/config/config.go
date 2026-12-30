@@ -402,14 +402,24 @@ func (fc *fileConfig) toConfig() Config {
 	return c
 }
 
-// applyArr flattens one arr section: an active arr's address in its proper spelling,
-// the trimmed public URL and its key as written, or empty strings. The arr compares the key byte for byte, so a padded
-// key is left for validateArrPair to refuse, never repaired.
+// applyArr flattens one arr section: an active arr's address, the trimmed public URL
+// and its key as written, or empty strings. The arr compares the key byte for byte, so
+// a padded key is left for validateArrPair to refuse, never repaired.
 func applyArr(af *arrFile) (arrURL, key, publicURL string) {
 	if af.on() {
-		return properAddress(af.URL), af.APIKey, strings.TrimSpace(af.PublicURL)
+		return addressOf(af.URL), af.APIKey, strings.TrimSpace(af.PublicURL)
 	}
 	return "", "", ""
+}
+
+// addressOf is an arr's address without the space around it. The arr client refuses
+// every @ as part of a user name, so one in the path goes to it escaped.
+func addressOf(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if u, err := url.Parse(raw); err == nil && u.User == nil {
+		return strings.ReplaceAll(raw, "@", "%40")
+	}
+	return raw
 }
 
 // buildIgnoreSet turns filters.ignore into the emission-suppression set, rejecting an
