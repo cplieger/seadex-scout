@@ -15,7 +15,8 @@ func TestATrackersSeasonTitleTellsTheReissue(t *testing.T) {
 		return &seadex.Torrent{Files: []seadex.File{{Name: name, Length: 1 << 30}}}
 	}
 	v2, repack := file("Show - 07v2.mkv"), file("Show.S01E07.REPACK.mkv")
-	long := "[G] Show S01 " + strings.Repeat("x", maxPersistedFieldBytes-20) + " [Blu-ray]"
+	long := "Show S01 [Blu-ray] "
+	long += strings.Repeat("x", maxPersistedFieldBytes-2-len(long))
 	for name, tc := range map[string]struct {
 		title, want string
 		files       *seadex.Torrent
@@ -27,6 +28,7 @@ func TestATrackersSeasonTitleTellsTheReissue(t *testing.T) {
 		"already told":                   {"Show S01 v2 [1080p]", "Show S01 v2 [1080p]", v2},
 		"an original":                    {"Show S01 [1080p]", "Show S01 [1080p]", file("Show - 07.mkv")},
 		"one episode, maybe another":     {"Show - S01E05 [1080p]", "Show - S01E05 [1080p]", v2},
+		"a season and one episode":       {"[WOR] Noragami S01 - 05 [1080p]", "[WOR] Noragami S01 - 05 [1080p]", v2},
 		"one absolute episode":           {"[G] Show - 07 [1080p]", "[G] Show - 07 [1080p]", v2},
 		"no season":                      {"[A&C] Dragon Ball Super [BDRip 1080p]", "[A&C] Dragon Ball Super [BDRip 1080p]", v2},
 		"nothing behind the season":      {"Show S01", "Show S01", v2},

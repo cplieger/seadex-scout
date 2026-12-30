@@ -878,9 +878,9 @@ func TestEpisodeTokenBoundary(t *testing.T) {
 }
 
 // TestSynthesizeTitleKeepsOwnSeasonWithoutSeasonFacts pins the feed's
-// rendering half: for a series in a non-aired order the feed's EntryInfo
-// carries the arr's title and no season facts, so a Monogatari-shaped release
-// keeps its own S02 token (pack and single episode alike) and gets no twin.
+// rendering half: an entry the map gives no season facts carries the arr's title
+// alone, so its release keeps its own S02 token (pack and single episode alike) and
+// gets no twin.
 func TestSynthesizeTitleKeepsOwnSeasonWithoutSeasonFacts(t *testing.T) {
 	meta := EntryInfo{Title: "Monogatari", Year: 2009, TvdbID: 102261}
 	for _, tc := range []struct {

@@ -121,13 +121,13 @@ The flags stay on a file. When SeaDex later picks another release, clear them or
 
 ### Revisions and quality in the titles
 
-An RSS item whose newest file carries a newer revision of the release, a `v2`, `PROPER` or `REPACK`, has that revision in its title. That holds even when only one reissued episode of a pack carries it. Sonarr or Radarr can then upgrade a v1 it already holds from the same group. Whether it does depends on the **Propers and Repacks** setting under Settings, Media Management. `Prefer and Upgrade` upgrades automatically. The other two choices leave the upgrade to you.
+An RSS item whose newest file carries a newer revision of the release, a `v2`, `PROPER` or `REPACK`, has that revision in its title where the title has a place for it. That holds even when only one reissued episode of a pack carries it. Sonarr or Radarr can then upgrade a v1 it already holds from the same group. Whether it does depends on the **Propers and Repacks** setting under Settings, Media Management. `Prefer and Upgrade` upgrades automatically. The other two choices leave the upgrade to you.
 
 The titles seadex-scout writes, for RSS items and the series-titled items such as `S00Exx`, name each release's Remux whenever its file names show it, and its source when they also show a resolution, or show a DVD. The qualities your profile leaves out then hold for SeaDex's releases too. A release whose names show a resolution and no source or Remux reads to Sonarr as HDTV at that resolution.
 
 ## Series in another episode order
 
-Sonarr 5 lets you number a series in another episode order than TheTVDB's aired one, such as a DVD or book order. The feed labels every release in TheTVDB's aired seasons whatever order your Sonarr series uses: season 1 is season 1. That holds for the season and episode in a title, for the second item of a film or special, such as `S00E04`, and for the answers to a Sonarr search for one of the series' specials. Sonarr reads those numbers in the series' own order, so for such a series a label can name another episode there. The report, unlike the feed, compares such a series on its own order's episodes, as [Series in another episode order](how-it-works.md#series-in-another-episode-order) explains.
+Sonarr 5 lets you number a series in another episode order than TheTVDB's aired one, such as a DVD or book order. The feed translates nothing, so season 1 is season 1. A season or episode it takes from the ID map is TheTVDB's aired one, also in the second item of a film or special, such as `S00E04`, and in the answers to a Sonarr search for one of the series' specials. Numbers from file names or from a tracker's title stay as they are. Sonarr reads all of them in the series' own order, so for such a series a label can name another episode there. The report, unlike the feed, compares such a series on its own order's episodes, as [Series in another episode order](how-it-works.md#series-in-another-episode-order) explains.
 
 ## Per-tracker search gating
 
