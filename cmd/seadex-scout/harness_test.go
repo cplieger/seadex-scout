@@ -79,8 +79,10 @@ type armedFault struct {
 	mu      sync.Mutex
 	writes  atomic.Int64
 	unknown atomic.Int64
-	// told counts the writes that changed what a page shows.
-	told atomic.Uint64
+	// told counts the writes that changed what a page shows, and topics those
+	// that named each topic.
+	told   atomic.Uint64
+	topics sync.Map
 }
 
 func (a *armedFault) arm(err error) { a.armOp("", err) }
@@ -114,7 +116,13 @@ func (o *harnessOptions) storeOptions(armed *armedFault) store.Options {
 	return store.Options{
 		Build: cmp.Or(o.build, "harness"), Refuse: armed.refuse, OnUnknown: func() { armed.unknown.Add(1) },
 		Opened: func(db *sqlitestore.DB) { armed.db = db }, BeforeLines: o.beforeLines,
-		Told: func() { armed.told.Add(1) },
+		Told: func(topics []string) {
+			armed.told.Add(1)
+			for _, topic := range topics {
+				n, _ := armed.topics.LoadOrStore(topic, &atomic.Uint64{})
+				n.(*atomic.Uint64).Add(1) //nolint:errcheck // nothing else is stored
+			}
+		},
 	}
 }
 

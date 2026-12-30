@@ -99,7 +99,7 @@ func (st *Store) checkPeople(ctx context.Context) (faults []string, err error) {
 	for i, f := range faults {
 		faults[i] = peopleName + ".db: " + f
 	}
-	at := time.Now()
+	at := st.opts.now()
 	if st.peopleDamagedAt.CompareAndSwap(nil, &at) {
 		slog.Error("the accounts are damaged, so signing in and API keys can fail; stop the container and run `store check`, which says what helps", "faults", len(faults), "fault", faults[0])
 		st.factsChanged()

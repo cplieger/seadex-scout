@@ -101,9 +101,9 @@ type Options struct {
 	// Refuse, when set, is asked at the end of each write, by its op's name;
 	// its error refuses the write as a full disk does. Tests set it.
 	Refuse func(op string) error
-	// Told runs after each write that changed a topic, before Write returns.
-	// Tests set it.
-	Told func()
+	// Told runs after each write that changed topics, before Write returns. Tests
+	// set it.
+	Told func(topics []string)
 	// Opened receives the open file, for a test that lets its saves fail.
 	Opened func(*sqlitestore.DB)
 	// Now is the clock of the times the store writes. nil is time.Now.

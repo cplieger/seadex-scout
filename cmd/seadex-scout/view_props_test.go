@@ -8,12 +8,14 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"net/http"
 	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -21,7 +23,6 @@ import (
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/go/keyenc"
-	"github.com/cplieger/go/sqlitestore"
 	sqltest "github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
@@ -384,7 +385,7 @@ func TestRestateYieldsOnlyRealChanges(t *testing.T) {
 		}
 
 		before := p.copies(rt)
-		told := p.told(rt, store.TopicCopy)
+		told := p.told(store.TopicCopy)
 		next.serve(rt, up, p.clock.now())
 		p.clock.advance(time.Hour)
 		p.run(rt.Context(), passes.KindFull)
@@ -398,7 +399,7 @@ func TestRestateYieldsOnlyRealChanges(t *testing.T) {
 		if !maps.Equal(got, want) {
 			rt.Errorf("changed copies = %v, want %v", slices.Collect(maps.Keys(got)), slices.Collect(maps.Keys(want)))
 		}
-		if n := p.told(rt, store.TopicCopy) - told; n != uint64(min(len(want), 1)) {
+		if n := p.told(store.TopicCopy) - told; n != uint64(min(len(want), 1)) {
 			rt.Errorf("the check told of its copies %d times, want once with a copy changed and never without: %d changed", n, len(want))
 		}
 	})
@@ -950,23 +951,18 @@ func wantEntryOffered(t *rapid.T, what string, r *store.ReadTx, feed *indexer.Ta
 
 // told is how many writes named topic, so an open page read again what it
 // stands for.
-func (p *passHarness) told(t harnessT, topic string) (n uint64) {
-	t.Helper()
-	err := p.armed.db.Read(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
-		_, numbers, err := tx.Numbers(ctx, topic)
-		n = numbers[topic]
-		return err
-	})
-	if err != nil {
-		t.Fatalf("reading how often %s was told: %v", topic, err)
+func (p *passHarness) told(topic string) uint64 {
+	n, found := p.armed.topics.Load(topic)
+	if !found {
+		return 0
 	}
-	return n
+	return n.(*atomic.Uint64).Load() //nolint:errcheck // nothing else is stored
 }
 
 // wantMovesTold checks that an open page heard of the copies when the read of
 // one moved since the step began, deleted ones and moved offerings included.
 func (p *passHarness) wantMovesTold(t *rapid.T, what string, told uint64, before, after map[view.Key]view.Copy) {
-	if p.told(t, store.TopicCopy) == told && !reflect.DeepEqual(before, after) {
+	if p.told(store.TopicCopy) == told && !reflect.DeepEqual(before, after) {
 		t.Errorf("%s: the copies moved from %v to %v, and no write told of it", what, before, after)
 	}
 }
@@ -1044,7 +1040,7 @@ func TestPassesAgainstModel(t *testing.T) {
 			label := fmt.Sprintf("step %d", i)
 			step := rapid.SampledFrom([]string{"full", "full", "quick", "quick", "reevaluate", "cancel", "fault", "dismiss", "verify", "filters", "overtaken", "override", "entry"}).Draw(rt, label)
 			var changed, began map[view.Key]bool
-			told := p.told(rt, store.TopicCopy)
+			told := p.told(store.TopicCopy)
 			var raw []*indexer.Publication
 
 			switch step {
@@ -1121,6 +1117,7 @@ func TestPassesAgainstModel(t *testing.T) {
 					p.reopen(rt, restart)
 					p.runComposedExecutor(rt)
 					owner = nil
+					told = math.MaxUint64 // a restart gives every list another version
 				}
 				up.failLists(0, 0, 0)
 				up.failMapping(0)

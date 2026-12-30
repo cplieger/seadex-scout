@@ -32,7 +32,7 @@ func newFeedStore(t testing.TB) *feedStore {
 func openFeedStore(t testing.TB, dir string) *feedStore {
 	t.Helper()
 	told := &atomic.Uint64{}
-	st, err := store.Open(t.Context(), dir, store.Options{Build: "test", Told: func() { told.Add(1) }})
+	st, err := store.Open(t.Context(), dir, store.Options{Build: "test", Told: func([]string) { told.Add(1) }})
 	if err != nil {
 		t.Fatal(err)
 	}

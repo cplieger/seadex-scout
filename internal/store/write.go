@@ -129,14 +129,15 @@ func (st *Store) save(ctx context.Context, op Op, fn func(*Tx) error) (*Tx, erro
 	if err != nil {
 		return nil, err
 	}
-	if st.opts.Told != nil && len(tx.topics) > 0 {
-		st.opts.Told()
+	topics := slices.Sorted(maps.Keys(tx.topics))
+	if st.opts.Told != nil && len(topics) > 0 {
+		st.opts.Told(topics)
 	}
 	for _, fn := range tx.after {
 		fn()
 	}
 	if st.opts.OnSaved != nil {
-		for _, topic := range slices.Sorted(maps.Keys(tx.topics)) {
+		for _, topic := range topics {
 			st.opts.OnSaved(topic, tx.topics[topic])
 		}
 	}

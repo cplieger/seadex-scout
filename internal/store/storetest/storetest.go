@@ -16,7 +16,7 @@ import (
 func Open(t testing.TB, with ...func(*store.Options)) *store.Store {
 	t.Helper()
 	n := &atomic.Uint64{}
-	o := store.Options{Build: "test", Told: func() { n.Add(1) }}
+	o := store.Options{Build: "test", Told: func([]string) { n.Add(1) }}
 	for _, fn := range with {
 		fn(&o)
 	}
