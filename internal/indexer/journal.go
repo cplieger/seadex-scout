@@ -911,12 +911,11 @@ func (it *journalItem) takeTracker(raw string, rev release.Revision) {
 // it is, because the reissued file may be another episode.
 func seasonRevised(raw string, rev release.Revision) string {
 	m := placeToken.FindStringSubmatchIndex(raw)
-	if m == nil {
+	if episode, _ := payload.FileToken(raw); m == nil || episode != nil {
 		return raw
 	}
-	season, rest := raw[m[2]:m[3]], raw[m[3]:]
-	at := strings.IndexAny(rest, "[(")
-	if at < 1 || strings.ContainsAny(season, "E-") {
+	at := strings.IndexAny(raw[m[3]:], "[(")
+	if at < 1 {
 		return raw
 	}
 	return fitsOr(withRevision(raw, m[3]+at-1, rev), raw)

@@ -25,6 +25,7 @@ func TestATrackersSeasonTitleTellsTheReissue(t *testing.T) {
 		"already told":                   {"Show S01 v2 [1080p]", "Show S01 v2 [1080p]", v2},
 		"an original":                    {"Show S01 [1080p]", "Show S01 [1080p]", release.ParseRevision("Show - 07.mkv")},
 		"one episode, maybe another":     {"Show - S01E05 [1080p]", "Show - S01E05 [1080p]", v2},
+		"a season and one episode":       {"[WOR] Noragami S01 - 05 [1080p]", "[WOR] Noragami S01 - 05 [1080p]", v2},
 		"one absolute episode":           {"[G] Show - 07 [1080p]", "[G] Show - 07 [1080p]", v2},
 		"no season":                      {"[A&C] Dragon Ball Super [BDRip 1080p]", "[A&C] Dragon Ball Super [BDRip 1080p]", v2},
 		"nothing behind the season":      {"Show S01", "Show S01", v2},
