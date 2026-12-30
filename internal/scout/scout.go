@@ -297,11 +297,7 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 		s.log.Warn("cycle interrupted by shutdown during library walk", "cause", context.Cause(ctx))
 		return true
 	}
-	for i := range snap.Items {
-		if it := &snap.Items[i]; it.ReadWhole() {
-			st.Read = append(st.Read, arrwalk.ItemRef{Arr: it.Arr, ID: it.ArrID})
-		}
-	}
+	st.Read = walkedWhole(&snap)
 	if goOn, healthy := s.skipArrs(ctx, &st, &snap, failures); !goOn {
 		return healthy
 	}
@@ -319,12 +315,9 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 
 	errs := cycleOutcomes{mapping: mapErr, seadex: seaErr}
 	if seaErr != nil && ctx.Err() == nil {
-		if err := s.store.LoadCatalogue(ctx, &st); err != nil && ctx.Err() == nil {
-			s.storeUnread(err)
+		if !s.readStale(ctx, &st) {
 			return false
 		}
-		// A failed fetch re-judges every copy against the stored catalogue,
-		// marked stale; only an arr's own list deletes.
 		if len(st.StoredCatalogue) > 0 {
 			entries, errs.staleAt = st.StoredCatalogue, st.StoredCatalogueAt
 		}
@@ -356,6 +349,28 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 		idx: idx, entries: entries, result: &result, mapErr: mapErr, staleAt: errs.staleAt,
 		feedLib: &snap, feedMemo: feedMemo,
 	})
+}
+
+// walkedWhole are the items of snap whose files the walk read too.
+func walkedWhole(snap *library.Snapshot) []arrwalk.ItemRef {
+	var refs []arrwalk.ItemRef
+	for i := range snap.Items {
+		if it := &snap.Items[i]; it.ReadWhole() {
+			refs = append(refs, arrwalk.ItemRef{Arr: it.Arr, ID: it.ArrID})
+		}
+	}
+	return refs
+}
+
+// readStale reads the stored catalogue into st in place of a fetch that
+// failed: the pass re-judges every copy against it, marked stale, and only an
+// arr's own list deletes. It is false when the store does not answer.
+func (s *Scout) readStale(ctx context.Context, st *State) bool {
+	if err := s.store.LoadCatalogue(ctx, st); err != nil && ctx.Err() == nil {
+		s.storeUnread(err)
+		return false
+	}
+	return true
 }
 
 // walking marks the full check's walk of arr as it begins.

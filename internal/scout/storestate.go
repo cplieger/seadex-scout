@@ -103,12 +103,10 @@ func (s *StoreState) load(ctx context.Context, lists bool) (State, error) {
 		}
 		st.SkippedArrs = off
 		if lists {
-			if err := s.readCatalogue(r, &st); err != nil {
-				return err
-			}
-			if st.Library.Items, err = s.libraryOf(r, on); err != nil {
-				return err
-			}
+			err = s.readLists(r, on, &st)
+		}
+		if err != nil {
+			return err
 		}
 		if st.Memo, err = s.t.Inputs.Memo(r); err != nil {
 			return err
@@ -127,6 +125,16 @@ func (s *StoreState) load(ctx context.Context, lists bool) (State, error) {
 	}
 	st.Mapping.FetchedAt = s.mem.Mapping.FetchedAt
 	return st, nil
+}
+
+// readLists reads the stored catalogue and the library items of arrs into st.
+func (s *StoreState) readLists(r *store.ReadTx, arrs []string, st *State) error {
+	if err := s.readCatalogue(r, st); err != nil {
+		return err
+	}
+	items, err := s.libraryOf(r, arrs)
+	st.Library.Items = items
+	return err
 }
 
 // LoadLibrary reads the stored library items of arrs into st. A failure makes Save

@@ -158,11 +158,11 @@ func callClass(err error) string {
 	return ClassUnavailable
 }
 
-// failureAttrs are what a line says of a failed call: its class, then the status, the
+// failureAttrs are what a line says of a failed call to u: its class, then the status, the
 // cause, and when a gate that refused it opens again, each only when known. Prowlarr's
 // own words can repeat the search or a key, so no line holds them.
-func failureAttrs(err error) []any {
-	attrs := []any{"class", callClass(err)}
+func (u *upstream) failureAttrs(err error) []any {
+	attrs := []any{"upstream", u.name, "class", callClass(err)}
 	if status, _ := statusOf(err); status != 0 {
 		return append(attrs, "status", status)
 	}

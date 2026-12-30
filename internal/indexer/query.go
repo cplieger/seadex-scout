@@ -563,7 +563,7 @@ func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string, cfg
 				"upstream", u.name, "scope", scope)
 			return nil, 0, 0, false
 		}
-		ix.log.Warn("upstream query failed", append([]any{"upstream", u.name}, failureAttrs(err)...)...)
+		ix.log.Warn("upstream query failed", u.failureAttrs(err)...)
 		return nil, 0, 0, true
 	}
 	first = len(items)
@@ -593,7 +593,7 @@ func (ix *Indexer) broadResults(ctx context.Context, u *upstream, params url.Val
 	defer cancel()
 	items, fetched, err := u.search(ctx, params)
 	if err != nil {
-		ix.log.Warn("search without the season failed", append([]any{"upstream", u.name}, failureAttrs(err)...)...)
+		ix.log.Warn("search without the season failed", u.failureAttrs(err)...)
 		return nil, 0
 	}
 	return items, fetched

@@ -554,7 +554,7 @@ func (h *harvester) searchHarvest(ctx context.Context, u *upstream, g harvestGro
 // (harvestShowFailed), and anything else - an auth/config/availability status or a
 // transport failure - condemns the scope (harvestScopeFailed).
 func (h *harvester) classifyHarvestError(err error, u *upstream, alID int, queryType string) harvestOutcome {
-	attrs := append([]any{"upstream", u.name, "al_id", alID, "query_type", queryType}, failureAttrs(err)...)
+	attrs := append(u.failureAttrs(err), "al_id", alID, "query_type", queryType)
 	switch {
 	case malformedUpstreamBody(err):
 		h.log.Warn("indexer title harvest response malformed; show keeps its synthesized title this rebuild", attrs...)
