@@ -74,9 +74,6 @@ COPY --from=builder --chown=65532:65532 /out/run/ /run/
 # The licence and notice files of every npm package the bundle ships.
 COPY --from=builder /src/internal/webui/dist/licenses/ /usr/share/licenses/seadex-scout-web/
 USER nonroot:nonroot
-# A full check over 5,600 titles keeps 105 MiB alive, and without this Go lets it grow to
-# 280 MiB. The program and SQLite add about 40 MiB to it.
-ENV GOMEMLIMIT=150MiB
 EXPOSE 9119 9118 8119
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=15s \
     CMD ["/seadex-scout", "health"]

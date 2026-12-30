@@ -133,9 +133,8 @@ func TestCyclePartialWalkStreak(t *testing.T) {
 // reduction on the SeaDex failure path: the client's error can embed raw
 // upstream bytes (the keyset-cursor arms format rejected created/id values with
 // %q, bounded only by the 48 MB page cap), so the seadex-fetch-failed WARN must
-// render it bounded, single-line and rune-sanitized, or the 256 MiB process
-// pays a multi-megabyte render every degraded cycle. The honest part of the
-// message survives.
+// render it bounded, single-line and rune-sanitized, or every degraded cycle
+// pays a multi-megabyte render. The honest part of the message survives.
 func TestCycleSeaDexFailureSanitizesLoggedError(t *testing.T) {
 	logger, recorder := capture.New()
 	hostile := "upstream said: " + strings.Repeat("A\u0007\u202e", 5000) + "\nrejected id"

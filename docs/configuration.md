@@ -44,11 +44,11 @@ The environment holds only what seadex-scout needs before anyone can sign in:
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`, the level at start. A level set in the web UI applies from the next log line and lasts until a restart. No alert rule reads the log. | `info` |
 | `LOG_FORMAT` | `json` or `text`. | `json` |
 
-The image also sets Go's own `GOMEMLIMIT` to `150MiB`. With 5,600 titles in Sonarr and Radarr together, seadex-scout then needs 190 MiB at most, during its daily full check. With far more titles a check takes longer, and a higher value such as `300MiB` makes it fast again.
-
 Spaces at either end of a value are cut. An unrecognized `LOG_LEVEL` or `LOG_FORMAT` logs a warning naming the variable and uses the default. An entry of `ALLOWED_HOSTS` or `TRUSTED_PROXIES` that cannot be used is ignored with an error naming the variable and the entry's position, never the entry itself, and the status page shows it under Access until a restart. A change to any variable needs a restart.
 
 Two of the three addresses on one port stop the start with an error naming both variables. So does a port another program holds, as [Monitoring and alerts](monitoring.md#knowing-the-app-is-alive) describes.
+
+With 5,600 titles in Sonarr and Radarr together, a full check needs up to about 280 MiB of memory. If you limit the container's memory, give it at least 512 MiB.
 
 ## Every setting
 

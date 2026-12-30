@@ -341,16 +341,14 @@ func TestFetchEntriesPerPageElementCapErrors(t *testing.T) {
 	}
 }
 
-// TestSeadexWorkingSetBudget pins the JOINT sizing of the fetch-wide budgets
-// against the deployment container: the caps are independently admissible, so
-// their maxima can occur in the same fetch, and an admitted catalogue may
-// simultaneously retain maxTotalBytes of decoded string content, the raw page
+// TestSeadexWorkingSetBudget pins the JOINT sizing of the fetch-wide budgets:
+// the caps are independently admissible, so their maxima can occur in the same
+// fetch, which then holds maxTotalBytes of decoded string content, the raw page
 // fetchPage still holds (maxPageBytes), and maxTotalElements of element structs.
-// That conservative working set must stay under a 192 MiB ceiling so the guards
-// fire with at least 64 MiB of the 256 MiB container left for spare capacity,
-// decoder buffers, the loaded snapshots and the runtime, instead of an OOM kill.
+// Together they stay under 192 MiB, so that a hostile catalogue is refused
+// before it can take the memory of the whole host.
 func TestSeadexWorkingSetBudget(t *testing.T) {
-	const ceiling = 192 << 20 // 256 MiB container minus 64 MiB headroom
+	const ceiling = 192 << 20
 	workingSet := maxTotalBytes + maxPageBytes + maxTotalElements*int(unsafe.Sizeof(seadex.Torrent{}))
 	if workingSet >= ceiling {
 		t.Errorf("conservative SeaDex working set = %d bytes (%d MiB), want under the %d MiB ceiling; "+

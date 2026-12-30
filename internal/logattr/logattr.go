@@ -14,7 +14,7 @@ import (
 
 // MaxBytes is Cap's volume budget. It mirrors keyenc.MaxComponentBytes, the
 // bound the dedupe-key path already applies to the same SeaDex data, so one
-// hostile entry cannot amplify memory in the 256 MiB container.
+// hostile entry cannot turn each log line into megabytes.
 const MaxBytes = 8 << 10
 
 // TruncMarker is the suffix a truncated value carries, so a reader can tell a cut
