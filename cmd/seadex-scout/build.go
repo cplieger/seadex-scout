@@ -497,9 +497,10 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	c.observeSchedule()
 	c.watch = arrwatch.New(db.db, arrwatch.Sources{
 		Grabs: d.schema.grabs, Copies: d.schema.view, Health: d.schema.health, FeedItem: grabItem(d.schema.feed),
-		Enabled: func(r *store.ReadTx, arr string) (bool, error) {
+		Current: func(r *store.ReadTx, arr string, version uint64) (bool, error) {
+			m, merr := d.schema.settings.Meta(r, settings.PartConnections)
 			conn, rerr := d.schema.settings.Connections(r)
-			return conn.Enabled(arr), rerr
+			return m.Version == version && conn.Enabled(arr), errors.Join(merr, rerr)
 		},
 		Changed: open.on(store.TopicGrabs), ReadTimes: d.schema.inputs.ReadTimes,
 		Recheck: func(ids []int) bool {

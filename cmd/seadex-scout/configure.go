@@ -625,11 +625,12 @@ func (f *fetchConfig) watched() []arrwatch.Target {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []arrwatch.Target
+	version := f.applied.connectionsVersion
 	if f.arrs.sonarr != nil {
-		out = append(out, arrwatch.Target{Name: library.ArrSonarr, Arr: arrwatch.Sonarr(f.arrs.sonarr, f.arrs.sonarrBind)})
+		out = append(out, arrwatch.Target{Name: library.ArrSonarr, Arr: arrwatch.Sonarr(f.arrs.sonarr, f.arrs.sonarrBind), Version: version})
 	}
 	if f.arrs.radarr != nil {
-		out = append(out, arrwatch.Target{Name: library.ArrRadarr, Arr: arrwatch.Radarr(f.arrs.radarr, f.arrs.radarrBind)})
+		out = append(out, arrwatch.Target{Name: library.ArrRadarr, Arr: arrwatch.Radarr(f.arrs.radarr, f.arrs.radarrBind), Version: version})
 	}
 	return out
 }

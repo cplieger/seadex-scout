@@ -238,7 +238,7 @@ func TestATickThatIsStoppedChangesNothing(t *testing.T) {
 		f.log.Heard("sonarr", []grablog.Download{{DownloadID: "H1", At: t0}})
 		ctx, stop := context.WithTimeout(t.Context(), 90*time.Second)
 		defer stop()
-		if err := f.watch.Tick(ctx, t0, "sonarr", slowArr{time.Minute}, func() {}); !errors.Is(err, context.DeadlineExceeded) {
+		if err := f.watch.Tick(ctx, t0, arrwatch.Target{Name: "sonarr", Arr: slowArr{time.Minute}}, func() {}); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("Tick = %v, want its context's end", err)
 		}
 		if n := storetest.Count(t, f.st, "health", ""); n != 0 || len(f.grabs()) != 1 {

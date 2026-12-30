@@ -1,6 +1,7 @@
 package arrwatch_test
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -48,8 +49,9 @@ type fixture struct {
 	asked  [][]int
 	readAt map[int]time.Time
 	refuse bool
-	// off is arr turned off in the settings.
-	off bool
+	// off is arr turned off in the settings, and version theirs.
+	off     bool
+	version uint64
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -65,7 +67,9 @@ func (f *fixture) restart() {
 	now := func() time.Time { return f.now }
 	f.log = grablog.New(func(s string) string { return s }, now)
 	f.watch = arrwatch.New(f.st, arrwatch.Sources{
-		Enabled:   func(*store.ReadTx, string) (bool, error) { return !f.off, nil },
+		Current: func(_ *store.ReadTx, _ string, version uint64) (bool, error) {
+			return !f.off && version == f.version, nil
+		},
 		Recheck:   func(ids []int) bool { f.asked = append(f.asked, ids); return !f.refuse },
 		ReadTimes: func(*store.ReadTx, string, []int) (map[int]time.Time, error) { return f.readAt, nil },
 		Grabs:     f.log, Copies: f.copies, Health: f.health, Changed: func() { f.changes.Add(1) },
@@ -83,7 +87,7 @@ func (f *fixture) tick(a *arrFake, n int) {
 func (f *fixture) tickOn(a *arrFake, reads arrwatch.Arr, n int) {
 	f.t.Helper()
 	f.now = t0.Add(time.Duration(n) * arrwatch.Interval)
-	if err := f.watch.Tick(f.t.Context(), f.now, a.w.arr, reads, func() {}); err != nil {
+	if err := f.watch.Tick(f.t.Context(), f.now, arrwatch.Target{Name: a.w.arr, Arr: reads, Version: f.version}, func() {}); err != nil {
 		f.t.Fatalf("tick %d: %v", n, err)
 	}
 }
@@ -393,6 +397,37 @@ func TestFailedTicks(t *testing.T) {
 		f.wantOK("radarr")
 		f.grab("FILM")
 	})
+}
+
+// savedMeanwhile is an arr whose connection somebody saves while a tick reads
+// its history.
+type savedMeanwhile struct {
+	arrwatch.Arr
+	save func()
+}
+
+func (a savedMeanwhile) History(ctx context.Context, since time.Time) ([]grablog.HistoryRecord, error) {
+	a.save()
+	return a.Arr.History(ctx, since)
+}
+
+// TestASaveDuringATick: what the tick read of the server before the save, or
+// its failure there, says nothing of the server the settings name now.
+func TestASaveDuringATick(t *testing.T) {
+	for name, fails := range map[string]bool{"a good read": false, "a failed one": true} {
+		t.Run(name, func(t *testing.T) {
+			f, a := newFixture(t), newArrFake(t, sonarr4Wire)
+			f.putCopy(sonarr1, seriesItem, judged(1))
+			a.set([]download{{id: "H1", state: "downloading", episodes: []int{1}}}, grabbed(1, t0, "H1", 1), imported(2, t0, "H1", 1))
+			if fails {
+				a.fail(historyRead, readFailure{status: http.StatusBadGateway})
+			}
+			f.tickOn(a, savedMeanwhile{Arr: a.client(t), save: func() { f.version++ }}, 1)
+			if _, found := f.watchCondition("sonarr"); found || len(f.grabs()) != 0 || len(f.asked) != 0 {
+				t.Errorf("the tick wrote the watch's health (%t), heard %+v and asked for %v; want nothing of the old server", found, f.grabs(), f.asked)
+			}
+		})
+	}
 }
 
 // TestTicksWriteOnlyWhenTheHealthChanges: the watch's row changes at its

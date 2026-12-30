@@ -114,7 +114,7 @@ func TestItemHistoryUnavailable(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			f := newFixture(t)
 			slow := slowArr{time.Minute}
-			if err := f.watch.Tick(t.Context(), t0, "sonarr", slow, func() {}); err != nil {
+			if err := f.watch.Tick(t.Context(), t0, arrwatch.Target{Name: "sonarr", Arr: slow}, func() {}); err != nil {
 				t.Fatal(err)
 			}
 			start := time.Now()

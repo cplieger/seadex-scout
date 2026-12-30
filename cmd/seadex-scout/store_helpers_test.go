@@ -192,7 +192,7 @@ func (p *passHarness) sendGrab(t harnessT, a *grablog.Attempt) (id uint64) {
 func (p *passHarness) watchRound(t harnessT) {
 	t.Helper()
 	for _, tg := range p.c.fetch.watched() {
-		if err := p.c.watch.Tick(t.Context(), p.clock.now(), tg.Name, tg.Arr, func() {}); err != nil {
+		if err := p.c.watch.Tick(t.Context(), p.clock.now(), tg, func() {}); err != nil {
 			t.Fatalf("the %s tick: %v", tg.Name, err)
 		}
 	}

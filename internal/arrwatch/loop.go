@@ -22,10 +22,12 @@ const callBudget = 120 * time.Second
 // answers as well as after its wake.
 var Lease = health.Lease{Interval: Interval, Cycles: 1, Timeout: callBudget, Attempts: 1}
 
-// Target is one enabled arr a round of the watch reads.
+// Target is one enabled arr a round of the watch reads, at the version of the
+// connections Arr was made from.
 type Target struct {
-	Arr  Arr
-	Name string
+	Arr     Arr
+	Name    string
+	Version uint64
 }
 
 // Loop is what Run reads its rounds from. Ticks is the watch's ticker,
@@ -67,7 +69,7 @@ func (w *Watch) round(ctx context.Context, l *Loop) {
 	var wg sync.WaitGroup
 	for _, tg := range targets {
 		wg.Go(func() {
-			if err := w.Tick(ctx, w.now(), tg.Name, tg.Arr, l.Beat); err != nil && ctx.Err() == nil {
+			if err := w.Tick(ctx, w.now(), tg, l.Beat); err != nil && ctx.Err() == nil {
 				slog.Error("the arr watch could not use its store", "arr", tg.Name, "error", err)
 			}
 		})
