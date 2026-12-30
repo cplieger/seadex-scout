@@ -995,6 +995,13 @@ func TestAGluedPackIsServedOnRSS(t *testing.T) {
 	}
 }
 
+func TestFilmFileTitleLeavesNoEmptyBrackets(t *testing.T) {
+	tor := &seadex.Torrent{Files: []seadex.File{{Name: "[G] Movie [01] [BD].mkv", Length: 1 << 30}, {Name: "[G] Movie [02] [BD].mkv", Length: 1 << 30}}}
+	if got := filmFileTitle(tor); got != "[G] Movie [BD]" {
+		t.Errorf("filmFileTitle = %q, want %q", got, "[G] Movie [BD]")
+	}
+}
+
 func TestFilmFileTitleKeepsABracketGluedToThePartNumber(t *testing.T) {
 	tor := &seadex.Torrent{Files: []seadex.File{{Name: "Movie - 01[BD].mkv", Length: 1 << 30}, {Name: "Movie - 02[BD].mkv", Length: 1 << 30}}}
 	if got := filmFileTitle(tor); got != "Movie [BD]" {
@@ -1221,6 +1228,39 @@ func TestWantedPlacementRelabelsCourLocalSeason(t *testing.T) {
 			tor := seadex.Torrent{Files: []seadex.File{{Name: tc.file}}}
 			if got := tokenFor(&tor, &tc.meta); got != tc.want {
 				t.Errorf("the token for %q, season %d known %v, = %q, want %q", tc.file, tc.meta.Season, tc.meta.SeasonKnown, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestDerivedTitleOpensTheBracketsOfTheEpisode: Sonarr reads no name in
+// "[Title][S01][BDRIP]" and only the first episode of "[S01E01-E12]", so a
+// place that stood alone in brackets is written without them, and so is a title
+// that stood nowhere else.
+func TestDerivedTitleOpensTheBracketsOfTheEpisode(t *testing.T) {
+	tests := []struct {
+		name, first, last, want string
+		single                  bool
+	}{
+		{name: "after a title in brackets", first: "[Raws][Show Name][01][BDRIP][1080P].mkv", last: "[Raws][Show Name][02][BDRIP][1080P].mkv", want: "[Raws] Show Name S01 [BDRIP][1080P]"},
+		{name: "after a title that stands first", first: "[Show Name][01][BDRIP][1080P].mkv", last: "[Show Name][02][BDRIP][1080P].mkv", want: "Show Name S01 [BDRIP][1080P]"},
+		{name: "after a bare title", first: "[G] Show Name [01][1080p].mkv", last: "[G] Show Name [02][1080p].mkv", want: "[G] Show Name S01 [1080p]"},
+		{name: "a marked episode", first: "[G] Show Name [S01E01][1080p].mkv", last: "[G] Show Name [S01E02][1080p].mkv", want: "[G] Show Name S01 [1080p]"},
+		{name: "a single, its revision after it", first: "[G] Show Name [S01E03][v2][1080p].mkv", want: "[G] Show Name S01E03 [v2][1080p]", single: true},
+		{name: "a group after the title keeps its brackets", first: "[Show Name][G][S01E01][1080p].mkv", last: "[Show Name][G][S01E02][1080p].mkv", want: "[Show Name][G] S01 [1080p]"},
+		{name: "a group before a title that follows", first: "[G][01] Show Name [1080p].mkv", last: "[G][02] Show Name [1080p].mkv", want: "[G] S01 Show Name [1080p]"},
+		{name: "space inside the brackets", first: "[G] Show Name [ S01E01 ] [1080p].mkv", last: "[G] Show Name [ S01E02 ] [1080p].mkv", want: "[G] Show Name S01 [1080p]"},
+		{name: "brackets that hold more stay", first: "[G] Show Name [S01E01 1080p].mkv", last: "[G] Show Name [S01E02 1080p].mkv", want: "[G] Show Name [S01 1080p]"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tor := seadex.Torrent{ReleaseGroup: "G", Files: []seadex.File{{Length: 1 << 30, Name: tc.first}}}
+			if !tc.single {
+				tor.Files = append(tor.Files, seadex.File{Length: 1 << 30, Name: tc.last})
+			}
+			got := derivedTitle(&tor, &EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, true)
+			if got != tc.want {
+				t.Errorf("derivedTitle(%q) = %q, want %q", tc.first, got, tc.want)
 			}
 		})
 	}

@@ -568,12 +568,42 @@ func unmarked(s string, marks []episode.Mark, at int) string {
 	return emptyBrackets.ReplaceAllString(s, " ")
 }
 
+// unboxed is head and tail without the brackets that held nothing but what
+// stood between the two.
+func unboxed(head, tail string) (before, after string, alone bool) {
+	before, opens := strings.CutSuffix(strings.TrimRightFunc(head, partSeparator), "[")
+	after, closes := strings.CutPrefix(strings.TrimLeftFunc(tail, partSeparator), "]")
+	if !opens || !closes {
+		return head, tail, false
+	}
+	return before, after, true
+}
+
+// allBrackets is a text that is nothing but brackets, the last one's text apart.
+var allBrackets = regexp.MustCompile(`^((?:\s*\[[^\[\]]*\])*)\s*\[([^\[\]]*)\]\s*$`)
+
+// openTitle is front, what stands before a name's episode. Where that is nothing
+// but brackets, the last one's text is the title and loses them, unless it is
+// group.
+func openTitle(front, group string) string {
+	m := allBrackets.FindStringSubmatch(front)
+	if len(m) == 0 || release.NormalizeGroup(m[2]) == release.NormalizeGroup(group) {
+		return strings.TrimSpace(front)
+	}
+	return strings.TrimSpace(m[1] + " " + m[2])
+}
+
 // relabel is base with the episode of its reading n replaced by label, its
 // other marks taken out, and the payload's revision token after the label,
-// which dropped it (withRevision).
+// which dropped it (withRevision). A label that would stand alone in brackets
+// loses them, and a title that stands only there its own: Sonarr reads no name
+// in "[Title][S01][BDRIP]", and only the first episode of "[S01E01-E12]".
 func relabel(base string, n *payload.NameReading, label string, t *seadex.Torrent) string {
 	m := n.Marks[n.At]
 	head, tail := unmarked(base[:m.From], n.Marks[:n.At], 0), unmarked(base[m.To:], n.Marks[n.At+1:], m.To)
+	if before, after, alone := unboxed(head, tail); alone {
+		head, tail = openTitle(before, t.ReleaseGroup)+" ", " "+strings.TrimLeft(after, " ")
+	}
 	// A number on its own takes the dash before it along: "Show - 05".
 	if !strings.ContainsAny(base[m.From:m.To], "sSxX") {
 		if head = strings.TrimRightFunc(head, partSeparator); head != "" {
@@ -601,8 +631,9 @@ func filmFileTitle(t *seadex.Torrent) string {
 		return base
 	}
 	m := n.Marks[n.At]
-	head := strings.TrimRightFunc(base[:m.From], partSeparator)
-	tail := strings.TrimLeftFunc(multiSpace.ReplaceAllString(base[m.To:], " "), partSeparator)
+	head, tail, _ := unboxed(base[:m.From], base[m.To:])
+	head = strings.TrimRightFunc(head, partSeparator)
+	tail = strings.TrimLeftFunc(multiSpace.ReplaceAllString(tail, " "), partSeparator)
 	title, at := tail, strings.IndexAny(tail, "([")-1
 	if head != "" {
 		title, at = strings.TrimRightFunc(head+" "+tail, unicode.IsSpace), len(head)

@@ -42,8 +42,8 @@ github.com/cplieger/go/webbundle v1.0.0-dev.83 h1:Gte/36aiE5woFXIaYYEs3ZTqCzZJBp
 github.com/cplieger/go/webbundle v1.0.0-dev.83/go.mod h1:l7wnwlYDa0m298rQsOY92/Ef0ZdrP6HqA+whsbMLeho=
 github.com/cplieger/go/wiregen/v3 v3.0.0-dev.105 h1:iC5koXjhaSXDAnoYevkIBiKF3jjwJvLlLTKEg0U1RA4=
 github.com/cplieger/go/wiregen/v3 v3.0.0-dev.105/go.mod h1:O2HtI8+kMwebJPIMkmS61rzK/1SasoQmKriwMxg0374=
-github.com/cplieger/releasename v1.0.0-dev.6 h1:tWqt/81Re+IXecmZlZ1mYsDeEF7UFcnvULD2RYK1UW0=
-github.com/cplieger/releasename v1.0.0-dev.6/go.mod h1:1X5tjAddy6K7iykxXacCiToYJHUQsIUu8eKZBJxiXOY=
+github.com/cplieger/releasename v1.0.0-dev.7 h1:QPs6e+dF/OnN/Od7xRfUkOVGDPlXHHdqefW8sU8bAxg=
+github.com/cplieger/releasename v1.0.0-dev.7/go.mod h1:1X5tjAddy6K7iykxXacCiToYJHUQsIUu8eKZBJxiXOY=
 github.com/dlclark/regexp2/v2 v2.19.0 h1:I3BdKLtIdMOgUrGX5MWmUzTtLeZJBYVQUdHTB6m+ArE=
 github.com/dlclark/regexp2/v2 v2.19.0/go.mod h1:avUrQvPaLz2DrFNHJF0taWAFFX2C1GMSSoeiqFjcBmU=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=

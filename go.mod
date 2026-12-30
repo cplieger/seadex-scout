@@ -23,7 +23,7 @@ require (
 	github.com/cplieger/go/sse/v3 v3.0.0-dev.52
 	github.com/cplieger/go/webbundle v1.0.0-dev.83
 	github.com/cplieger/go/wiregen/v3 v3.0.0-dev.105
-	github.com/cplieger/releasename v1.0.0-dev.6
+	github.com/cplieger/releasename v1.0.0-dev.7
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/mod v0.44.0
 	golang.org/x/net v0.65.0
