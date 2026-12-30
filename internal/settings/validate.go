@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/textsafe"
@@ -115,8 +116,8 @@ func checkTorznabURL(errs *fieldErrors, path, raw string) string {
 		return address
 	}
 	whole := address + "?" + query
-	if _, err := url.Parse(whole); err != nil || strings.Contains(query, "#") || queryNamesCredential(query) {
-		errs.addAddress(path, "behind the ? it must not hold a key, a passkey or a #")
+	if _, err := url.Parse(whole); err != nil || strings.Contains(query, "#") || strings.ContainsFunc(query, unicode.IsSpace) || queryNamesCredential(query) {
+		errs.addAddress(path, "behind the ? it must not hold a key, a passkey, a space or a #")
 	}
 	return whole
 }

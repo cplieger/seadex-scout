@@ -284,3 +284,15 @@ func TestAnAtSignInThePathIsKeptEscaped(t *testing.T) {
 		t.Errorf("a user name before the host = %v, want it refused", err)
 	}
 }
+
+// TestASpaceInAQueryIsRefused: such an address was saved and then broke every
+// request to Prowlarr.
+func TestASpaceInAQueryIsRefused(t *testing.T) {
+	for _, address := range []string{"http://prowlarr:9696/1/api?cat=5070 &limit=5", "http://prowlarr:9696/1/api?cat=5070&\u00a0limit=5"} {
+		_, err := settings.Validate(&settings.Indexer{NyaaTorznabURL: address})
+		ie, ok := errors.AsType[*settings.InvalidError](err)
+		if !ok || len(ie.Fields) != 1 || ie.Fields[0].Path != "nyaa_torznab_url" || ie.Advice == "" {
+			t.Errorf("%q = %v, want it refused at its field with what to change", address, err)
+		}
+	}
+}
