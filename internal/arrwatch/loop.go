@@ -32,11 +32,13 @@ type Target struct {
 
 // Loop is what Run reads its rounds from. Ticks is the watch's ticker,
 // which the caller owns; Beat records a turn of the loop's health lease;
-// Targets are the arrs enabled now.
+// Targets are the arrs enabled now. After hears of each round that is over, and when it
+// began.
 type Loop struct {
 	Ticks   <-chan time.Time
 	Beat    func()
 	Targets func() []Target
+	After   func(ctx context.Context, began time.Time)
 }
 
 // Run makes a round at once, then on each of l.Ticks and after each stored
@@ -46,7 +48,11 @@ type Loop struct {
 func (w *Watch) Run(ctx context.Context, l Loop) {
 	for {
 		l.Beat()
+		began := w.now()
 		w.round(ctx, &l)
+		if l.After != nil {
+			l.After(ctx, began)
+		}
 		select {
 		case <-ctx.Done():
 			return

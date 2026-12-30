@@ -14,7 +14,7 @@ seadex-scout runs one full pass when it starts and every 24 hours after that. A 
 Between two full passes, a quick check runs at the Checks interval, 15 minutes by default. It asks SeaDex what changed in the last 48 hours and compares only those entries against the library the last full pass read. The load on SeaDex therefore follows how often SeaDex changes, not how often you check. Quick checks keep the findings and the indexer fresh within minutes. The full pass catches what a 48-hour window cannot see, such as a release SeaDex removed. The 24-hour cadence is fixed and is not a setting. A full pass runs early in two cases:
 
 - You saved your connections in Settings. The next check is then a full pass.
-- The last full pass could not read Sonarr or Radarr. One more full pass runs within about 15 minutes after that app answers again, or up to 30 minutes after a long outage.
+- The last full pass could not read Sonarr or Radarr. One more full pass runs within about a minute after that app answers again, or within 15 minutes after a long outage, because an app that keeps failing is asked less often. An app that comes and goes gets one such pass every 15 minutes at most.
 
 While Sonarr or Radarr cannot be read, everything the report knows of it stays as it was, with your dismissals. The same holds while the API key of an app you turned on is missing or cannot be read.
 

@@ -42,7 +42,7 @@ func (p *passHarness) runLoops(t *testing.T, first passes.Kind) (stop func()) {
 	}()
 	var loops sync.WaitGroup
 	loops.Go(func() {
-		passes.RunTimer(ctx, cadence, ex, func(now time.Time) bool { return p.c.fullDue(ctx, now) }, first)
+		passes.RunTimer(ctx, cadence, ex, p.c.fullDue, first)
 	})
 	loops.Go(func() { _ = marks.Run(ctx) })
 	stop = sync.OnceFunc(func() {

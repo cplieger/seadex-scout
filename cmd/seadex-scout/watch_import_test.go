@@ -184,56 +184,74 @@ func TestATitleNeverReadWholeGoesWithItsArrsWord(t *testing.T) {
 	}
 }
 
-// TestAnArrThatAnswersAgainGetsAFullCheckEarly: the next full check comes once the
-// watch has heard Radarr again since the one that could not read it, and not a day
-// later. When that one cannot read it either, another waits for the next return.
-func TestAnArrThatAnswersAgainGetsAFullCheckEarly(t *testing.T) {
-	h := newImportHarness(t)
-	want := func(when string, want bool) {
+// watchAsks makes rounds of the daemon's own watch loop and tells how many full checks a
+// round asked for, each run to its end.
+func (h *importHarness) watchAsks(t *testing.T) func() int {
+	t.Helper()
+	loop := watchLoop(&h.c, nil)
+	return func() int {
 		t.Helper()
-		if got := h.c.fullDue(t.Context(), h.clock.now()); got != want {
-			t.Errorf("%s: a full check is due = %t, want %t", when, got, want)
-		}
-	}
-	later := func(lists int, down bool) {
-		t.Helper()
-		h.clock.advance(5 * time.Minute)
-		h.up.failLists(0, 0, lists)
-		if !down {
-			h.watchRound(t)
-			return
-		}
-		h.write(t, func(tx *store.Tx) error {
-			return h.c.schema.health.ObserveArrWatch(tx, "radarr", healthstate.ArrWatchFacts{
-				Failure: &arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable}, FailingSince: h.clock.now(), Failing: down,
-			}, h.clock.now())
+		before, began := len(h.runRows(t)), h.clock.now()
+		h.watchRound(t)
+		loop.After(t.Context(), began)
+		runs := h.waitRuns(t, func(runs []passes.Record) bool {
+			w := h.c.ex.Work()
+			return w.Running == nil && len(w.Queued) == 0 && !runs[len(runs)-1].At.IsZero()
 		})
+		for _, r := range runs[before:] {
+			if r.Kind != passes.KindFull {
+				t.Errorf("the round asked for a %s check, want full ones alone", r.Kind)
+			}
+		}
+		return len(runs) - before
 	}
-	full := func() {
+}
+
+// radarrGoes is a tick of the watch that finds Radarr away.
+func (h *importHarness) radarrGoes(t *testing.T) {
+	t.Helper()
+	h.write(t, func(tx *store.Tx) error {
+		return h.c.schema.health.ObserveArrWatch(tx, "radarr", healthstate.ArrWatchFacts{
+			Failure: &arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable}, FailingSince: h.clock.now(),
+		}, h.clock.now())
+	})
+}
+
+// TestAnArrThatAnswersAgainGetsAFullCheckAtOnce: a library a full check could not read is
+// read as soon as the watch hears its arr, not a day later, and an arr that comes and
+// goes starts no check after another.
+func TestAnArrThatAnswersAgainGetsAFullCheckAtOnce(t *testing.T) {
+	h := newImportHarness(t)
+	round := h.watchAsks(t)
+	want := func(when string, n int) {
 		t.Helper()
-		h.clock.advance(5 * time.Minute)
-		submit(t, h.c.ex, passes.KindFull)
+		if got := round(); got != n {
+			t.Errorf("%s: the round asked for %d full checks, want %d", when, got, n)
+		}
 	}
-	h.watchRound(t)
-	want("after a full check that read Radarr", false)
+	h.clock.advance(time.Minute)
+	want("after a full check that read Radarr", 0)
 
 	h.up.failLists(0, 0, http.StatusServiceUnavailable)
-	full()
-	want("right after one that could not, before the watch has looked", false)
-	later(http.StatusServiceUnavailable, false)
-	want("once the watch still hears it", true)
-	full()
-	later(http.StatusServiceUnavailable, false)
-	want("after a second one that could not read it", false)
+	h.clock.advance(time.Minute)
+	submit(t, h.c.ex, passes.KindFull)
+	h.clock.advance(time.Minute)
+	want("Radarr answers the watch after its first library that could not be read", 1)
+	h.clock.advance(time.Minute)
+	want("the second one could not be read either", 0)
 
-	later(http.StatusServiceUnavailable, true)
-	want("while it is down", false)
-	full()
-	want("after a full check while it is down", false)
-	later(0, false)
-	want("once it is back", true)
-	full()
-	want("after a full check that read it", false)
+	h.radarrGoes(t)
+	h.clock.advance(time.Minute)
+	want("Radarr went and is back within the quarter of an hour", 0)
+	h.clock.advance(passes.MinInterval)
+	want("the quarter of an hour is over", 1)
+
+	h.radarrGoes(t)
+	h.up.failLists(0, 0, 0)
+	h.clock.advance(passes.MinInterval)
+	want("Radarr went, is back and can be read", 1)
+	h.clock.advance(passes.MinInterval)
+	want("after a full check that read it", 0)
 }
 
 // TestAQuickCheckThatRanAFullOneCountsAsOne: the first check after a restart is a
@@ -250,11 +268,10 @@ func TestAQuickCheckThatRanAFullOneCountsAsOne(t *testing.T) {
 	if last := runs[len(runs)-1]; last.Kind != passes.KindFull || !slices.Equal(unreadArrs(&last), []string{"radarr"}) {
 		t.Fatalf("the first check after the restart is recorded as %s with %v skipped, want a full one that could not read Radarr", last.Kind, last.Skipped)
 	}
-	h.clock.advance(5 * time.Minute)
+	h.clock.advance(time.Minute)
 	h.up.failLists(0, 0, 0)
-	h.watchRound(t)
-	if !h.c.fullDue(t.Context(), h.clock.now()) {
-		t.Error("no full check is due once Radarr answers")
+	if n := h.watchAsks(t)(); n != 1 {
+		t.Errorf("the round asked for %d full checks once Radarr answers, want 1", n)
 	}
 }
 
