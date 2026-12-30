@@ -30,7 +30,7 @@ func (rd *Reads) settings(ctx context.Context, c httpwire.Call[wire.SettingsPara
 		if err != nil {
 			return err
 		}
-		out.PartSettings = projectPart(p, &meta, rd.heldEntries(name))
+		out.PartSettings = projectPart(p, &meta, rd.secretEntries(r, name))
 		return nil
 	})
 	return out, err
@@ -60,18 +60,20 @@ func projectPart(p settings.Part, m *settings.Meta, secrets map[string]wire.Secr
 	return out
 }
 
-// heldEntries are part name's stored secrets as the app holds them now, by
-// field path; nil for a part with none.
-func (rd *Reads) heldEntries(name settings.PartName) map[string]wire.SecretEntry {
+// secretEntries are part name's stored secrets by field path, read with the
+// version they belong to; nil for a part with none.
+func (rd *Reads) secretEntries(r *store.ReadTx, name settings.PartName) map[string]wire.SecretEntry {
 	paths := settings.SecretPaths(name)
 	if len(paths) == 0 {
 		return nil
 	}
-	held := rd.held().Secrets
+	// Its error names the parts whose row does not read, each secret of which
+	// is unreadable here.
+	stored, _ := rd.Settings.Secrets(r)
 	out := make(map[string]wire.SecretEntry, len(paths))
 	for _, secret := range settings.SecretNames() {
 		if part, path, _ := settings.SecretField(secret); part == name {
-			out[path] = wire.SecretEntry{State: secretState(held[secret].State)}
+			out[path] = wire.SecretEntry{State: secretState(stored[secret].State)}
 		}
 	}
 	return out

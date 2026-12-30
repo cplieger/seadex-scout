@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -46,17 +47,27 @@ func heldOf(secrets map[settings.SecretName]settings.Secret) func() Held {
 	return func() Held { return Held{Secrets: secrets, Redactor: arrtext.New(values...)} }
 }
 
-func TestSettingsRead(t *testing.T) {
-	f := newReadsFixture(t)
-	f.rd.Held = heldOf(map[settings.SecretName]settings.Secret{
-		settings.SecretSonarrAPIKey: {Value: masked.NewSecret(keySentinel), State: settings.SecretSet},
-		settings.SecretABPasskey:    {State: settings.SecretUnreadable},
-	})
+// saveKey saves p with name's secret set, and leaves what the app holds of it
+// behind, as a read between the save and its commit's hooks finds it.
+func (f *readsFixture) saveKey(t *testing.T, p settings.Part, name settings.SecretName) {
+	t.Helper()
+	_, path, _ := settings.SecretField(name)
 	f.write(t, func(tx *store.Tx) error {
-		c := &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989", Enabled: true}}
-		if _, err := f.rd.Settings.Apply(tx, c, 0, readsT0); err != nil {
+		m, err := f.rd.Settings.Meta(tx.Read(), p.PartName())
+		if err != nil {
 			return err
 		}
+		_, err = f.rd.Settings.ApplySave(tx, &settings.Save{Part: p, Against: store.Against{Tag: m.Stamp.Tag}, Secrets: settings.SecretEdit{Set: map[string]masked.Secret{path: masked.NewSecret(keySentinel)}}}, readsT0)
+		return err
+	})
+}
+
+func TestSettingsRead(t *testing.T) {
+	f := newReadsFixture(t)
+	f.saveKey(t, &settings.Indexer{}, settings.SecretABPasskey)
+	f.rd.Settings.BindKeys(sealed.NewEphemeral())
+	f.saveKey(t, &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989", Enabled: true}}, settings.SecretSonarrAPIKey)
+	f.write(t, func(tx *store.Tx) error {
 		filters := &settings.Filters{ExcludeTags: map[string][]string{"dub": {"feed"}}, Ignore: []int{9}}
 		_, err := f.rd.Settings.Apply(tx, filters, 0, readsT0)
 		return err
@@ -86,10 +97,12 @@ func TestSettingsRead(t *testing.T) {
 		}
 	})
 	t.Run("a part at its defaults has version 0 and no saved time", func(t *testing.T) {
-		s, _ := f.part(t, "indexer")
-		if s.Version != 0 || s.SavedAt != nil || s.Indexer == nil {
-			t.Fatalf("indexer = %+v", s)
+		if s, _ := f.part(t, "checks"); s.Version != 0 || s.SavedAt != nil || s.Checks == nil {
+			t.Fatalf("checks = %+v", s)
 		}
+	})
+	t.Run("a secret another key file sealed reads unreadable", func(t *testing.T) {
+		s, _ := f.part(t, "indexer")
 		want := map[string]wire.SecretEntry{"prowlarr_key": {State: wire.SecretNotSet}, "ab_passkey": {State: wire.SecretUnreadable}}
 		if !maps.Equal(s.Secrets, want) {
 			t.Errorf("secrets = %v, want %v", s.Secrets, want)
@@ -106,7 +119,7 @@ func TestSettingsRead(t *testing.T) {
 	})
 	t.Run("a key its gate turned off still reads set: the verdict is health's", func(t *testing.T) {
 		g := newReadsFixture(t)
-		g.rd.Held = heldOf(map[settings.SecretName]settings.Secret{settings.SecretSonarrAPIKey: {Value: masked.NewSecret(keySentinel), State: settings.SecretSet}})
+		g.saveKey(t, &settings.Connections{}, settings.SecretSonarrAPIKey)
 		g.rd.Gates = gateReads(&healthstate.GateReads{Keys: map[string]healthstate.KeyRead{
 			string(settings.SecretSonarrAPIKey): {Code: callgate.StateCredentialDisabled, At: readsT0, Upstream: "arr:sonarr"},
 		}})
