@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/go/urlform"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // TestTrackerScope pins the two documented contracts of trackerScope that the

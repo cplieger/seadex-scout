@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 

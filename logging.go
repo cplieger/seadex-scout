@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/cplieger/go/slogx"
+	"github.com/cplieger/go/core/slogx"
 )
 
 // installLogger installs the initial JSON handler on stdout before config is

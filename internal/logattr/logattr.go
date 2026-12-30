@@ -7,7 +7,7 @@ package logattr
 import (
 	"strings"
 
-	"github.com/cplieger/go/textsafe/v2"
+	"github.com/cplieger/go/core/textsafe"
 )
 
 // MaxBytes is the per-attribute volume budget every untrusted value is rendered

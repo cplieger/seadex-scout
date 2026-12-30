@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/go/slogx/capture"
-	"github.com/cplieger/go/textsafe/v2"
+	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/seadex-scout/internal/compare"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 )

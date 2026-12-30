@@ -19,9 +19,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cplieger/go/core/jsonx"
+	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/jsonx/v2"
-	"github.com/cplieger/go/textsafe/v2"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/seadex"

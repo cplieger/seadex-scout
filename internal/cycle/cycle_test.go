@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/scheduler/v3"
-	"github.com/cplieger/go/slogx/capture"
 )
 
 // panicCycler is a Cycler whose cycle always panics, exercising the daemon

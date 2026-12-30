@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/jsonx/v2"
+	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/go/core/jsonx"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"

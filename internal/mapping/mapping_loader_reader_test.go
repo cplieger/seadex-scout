@@ -65,9 +65,8 @@ func TestLoader_refreshCache_retriesARefusalAnotherReaderSaved(t *testing.T) {
 // the upgrade end to end: a cache as today's build persists it, with the
 // latest release saved under refused_tag, which no longer decodes, so the
 // release is downloaded once more. It is animap's own version 3 example
-// (testdata/animap-v3.json, mapread v0.6.0-dev.1's testdata/example-v3.json),
-// whose TVDB placements name episodes by id: the projection reads their
-// seasons from the document's TVDB table.
+// (testdata/animap-v3.json, mapread v0.7.0-dev.2's testdata/example-v3.json),
+// whose TVDB placements state season and episode beside the id.
 func TestLoader_refreshCache_loadsTheVersion3ReleaseAnEarlierBuildRefused(t *testing.T) {
 	body, err := os.ReadFile("testdata/animap-v3.json")
 	if err != nil {
@@ -92,7 +91,7 @@ func TestLoader_refreshCache_loadsTheVersion3ReleaseAnEarlierBuildRefused(t *tes
 	idx := NewIndex(Source{Records: next.Records, Mappings: next.Mappings, AniListMappings: next.AniListMappings})
 	rec, ok := idx.Lookup(300)
 	if !ok || rec.TvdbID != 500 || rec.SeasonKind != SeasonPresent || rec.SeasonTvdb != 1 {
-		t.Errorf("Lookup(300) = %+v %v, want TVDB 500 season 1, read from the TVDB table", rec, ok)
+		t.Errorf("Lookup(300) = %+v %v, want TVDB 500 season 1", rec, ok)
 	}
 	if got := next.Mappings[100].Seasons; !slices.Equal(got, []SeasonRange{{Season: 1, First: 1, Last: 3, Episode: 1}}) {
 		t.Errorf("AniDB 100 seasons = %+v, want season 1 episodes 1 to 3", got)

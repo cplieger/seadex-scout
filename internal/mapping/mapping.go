@@ -26,8 +26,8 @@ import (
 	"time"
 
 	"github.com/cplieger/animap/mapread"
-	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/textsafe/v2"
+	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 )

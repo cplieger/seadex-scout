@@ -8,8 +8,8 @@ import (
 
 	"github.com/cplieger/arrapi/v4"
 	"github.com/cplieger/arrapi/v4/sonarr"
-	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/slogx/capture"
 )
 
 // TestLogErrorOfARedirectNamesNoKey: a proxy can carry a key in the address's path.

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/xmlx"
+	"github.com/cplieger/go/core/xmlx"
 )
 
 // TestRenderFeed_usesStableGUIDFallback pins the documented GUID fallback

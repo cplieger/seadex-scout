@@ -19,8 +19,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/slogx/capture"
 )
 
 // TestUpstreamSearchPreservesExistingQuery pins the URL-join logic of the

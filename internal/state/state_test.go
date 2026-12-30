@@ -23,8 +23,8 @@ import (
 	"time"
 
 	"github.com/cplieger/animap/mapread"
-	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/mapping/maptest"

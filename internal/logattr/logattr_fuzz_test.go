@@ -5,7 +5,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/cplieger/go/textsafe/v2"
+	"github.com/cplieger/go/core/textsafe"
 )
 
 // FuzzCapBoundsAndPreservesHonestValues fuzzes the volume primitive every

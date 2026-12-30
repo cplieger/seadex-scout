@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cplieger/go/textsafe/v2"
-	"github.com/cplieger/go/xmlx"
+	"github.com/cplieger/go/core/textsafe"
+	"github.com/cplieger/go/core/xmlx"
 )
 
 // Torznab category ids. SeaDex is anime, so series map to the Anime subcategory
