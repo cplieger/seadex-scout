@@ -3,7 +3,7 @@ module github.com/cplieger/seadex-scout
 go 1.27.5
 
 require (
-	github.com/cplieger/animap/mapread v0.7.0-dev.2
+	github.com/cplieger/animap/mapread v0.7.0-dev.3
 	github.com/cplieger/arrapi/v4 v4.0.0-dev.97
 	github.com/cplieger/go/core v1.0.0-dev.4
 	github.com/cplieger/go/health v1.1.0
