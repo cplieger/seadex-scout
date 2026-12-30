@@ -531,7 +531,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	}
 	people, perr := db.db.People()
 	if re, err = openReach(ctx, d, &reachInputs{
-		db: people, err: perr, keys: keys, copy: madeByPeople(db.db),
+		db: people, err: perr, keys: keys, copy: madeByPeople(db.db), damaged: db.db.PeopleDamagedAt,
 	}); err != nil {
 		return fail(err)
 	}

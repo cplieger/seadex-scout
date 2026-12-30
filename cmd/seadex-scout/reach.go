@@ -31,8 +31,10 @@ const (
 // state open it alike, since people sign in in both.
 type reach struct {
 	// people is nil while its file or its key does not open, which since says.
-	people  *signin.Service
-	since   time.Time
+	people *signin.Service
+	since  time.Time
+	// damaged is when its file was found damaged since, zero for never.
+	damaged func() time.Time
 	certs   *httpserver.Certs
 	trusted *httpserver.TrustedProxies
 	names   httpserver.AuthorityRefusals
@@ -47,6 +49,8 @@ type reachInputs struct {
 	// copy reports that the app or a backup in its folder holds what people
 	// made, so that a first setup asks everybody for the code.
 	copy func(context.Context) bool
+	// damaged is reach's, nil in the hold state, which checks no file.
+	damaged func() time.Time
 }
 
 // openReach opens reach. A sign-in that does not open is one ERROR, and the
@@ -55,7 +59,7 @@ type reachInputs struct {
 func openReach(ctx context.Context, d *composeDeps, in *reachInputs) (r *reach, err error) {
 	// close ends what these start, not the end of ctx: the ports still drain.
 	ctx = context.WithoutCancel(ctx)
-	r = &reach{}
+	r = &reach{damaged: in.damaged}
 	trusted, refused := httpserver.NewTrustedProxies(ctx, d.listen.proxies, slog.Default())
 	r.trusted = trusted
 	defer func() {
@@ -90,6 +94,11 @@ func openReach(ctx context.Context, d *composeDeps, in *reachInputs) (r *reach, 
 	}
 	if perr != nil {
 		r.people, r.since = nil, d.clock.Now()
+		if errors.Is(perr, sealed.ErrInvalid) {
+			slog.Error("the key file is not the one the accounts were made with, so nobody can sign in and no API key works; put that one back at this path and restart the container; the checks and the Torznab feed go on",
+				"path", d.keyPath, "error", perr)
+			return r, nil
+		}
 		slog.Error("nobody can sign in and no API key works until this is repaired and the container restarts; the checks and the Torznab feed go on", "error", perr)
 	}
 	return r, nil
@@ -106,8 +115,11 @@ func (r *reach) accounts() *account.Service {
 
 // conditions are what is wrong now with how people reach the app.
 func (r *reach) conditions() []health.Condition {
-	certs := r.certs.Facts()
-	return (&healthstate.AccessFacts{AccountsSince: r.since, Certs: &certs, Proxies: r.trusted.Refused(), Names: r.names}).Conditions()
+	certs, since := r.certs.Facts(), r.since
+	if since.IsZero() && r.damaged != nil {
+		since = r.damaged()
+	}
+	return (&healthstate.AccessFacts{AccountsSince: since, Certs: &certs, Proxies: r.trusted.Refused(), Names: r.names}).Conditions()
 }
 
 // sayHowToSetUp tells the start's log how the first person gets in, while

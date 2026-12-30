@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
+
+	"github.com/cplieger/go/sqlitestore"
 )
 
 // OpCarePrune is the op of each retention function's writes.
@@ -62,8 +65,8 @@ func Prune(statement string, kept time.Duration, topics ...string) RetainFunc {
 // pruneBatch is the most rows one retention write deletes.
 const pruneBatch = 1000
 
-// Check reads the whole file and answers each fault found in it, logged
-// too; one makes Damaged true.
+// Check reads both files whole and answers each fault found, logged too. One in
+// the app's makes Damaged true, one in the people's sets PeopleDamagedAt.
 func (st *Store) Check(ctx context.Context) (faults []string, err error) {
 	if faults, err = st.db.Check(ctx); err != nil {
 		st.noteDamage("check", err)
@@ -75,5 +78,40 @@ func (st *Store) Check(ctx context.Context) (faults []string, err error) {
 	if len(faults) > 0 && st.damaged.CompareAndSwap(false, true) {
 		st.factsChanged()
 	}
+	people, err := st.checkPeople(ctx)
+	return append(faults, people...), err
+}
+
+// checkPeople checks the people's file, unless it did not open, which the
+// start has told.
+func (st *Store) checkPeople(ctx context.Context) (faults []string, err error) {
+	db, err := st.People()
+	if err != nil {
+		return nil, nil
+	}
+	faults, err = db.Check(ctx)
+	if errors.Is(err, sqlitestore.ErrDamaged) {
+		faults, err = []string{err.Error()}, nil
+	}
+	if err != nil || len(faults) == 0 {
+		return nil, err
+	}
+	for i, f := range faults {
+		faults[i] = peopleName + ".db: " + f
+	}
+	at := time.Now()
+	if st.peopleDamagedAt.CompareAndSwap(nil, &at) {
+		slog.Error("the accounts are damaged, so signing in and API keys can fail; stop the container and run `store check`, which says what helps", "faults", len(faults), "fault", faults[0])
+		st.factsChanged()
+	}
 	return faults, nil
+}
+
+// PeopleDamagedAt is when Check found damage in the people's file, zero for
+// never.
+func (st *Store) PeopleDamagedAt() time.Time {
+	if at := st.peopleDamagedAt.Load(); at != nil {
+		return *at
+	}
+	return time.Time{}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/tls"
 	"io"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/sqlitestore/backup"
+	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -242,6 +244,65 @@ func TestPeopleUnreadableGoesOn(t *testing.T) {
 	p.rssRead(t, keys.feedKey)
 	if rep := p.run(t.Context(), passes.KindFull); rep.Failed {
 		t.Errorf("a full check = %+v, want it to run", rep)
+	}
+}
+
+// TestAnotherKeyFileIsNamed: the accounts are sound and only their key file is
+// not the one they were made with, so the line names that file and no restore.
+func TestAnotherKeyFileIsNamed(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	p.owner(t)
+	p.close(t)
+	other := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	other.owner(t)
+	other.close(t)
+	if err := os.Rename(other.deps.keyPath, p.deps.keyPath); err != nil {
+		t.Fatal(err)
+	}
+	rec := capture.Default(t)
+	p.compose(t, harnessOptions{noSeed: true})
+	if n := rec.CountLevel(slog.LevelError, "until this is repaired"); n != 0 {
+		t.Errorf("%d ERROR lines name a repair of the accounts, want none: %v", n, rec.Messages())
+	}
+	const line = "the key file is not the one the accounts were made with"
+	if n := rec.CountLevel(slog.LevelError, line); n != 1 || !rec.HasAttr(line, "path", p.deps.keyPath) {
+		t.Errorf("%d ERROR lines name the key file at %s, want one: %v", n, p.deps.keyPath, rec.Messages())
+	}
+}
+
+// TestPeopleDamagedWhileRunning: the check after a full check reads the
+// people's file too, and tells its damage by a line and by the condition.
+func TestPeopleDamagedWhileRunning(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	p.owner(t)
+	p.reopen(t, harnessOptions{noSeed: true}) // which carries its log into the file
+	if got := p.c.reach.conditions(); len(got) != 0 {
+		t.Fatalf("the conditions before the damage = %+v, want none", got)
+	}
+	f, err := os.OpenFile(peopleFile(p.dir), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	fi, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt(bytes.Repeat([]byte("damage"), int(fi.Size()-8192)/6), 8192); err != nil {
+		t.Fatal(err)
+	}
+	rec := capture.Default(t)
+	for range 2 {
+		checkStore(t.Context(), p.c.db.db)
+	}
+	if n := rec.CountLevel(slog.LevelError, "the accounts are damaged"); n != 1 {
+		t.Errorf("ERROR lines = %d, want one: %v", n, rec.Messages())
+	}
+	if got := p.c.reach.conditions(); len(got) != 1 || got[0].Code != healthstate.CodeAccountsUnavailable || got[0].Since.IsZero() {
+		t.Errorf("the conditions = %+v, want accounts_unavailable", got)
+	}
+	if p.c.db.db.Damaged() {
+		t.Error("the app's own file reads damaged")
 	}
 }
 

@@ -20,7 +20,7 @@ const CodeAccountsUnavailable = "accounts_unavailable"
 func AccessCodes() health.Codes {
 	return append(httpserver.ConditionCodes(), health.Code{
 		Name: CodeAccountsUnavailable, Level: health.LevelProblem,
-		Meaning: "The file of the people cannot be read, so nobody can sign in and no API key works. The checks and the feed go on.",
+		Meaning: "The file of the people cannot be read or is damaged, or its key file is not the right one, so people cannot sign in and API keys do not work. The checks and the feed go on.",
 	})
 }
 
@@ -28,8 +28,8 @@ func AccessCodes() health.Codes {
 // nil while no certificate is open.
 type AccessFacts struct {
 	Certs *httpserver.CertFacts
-	// AccountsSince is when the people's file was found unreadable, zero for
-	// a readable one.
+	// AccountsSince is when the people's file was found unreadable or damaged,
+	// zero for a sound one.
 	AccountsSince time.Time
 	Names         httpserver.AuthorityRefusals
 	Proxies       httpserver.ProxyRefusals

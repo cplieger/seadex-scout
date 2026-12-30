@@ -132,6 +132,8 @@ type Store struct {
 	care     []retention
 	stopping atomic.Bool
 	damaged  atomic.Bool
+	// peopleDamagedAt is PeopleDamagedAt, nil for never.
+	peopleDamagedAt atomic.Pointer[time.Time]
 }
 
 func config(dir string, o *Options) sqlitestore.Config {
