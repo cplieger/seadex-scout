@@ -1,23 +1,14 @@
 package seadexapi
 
 import (
-	"encoding/json"
-	"errors"
 	"reflect"
 	"testing"
-
-	"github.com/cplieger/go/jsonx"
 )
 
-// FuzzDecodePage is a differential fuzz target for the schema-aware bounded page
-// decoder: for any body, decodePage must match the json.Unmarshal oracle it
-// documents parity with. An accepted body must decode to a deeply-equal pbList
-// or be rejected for exactly one reason, a jsonx cardinality cap or element
-// budget, the one deliberate divergence from stdlib; a body stdlib rejects must
-// be rejected too. That covers the whole parity surface at once: case-insensitive
-// keys, null-into-container no-ops, duplicate-key order, trailing data, scalar
-// type errors, and nil-vs-empty slice identity, so a plain DeepEqual suffices.
-func FuzzDecodePage(f *testing.F) {
+// FuzzDecodePage_bounds: an accepted page keeps every bound, costs the fetch's
+// budget exactly what it keeps, and reads the same under any limit that takes
+// it, so that a limit made small by earlier pages never changes what is read.
+func FuzzDecodePage_bounds(f *testing.F) {
 	seeds := []string{
 		`{"totalItems":1,"totalPages":1,"items":[{"alID":7,"notes":"n","theoreticalBest":"tb","updated":"2026-01-02 03:04:05.000Z","incomplete":true,"expand":{"trs":[{"releaseGroup":"PMR","tracker":"Nyaa","infoHash":"abc","url":"https://nyaa.si/view/1","isBest":true,"dualAudio":true,"files":[{"name":"a.mkv","length":1}],"tags":["best"]}]}}]}`,
 		`{"TOTALITEMS":1,"TOTALPAGES":1,"ITEMS":[{"ALID":7,"EXPAND":{"TRS":[]}}]}`,
@@ -65,88 +56,36 @@ func FuzzDecodePage(f *testing.F) {
 		`{} []`,
 	}
 	for _, s := range seeds {
-		f.Add([]byte(s))
-	}
-	f.Fuzz(func(t *testing.T, body []byte) {
-		got, elems, gotErr := decodePage(body, maxPageElements)
-		var want pbList
-		wantErr := json.Unmarshal(body, &want)
-		if gotErr != nil {
-			boundsCap := errors.Is(gotErr, jsonx.ErrArrayCap) || errors.Is(gotErr, jsonx.ErrElementBudget)
-			if wantErr == nil && !boundsCap {
-				t.Errorf("decodePage(%q) = error %v, but json.Unmarshal accepts it (only cardinality caps and the element budget may diverge)", body, gotErr)
-			}
-			return
-		}
-		// Accounting invariants on the element count the fetch-wide budget
-		// (maxTotalElements, charged by fetchAndAppend) is billed from: an
-		// accepted page never reports more elements than its budget, and
-		// never fewer than it retained (duplicate occurrences only add).
-		if elems > maxPageElements {
-			t.Errorf("decodePage(%q) accepted but charged %d elements, over the %d budget", body, elems, maxPageElements)
-		}
-		if retained := retainedElements(got); elems < retained {
-			t.Errorf("decodePage(%q) charged %d elements, fewer than the %d it retained (budget undercharge)", body, elems, retained)
-		}
-		if wantErr != nil {
-			t.Errorf("decodePage(%q) accepted a body json.Unmarshal rejects: %v", body, wantErr)
-			return
-		}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("decodePage(%q) = %+v, want json.Unmarshal parity %+v", body, got, want)
-		}
-	})
-}
-
-// FuzzDecodePageHonorsElementBudget is the budget-enforcement half of the
-// decoder's contract, which the parity target cannot see: FuzzDecodePage always
-// decodes at the full per-page bound, while the FETCH-wide element budget hands
-// decodePage a REDUCED limit, and that reduced limit is what keeps a run of
-// compact-but-huge chunks from amplifying into structs that OOM-kill the 256 MiB
-// container. An accepted page must charge no more elements than its limit, at
-// least what it retained (an undercharge raises the real ceiling), and decode to
-// exactly what the full budget produces. A zero limit is out of contract.
-func FuzzDecodePageHonorsElementBudget(f *testing.F) {
-	bodies := []string{
-		`{"items":[{"alID":1,"expand":{"trs":[{"tags":["a","b"]}]}}]}`,
-		`{"items":[{"alID":1,"expand":{"trs":[{"files":[{"name":"a","length":1},{"name":"b","length":2}]}]}}]}`,
-		`{"items":[{"alID":1,"expand":{"trs":[{"tags":["a"],"tags":[],"tags":[null]}]}}]}`,
-		`{"totalItems":1,"totalPages":1,"items":[]}`,
-	}
-	for _, body := range bodies {
-		for _, limit := range []uint16{1, 2, 3, 4, 5, 8} {
-			f.Add([]byte(body), limit)
-		}
+		f.Add([]byte(s), uint16(6))
 	}
 	f.Fuzz(func(t *testing.T, body []byte, limit uint16) {
-		if limit == 0 {
-			return
-		}
-		got, elems, err := decodePage(body, int(limit))
+		got, kept, err := decodePage(body, maxPageElements)
 		if err != nil {
 			return
 		}
-		if elems > int(limit) {
-			t.Fatalf("decodePage(%q, %d) accepted the page and charged %d elements, over the budget it was handed", body, limit, elems)
+		if n := retainedElements(got); kept != n {
+			t.Errorf("decodePage(%q) charges %d elements and keeps %d", body, kept, n)
 		}
-		if retained := retainedElements(got); retained > elems {
-			t.Fatalf("decodePage(%q, %d) charged %d elements but retained %d (an undercharge raises the fetch-wide ceiling)", body, limit, elems, retained)
+		if len(got.Items) > perPage {
+			t.Errorf("decodePage took %d entries", len(got.Items))
 		}
-		full, fullElems, fullErr := decodePage(body, maxPageElements)
-		if fullErr != nil {
-			t.Fatalf("decodePage(%q, %d) succeeded but the same body at the full budget failed: %v", body, limit, fullErr)
+		for i := range got.Items {
+			for _, tor := range got.Items[i].Expand.Trs {
+				if err := checkTorrent(&tor); err != nil {
+					t.Errorf("decodePage took a torrent that breaks a bound: %v", err)
+				}
+			}
 		}
-		if fullElems != elems || !reflect.DeepEqual(full, got) {
-			t.Errorf("decodePage(%q) differs by budget: limit %d gave %d elements %+v, the full budget gave %d elements %+v",
-				body, limit, elems, got, fullElems, full)
+		if limit == 0 {
+			return
+		}
+		if small, n, err := decodePage(body, int(limit)); err == nil && (n > int(limit) || !reflect.DeepEqual(small, got)) {
+			t.Errorf("decodePage(%q, %d) = %+v keeping %d, want %+v within the limit", body, limit, small, n, got)
 		}
 	})
 }
 
-// retainedElements counts the array elements retained in a decoded pbList
-// (items + torrents + files + tags): a lower bound on the decoder's charged
-// element count, since duplicate key occurrences and truncated-away elements
-// only add charges.
+// retainedElements counts the elements a decoded page keeps.
 func retainedElements(l pbList) int {
 	n := len(l.Items)
 	for i := range l.Items {

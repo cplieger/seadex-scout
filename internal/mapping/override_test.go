@@ -14,10 +14,10 @@ var overrideRefusals = map[string]struct {
 	field string
 	code  string
 }{
-	"a key spelled in another case":  {body: `{"AniList_ID":5}`, field: "AniList_ID", code: OverrideMalformed},
-	"type beside a stated season":    {body: `{"anilist_id":5,"type":"TV","tvdb_id":10,"season_kind":"absent"}`, field: "type", code: OverrideMalformed},
-	"the retired imdb_ids":           {body: `{"anilist_id":5,"tmdb_movies":[9],"imdb_ids":["tt1"]}`, field: "imdb_ids", code: OverrideMalformed},
-	"animap's parts":                 {body: `{"anilist_id":5,"parts":[{"anidb_id":1}]}`, field: "parts", code: OverrideMalformed},
+	"a key spelled in another case":  {body: `{"AniList_ID":5}`, field: "", code: OverrideMalformed},
+	"type beside a stated season":    {body: `{"anilist_id":5,"type":"TV","tvdb_id":10,"season_kind":"absent"}`, field: "", code: OverrideMalformed},
+	"the retired imdb_ids":           {body: `{"anilist_id":5,"tmdb_movies":[9],"imdb_ids":["tt1"]}`, field: "", code: OverrideMalformed},
+	"animap's parts":                 {body: `{"anilist_id":5,"parts":[{"anidb_id":1}]}`, field: "", code: OverrideMalformed},
 	"a repeated key":                 {body: `{"anilist_id":5,"tvdb_id":1,"season_kind":"absent","tvdb_id":2}`, field: "tvdb_id", code: OverrideMalformed},
 	"a repeated anilist_id":          {body: `{"anilist_id":5,"anilist_id":6}`, field: "anilist_id", code: OverrideMalformed},
 	"a missing anilist_id":           {body: `{"tvdb_id":10,"season_tvdb":1}`, field: "anilist_id", code: OverrideInvalid},

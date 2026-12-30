@@ -3,15 +3,16 @@ package overrides
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"reflect"
 	"slices"
 	"time"
 
-	"github.com/cplieger/go/jsonx"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
@@ -68,8 +69,7 @@ func (e *FileError) Error() string {
 // Is reports ErrInvalid.
 func (*FileError) Is(target error) bool { return target == ErrInvalid }
 
-// Unwrap is the decoder's error behind a file refused whole, such as
-// jsonx.ErrElementBudget.
+// Unwrap is the decoder's error behind a file refused whole, nil for none.
 func (e *FileError) Unwrap() error { return e.cause }
 
 // Parsed is an overrides.json split record by record: the accepted records,
@@ -92,16 +92,9 @@ func Parse(data []byte) (Parsed, error) {
 	if len(trimmed) == 0 || trimmed[0] != '[' {
 		return Parsed{}, &FileError{Reason: "is not a JSON array of records"}
 	}
-	dec := jsonx.NewDecoder(bytes.NewReader(trimmed), MaxFileRecords)
-	raw, err := dec.Array(nil, 0, "overrides.json", func(m *json.RawMessage) error { return dec.Decode(m) })
-	if err == nil {
-		err = dec.End()
-	}
-	switch {
-	case errors.Is(err, jsonx.ErrElementBudget):
-		return Parsed{}, &FileError{Reason: fmt.Sprintf("holds more than %d records", MaxFileRecords), cause: err}
-	case err != nil:
-		return Parsed{}, &FileError{Reason: "is not a JSON array of records", cause: err}
+	raw, err := records(trimmed)
+	if err != nil {
+		return Parsed{}, err
 	}
 	var p Parsed
 	position := make(map[int]int)
@@ -119,6 +112,34 @@ func Parse(data []byte) (Parsed, error) {
 		p.Records = append(p.Records, rec)
 	}
 	return p, nil
+}
+
+// records are the elements of doc, a JSON array, each as it stands. A key that
+// comes twice in one of them is that record's fault (parseRecord), not the file's.
+func records(doc []byte) ([]jsontext.Value, error) {
+	whole := func(err error) error { return &FileError{Reason: "is not a JSON array of records", cause: err} }
+	dec := jsontext.NewDecoder(bytes.NewReader(doc), jsontext.AllowDuplicateNames(true))
+	if _, err := dec.ReadToken(); err != nil {
+		return nil, whole(err)
+	}
+	var out []jsontext.Value
+	for dec.PeekKind() != ']' {
+		if len(out) == MaxFileRecords {
+			return nil, &FileError{Reason: fmt.Sprintf("holds more than %d records", MaxFileRecords)}
+		}
+		v, err := dec.ReadValue()
+		if err != nil {
+			return nil, whole(err)
+		}
+		out = append(out, v.Clone())
+	}
+	if _, err := dec.ReadToken(); err != nil {
+		return nil, whole(err)
+	}
+	if _, err := dec.ReadToken(); err != io.EOF { //nolint:errorlint // the decoder answers io.EOF itself at the end
+		return nil, whole(err)
+	}
+	return out, nil
 }
 
 // parseRecord is the one judgement of an override body.

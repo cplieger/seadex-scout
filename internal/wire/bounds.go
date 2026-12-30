@@ -1,6 +1,6 @@
 package wire
 
-import "github.com/cplieger/go/jsonx"
+import "github.com/cplieger/go/core/jsonx"
 
 // RowVersion is a row's optimistic-concurrency version, the value an
 // If-Match names.

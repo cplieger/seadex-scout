@@ -10,7 +10,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/cplieger/go/jsonx"
+	"github.com/cplieger/go/core/jsonx"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -105,28 +105,28 @@ func TestFetchEntriesDecodeCardinalityCapsError(t *testing.T) {
 			page: `{"totalPages":1,"items":[` +
 				repeatJSON(`{"alID":1,"expand":{"trs":[]}}`, perPage+1) + `]}`,
 			label: "page items",
-			want:  jsonx.ErrArrayCap,
+			want:  errListBound,
 		},
 		{
 			name: "oversized torrents array in one item",
 			page: `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[` +
 				repeatJSON(`{}`, maxTorrentsPerEntry+1) + `]}}]}`,
 			label: "torrents per entry",
-			want:  jsonx.ErrArrayCap,
+			want:  errListBound,
 		},
 		{
 			name: "oversized nested files array in one torrent",
 			page: `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[{"files":[` +
 				repeatJSON(`{}`, maxFilesPerTorrent+1) + `]}]}}]}`,
 			label: "files per torrent",
-			want:  jsonx.ErrArrayCap,
+			want:  errListBound,
 		},
 		{
 			name: "oversized tags array in one torrent",
 			page: `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[{"tags":[` +
 				repeatJSON(`""`, maxTagsPerTorrent+1) + `]}]}}]}`,
 			label: "tags per torrent",
-			want:  jsonx.ErrArrayCap,
+			want:  errListBound,
 		},
 	}
 	for _, tc := range tests {
@@ -153,8 +153,8 @@ func TestDecodePageElementBudgetErrors(t *testing.T) {
 	if err == nil {
 		t.Fatal("decodePage returned nil error, want element-budget error")
 	}
-	if !errors.Is(err, jsonx.ErrElementBudget) {
-		t.Errorf("error = %v, want errors.Is %v", err, jsonx.ErrElementBudget)
+	if e, ok := errors.AsType[*jsonx.Error](err); !ok || e.Kind != jsonx.TooManyElements {
+		t.Errorf("error = %v, want too many elements", err)
 	}
 }
 
@@ -336,8 +336,8 @@ func TestFetchEntriesPerPageElementCapErrors(t *testing.T) {
 	if !strings.Contains(err.Error(), "fetch page 1") {
 		t.Errorf("error = %q, want it to name the failed page 1", err.Error())
 	}
-	if !errors.Is(err, jsonx.ErrElementBudget) {
-		t.Errorf("error = %v, want errors.Is %v", err, jsonx.ErrElementBudget)
+	if e, ok := errors.AsType[*jsonx.Error](err); !ok || e.Kind != jsonx.TooManyElements {
+		t.Errorf("error = %v, want too many elements", err)
 	}
 }
 
@@ -385,13 +385,8 @@ func TestFetchEntriesBoundsDecodeFailureDiagnostic(t *testing.T) {
 	if strings.Contains(msg, huge) {
 		t.Error("the diagnostic must not carry the whole rejected upstream literal")
 	}
-	if !strings.Contains(msg, "...") {
-		t.Errorf("the diagnostic must mark the value as truncated, got %q", msg)
-	}
-	// Fixed prose plus one bounded value; a few hundred bytes of headroom keeps
-	// this pinned to the budget rather than to the exact wording.
-	if len(msg) > 4*maxLoggedDecodeBytes {
-		t.Errorf("the diagnostic is %d bytes, want it bounded by the logged-decode cap", len(msg))
+	if len(msg) > 512 || !strings.Contains(msg, "totalItems") {
+		t.Errorf("the diagnostic is %d bytes, want a short one that names the field: %.200s", len(msg), msg)
 	}
 }
 
@@ -412,28 +407,28 @@ func TestFetchEntriesDecodeBoundsError(t *testing.T) {
 			page: `{"totalPages":1,"items":[` +
 				repeatJSON(`{"alID":1,"expand":{"trs":[]}}`, perPage+1) + `]}`,
 			label: "page items",
-			want:  jsonx.ErrArrayCap,
+			want:  errListBound,
 		},
 		{
 			name: "oversized torrents array in one item",
 			page: `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[` +
 				repeatJSON(`{}`, maxTorrentsPerEntry+1) + `]}}]}`,
 			label: "torrents per entry",
-			want:  jsonx.ErrArrayCap,
+			want:  errListBound,
 		},
 		{
 			name: "oversized nested files array in one torrent",
 			page: `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[{"files":[` +
 				repeatJSON(`{}`, maxFilesPerTorrent+1) + `]}]}}]}`,
 			label: "files per torrent",
-			want:  jsonx.ErrArrayCap,
+			want:  errListBound,
 		},
 		{
 			name: "oversized tags array in one torrent",
 			page: `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[{"tags":[` +
 				repeatJSON(`""`, maxTagsPerTorrent+1) + `]}]}}]}`,
 			label: "tags per torrent",
-			want:  jsonx.ErrArrayCap,
+			want:  errListBound,
 		},
 		{
 			name:  "file name over the byte bound",
@@ -487,13 +482,9 @@ func TestDecodePageFileNameBounds(t *testing.T) {
 }
 
 // filesPage is a one-entry page whose one torrent carries the given JSON
-// "files" members, in order, each a list of raw JSON file objects.
-func filesPage(lists ...[]string) string {
-	members := make([]string, len(lists))
-	for i, files := range lists {
-		members[i] = `"files":[` + strings.Join(files, ",") + `]`
-	}
-	return `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[{` + strings.Join(members, ",") + `}]}}]}`
+// filesPage is a page of one torrent with files, each a JSON object.
+func filesPage(files []string) string {
+	return `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[{"files":[` + strings.Join(files, ",") + `]}]}}]}`
 }
 
 // named is one JSON file object per name, each of length 1.
@@ -518,16 +509,13 @@ func namesOf(n, size int, letter string) []string {
 // TestDecodePageTorrentFileBounds pins the per-torrent bounds at their edges,
 // in the test's own numbers: 2048 files and 131072 decoded name bytes (not
 // runes, not escaped wire bytes) decode; one file or one byte more refuses
-// the page. Each "files" member is checked over the list it leaves.
+// the page.
 func TestDecodePageTorrentFileBounds(t *testing.T) {
 	full := named(namesOf(32, 4096, "n")...)
 	over := append(slices.Clone(full), named("x")...)
 	// 32 names of 2048 escaped e-acutes: 4096 decoded bytes and 12288 wire
 	// bytes each.
 	escaped := slices.Repeat([]string{`{"name":"` + strings.Repeat(`\u00e9`, 2048) + `","length":1}`}, 32)
-	// A later member's objects without a name keep the name decoded into
-	// their slot by the earlier member (json.Unmarshal's semantics).
-	nameless := slices.Repeat([]string{`{"length":2}`}, 32)
 	accepted := []struct {
 		name  string
 		page  string
@@ -536,8 +524,6 @@ func TestDecodePageTorrentFileBounds(t *testing.T) {
 		{"2048 files", filesPage(named(namesOf(2048, 8, "n")...)), 2048},
 		{"131072 name bytes", filesPage(full), 32},
 		{"131072 decoded bytes of escaped two-byte runes", filesPage(escaped), 32},
-		{"a later member shortens the list", filesPage(full, named("x")), 1},
-		{"a later member keeps the earlier names", filesPage(full, nameless), 32},
 	}
 	for _, tc := range accepted {
 		t.Run(tc.name, func(t *testing.T) {
@@ -555,12 +541,9 @@ func TestDecodePageTorrentFileBounds(t *testing.T) {
 		name string
 		page string
 	}{
-		{jsonx.ErrArrayCap, "2049 files", filesPage(named(namesOf(2049, 8, "n")...))},
+		{errListBound, "2049 files", filesPage(named(namesOf(2049, 8, "n")...))},
 		{errTorrentNameBytes, "131073 name bytes", filesPage(over)},
 		{errTorrentNameBytes, "131073 decoded bytes of escaped two-byte runes", filesPage(append(slices.Clone(escaped), named("x")...))},
-		{errTorrentNameBytes, "an earlier member over the bound", filesPage(over, named("x"))},
-		{errTorrentNameBytes, "a later member over the bound", filesPage(named("x"), over)},
-		{errTorrentNameBytes, "a later member adds a name to the kept ones", filesPage(full, append(slices.Clone(nameless), named("x")...))},
 	}
 	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {

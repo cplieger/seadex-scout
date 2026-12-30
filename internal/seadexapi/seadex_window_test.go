@@ -1,7 +1,6 @@
 package seadexapi
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/core/jsonx"
 	"github.com/cplieger/go/slogx/capture"
 )
 
@@ -443,8 +443,8 @@ func TestCountWindowUndecodableBodyKeepsTheCause(t *testing.T) {
 	defer server.Close()
 
 	_, err := NewClient(server.Client(), server.URL).CountWindow(t.Context(), windowSince)
-	if _, ok := errors.AsType[*json.SyntaxError](err); !ok {
-		t.Errorf("CountWindow(truncated body) error = %v, want a *json.SyntaxError in its chain", err)
+	if e, ok := errors.AsType[*jsonx.Error](err); !ok || e.Kind != jsonx.Malformed {
+		t.Errorf("CountWindow(truncated body) error = %v, want a malformed document in its chain", err)
 	}
 }
 

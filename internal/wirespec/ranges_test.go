@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/go/jsonx"
+	"github.com/cplieger/go/core/jsonx"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )

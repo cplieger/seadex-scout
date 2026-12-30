@@ -1,6 +1,6 @@
 package wire
 
-import "github.com/cplieger/go/jsonx"
+import "github.com/cplieger/go/core/jsonx"
 
 // FeedKeyID is a feed key's id in a path.
 type FeedKeyID int64

@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/jsonx"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/overrides"
@@ -91,10 +90,10 @@ func TestParse(t *testing.T) {
 		}
 		want := []named{
 			{index: 0, field: "anilist_id", code: mapping.OverrideInvalid},
-			{index: 1, id: 7, field: "imdb_ids", code: mapping.OverrideMalformed},
-			{index: 2, id: 8, field: "type", code: mapping.OverrideMalformed},
+			{index: 1, id: 7, code: mapping.OverrideMalformed},
+			{index: 2, id: 8, code: mapping.OverrideMalformed},
 			{index: 3, code: mapping.OverrideMalformed},
-			{index: 4, id: 11, field: "TMDB_MOVIES", code: mapping.OverrideMalformed},
+			{index: 4, id: 11, code: mapping.OverrideMalformed},
 			{index: 5, field: "anilist_id", code: mapping.OverrideMalformed},
 		}
 		if !slices.Equal(got, want) {
@@ -119,14 +118,14 @@ func TestParse(t *testing.T) {
 		})
 	}
 
-	t.Run("the element budget counts every element, a repeated one too", func(t *testing.T) {
+	t.Run("the bound counts every record, a repeated one too", func(t *testing.T) {
 		if p, err := overrides.Parse([]byte(array(overrides.MaxFileRecords, film))); err != nil || len(p.Records) != overrides.MaxFileRecords {
 			t.Fatalf("Parse at the budget = %d records, %v", len(p.Records), err)
 		}
 		over := array(overrides.MaxFileRecords+1, func(i int) string { return film(1 + i%2) })
 		_, err := overrides.Parse([]byte(over))
-		if !errors.Is(err, jsonx.ErrElementBudget) || !errors.Is(err, overrides.ErrInvalid) {
-			t.Errorf("Parse over the budget = %v, want the element budget error", err)
+		if fe, ok := errors.AsType[*overrides.FileError](err); !ok || !strings.Contains(fe.Reason, "more than 50000 records") {
+			t.Errorf("Parse over the bound = %v, want the file refused for its number of records", err)
 		}
 	})
 
@@ -288,7 +287,7 @@ func TestImport(t *testing.T) {
 		if !ok || !errors.Is(err, overrides.ErrInvalid) {
 			t.Fatalf("Import = %v, want a *FileError", err)
 		}
-		if len(fe.Records) != 2 || fe.Records[0].Index != 1 || fe.Records[0].AniListID != 7 || fe.Records[0].Field != "imdb_ids" || fe.Records[1].Index != 2 {
+		if len(fe.Records) != 2 || fe.Records[0].Index != 1 || fe.Records[0].AniListID != 7 || fe.Records[0].Field != "" || fe.Records[1].Index != 2 {
 			t.Errorf("refused = %+v, want records 1 and 2", fe.Records)
 		}
 		if after := f.snapshot(t); !reflect.DeepEqual(after, before) {

@@ -74,7 +74,7 @@ func importRules() []importrules.Rule {
 		// A List row's query embeds httpwire.Page and its answer httpwire.List;
 		// jsonx holds the safe-integer ceiling of every 64-bit Range.
 		importrules.OnlyImports("./internal/wire", "github.com/cplieger/go/errcode", "github.com/cplieger/go/httpwire",
-			"github.com/cplieger/go/jsonx").Production(),
+			"github.com/cplieger/go/core/jsonx").Production(),
 		importrules.OnlyImports("./internal/accounts/authmount").Production(),
 		importrules.OnlyImports("./internal/webui", "github.com/cplieger/go/httpserver/v3").Production(),
 		importrules.OnlyImports("./internal/webui/bundle", "github.com/cplieger/go/webbundle", "./internal/webui").Production(),

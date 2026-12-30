@@ -2,19 +2,15 @@ package mapping
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 
-	"github.com/cplieger/go/jsonx"
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/core/jsonx"
 )
 
-const (
-	// maxOverrideRecordBytes bounds one override record.
-	maxOverrideRecordBytes = 64 << 10
-	// maxOverrideKeyBytes bounds a refused key as its OverrideError names it.
-	maxOverrideKeyBytes = 64
-)
+// maxOverrideRecordBytes bounds one override record.
+const maxOverrideRecordBytes = 64 << 10
 
 // OverrideError is ParseOverride's refusal, naming the record key at fault
 // ("" for the record as a whole).
@@ -24,7 +20,9 @@ type OverrideError struct {
 	Message string
 }
 
-func (e *OverrideError) Error() string { return "mapping: override " + e.Field + ": " + e.Message }
+func (e *OverrideError) Error() string {
+	return "mapping: override " + cmp.Or(e.Field, "record") + ": " + e.Message
+}
 
 // The OverrideError codes.
 const (
@@ -45,9 +43,8 @@ func OverrideCodeMessage(code string) string { return overrideCodeMessages[code]
 
 // ParseOverride decodes one override record, the JSON object an
 // overrides.json array holds, refusing with *OverrideError. The record holds
-// only Record's six keys, spelled as its JSON tags spell them, each once: any
-// other key, or a repeated one, is refused as malformed naming that key. The
-// record is canonical, with a positive anilist_id.
+// only Record's six keys, spelled as its JSON tags spell them, each once. It is
+// canonical, with a positive anilist_id.
 func ParseOverride(data []byte) (Record, error) {
 	data = bytes.TrimSpace(data)
 	switch {
@@ -57,29 +54,9 @@ func ParseOverride(data []byte) (Record, error) {
 		return Record{}, &OverrideError{Code: OverrideMalformed, Message: "not a JSON object"}
 	}
 	var rec Record
-	var failed string
-	seen := make(map[string]bool, 6)
-	dec := jsonx.NewDecoder(bytes.NewReader(data), 0)
-	err := dec.Object(func(key string) error {
-		failed = textsafe.SanitizeSingleLineBounded(key, maxOverrideKeyBytes)
-		if seen[key] {
-			return &OverrideError{Field: failed, Code: OverrideMalformed, Message: "the record repeats this key"}
-		}
-		seen[key] = true
-		if err := decodeOverrideKey(dec, key, &rec); err != nil {
-			return err
-		}
-		failed = ""
-		return nil
-	})
-	if err == nil {
-		err = dec.End()
-	}
-	if err != nil {
-		if oe, ok := errors.AsType[*OverrideError](err); ok {
-			return Record{}, oe
-		}
-		return Record{}, &OverrideError{Field: failed, Code: OverrideMalformed, Message: "not a valid JSON record"}
+	lim := jsonx.Limits{MaxBytes: maxOverrideRecordBytes, MaxElements: maxOverrideRecordBytes, RefuseUnknownFields: true}
+	if err := jsonx.Unmarshal(data, &rec, lim); err != nil {
+		return Record{}, malformedOverride(err)
 	}
 	rec.canonicalize()
 	if rec.AniListID <= 0 {
@@ -88,28 +65,25 @@ func ParseOverride(data []byte) (Record, error) {
 	return rec, nil
 }
 
-func decodeOverrideKey(dec *jsonx.Decoder, key string, rec *Record) error {
-	switch key {
-	case "anilist_id":
-		return dec.Decode(&rec.AniListID)
-	case "tvdb_id":
-		return dec.Decode(&rec.TvdbID)
-	case "anidb_id":
-		return dec.Decode(&rec.AniDBID)
-	case "season_tvdb":
-		return dec.Decode(&rec.SeasonTvdb)
-	case "season_kind":
-		// A value that is neither named spelling reads unknown through
-		// canonicalize: a recognized key with an unusable value.
-		return dec.Decode(&rec.SeasonKind)
-	case "tmdb_movies":
-		return dec.Decode(&rec.TmdbMovies)
-	default:
-		return &OverrideError{
-			Field: textsafe.SanitizeSingleLineBounded(key, maxOverrideKeyBytes), Code: OverrideMalformed,
-			Message: "the override editor does not read this key",
-		}
+// malformedOverride is the refusal of a record that does not decode. A key the
+// record does not have is not named, since it can hold anything a person
+// pasted: the message lists the keys there are.
+func malformedOverride(err error) *OverrideError {
+	oe := &OverrideError{Code: OverrideMalformed, Message: "not a valid JSON record"}
+	e, ok := errors.AsType[*jsonx.Error](err)
+	if !ok {
+		return oe
 	}
+	switch e.Kind {
+	case jsonx.UnknownField:
+		oe.Message = "a record has only the keys anilist_id, tvdb_id, season_kind, season_tvdb, tmdb_movies and anidb_id"
+	case jsonx.DuplicateName:
+		oe.Field, oe.Message = e.Path(nil), "the record repeats this key"
+	case jsonx.WrongType:
+		oe.Field = e.Path(nil)
+	default:
+	}
+	return oe
 }
 
 // RenderOverride is r in the overrides.json record shape, which

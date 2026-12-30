@@ -9,6 +9,7 @@ require (
 	github.com/cplieger/bolttable v1.1.0
 	github.com/cplieger/go/apptest v1.0.0-dev.4
 	github.com/cplieger/go/callgate v1.0.0-dev.25
+	github.com/cplieger/go/core v1.0.0-dev.4
 	github.com/cplieger/go/envx v1.1.0
 	github.com/cplieger/go/errcode v1.0.0-dev.9
 	github.com/cplieger/go/filesafe v1.3.0-dev.24

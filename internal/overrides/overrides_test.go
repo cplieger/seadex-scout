@@ -120,8 +120,8 @@ func TestApply(t *testing.T) {
 		f := openOverrides(t)
 		_, err := f.save(t, 5, `{"anilist_id":5,"type":"TV","tvdb_id":10}`, 0, t0)
 		oe, ok := errors.AsType[*mapping.OverrideError](err)
-		if !ok || !errors.Is(err, overrides.ErrInvalid) || oe.Field != "type" || oe.Code != mapping.OverrideMalformed {
-			t.Errorf("Apply = %v, want ErrInvalid carrying the refusal of the type key", err)
+		if !ok || !errors.Is(err, overrides.ErrInvalid) || oe.Field != "" || oe.Code != mapping.OverrideMalformed {
+			t.Errorf("Apply = %v, want ErrInvalid carrying the refusal of the record", err)
 		}
 		if _, found := f.get(t, 5); found {
 			t.Error("a refused save wrote its override")

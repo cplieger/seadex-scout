@@ -10,6 +10,8 @@ github.com/cplieger/go/apptest v1.0.0-dev.4 h1:5HSyRZ7v8QYK/1WiDt9ej6JzuoMSBFNnt
 github.com/cplieger/go/apptest v1.0.0-dev.4/go.mod h1:WT+B1NdaNpTW+bbPU84YPQgaj8SVUDFrgU3IkniEEqg=
 github.com/cplieger/go/callgate v1.0.0-dev.25 h1:No6VHuhV8geumTzSZX8/Z8OB44xYafKoz3O/bcQ+XWg=
 github.com/cplieger/go/callgate v1.0.0-dev.25/go.mod h1:6k9rfUKBtaXXBkM6Lwqw/Eh5uSlO1gKDioYbQk21QfY=
+github.com/cplieger/go/core v1.0.0-dev.4 h1:bSLaeljRZmOgeYPta8bbSnHhf7yT5mnARlAHPYlVjwo=
+github.com/cplieger/go/core v1.0.0-dev.4/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
 github.com/cplieger/go/envx v1.1.0 h1:AfJm5r7oR3zHmpplYwpNQL6yB7b50bmNAaOAijeG9aM=
 github.com/cplieger/go/envx v1.1.0/go.mod h1:USzzGAzdJGsU8ZYRmVaMGvKzgEGDDhXvUUsckSv4VfM=
 github.com/cplieger/go/errcode v1.0.0-dev.9 h1:EiWsHdI7gobSlYHJZiY8zWpR83GqfjLBAr+z5ITMldQ=

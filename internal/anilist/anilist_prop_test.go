@@ -79,7 +79,7 @@ func TestParseMediaPage_roundTripsGeneratedBatchesProperty(t *testing.T) {
 			Data wireData `json:"data"`
 		}
 
-		// Capped at batchSize: the decoder's boundedMediaList rejects a longer
+		// Capped at batchSize: parseMediaPage rejects a longer
 		// array by contract (the query requests perPage=batchSize), and that
 		// edge is pinned by TestParseMediaPageBoundsMediaCardinality.
 		ids := rapid.SliceOfNDistinct(rapid.IntRange(1, 1_000_000), 0, batchSize, rapid.ID).Draw(t, "ids")

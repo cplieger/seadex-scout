@@ -4,7 +4,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/cplieger/go/jsonx"
+	"github.com/cplieger/go/core/jsonx"
 )
 
 // DismissalParams is a dismissal route's path: the copy it names.

@@ -1,6 +1,6 @@
 package wire
 
-import "github.com/cplieger/go/jsonx"
+import "github.com/cplieger/go/core/jsonx"
 
 // StartKind is a pass kind POST /api/passes starts. An entry re-check has
 // its own route, so entry is not one.
