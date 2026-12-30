@@ -120,7 +120,7 @@ func (o *harnessOptions) storeOptions(armed *armedFault) store.Options {
 			armed.told.Add(1)
 			for _, topic := range topics {
 				n, _ := armed.topics.LoadOrStore(topic, &atomic.Uint64{})
-				n.(*atomic.Uint64).Add(1) //nolint:errcheck // nothing else is stored
+				n.(*atomic.Uint64).Add(1)
 			}
 		},
 	}

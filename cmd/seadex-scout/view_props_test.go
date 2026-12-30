@@ -956,7 +956,7 @@ func (p *passHarness) told(topic string) uint64 {
 	if !found {
 		return 0
 	}
-	return n.(*atomic.Uint64).Load() //nolint:errcheck // nothing else is stored
+	return n.(*atomic.Uint64).Load()
 }
 
 // wantMovesTold checks that an open page heard of the copies when the read of
