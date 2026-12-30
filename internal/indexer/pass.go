@@ -186,7 +186,8 @@ func (w *FeedWriter) pass(ctx context.Context, prev *feedState, entries []seadex
 	p.published = writes.published
 	p.snap = buildSnapshot(prev, &writes)
 	p.offered = p.offers()
-	w.names.Store(&p.names.names)
+	names := p.names.names // of its own: a pointer into the namer keeps all the pass read
+	w.names.Store(&names)
 	return p
 }
 
