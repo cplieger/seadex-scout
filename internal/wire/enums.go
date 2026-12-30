@@ -1,10 +1,6 @@
 package wire
 
-import (
-	"fmt"
-
-	"github.com/cplieger/go/core/errcode"
-)
+import "github.com/cplieger/go/core/errcode"
 
 // Verdict is a copy's judgement against SeaDex.
 type Verdict string
@@ -545,66 +541,6 @@ func (NoticeKind) Values() []string {
 	return []string{string(NoticeStoreRestored)}
 }
 
-// SecretState is a secret's state: set, not set, or stored but sealed under
-// a key file this start does not hold (unreadable). It is never a verdict:
-// whether a service refused a key is the credentials component's.
-type SecretState string
-
-// SecretState values.
-const (
-	SecretSet        SecretState = "set"
-	SecretNotSet     SecretState = "not_set"
-	SecretUnreadable SecretState = "unreadable"
-)
-
-// Values lists the SecretState members in wire order.
-func (SecretState) Values() []string {
-	return []string{string(SecretSet), string(SecretNotSet), string(SecretUnreadable)}
-}
-
-// SecretChange is what a settings save did to one stored secret.
-type SecretChange string
-
-// SecretChange values.
-const (
-	SecretKept     SecretChange = "kept"
-	SecretReplaced SecretChange = "replaced"
-	SecretCleared  SecretChange = "cleared"
-)
-
-// Values lists the SecretChange members in wire order.
-func (SecretChange) Values() []string {
-	return []string{string(SecretKept), string(SecretReplaced), string(SecretCleared)}
-}
-
-// LogLevel is the log's level, as PUT /api/log-level sets it until
-// the next restart.
-type LogLevel string
-
-// LogLevel values.
-const (
-	LogDebug LogLevel = "debug"
-	LogInfo  LogLevel = "info"
-	LogWarn  LogLevel = "warn"
-	LogError LogLevel = "error"
-)
-
-// Values lists the LogLevel members in wire order.
-func (LogLevel) Values() []string {
-	return []string{string(LogDebug), string(LogInfo), string(LogWarn), string(LogError)}
-}
-
-// UnmarshalText accepts exactly a member, so a body naming another level is
-// refused before any handler runs.
-func (l *LogLevel) UnmarshalText(text []byte) error {
-	switch v := LogLevel(text); v {
-	case LogDebug, LogInfo, LogWarn, LogError:
-		*l = v
-		return nil
-	}
-	return fmt.Errorf("%q is not debug, info, warn or error", text)
-}
-
 // ProwlarrClass is the failure class a Prowlarr call is counted under.
 type ProwlarrClass string
 
@@ -870,6 +806,7 @@ const (
 	CodeArrSearchBusy       errcode.Code = "arr_search_busy"
 	CodeBatchRunning        errcode.Code = "batch_running"
 	CodeBatchTooLarge       errcode.Code = "batch_too_large"
+	CodeKeepDaysPerson      errcode.Code = "keep_days_needs_person"
 	CodeCopyChanged         errcode.Code = "copy_changed"
 	CodeFindingChanged      errcode.Code = "finding_changed"
 	CodeGrabInProgress      errcode.Code = "grab_in_progress"

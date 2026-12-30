@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/seadex-scout/internal/activity"
 	"github.com/cplieger/seadex-scout/internal/alerting"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
@@ -41,6 +43,13 @@ type readsFixture struct {
 	st    *store.Store
 	srv   *Server
 	creds *credentials
+	// keys seal the settings' secrets.
+	keys *sealed.Sealer
+	// saves are what the settings' calls brought about, and landErr is what putting
+	// them in force answers.
+	saves   []settingsSaved
+	landed  int
+	landErr error
 	// as is the credential each request carries: the owner's session
 	// unless a test sets another; nil sends none.
 	as caller
@@ -50,32 +59,70 @@ func newReadsFixture(t *testing.T) *readsFixture {
 	t.Helper()
 	same := func(s string) string { return s }
 	now := func() time.Time { return readsT0 }
-	f := &readsFixture{st: storetest.Open(t)}
+	keys := sealed.NewEphemeral()
+	f := &readsFixture{st: storetest.Open(t), keys: keys}
 	f.creds = newCredentials(t, f.st)
 	rd := &Reads{
 		Build: "v3.0.0-test", Now: now, Store: f.st, Requests: feedRequests{},
-		Inputs: &inputs.Tables{}, View: &view.Tables{}, Settings: &settings.Tables{}, FeedKeys: &feedkeys.Tables{}, Overrides: &overrides.Tables{},
+		Inputs: &inputs.Tables{}, View: &view.Tables{}, Settings: settings.New(keys), FeedKeys: &feedkeys.Tables{}, Overrides: &overrides.Tables{},
 		Runs: passes.New(now, same), Grabs: grablog.New(same, now),
 	}
 	rd.Triage = triage.New(rd.View)
 	rd.Alerts = alerting.New(alerting.Sources{View: rd.View, Inputs: rd.Inputs})
 	rd.Health = healthstate.New(same)
 	rd.Activity = activity.New(rd.Runs, rd.Grabs)
-	rd.Settings.BindKeys(sealed.NewEphemeral())
-	rd.Settings.Bind(settings.Hooks{
-		Rejudge:     func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil },
-		Unconfigure: func(*store.Tx, settings.Removed, time.Time) error { return nil },
-	})
 	rd.Overrides.Bind(overrides.Hooks{Rejudge: func(*store.Tx) (overrides.Rejudged, error) { return overrides.Rejudged{}, nil }})
 	f.rd, f.as = rd, f.creds.ownerCaller(t)
 	f.srv = f.server(t, &Config{Log: slog.New(slog.DiscardHandler), Deps: Deps{Reads: rd, Dismissals: rd.Triage.Commands(f.st, rd.now)}})
 	return f
 }
 
-// server is testServer over cfg with the fixture's sign-in.
+// settingsSaved is what a settings call told of a save.
+type settingsSaved struct {
+	section string
+	changed []string
+	follows settings.Follows
+}
+
+func (f *readsFixture) SettingsSaved(ctx context.Context, tx *sqlitestore.Tx, section string, changed []string, follows *settings.Follows) error {
+	return f.st.Join(ctx, tx, store.OpSettings, func(*store.Tx) error {
+		f.saves = append(f.saves, settingsSaved{section, changed, *follows})
+		return nil
+	})
+}
+
+func (f *readsFixture) TakeOver(ctx context.Context) error {
+	f.landed++
+	return errors.Join(f.landErr, f.st.Settle(ctx))
+}
+
+// arrs turns on each arr that has an address, and the other off.
+func (f *readsFixture) arrs(t *testing.T, sonarr, radarr settings.Address) {
+	t.Helper()
+	storetest.Save(t, f.st, f.rd.Settings.Sonarr, settings.ArrConnection{URL: sonarr, Enabled: sonarr != ""})
+	storetest.Save(t, f.st, f.rd.Settings.Radarr, settings.ArrConnection{URL: radarr, Enabled: radarr != ""})
+}
+
+// indexer saves Prowlarr's two addresses.
+func (f *readsFixture) indexer(t *testing.T, nyaa, ab settings.TorznabAddress) {
+	t.Helper()
+	storetest.Save(t, f.st, f.rd.Settings.Indexer, settings.Indexer{NyaaTorznabURL: nyaa, ABTorznabURL: ab})
+}
+
+// exclude leaves the releases with each of tags out of the feed.
+func (f *readsFixture) exclude(t *testing.T, tags ...settings.Tag) {
+	t.Helper()
+	v := f.rd.Settings.Filters.Default()
+	for _, tag := range tags {
+		v.ExcludeTags[tag] = []settings.Surface{"feed"}
+	}
+	storetest.Save(t, f.st, f.rd.Settings.Filters, v)
+}
+
+// server is testServer over cfg with the fixture's sign-in and settings.
 func (f *readsFixture) server(t *testing.T, cfg *Config) *Server {
 	t.Helper()
-	cfg.People = f.creds.people
+	cfg.People, cfg.Sections, cfg.File, cfg.Deps.Settings = f.creds.people, f.rd.Settings, f.st.File, f
 	srv, _ := testServer(t, cfg)
 	return srv
 }

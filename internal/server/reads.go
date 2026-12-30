@@ -51,7 +51,7 @@ type Reads struct {
 	// nobody, as while no arr answers.
 	History   func(ctx context.Context, arr string, item int) ([]grablog.Download, error)
 	Runs      *passes.Tables
-	Settings  *settings.Tables
+	Settings  *settings.Sections
 	Overrides *overrides.Tables
 	Health    *healthstate.Tables
 	FeedKeys  *feedkeys.Tables
@@ -141,13 +141,8 @@ func (rd *Reads) bootstrap(ctx context.Context, _ httpwire.Call[none, none, none
 			return err
 		}
 		out.LastSeen = projectMark(&mark)
-		d, err := rd.Settings.Display(r)
-		if err != nil {
+		if out.Display, err = settings.Valid(rd.Settings.Display.Get(r.SQL())); err != nil {
 			return err
-		}
-		out.Display = wire.DisplaySettings{
-			Columns:            append([]string{}, d.Columns...),
-			IncludeAltUpgrades: d.IncludeAltUpgrades, ShortcutsOff: d.ShortcutsOff,
 		}
 		if rd.PublicURL != nil {
 			out.PublicOrigin = rd.PublicURL()
@@ -308,7 +303,7 @@ var feedScopes = []string{feedscope.Nyaa, feedscope.AB}
 func (rd *Reads) feed(ctx context.Context, _ httpwire.Call[none, none, none, none]) (wire.Feed, error) {
 	out := wire.Feed{Scopes: []wire.FeedScope{}}
 	err := rd.read(ctx, &out.Envelope, func(r *store.ReadTx) error {
-		ix, err := rd.Settings.Indexer(r)
+		ix, err := settings.Valid(rd.Settings.Indexer.Get(r.SQL()))
 		if err != nil {
 			return err
 		}

@@ -12,6 +12,7 @@ import (
 	"os"
 	"runtime/debug"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/activity"
 	"github.com/cplieger/seadex-scout/internal/alerting"
@@ -85,7 +87,7 @@ type storeSchema struct {
 	grabs   *grablog.Log
 	batches *arrcmd.Tables
 	// settings, overrides and feedKeys are what the owner edits.
-	settings  *settings.Tables
+	settings  *settings.Sections
 	overrides *overrides.Tables
 	feedKeys  *feedkeys.Tables
 	alerts    *alerting.Tables
@@ -99,7 +101,7 @@ type storeSchema struct {
 // clock's Now (daemonDeps).
 func newStoreSchema(now func() time.Time) storeSchema {
 	s := storeSchema{
-		inputs: &inputs.Tables{}, feed: &indexer.Tables{}, view: &view.Tables{}, settings: &settings.Tables{},
+		inputs: &inputs.Tables{}, feed: &indexer.Tables{}, view: &view.Tables{}, settings: settings.New(nil),
 		overrides: &overrides.Tables{}, feedKeys: &feedkeys.Tables{}, arrText: &arrTextRule{},
 	}
 	s.triage = triage.New(s.view)
@@ -193,10 +195,13 @@ type composeDeps struct {
 	// wrapPass, when set, wraps the pass the executor runs.
 	wrapPass func(passes.RunFunc) passes.RunFunc
 	// seed, when set, writes to the store after it opens.
-	seed func(ctx context.Context, st *store.Store) error
+	seed func(ctx context.Context, st *store.Store, t *settings.Sections) error
 	// clock is the passes' time.
-	clock  passes.Clock
+	clock passes.Clock
+	// schema has settings that open no secret until compose has the key file.
 	schema storeSchema
+	// level is the log's, which the settings say.
+	level *slog.LevelVar
 	// dir is the folder everything the daemon keeps lies in.
 	dir string
 	// keyPath is the key file's path.
@@ -213,7 +218,7 @@ func (d *composeDeps) runSeed(ctx context.Context, st *store.Store) error {
 	if d.seed == nil {
 		return nil
 	}
-	return d.seed(ctx, st)
+	return d.seed(ctx, st, d.schema.settings)
 }
 
 // daemonDeps is the daemon's composeDeps: the environment's secrets and
@@ -228,6 +233,7 @@ func daemonDeps(marks *healthmark.Status, clock passes.Clock) (composeDeps, erro
 		keyPath: keyPath,
 		marks:   marks,
 		clock:   clock,
+		level:   logLevel,
 		listen:  readListenEnv(),
 		schema:  newStoreSchema(clock.Now),
 		dir:     defaultDataDir,
@@ -299,6 +305,11 @@ type composed struct {
 	gates *gates.Gates
 	// secrets are the stored secrets as the app holds them.
 	secrets *heldSecrets
+	// inForce are the settings the app goes by, and taking is held while a save's
+	// are taken over.
+	inForce stored
+	taking  sync.Mutex
+	level   *slog.LevelVar
 	loops   workLoops
 	// open tells the open pages, and told is what feedRound told them last.
 	open *pages
@@ -398,6 +409,7 @@ func (p *pages) on(list string) func() { return func() { p.moved(list, nil) } }
 // write and each change of the store's facts to the open pages.
 func storeOptions(d *composeDeps, open *pages) store.Options {
 	o := d.open
+	o.Settings = d.schema.settings
 	o.OnSaved = open.moved
 	o.OnFactsChanged = open.on(wirespec.ListStoreHealth)
 	return o
@@ -427,11 +439,9 @@ func stopOnUnknownCommit(d *composeDeps, cancel context.CancelCauseFunc) (happen
 // does not bind is an error. On success the caller calls cleanup, which
 // releases the upstream clients, then closes db, then closeKeyFile(keyFile)
 // last.
-func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, error) {
+func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, error) {
 	metrics := obs.New(d.open.Build)
 	open := &pages{}
-	hooked := *d
-	hooked.open = storeOptions(d, open)
 	kctx, cancel := context.WithTimeout(ctx, cmp.Or(d.keyWait, keyFileWait))
 	kf, kerr := sealed.OpenKeyFile(kctx, d.keyPath)
 	cancel()
@@ -441,40 +451,47 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 			closeKeyFile(kf)
 		}
 	}()
+	d.schema.settings = settings.New(kf.Sealer())
+	hooked := *d
+	hooked.open = storeOptions(d, open)
 	db, held, err := openOrHold(ctx, &hooked)
 	if err != nil || held != nil {
-		return composed{}, held, err
+		return nil, held, err
 	}
-	keys := settleKeys(ctx, db.db, d.schema.settings, d.keyPath, kf, kerr)
-	d.schema.settings.BindKeys(keys)
+	keys := settleKeys(ctx, db.db, d.keyPath, kf, kerr)
 	if err = d.runSeed(ctx, db.db); err != nil {
 		_ = db.Close()
-		return composed{}, nil, err
+		return nil, nil, err
 	}
-	secrets := newHeldSecrets(storedSecrets(ctx, db.db, d.schema.settings))
+	inForce := atStart(ctx, db.db, d.schema.settings)
+	level := cmp.Or(d.level, new(slog.LevelVar))
+	level.Set(inForce.log.Slog())
+	secrets := newHeldSecrets(inForce.secrets)
 	d.schema.arrText.bind(secrets)
-	parts := readFetchParts(ctx, db.db, d.schema.settings)
+	parts := inForce.fetchParts
 	loops, err := addWorkLoops(d.marks)
 	if err != nil {
 		_ = db.Close()
-		return composed{}, nil, err
+		return nil, nil, err
 	}
 	al := &aniListBudget{}
 	gs, err := newGates(d, db.db, &parts, al.pools, open.on(wirespec.ListGateState))
 	if err != nil {
 		_ = db.Close()
-		return composed{}, nil, err
+		return nil, nil, err
 	}
 	prowlarr := newProwlarrClient(d.upstream.prowlarr)
 	calls := indexer.NewScopeCalls()
-	fetch := newFetchConfig(ctx, &parts, heldKeys(secrets), d.clock.Now, gs, prowlarr, calls)
+	fetch := newFetchConfig(ctx, &parts, keysOf(inForce.secrets), d.clock.Now, gs, prowlarr, calls)
 	ups := indexer.Upstreams{Live: fetch.upstream, Calls: calls, Redact: secrets.text}
 	var re *reach // opened below, before a port serves
 	bi := buildIndexer(&db, &d.schema, &ups, prowlarr, d.clock.Now, func() []netip.Prefix { return re.trusted.Live() })
 	b := buildScout(ctx, d, db, bi.feed, &parts, gs, al, fetch, &ups, prowlarr)
 	cadence := fetch.cadence
 	report := reportPass(b.scout, func(ctx context.Context) { checkStore(ctx, db.db) })
-	c := composed{
+	c := &composed{
+		inForce: inForce,
+		level:   level,
 		started: d.clock.Now(),
 		clock:   d.clock,
 		db:      db,
@@ -499,15 +516,15 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	}
 	// Built before the reads, so every read the listener serves has the
 	// executor's deadline.
-	ex := newPassExecutor(&c, cadence, open.on(wirespec.ListRunProgress))
+	ex := newPassExecutor(c, cadence, open.on(wirespec.ListRunProgress))
 	c.ex = ex
 	c.observeSchedule()
 	c.watch = arrwatch.New(db.db, arrwatch.Sources{
 		Grabs: d.schema.grabs, Copies: d.schema.view, Health: d.schema.health, FeedItem: grabItem(d.schema.feed),
-		Current: func(r *store.ReadTx, arr string, version uint64) (bool, error) {
-			m, merr := d.schema.settings.Meta(r, settings.PartConnections)
-			conn, rerr := d.schema.settings.Connections(r)
-			return m.Version == version && conn.Enabled(arr), errors.Join(merr, rerr)
+		Current: func(r *store.ReadTx, arr, tag string) (bool, error) {
+			conn, cerr := d.schema.settings.Connections(r.SQL())
+			now, nowTag := conn.Of(arr)
+			return nowTag == tag && now.Enabled, cerr
 		},
 		Changed: open.on(store.TopicGrabs), ReadTimes: d.schema.inputs.ReadTimes,
 		Recheck: func(ids []int) bool {
@@ -528,13 +545,13 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 		b.cleanup()
 		bi.cleanup()
 		_ = db.Close()
-		return composed{}, nil, err
+		return nil, nil, err
 	}
-	fail := func(err error) (composed, *store.OpenError, error) {
+	fail := func(err error) (*composed, *store.OpenError, error) {
 		b.cleanup()
 		bi.cleanup()
 		_ = db.Close()
-		return composed{}, nil, err
+		return nil, nil, err
 	}
 	people, perr := db.db.People()
 	if re, err = openReach(ctx, d, &reachInputs{
@@ -551,7 +568,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	}
 	srv, err := buildServer(d, &bi, &listenerParts{
 		reads: reads, metrics: metrics, reach: c.reach, keys: keys,
-		passes: ex, entries: c.locks.entries, ignores: &c, saves: &c, keyRW: &c, overrides: &c,
+		passes: ex, entries: c.locks.entries, ignores: c, settings: c, file: db.db.File, keyRW: c, overrides: c,
 		verify:     entryVerifier{scout: b.scout, state: db.state},
 		preview:    overridePreviewer{scout: b.scout, state: db.state},
 		dismissals: d.schema.triage.Commands(db.db, d.clock.Now),
@@ -561,11 +578,16 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 		c.cleanup()
 		bi.cleanup()
 		_ = db.Close()
-		return composed{}, nil, err
+		return nil, nil, err
 	}
 	c.server, c.reads = srv, reads
 	open.s.Store(srv)
-	bindSaves(&d.schema, b.scout, db.state, d.schema.health, secrets)
+	d.schema.overrides.Bind(overrides.Hooks{
+		Rejudge: func(tx *store.Tx) (overrides.Rejudged, error) {
+			rj, err := b.scout.Rejudge(tx, db.state)
+			return overrides.Rejudged(rj), err
+		},
+	})
 	installStartSnapshot(ctx, db, bi.feed)
 	built = true
 	return c, nil, nil
@@ -596,7 +618,11 @@ func openStore(ctx context.Context, s *storeSchema, dir string, opts store.Optio
 	if err != nil {
 		return openedStore{}, err
 	}
-	for name, prune := range map[string]store.RetainFunc{"runs": passes.Prune, "grab attempts": grablog.Prune, "grab batches": arrcmd.Prune} {
+	runs := passes.Prune(func(r *store.ReadTx) (time.Duration, error) {
+		checks, err := settings.Valid(s.settings.Checks.Get(r.SQL()))
+		return checks.Kept(), err
+	})
+	for name, prune := range map[string]store.RetainFunc{"runs": runs, "grab attempts": grablog.Prune, "grab batches": arrcmd.Prune} {
 		db.Retain(name, prune)
 	}
 	if err := startTransaction(ctx, db, s); err != nil {
@@ -615,7 +641,7 @@ func openStore(ctx context.Context, s *storeSchema, dir string, opts store.Optio
 // file, and it never makes a new key otherwise, since a new key opens none of
 // the stored values. A key file that did not open is one ERROR naming path,
 // and the returned Sealer then holds no key.
-func settleKeys(ctx context.Context, db *store.Store, t *settings.Tables, path string, kf *sealed.KeyFile, openErr error) *sealed.Sealer {
+func settleKeys(ctx context.Context, db *store.Store, path string, kf *sealed.KeyFile, openErr error) *sealed.Sealer {
 	keys := kf.Sealer()
 	if openErr != nil {
 		slog.Error("key file unreadable; sign-in and every stored secret are unavailable until it is fixed", "path", path, "error", openErr)
@@ -624,7 +650,7 @@ func settleKeys(ctx context.Context, db *store.Store, t *settings.Tables, path s
 	if keys.KeyIDs().Current != "" {
 		return keys
 	}
-	held, err := holdsSealed(ctx, db, t)
+	held, err := holdsSealed(ctx, db)
 	switch {
 	case err != nil:
 		slog.Error("key file missing and the sealed values unreadable; no key file is made", "path", path, "error", err)
@@ -642,7 +668,7 @@ func settleKeys(ctx context.Context, db *store.Store, t *settings.Tables, path s
 
 // holdsSealed reports whether the people's file or the settings hold a value
 // that only their key file opens.
-func holdsSealed(ctx context.Context, db *store.Store, t *settings.Tables) (bool, error) {
+func holdsSealed(ctx context.Context, db *store.Store) (bool, error) {
 	people, err := db.People()
 	if err != nil {
 		return false, err
@@ -653,7 +679,7 @@ func holdsSealed(ctx context.Context, db *store.Store, t *settings.Tables) (bool
 	}
 	var held bool
 	err = db.View(ctx, func(r *store.ReadTx) (err error) {
-		held, err = t.HasSealed(r)
+		held, err = store.Value[bool](r, "select exists (select 1 from settings_secrets where text is not null)")
 		return err
 	})
 	return held, err
@@ -874,10 +900,10 @@ func buildScout(ctx context.Context, d *composeDeps, db openedStore, served *ind
 	}
 	anilistClient := c.anilist
 	sc := scout.New(&scout.Deps{
-		Logger:             c.log,
-		Store:              db.state,
-		Library:            fetch.arrs.walker,
-		ConnectionsVersion: parts.connectionsVersion, FiltersVersion: parts.filtersVersion,
+		Logger:         c.log,
+		Store:          db.state,
+		Library:        fetch.arrs.walker,
+		ConnectionsTag: parts.connections.Tag(), FiltersTag: parts.filtersTag,
 		Mapping: c.mapping,
 		SeaDex:  c.seadex,
 		Matcher: c.matcher,
@@ -1038,7 +1064,8 @@ type listenerParts struct {
 	passes     server.Passes
 	dismissals *triage.Commands
 	ignores    server.Ignores
-	saves      server.SettingsWriter
+	settings   server.SettingsBehind
+	file       func() (*sqlitestore.DB, error)
 	keyRW      server.FeedKeyWriter
 	overrides  server.OverrideWriter
 	entries    *keylock.Set[int]
@@ -1060,7 +1087,7 @@ func buildServer(d *composeDeps, bi *builtIndexer, p *listenerParts) (*server.Se
 	cfg.Deps.Reads = p.reads
 	cfg.Deps.Passes, cfg.Deps.EntryLocks, cfg.Deps.Ignores = p.passes, p.entries, p.ignores
 	cfg.Deps.Verifier, cfg.Deps.Dismissals, cfg.Deps.Connections = p.verify, p.dismissals, p.conn
-	cfg.Deps.Settings, cfg.Deps.FeedKeys, cfg.Deps.LogLevel = p.saves, p.keyRW, logLevel
+	cfg.Deps.Settings, cfg.Deps.FeedKeys, cfg.File = p.settings, p.keyRW, p.file
 	cfg.Deps.Overrides, cfg.Deps.Previewer = p.overrides, p.preview
 	cfg.Deps.Metrics, cfg.Deps.RecordHTTP = p.metrics.Handler(), p.metrics.RecordHTTP
 	cfg.Torznab = bi.indexer.Handler()
@@ -1071,7 +1098,7 @@ func buildServer(d *composeDeps, bi *builtIndexer, p *listenerParts) (*server.Se
 func listenerConfig(d *composeDeps, re *reach, keys *sealed.Sealer) server.Config {
 	return server.Config{
 		Addr: d.listen.addr, PlainAddr: d.listen.plain, OpsAddr: d.listen.ops, Hosts: d.listen.hosts,
-		People: re.people, Keys: keys, Certs: re.certs, Trusted: re.trusted, Version: d.open.Build,
+		People: re.people, Keys: keys, Sections: d.schema.settings, Certs: re.certs, Trusted: re.trusted, Version: d.open.Build,
 		TorznabWriteTimeout: indexer.WriteTimeout(),
 		Deps:                server.Deps{Health: d.marks.Checks()},
 	}
@@ -1244,7 +1271,7 @@ func (c *composed) feedRound(ctx context.Context) {
 // feed, and what was noted of a refused key ends.
 func observeFeed(ctx context.Context, s *storeSchema, db *store.Store, facts *indexer.Facts, now time.Time) error {
 	return db.Write(ctx, opObserveFeed, func(tx *store.Tx) error {
-		part, err := s.settings.Indexer(tx.Read())
+		part, err := settings.Valid(s.settings.Indexer.Get(tx.Read().SQL()))
 		if err != nil {
 			return err
 		}

@@ -199,7 +199,7 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		ex := p.liveExecutor(t)
 		f := sweepLibrary()
 		copies := firstFullCheck(t, p, &f)
-		lines.wantWritten(t, "settings saved", "baseline judged", "release findings baselined", "feed published")
+		lines.wantWritten(t, "baseline judged", "release findings baselined", "feed published")
 
 		finding := f.copies[0].key()
 		judged := copies[finding]
@@ -286,14 +286,13 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		releaseKey := judged.ReleaseKey()
 		owner := p.ownerSession(t, time.Now())
 		lines.take()
-		save := p.settingsSave(t, &settings.Filters{RequireDualAudio: true}, settings.SecretEdit{})
 
 		storetest.LoseTrack(t, p.armed.db, storetest.Lost)
 		if w := p.dismiss(t, owner, finding, releaseKey); w.Code != http.StatusBadGateway {
 			t.Errorf("PUT whose end nobody knows = %d %s, want 502", w.Code, w.Body)
 		}
-		if _, err := p.c.SaveSettings(t.Context(), save); !errors.Is(err, store.ErrStopping) {
-			t.Errorf("settings save after the unknown end = %v, want ErrStopping", err)
+		if _, err := p.trySaveSettings(t.Context(), &settings.Filters{RequireDualAudio: true}); err == nil {
+			t.Error("a settings save after the unknown end went through")
 		}
 		if _, err := p.c.SaveOverride(t.Context(), &overrides.Save{AniListID: 1001, Body: []byte(movieOverride(1001, movedTMDB(1001))), Now: p.clock.now()}); !errors.Is(err, store.ErrStopping) {
 			t.Errorf("override save after the unknown end = %v, want ErrStopping", err)

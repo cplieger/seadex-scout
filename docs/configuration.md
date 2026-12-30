@@ -4,28 +4,31 @@ This page lists every seadex-scout setting and environment variable, and shows h
 
 ## Where settings live
 
-Settings live in seadex-scout's store, the folder `/config/sqlite-live`, in five parts: Connections, Checks, Filters, Display and Indexer. Each part is saved on its own and has its own page under Settings in the web UI. A part reads as the defaults below until it is first saved, so a new install serves no feed.
+Settings live in seadex-scout's store, the folder `/config/sqlite-live`, in seven sections: Sonarr, Radarr, Indexer, Checks, Filters, Display and Log. Each section is saved on its own. It reads as the defaults below until it is first saved, so a new install serves no feed.
 
-A save is checked before anything is stored. A value that fails a check is refused with an error naming the field, and the part keeps its stored value. A save made from a page loaded before another save of the same part is refused as stale, so two tabs never overwrite each other's change unseen.
+A save is checked before anything is stored. A value that fails a check is refused with an error naming the field and why, and the section keeps what it has. A save made from a page loaded before another save of the same section is refused as stale, so two tabs never overwrite each other's change unseen. seadex-scout keeps the last 1,000 changes, each with who made it, when, and which fields, never a value.
 
-A part that cannot be read never stops the container from starting. The log names the part. While Connections, Filters, Indexer or the overrides cannot be read, every check fails and changes nothing, and a save that judges the copies again is refused. While Checks cannot be read, the default schedule applies, and while Indexer cannot be read, the feed is not served either. Restore the store from a backup to clear it.
+A section that cannot be read never stops the container from starting. The log names it. While Sonarr, Radarr, Filters, Indexer or the overrides cannot be read, every check fails and changes nothing, and a save that judges the copies again is refused. While Checks cannot be read, the default schedule applies and no finished check is deleted, and while Indexer cannot be read, the feed is not served either. Save the section again, or restore the store from a backup, to clear it.
+
+You can take all settings away as one file and bring them into another installation ([The HTTP API](api.md#the-settings)). The file holds no key: you type those again there.
 
 A save takes effect without a restart:
 
 - A Filters save judges every copy again in the same write, so the library never shows a new filter beside a verdict made under the old one.
-- A Connections save, or a change to the arr tags, applies from the next check. After a Connections save, the next scheduled check is a full one, so a new Sonarr or Radarr is read within one check interval. A save that turns an arr on or off judges every copy again in the same write, so a turned-off arr's copies go at once; its stored library goes when the next full check that walks an arr finishes.
-- A check that is running when a Filters, Connections or override save commits stores nothing it fetched. It finishes `skipped` with the reason `settings-changed`, and a re-evaluate follows at once, judging the stored library and catalogue under the saved settings without calling an arr or SeaDex. The next scheduled check fetches again, and it is a full check when the skipped one was.
+- A save of Sonarr or Radarr, or a change to the arr tags, applies from the next check. After a save of Sonarr or Radarr, the next scheduled check is a full one, so a new Sonarr or Radarr is read within one check interval. A save that turns an arr on or off judges every copy again in the same write, so a turned-off arr's copies go at once; its stored library goes when the next full check that walks an arr finishes.
+- A check that is running when Filters, Sonarr, Radarr or an override is saved stores nothing it fetched. It finishes `skipped` with the reason `settings-changed`, and a re-evaluate follows at once, judging the stored library and catalogue under the saved settings without calling an arr or SeaDex. The next scheduled check fetches again, and it is a full check when the skipped one was.
 - A Checks save moves the schedule, and the check deadline the alert rules read, at once. A restart keeps both.
 - A new Sonarr or Radarr API key applies from the next check.
+- A Log save applies from the next log line and holds across restarts.
 - An Indexer save, its Prowlarr API key and AnimeBytes passkey included, applies from the next feed request and the next check. A check already running stores what it fetched, and its feed follows the saved settings. A search or title harvest already running finishes on the settings it started with, or stops at its next Prowlarr call when the save moved its URL or key; a refusal of the old key then turns nothing off. That tracker's Prowlarr status starts anew too: from the next check it reads Unknown until a search or title harvest reaches the saved URL. A save that turns a tracker on or off, or sets or clears the passkey, also starts a re-evaluate, so each copy shows what the feed offers now.
 
-An API key saves settings over the HTTP API as you do in the web UI, with the right for it: `connections` for the parts Connections and Indexer, and `settings` for the others ([The HTTP API](api.md)).
+An API key saves settings over the HTTP API as you do in the web UI, with the right for it: `connections` for Sonarr, Radarr and Indexer, and `settings` for the others ([The HTTP API](api.md)).
 
 The addresses of SeaDex, animap and AniList, how often they are asked, and the file locations under `/config` are fixed. They are not settings.
 
 ## Environment variables
 
-The four secrets, the Sonarr, Radarr and Prowlarr API keys and the AnimeBytes passkey, are write-only fields of their Settings part, sealed in the store with the key file. A read shows each one as set, not set, or unreadable: stored, but its seal does not open, for example because the row was sealed with another key file. A value is 1 to 4096 bytes of valid UTF-8 with no control character and no white space at either end, and an API key or the passkey holds only ASCII letters, digits, `.`, `_` and `-`. A save keeps a secret it leaves out, replaces it with a value, and clears it only when its field is listed in `clear`; an empty value is refused. Changing an address a secret is sent to keeps the secret and seals it for the new address, unless the stored secret is unreadable: then enter it again or clear it first.
+The four secrets, the Sonarr, Radarr and Prowlarr API keys and the AnimeBytes passkey, are write-only fields of their section, sealed in the store with the key file. A read shows each one as set, not set, or to be typed again, because it was sealed with another key file or came with a backup. A key holds only ASCII letters, digits, `.`, `_` and `-`, and at most 4096 of them. A save keeps a secret it leaves out, and changing an address keeps the key and sends it to the new address from then on. The history notes that.
 
 seadex-scout never logs a secret. A setting URL that carries a credential, as a `user:password@` or a query parameter such as `apikey=`, is refused. Enter it in the field of its own.
 
@@ -41,10 +44,9 @@ The environment holds only what seadex-scout needs before anyone can sign in:
 | `KEY_PATH` | The key file, as an absolute path. It seals the secrets in the settings and in the accounts. The first start writes it at mode 0600 in a 0700 directory and logs its path. Keep a protected copy apart from your backups: losing every copy loses every stored secret. A start with this file and without a store waits for you instead of starting empty, because the store was lost. A path that is not absolute stops the start with an error naming the variable. | `/config/keys/seadex-scout.key` |
 | `ADMIN_SOCKET` | The socket of the [admin commands](hardening.md#when-you-cannot-sign-in). The socket of `poll` lies beside it. seadex-scout makes the folder. | `/config/admin/admin.sock` |
 | `TZ` | Optional. The time zone of the nightly backup at 3 o'clock, such as `Europe/Paris`. The log stays in UTC. | `UTC` |
-| `LOG_LEVEL` | `debug`, `info`, `warn` or `error`, the level at start. A level set in the web UI applies from the next log line and lasts until a restart. No alert rule reads the log. | `info` |
 | `LOG_FORMAT` | `json` or `text`. | `json` |
 
-Spaces at either end of a value are cut. An unrecognized `LOG_LEVEL` or `LOG_FORMAT` logs a warning naming the variable and uses the default. An entry of `ALLOWED_HOSTS` or `TRUSTED_PROXIES` that cannot be used is ignored with an error naming the variable and the entry's position, never the entry itself, and the status page shows it under Access until a restart. A change to any variable needs a restart.
+Spaces at either end of a value are cut. An unrecognized `LOG_FORMAT` logs a warning naming the variable and uses the default. An entry of `ALLOWED_HOSTS` or `TRUSTED_PROXIES` that cannot be used is ignored with an error naming the variable and the entry's position, never the entry itself, and the status page shows it under Access until a restart. A change to any variable needs a restart.
 
 Two of the three addresses on one port stop the start with an error naming both variables. So does a port another program holds, as [Monitoring and alerts](monitoring.md#knowing-the-app-is-alive) describes.
 
@@ -52,24 +54,24 @@ With 5,600 titles in Sonarr and Radarr together, a full check needs up to about 
 
 ## Every setting
 
-### Connections
+### Sonarr and Radarr
 
-seadex-scout reads one Sonarr and one Radarr. For more instances, run one seadex-scout per instance, each with its own config folder (and so its own store) and, its own published ports.
+seadex-scout reads one Sonarr and one Radarr. For more instances, run one seadex-scout per instance, each with its own config folder (and so its own store) and its own published ports. Both sections have the same settings:
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `sonarr.enabled` | off | Turns Sonarr on. It is walked only with a `url` and an API key set. An enabled Sonarr with no key logs an error and is left off. |
-| `sonarr.url` | _(empty)_ | Where seadex-scout reaches Sonarr, an `http` or `https` address with no query. |
-| `sonarr.public_url` | _(empty)_ | The Sonarr address your browser uses, for links. Empty reuses `sonarr.url`. |
-| `radarr.*` | off, empty | The same three settings for Radarr. |
+| `enabled` | off | Turns Sonarr or Radarr on. It needs a `url`. With no API key it logs an error and is not walked. |
+| `url` | _(empty)_ | Where seadex-scout reaches it, an `http` or `https` address with no query. |
+| `public_url` | _(empty)_ | The address your browser uses, for links. Empty reuses `url`. |
 
-Turning an arr off also clears its problems, so a disabled arr never shows as failing.
+Turning one off also clears its problems, so it never shows as failing.
 
 ### Checks
 
 | Setting | Default | Description |
 | --- | --- | --- |
 | `quick_interval_minutes` | `15` | How often to check SeaDex for changes, from 15 minutes to 30 days. |
+| `keep_days` | `90` | How many days a finished check stays in the activity log, from 7 days to 3 years. A shorter time deletes the older ones within the hour, so it takes you, signed in, and no API key. |
 | `trigger_only` | off | On hands the quick checks to an outside scheduler, as [Scheduling](#scheduling) shows. |
 
 The daily full check is fixed and is not a setting.
@@ -106,17 +108,25 @@ With no `exclude_tags`, nothing is filtered. A release SeaDex tagged `Broken` is
 
 The feed is served while either Torznab URL is set. A request needs a feed key, made in the Indexer page's key list, which also renames and revokes them. With none, the feed answers with an "API Disabled" error saying no feed key is set. A request with a wrong or revoked key gets `<error code="100" description="Incorrect user credentials"/>`, which Sonarr, Radarr and Prowlarr show as an invalid API key. [The Torznab guide](torznab-indexer.md#when-the-feed-refuses-a-request) lists every refusal and the order the checks run in. A key created or revoked counts from the next request, with no restart. Clearing a Torznab URL also clears that Prowlarr indexer's problems.
 
+### Log
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `level` | `info` | How much the log says: `debug`, `info`, `warn` or `error`. Until the store is open at a start, it is `info`. No alert rule reads the log. |
+
+It belongs to this installation, so an imported file does not change it.
+
 ### Sign-in
 
-Your account and its API keys are no settings part. [Security](hardening.md#your-account) describes them. The times of a sign-in, a reverse proxy's name and single sign-on are not settings in this version.
+Your account and its API keys are no settings. [Security](hardening.md#your-account) describes them. The times of a sign-in, a reverse proxy's name and single sign-on are not settings in this version.
 
 ## Calls to the arrs, Prowlarr and the other services
 
 seadex-scout sends each call to Sonarr, Radarr, SeaDex, AniList and GitHub once, and never repeats a failed one by itself. The next check, or the next minute's read of an arr's download queue, tries again. A search through Prowlarr is sent up to three times within 90 seconds when the failure can pass by itself, but not after one that got no answer within 60 seconds, because Sonarr and Radarr stop using an indexer whose searches keep failing. When a service asks for a pause, with a `429` or with a `503` that carries `Retry-After`, seadex-scout sends it nothing until the time it asked for. Five temporary failures within 10 minutes (a refused or reset connection, a timeout, a `502`, `503` or `504`) start a pause of 1 minute, which doubles each time it starts again, up to 15 minutes, and a call the service answers starts the count over. While a service is paused, a call that would go to it fails at once with nothing sent, and the web UI's status shows the pause and when it ends.
 
-An API key a service refuses with `401` is turned off at once when Sonarr or Radarr itself sent the refusal, and after three refusals in a row otherwise, with 5 and then 30 minutes between them; [Monitoring and alerts](monitoring.md#notes-on-each-alert) explains how to tell the two apart. A turned-off key is never sent again, across restarts too, until Test connection passes or you save a new key in Settings, Connections or Indexer.
+An API key a service refuses with `401` is turned off at once when Sonarr or Radarr itself sent the refusal, and after three refusals in a row otherwise, with 5 and then 30 minutes between them; [Monitoring and alerts](monitoring.md#notes-on-each-alert) explains how to tell the two apart. A turned-off key is never sent again, across restarts too, until a test of the connection passes or you save a new key in Settings.
 
-seadex-scout sends a call only under the address you entered. With `sonarr.url` set to `http://192.0.2.10:8989/sonarr`, it reaches `/sonarr/api/v3/` and nothing beside it, and a redirect to any other path fails with nothing sent there. An address is refused when saved, with what to change, if its path has a `.` or `..` segment, a backslash or an encoded slash (`%2F`), or if it holds a user name. seadex-scout keeps it as its calls use it, so `http://NAS:80/tv shows/` is shown as `http://nas/tv%20shows`, and an `@` in the path as `%40`. An address stored before this rule that it would refuse leaves the start running, and that connection shows as failing with `destination_refused` until a save corrects it.
+seadex-scout sends a call only under the address you entered. With the `url` of Sonarr set to `http://192.0.2.10:8989/sonarr`, it reaches `/sonarr/api/v3/` and nothing beside it, and a redirect to any other path fails with nothing sent there. An address is refused when saved, with what to change, if its path has a `.` or `..` segment, a backslash or an encoded slash (`%2F`), or if it holds a user name. seadex-scout keeps it as its calls use it, so `http://NAS:80/tv shows/` is shown as `http://nas/tv%20shows`, and an `@` in the path as `%40`. An address stored before this rule that it would refuse leaves the start running, and that connection shows as failing with `destination_refused` until a save corrects it.
 
 ## Scheduling
 

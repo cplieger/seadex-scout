@@ -8,22 +8,33 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
-const (
-	sealedKey = "sealed-sonarr-key"
-	plainURL  = "http://sonarr:8989"
-)
+const plainURL = "http://sonarr:8989"
+
+// sections are the settings a test saves by itself.
+var sections = settings.New(sealed.NewEphemeral())
+
+// sealedKey is Sonarr's key as st keeps it, sealed; "" for none.
+func sealedKey(t *testing.T, st *store.Store) (text string) {
+	t.Helper()
+	storetest.Read(t, st, func(r *store.ReadTx) (err error) {
+		text, _, err = store.One(r, store.Column[string], "select text from settings_secrets where text is not null")
+		return err
+	})
+	return text
+}
 
 // fill gives st one row of each kind a restore treats in its own way.
 func fill(t *testing.T, st *store.Store) {
 	t.Helper()
+	storetest.Save(t, st, sections.Sonarr, settings.ArrConnection{URL: plainURL}, "api_key", "sentinel-key")
 	storetest.Write(t, st, func(tx *store.Tx) error {
 		for _, q := range []string{
-			`insert into settings (part, version, saved_at, body, tag, from_tag, attempt) values ('connections', 1, 1, '{"sonarr":{"url":"` + plainURL + `"}}', 'tag-1', '', '')`,
-			`insert into settings_secrets (part, field, sealed) values ('connections', 'sonarr.api_key', '` + sealedKey + `')`,
 			`insert into catalogue (al_id, body) values (1, '{}')`,
 			`update catalogue_fetch set fetched_at = 5`,
 			`update map_release set tag = 'v1'`,
@@ -44,6 +55,7 @@ func fill(t *testing.T, st *store.Store) {
 func TestBackupHoldsNoSecret(t *testing.T) {
 	st := storetest.Open(t)
 	fill(t, st)
+	key := sealedKey(t, st)
 	name := storetest.Backup(t, st)
 	folder, err := st.Backups().List(t.Context())
 	if err != nil {
@@ -62,8 +74,8 @@ func TestBackupHoldsNoSecret(t *testing.T) {
 		if err := errors.Join(err, f.Close()); err != nil {
 			t.Fatal(err)
 		}
-		if bytes.Contains(data, []byte(sealedKey)) || !bytes.Contains(data, []byte(plainURL)) {
-			t.Errorf("%s: a secret %t, the settings %t", what, bytes.Contains(data, []byte(sealedKey)), bytes.Contains(data, []byte(plainURL)))
+		if key == "" || bytes.Contains(data, []byte(key)) || !bytes.Contains(data, []byte(plainURL)) {
+			t.Errorf("%s: a secret %t, the settings %t", what, bytes.Contains(data, []byte(key)), bytes.Contains(data, []byte(plainURL)))
 		}
 	}
 	if left, err := os.ReadDir(folder.Dir); err != nil || len(left) != 2 {

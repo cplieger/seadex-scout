@@ -10,6 +10,7 @@ import (
 
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -63,7 +64,7 @@ func (p *passHarness) wantAgreement(t *testing.T, owner credential, what string)
 	var h wire.Health
 	p.readAPI(t, owner, "/api/health", &h)
 	lib := p.libraryCopies(t, owner)
-	ignored := p.filters(t, owner).Filters.Ignore
+	ignored := p.filters(t, owner).Value.Ignore
 	pg := p.scrape(t)
 
 	active := pg.activeConditions()
@@ -91,7 +92,7 @@ func (p *passHarness) wantAgreement(t *testing.T, owner credential, what string)
 	for _, c := range lib {
 		key := fmt.Sprintf("%s/%d", c.Arr, c.ALID)
 		s, exported := findings[key]
-		if !alerted(string(c.Action)) || slices.Contains(ignored, wire.SafeInt(c.ALID)) {
+		if !alerted(string(c.Action)) || slices.Contains(ignored, settings.AniListID(c.ALID)) {
 			continue
 		}
 		shown[key] = true

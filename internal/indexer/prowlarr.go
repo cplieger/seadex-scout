@@ -83,20 +83,9 @@ func (u *upstream) call(ctx context.Context, fn func(context.Context) error) err
 // the upstream actually returned, not what survived the origin
 // filter.
 func (u *upstream) search(ctx context.Context, params url.Values) ([]item, int, error) {
-	parsed, err := url.Parse(u.feed)
+	parsed, err := u.target(params)
 	if err != nil {
-		// Not wrapped: a *url.Error echoes the configured URL, which may carry a
-		// userinfo token (TestSearchRejectsUnparseableUpstreamURLs; CWE-532).
-		return nil, 0, errors.New("invalid upstream feed URL")
-	}
-	// Merge the Torznab params into RawQuery component-wise: appending to the
-	// raw string would land them after any fragment on the configured
-	// endpoint, where net/http strips them before sending.
-	if enc := params.Encode(); enc != "" {
-		if parsed.RawQuery != "" {
-			parsed.RawQuery += "&"
-		}
-		parsed.RawQuery += enc
+		return nil, 0, err
 	}
 	reqURL := parsed.String()
 
@@ -124,6 +113,26 @@ func (u *upstream) search(ctx context.Context, params url.Values) ([]item, int, 
 		return nil, 0, err
 	}
 	return u.filterDownloadURLs(items, parsed), len(items), nil
+}
+
+// target is u's address with params added to its query.
+func (u *upstream) target(params url.Values) (*url.URL, error) {
+	parsed, err := url.Parse(u.feed)
+	if err != nil {
+		// Not wrapped: a *url.Error echoes the configured URL, which may carry a
+		// userinfo token (TestSearchRejectsUnparseableUpstreamURLs; CWE-532).
+		return nil, errors.New("invalid upstream feed URL")
+	}
+	// Merge the Torznab params into RawQuery component-wise: appending to the
+	// raw string would land them after any fragment on the configured
+	// endpoint, where net/http strips them before sending.
+	if enc := params.Encode(); enc != "" {
+		if parsed.RawQuery != "" {
+			parsed.RawQuery += "&"
+		}
+		parsed.RawQuery += enc
+	}
+	return parsed, nil
 }
 
 // searchTries is how often a search is sent at most, and longestPause the longest pause

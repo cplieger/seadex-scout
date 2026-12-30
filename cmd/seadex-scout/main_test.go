@@ -28,7 +28,6 @@ import (
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/core/masked"
-	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
 	"github.com/cplieger/seadex-scout/internal/gates"
@@ -235,7 +234,7 @@ func TestNewArrSetSendsOnce(t *testing.T) {
 		{
 			name: "sonarr", routes: sonarr4Routes, path: "/api/v3/series",
 			conn: func(url string) *settings.Connections {
-				return &settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: url}}
+				return &settings.Connections{Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(url)}}
 			},
 			read: func(ctx context.Context, a *arrSet) error {
 				return a.sonarrBind.Call(ctx, callgate.Background, func(ctx context.Context) error {
@@ -247,7 +246,7 @@ func TestNewArrSetSendsOnce(t *testing.T) {
 		{
 			name: "radarr", routes: radarrRoutes, path: "/api/v3/movie",
 			conn: func(url string) *settings.Connections {
-				return &settings.Connections{Radarr: settings.Arr{Enabled: true, URL: url}}
+				return &settings.Connections{Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(url)}}
 			},
 			read: func(ctx context.Context, a *arrSet) error {
 				return a.radarrBind.Call(ctx, callgate.Background, func(ctx context.Context) error {
@@ -269,26 +268,6 @@ func TestNewArrSetSendsOnce(t *testing.T) {
 				t.Errorf("%s sends = %d, want 1", tc.path, n)
 			}
 		})
-	}
-}
-
-// TestConfigureLoggerAppliesLevel pins the configured level onto the default
-// logger. Serial: mutates slog.Default.
-func TestConfigureLoggerAppliesLevel(t *testing.T) {
-	capture.SwapDefault(t, slog.Default())
-
-	configureLogger(io.Discard, slog.LevelWarn, slogx.JSON)
-	ctx := t.Context()
-	if slog.Default().Enabled(ctx, slog.LevelDebug) {
-		t.Error("Debug enabled at level=warn, want disabled")
-	}
-	if !slog.Default().Enabled(ctx, slog.LevelWarn) {
-		t.Error("Warn disabled at level=warn, want enabled")
-	}
-
-	configureLogger(io.Discard, slog.LevelDebug, slogx.Text)
-	if !slog.Default().Enabled(ctx, slog.LevelDebug) {
-		t.Error("Debug disabled at level=debug, want enabled")
 	}
 }
 
@@ -330,7 +309,7 @@ func TestTheLiveIndexerConfiguration(t *testing.T) {
 	keys := &testSecrets{prowlarrKey: "pk-3x", abPasskey: "ab-4y", feedKey: "fk-5z"}
 	f := newFetchConfig(t.Context(), parts, keys.outbound(), time.Now, gs, newProwlarrClient(nil), nil)
 	got := f.upstream()
-	if got.NyaaTorznabURL != parts.indexer.NyaaTorznabURL || got.ABTorznabURL != parts.indexer.ABTorznabURL {
+	if got.NyaaTorznabURL != string(parts.indexer.NyaaTorznabURL) || got.ABTorznabURL != string(parts.indexer.ABTorznabURL) {
 		t.Errorf("URLs = %q, %q, want %q, %q", got.NyaaTorznabURL, got.ABTorznabURL, parts.indexer.NyaaTorznabURL, parts.indexer.ABTorznabURL)
 	}
 	if got.ProwlarrAPIKey != keys.prowlarrKey || got.ABPasskey != keys.abPasskey {
@@ -349,8 +328,8 @@ func TestTheLiveIndexerConfiguration(t *testing.T) {
 // Serial (capture swaps slog.Default).
 func TestNewArrSet(t *testing.T) {
 	both := &settings.Connections{
-		Sonarr: settings.Arr{Enabled: true, URL: "http://sonarr:8989"},
-		Radarr: settings.Arr{Enabled: true, URL: "http://radarr:7878"},
+		Sonarr: settings.ArrConnection{Enabled: true, URL: "http://sonarr:8989"},
+		Radarr: settings.ArrConnection{Enabled: true, URL: "http://radarr:7878"},
 	}
 	for name, tc := range map[string]struct {
 		conn    *settings.Connections
@@ -359,7 +338,7 @@ func TestNewArrSet(t *testing.T) {
 		wantLog string
 	}{
 		"nothing enabled walks nothing":  {conn: &settings.Connections{}, keys: harnessKeys},
-		"a URL alone is not enabled":     {conn: &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989"}}, keys: harnessKeys},
+		"a URL alone is not enabled":     {conn: &settings.Connections{Sonarr: settings.ArrConnection{URL: "http://sonarr:8989"}}, keys: harnessKeys},
 		"both enabled with keys":         {conn: both, keys: harnessKeys, want: []string{"sonarr", "radarr"}},
 		"an enabled arr with no API key": {conn: both, keys: testSecrets{radarrKey: "test-key"}, want: []string{"sonarr", "radarr"}, wantLog: "sonarr.api_key"},
 	} {
@@ -376,49 +355,27 @@ func TestNewArrSet(t *testing.T) {
 	}
 }
 
-// TestSetupLogging pins LOG_LEVEL and LOG_FORMAT: a set level applies, an
-// unrecognized value falls back to info and is warned of by its variable's
-// name, never its value, since the value may be a misplaced secret. Serial
-// (swaps slog.Default and sets the environment).
+// TestSetupLogging pins LOG_FORMAT: an unrecognized value falls back to JSON and is
+// warned of by the variable's name, never its value, since the value may be a misplaced
+// secret. The log says info until the settings say another level. Serial (swaps
+// slog.Default and sets the environment).
 func TestSetupLogging(t *testing.T) {
 	ctx := t.Context()
-	t.Run("a set level applies", func(t *testing.T) {
-		capture.SwapDefault(t, slog.Default())
-		t.Setenv("LOG_LEVEL", "warn")
-		t.Setenv("LOG_FORMAT", "text")
-		setupLogging(io.Discard)
-		if slog.Default().Enabled(ctx, slog.LevelInfo) || !slog.Default().Enabled(ctx, slog.LevelWarn) {
-			t.Error("LOG_LEVEL=warn did not set the warn level")
-		}
-	})
-	t.Run("unrecognized values fall back and name only the variable", func(t *testing.T) {
-		capture.SwapDefault(t, slog.Default())
-		t.Setenv("LOG_LEVEL", "leaked-secret-1")
-		t.Setenv("LOG_FORMAT", "leaked-secret-2")
-		var out bytes.Buffer
-		setupLogging(&out)
-		if slog.Default().Enabled(ctx, slog.LevelDebug) || !slog.Default().Enabled(ctx, slog.LevelInfo) {
-			t.Error("an unrecognized LOG_LEVEL did not fall back to info")
-		}
-		var lines []map[string]any
-		for line := range bytes.Lines(out.Bytes()) {
-			var rec map[string]any
-			if err := json.Unmarshal(line, &rec); err != nil {
-				t.Fatalf("a line is not JSON, so LOG_FORMAT did not fall back to json: %q", line)
-			}
-			lines = append(lines, rec)
-		}
-		var named []any
-		for _, rec := range lines {
-			named = append(named, rec["variable"])
-		}
-		if !slices.Equal(named, []any{"LOG_LEVEL", "LOG_FORMAT"}) {
-			t.Errorf("warnings name %v, want LOG_LEVEL then LOG_FORMAT", named)
-		}
-		if strings.Contains(out.String(), "leaked-secret") {
-			t.Errorf("a warning echoes the variable's value: %s", out.String())
-		}
-	})
+	capture.SwapDefault(t, slog.Default())
+	t.Setenv("LOG_LEVEL", "debug")
+	t.Setenv("LOG_FORMAT", "leaked-secret-2")
+	var out bytes.Buffer
+	setupLogging(&out)
+	if slog.Default().Enabled(ctx, slog.LevelDebug) || !slog.Default().Enabled(ctx, slog.LevelInfo) {
+		t.Error("the log does not start at info")
+	}
+	var line map[string]any
+	if err := json.Unmarshal(out.Bytes(), &line); err != nil {
+		t.Fatalf("%q is not one JSON line: %v", out.String(), err)
+	}
+	if line["variable"] != "LOG_FORMAT" || strings.Contains(out.String(), "leaked-secret") {
+		t.Errorf("the warning %s, want it to name LOG_FORMAT and no value", out.String())
+	}
 }
 
 // TestArrClientHelpersPassThrough pins the other half of the typed-nil guard:
@@ -468,7 +425,7 @@ func TestBuildScout(t *testing.T) {
 	}
 	for name, parts := range map[string]*fetchParts{
 		"no arr":                         {},
-		"an enabled arr with no API key": {connections: settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: "http://sonarr:8989"}}},
+		"an enabled arr with no API key": {connections: settings.Connections{Sonarr: settings.ArrConnection{Enabled: true, URL: "http://sonarr:8989"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := build(t, parts)

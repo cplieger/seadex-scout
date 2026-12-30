@@ -253,13 +253,13 @@ func newVerifyFixtureWith(t *testing.T, o verifyOptions) *verifyFixture {
 	logger := scoutTestLogger()
 	sd := &fakeSeaDex{entries: entries}
 	deps := &Deps{
-		Logger:             logger,
-		Store:              st,
-		Library:            arrwalk.NewWalker(&arrwalk.Config{Sonarr: arr, Logger: logger}),
-		ConnectionsVersion: storedConnections(t, st),
-		Mapping:            fakeMapping{},
-		SeaDex:             sd,
-		Matcher:            match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
+		Logger:         logger,
+		Store:          st,
+		Library:        arrwalk.NewWalker(&arrwalk.Config{Sonarr: arr, Logger: logger}),
+		ConnectionsTag: storedConnections(t, st), FiltersTag: storedFilters(t, st),
+		Mapping: fakeMapping{},
+		SeaDex:  sd,
+		Matcher: match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
 	}
 	if o.dvdOrder {
 		deps.Mapping = placedMapping{}
@@ -273,11 +273,11 @@ func newVerifyFixtureWith(t *testing.T, o verifyOptions) *verifyFixture {
 			Live: feedOn,
 		}
 		if o.excludeBroken {
-			saveFilters(t, st, &settings.Filters{ExcludeTags: map[string][]string{"broken": {"feed"}}})
-			deps.FiltersVersion = 1
+			saveFilters(t, st, settings.Filters{ExcludeTags: map[settings.Tag][]settings.Surface{"broken": {"feed"}}})
+			deps.FiltersTag = storedFilters(t, st)
 		}
 		deps.Feed = indexer.NewFeedWriter(cfg, logger, nil)
-		saveIndexer(t, st, &settings.Indexer{NyaaTorznabURL: feedOn().NyaaTorznabURL})
+		saveIndexer(t, st, settings.Indexer{NyaaTorznabURL: settings.TorznabAddress(feedOn().NyaaTorznabURL)})
 		sd.entries = append(sd.entries, seadex.Entry{AniListID: otherShow.AniListID})
 	}
 	f.scout = newScout(deps)

@@ -378,7 +378,7 @@ func TestItemKeysAndFeedItemNames(t *testing.T) {
 
 func TestMeta(t *testing.T) {
 	f := openStore(t)
-	m := view.Meta{Build: "b1", Parts: map[string]uint64{"filters": 3}, Overrides: 2}
+	m := view.Meta{Build: "b1", Filters: "tag-3", Overrides: 2}
 	write := func() {
 		t.Helper()
 		storetest.Write(t, f.st, func(tx *store.Tx) error { return f.v.PutMeta(tx, &m) })
@@ -394,7 +394,7 @@ func TestMeta(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if got.Build != "b1" || got.Parts["filters"] != 3 || got.Overrides != 2 {
+		if got.Build != "b1" || got.Filters != "tag-3" || got.Overrides != 2 {
 			t.Errorf("Meta = %+v", got)
 		}
 		empty, err := f.v.Empty(r)

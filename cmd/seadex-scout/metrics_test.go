@@ -321,8 +321,8 @@ func TestHealthReadsTheGates(t *testing.T) {
 func TestARefusedURLFailsItsConnection(t *testing.T) {
 	t.Parallel()
 	gs := testGates(t, &settings.Connections{
-		Sonarr: settings.Arr{Enabled: true, URL: "http://user:secret@sonarr.test/"},
-		Radarr: settings.Arr{Enabled: true, URL: "http://radarr.test/"},
+		Sonarr: settings.ArrConnection{Enabled: true, URL: "http://user:secret@sonarr.test/"},
+		Radarr: settings.ArrConnection{Enabled: true, URL: "http://radarr.test/"},
 	})
 	reads := (&gateReader{gates: gs, bound: func(settings.SecretName) masked.Secret { return masked.Secret{} }, idle: func(settings.SecretName) bool { return false }, live: func() *indexer.UpstreamConfig { return &indexer.UpstreamConfig{} }}).states()
 	ok := healthstate.Verdict{State: healthstate.OK}
@@ -426,7 +426,7 @@ func TestHTTPTrafficMetrics(t *testing.T) {
 	}
 	authRoute := map[string]string{"method": "GET", "route": "/api/auth/state", "code": "200", "refusal": ""}
 	p.scrape(t).want(t, "an access route under its own template", seriesHTTPRequests, authRoute, 1)
-	if w := p.gated(t, owner, http.MethodPost, "/api/log-level/set", []byte(`{"level":"debug"}`), http.Header{"Sec-Fetch-Site": {"cross-site"}}); w.Code != http.StatusForbidden {
+	if w := p.gated(t, owner, http.MethodPost, "/api/settings/log/check", []byte(`{"value":{"level":"debug"}}`), http.Header{"Sec-Fetch-Site": {"cross-site"}}); w.Code != http.StatusForbidden {
 		t.Fatalf("a cross-site write = %d %s, want 403", w.Code, w.Body)
 	}
 	pg := p.scrape(t)

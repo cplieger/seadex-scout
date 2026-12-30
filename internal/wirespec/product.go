@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/signin"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
@@ -40,7 +41,9 @@ func Product(ctx context.Context, dir string) (d *httpwire.Table, err error) {
 	if err != nil {
 		return nil, err
 	}
-	t, err := Table(guard, rate)
+	t, err := Table(guard, rate, &SettingsBehind{
+		Sections: settings.New(sealed.NewEphemeral()), File: st.File, Who: func(context.Context) string { return "" },
+	})
 	if err != nil {
 		return nil, err
 	}

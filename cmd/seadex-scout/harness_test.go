@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -20,6 +21,7 @@ import (
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
+	libsettings "github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/indexer"
@@ -59,13 +61,14 @@ type harnessOptions struct {
 	build string
 	// keys are the daemon's secrets; nil is harnessKeys.
 	keys *testSecrets
-	// keyWait is composeDeps.keyWait.
+	// keyWait is composeDeps.keyWait, and level composeDeps.level.
 	keyWait time.Duration
+	level   *slog.LevelVar
 	// inBubble composes for a synctest bubble: the wall clock instead of
 	// the harness clock, the fakes served in memory (memoryFakes), and
 	// seed saved instead of parts' arrs and indexer.
 	inBubble bool
-	seed     []settings.Part
+	seed     []any
 	// emptyFolder leaves the folder empty for the start, in place of a store
 	// just made.
 	emptyFolder bool
@@ -195,25 +198,24 @@ func (s *testSecrets) held() *heldSecrets {
 	stored := map[settings.SecretName]settings.Secret{}
 	values := s.byName()
 	for _, name := range settings.SecretNames() {
-		stored[name] = settings.Secret{State: settings.SecretNotSet}
+		stored[name] = settings.Secret{State: libsettings.NotSet}
 		if v := values[name]; v != "" {
-			stored[name] = settings.Secret{Value: masked.NewSecret(v), State: settings.SecretSet}
+			stored[name] = settings.Secret{Value: masked.NewSecret(v), State: libsettings.Usable}
 		}
 	}
 	return newHeldSecrets(stored)
 }
 
 // outbound are s's keys as a fetch configuration sends them.
-func (s *testSecrets) outbound() outboundKeys { return heldKeys(s.held()) }
+func (s *testSecrets) outbound() outboundKeys { return keysOf(s.held().held().Secrets) }
 
 // isSecret reports whether s is name's line in a credentials detail.
 func isSecret(s *wire.CredentialSecret, name settings.SecretName) bool {
-	part, path, _ := settings.SecretField(name)
-	return s.Part == string(part) && s.Path == path
+	section, secret := name.Place()
+	return s.Section == section && s.Secret == secret
 }
 
-// secretNamed is the fixed secret a credentials line names by its part and
-// path.
+// secretNamed is the secret a credentials line names by its section and its name there.
 func secretNamed(s *wire.CredentialSecret) settings.SecretName {
 	for _, name := range settings.SecretNames() {
 		if isSecret(s, name) {
@@ -226,19 +228,6 @@ func secretNamed(s *wire.CredentialSecret) settings.SecretName {
 // harnessKeys are the pass harness's secrets: every fake's key is test-key,
 // and no feed key is set.
 var harnessKeys = testSecrets{sonarrKey: "test-key", radarrKey: "test-key", prowlarrKey: "test-key"}
-
-// differs reports whether stored holds another value than keys for any
-// stored secret.
-func differs(stored map[settings.SecretName]settings.Secret, keys *testSecrets) bool {
-	values := keys.byName()
-	for _, name := range settings.SecretNames() {
-		want, have := values[name], stored[name]
-		if (want == "") != (have.State == settings.SecretNotSet) || (want != "" && have.Value.Reveal() != want) {
-			return true
-		}
-	}
-	return false
-}
 
 // harnessFeedKey names the feed key testSecrets.feedKey is the text of.
 const harnessFeedKey = "Harness"
@@ -260,161 +249,111 @@ func seedFeedKey(ctx context.Context, st *store.Store, t *feedkeys.Tables, at ti
 	return err
 }
 
-// seedSecretRows is a compose seed step that saves keys' stored secrets as
-// the owner does in Settings: each one whose stored value differs is set,
-// or cleared when keys leaves it empty, so a reopen with another key uses it.
-// A start with no key file saves none, as the owner could not either.
-func seedSecretRows(t *settings.Tables, now func() time.Time, keys *testSecrets) func(context.Context, *store.Store) error {
-	return func(ctx context.Context, st *store.Store) error {
-		var stored map[settings.SecretName]settings.Secret
-		err := st.View(ctx, func(r *store.ReadTx) (err error) {
-			stored, err = t.Secrets(r)
-			return err
-		})
-		if err != nil || !differs(stored, keys) {
-			return err
-		}
-		return st.Write(ctx, settings.OpSave, func(tx *store.Tx) error {
-			stored, err := t.Secrets(tx.Read())
-			if err != nil {
-				return err
-			}
-			values := keys.byName()
-			edits := map[settings.PartName]*settings.SecretEdit{}
-			for _, name := range settings.SecretNames() {
-				part, path, _ := settings.SecretField(name)
-				want, have := values[name], stored[name]
-				e := edits[part]
-				if e == nil {
-					e = &settings.SecretEdit{Set: map[string]masked.Secret{}}
-					edits[part] = e
-				}
-				switch {
-				case want == "" && have.State != settings.SecretNotSet:
-					e.Clear = append(e.Clear, path)
-				case want != "" && (have.State != settings.SecretSet || have.Value.Reveal() != want):
-					e.Set[path] = masked.NewSecret(want)
-				}
-			}
-			for _, part := range settings.Parts() {
-				e := edits[part]
-				if e == nil || len(e.Set)+len(e.Clear) == 0 {
-					continue
-				}
-				p, err := t.Part(tx.Read(), part)
-				if err != nil {
-					return err
-				}
-				m, err := t.Meta(tx.Read(), part)
-				if err != nil {
-					return err
-				}
-				_, err = t.ApplySave(tx, &settings.Save{Part: p, Secrets: *e, Against: store.Against{Tag: m.Stamp.Tag}}, now())
-				switch {
-				case errors.Is(err, sealed.ErrNoKey):
-					return nil
-				case err != nil:
-					return err
-				}
-			}
-			return nil
-		})
-	}
-}
-
 // parts are the settings a pass harness runs under: both arrs on over up,
 // o's filters, and the Nyaa Torznab URL over up's
 // Prowlarr when o.feed (the AnimeBytes one when o.abFeed).
-func (o *harnessOptions) parts(up *upstreamFakes) []settings.Part {
-	filters := &settings.Filters{ExcludeSpecials: o.excludeSpecials}
+func (o *harnessOptions) parts(up *upstreamFakes) []any {
+	filters := &settings.Filters{ExcludeSpecials: o.excludeSpecials, ExcludeTags: map[settings.Tag][]settings.Surface{}}
 	for _, tag := range o.feedExcludeTags {
-		if filters.ExcludeTags == nil {
-			filters.ExcludeTags = map[string][]string{}
-		}
-		filters.ExcludeTags[tag] = []string{"feed"}
+		filters.ExcludeTags[settings.Tag(tag)] = []settings.Surface{"feed"}
 	}
 	ix := &settings.Indexer{}
 	if o.feed {
-		ix.NyaaTorznabURL = up.prowlarr.URL + "/1/api"
+		ix.NyaaTorznabURL = settings.TorznabAddress(up.prowlarr.URL + "/1/api")
 	}
 	if o.abFeed {
-		ix.ABTorznabURL = up.prowlarr.URL + "/2/api"
+		ix.ABTorznabURL = settings.TorznabAddress(up.prowlarr.URL + "/2/api")
 	}
-	return []settings.Part{
+	return []any{
 		&settings.Connections{
-			Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL},
-			Radarr: settings.Arr{Enabled: true, URL: up.radarr.URL},
+			Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL)},
+			Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.radarr.URL)},
 		},
 		filters, ix,
 	}
 }
 
-// seedParts is a compose seed that saves each of parts whose stored value
-// differs, with save hooks that do nothing: the next pass judges under the
-// saved parts.
-func seedParts(t *settings.Tables, now func() time.Time, parts []settings.Part) func(context.Context, *store.Store) error {
-	return func(ctx context.Context, st *store.Store) error {
-		var changed []settings.Part
-		var loaded []uint64
-		err := st.View(ctx, func(r *store.ReadTx) error {
-			for _, p := range parts {
-				want, err := settings.Validate(p)
-				if err != nil {
-					return err
-				}
-				stored, err := storedPart(t, r, p.PartName())
-				if err != nil {
-					return err
-				}
-				if reflect.DeepEqual(stored, want) {
-					continue
-				}
-				m, err := t.Meta(r, p.PartName())
-				if err != nil {
-					return err
-				}
-				changed, loaded = append(changed, want), append(loaded, m.Version)
+// seedSettings is a compose seed that saves each of parts, and each of keys, whose stored
+// value differs, with nothing that follows from it: the next pass judges under them. A
+// start with no key file saves no key, as nobody could.
+func seedSettings(parts []any, keys *testSecrets, now func() time.Time) func(context.Context, *store.Store, *settings.Sections) error {
+	texts := keys.byName()
+	return func(ctx context.Context, st *store.Store, s *settings.Sections) error {
+		var arrs *settings.Connections
+		var indexer *settings.Indexer
+		var checks *settings.Checks
+		var filters *settings.Filters
+		for _, p := range parts {
+			switch p := p.(type) {
+			case *settings.Connections:
+				arrs = p
+			case *settings.Indexer:
+				indexer = p
+			case *settings.Checks:
+				full := s.Checks.Default()
+				full.QuickIntervalMinutes, full.TriggerOnly = cmp.Or(p.QuickIntervalMinutes, full.QuickIntervalMinutes), p.TriggerOnly
+				checks = &full
+			case *settings.Filters:
+				filters = new(wholeFilters(p))
+			default:
+				return fmt.Errorf("no section holds a %T", p)
 			}
-			return nil
-		})
-		if err != nil || len(changed) == 0 {
-			return err
 		}
-		t.Bind(settings.Hooks{
-			Rejudge:     func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil },
-			Unconfigure: func(*store.Tx, settings.Removed, time.Time) error { return nil },
-		})
-		return st.Write(ctx, settings.OpSave, func(tx *store.Tx) error {
-			for i, p := range changed {
-				if _, err := t.Apply(tx, p, loaded[i], now()); err != nil {
-					return err
-				}
-			}
-			return nil
+		var sonarr, radarr *settings.ArrConnection
+		if arrs != nil {
+			sonarr, radarr = &arrs.Sonarr, &arrs.Radarr
+		}
+		return st.Write(ctx, store.OpSettings, func(tx *store.Tx) error {
+			at := now()
+			return errors.Join(
+				seedSection(tx, at, s.Sonarr, sonarr, map[string]string{"api_key": texts[settings.SecretSonarrAPIKey]}),
+				seedSection(tx, at, s.Radarr, radarr, map[string]string{"api_key": texts[settings.SecretRadarrAPIKey]}),
+				seedSection(tx, at, s.Indexer, indexer, map[string]string{"prowlarr_key": texts[settings.SecretProwlarrKey], "ab_passkey": texts[settings.SecretABPasskey]}),
+				seedSection(tx, at, s.Checks, checks, nil), seedSection(tx, at, s.Filters, filters, nil),
+			)
 		})
 	}
 }
 
-// storedPart reads part name as r holds it.
-func storedPart(t *settings.Tables, r *store.ReadTx, name settings.PartName) (settings.Part, error) {
-	switch name {
-	case settings.PartConnections:
-		p, err := t.Connections(r)
-		return &p, err
-	case settings.PartFilters:
-		p, err := t.Filters(r)
-		return &p, err
-	case settings.PartIndexer:
-		p, err := t.Indexer(r)
-		return &p, err
-	case settings.PartChecks:
-		p, err := t.Checks(r)
-		return &p, err
-	case settings.PartDisplay:
-		p, err := t.Display(r)
-		return &p, err
+// seedSection saves v, nil for what is stored, and each of secrets, "" for none, where
+// they differ from what is stored.
+func seedSection[T any](tx *store.Tx, at time.Time, s *libsettings.Section[T], v *T, secrets map[string]string) error {
+	ctx, q := tx.Read().SQL()
+	old, err := s.Get(ctx, q)
+	if err != nil {
+		return err
 	}
-	return nil, fmt.Errorf("storedPart: no reader for %s", name)
+	in := libsettings.Input[T]{Tag: old.Tag, Value: old.Value, Secrets: map[string]libsettings.SecretChange{}}
+	if v != nil {
+		in.Value = *v
+	}
+	for name, want := range secrets {
+		have, state, err := s.Secret(ctx, q, name)
+		switch {
+		case err != nil:
+			return err
+		case want == "" && state != libsettings.NotSet:
+			in.Secrets[name] = libsettings.Clear()
+		case want != "" && have.Reveal() != want:
+			in.Secrets[name] = libsettings.Replace(masked.NewSecret(want))
+		}
+	}
+	if len(in.Secrets) == 0 && reflect.DeepEqual(in.Value, old.Value) {
+		return nil
+	}
+	_, err = s.Set(ctx, q, "test", in)
+	if errors.Is(err, sealed.ErrNoKey) {
+		in.Secrets = nil
+		_, err = s.Set(ctx, q, "test", in)
+	}
+	return errors.Join(err, savedAt(tx, s.Name, at))
+}
+
+// savedAt gives the last save of a section the time of the harness's clock: the library
+// takes the wall clock's.
+func savedAt(tx *store.Tx, section string, at time.Time) error {
+	_, err := tx.Exec("update settings_sections set at = ? where name = ?", store.MillisOf(at), section)
+	return err
 }
 
 // passHarness is the daemon as compose builds it, over the upstream fakes and
@@ -424,7 +363,7 @@ type passHarness struct {
 	clock *harnessClock
 	armed *armedFault
 	dir   string
-	c     composed
+	c     *composed
 	// feed is the composed scout's feed writer, nil with no feed.
 	feed *faultyFeed
 	// feedFault, while set, fails every full check's feed rebuild.
@@ -579,12 +518,7 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 		parts, up = o.parts(p.up), p.up.upstreams()
 	}
 	s := newStoreSchema(now)
-	seed := seedParts(s.settings, now, parts)
-	if o.noSeed {
-		seed = nil
-	}
 	p.deps = composeDeps{
-		seed:     seed,
 		marks:    healthmark.New(),
 		clock:    clock,
 		schema:   s,
@@ -609,19 +543,12 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 		},
 	}
 	p.deps.listen.proxies, p.deps.listen.hosts = o.trustedProxies, o.hosts
-	p.deps.keyWait = o.keyWait
+	p.deps.keyWait, p.deps.level = o.keyWait, cmp.Or(o.level, new(slog.LevelVar))
 	keys := cmp.Or(o.keys, &harnessKeys)
-	if seed != nil {
-		rows := seedSecretRows(s.settings, now, keys)
-		parts := seed
-		p.deps.seed = func(ctx context.Context, st *store.Store) error {
-			if err := parts(ctx, st); err != nil {
-				return err
-			}
-			if err := rows(ctx, st); err != nil {
-				return err
-			}
-			return seedFeedKey(ctx, st, s.feedKeys, now(), keys.feedKey)
+	if !o.noSeed {
+		seed := seedSettings(parts, keys, now)
+		p.deps.seed = func(ctx context.Context, st *store.Store, sections *settings.Sections) error {
+			return errors.Join(seed(ctx, st, sections), seedFeedKey(ctx, st, s.feedKeys, now(), keys.feedKey))
 		}
 	}
 	c, held, err := compose(t.Context(), &p.deps)

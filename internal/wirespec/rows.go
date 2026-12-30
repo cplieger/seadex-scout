@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -57,7 +58,11 @@ var unmounted = []string{"oidc", "sso", "register", "users", "admin", "invite", 
 // Table answers the product table over guard, served under [Prefix]. The
 // sign-in's rows are access's own, which admit their callers themselves, and
 // spend a key's budget at rate.
-func Table(guard *accesswire.Guard, rate httpwire.KeyLimiter) (*httpwire.Table, error) {
+func Table(guard *accesswire.Guard, rate httpwire.KeyLimiter, behind *SettingsBehind) (*httpwire.Table, error) {
+	set, err := settingsCalls(behind)
+	if err != nil {
+		return nil, err
+	}
 	people, err := guard.Routes(accesswire.RoutesConfig{Catalog: Catalog, KeyRate: rate, Prefix: Prefix})
 	if err != nil {
 		return nil, err
@@ -70,7 +75,7 @@ func Table(guard *accesswire.Guard, rate httpwire.KeyLimiter) (*httpwire.Table, 
 		Areas:     areas(),
 		Endpoints: ownRows(),
 		Lists:     view,
-		Adapters:  []httpwire.AdapterUse{use(people, true, unmounted), use(&self, false, nil)},
+		Adapters:  []httpwire.AdapterUse{use(people, true, unmounted), use(set, false, nil), use(&self, false, nil)},
 	}, nil
 }
 
@@ -108,63 +113,48 @@ func use(a *httpwire.Adapter, admits bool, skip []string) httpwire.AdapterUse {
 	return u
 }
 
+// arrTest is the test of the connection to an arr.
+func arrTest(section, name string) httpwire.Endpoint {
+	return httpwire.Endpoint{
+		Name: section + ".test", Method: http.MethodPost, Path: "/settings/" + section + "/test", Access: connections,
+		Owners:   []*httpwire.Owner{storeOwner},
+		Request:  reflect.TypeFor[settingsapi.Save[settings.ArrConnection, settings.ArrSecrets]](),
+		Response: reflect.TypeFor[wire.ConnectionCheck](),
+		Codes:    append(addressCodes(), wire.CodeInvalidBody, wire.CodeCooldownActive),
+		Summary:  "Test the connection to " + name,
+		Description: "Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also " +
+			"for another address. It reads " + name + "'s version and API generation and then its list for the count, all " +
+			"under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout. One line " +
+			"in the log names the address before anything is sent, as scheme, host and port, unless that holds a stored key. " +
+			"A test of exactly what is saved runs through the gate of " + name + ", so a pass turns a refused key back on, unless the list " +
+			"still has the key refused, and a failure counts nothing against it. outcome connected carries the " +
+			"version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed " +
+			"carries failure and, when the check named what to fix, reason: key, base_path, url, " +
+			"wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). " +
+			"400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 " +
+			"cooldown_active for a second test within 10 seconds.",
+	}
+}
+
 func settingsEntries() []httpwire.Endpoint {
-	saved := reflect.TypeFor[wire.SettingsSaved]()
 	return []httpwire.Endpoint{
+		arrTest(settings.SectionSonarr, "Sonarr"),
+		arrTest(settings.SectionRadarr, "Radarr"),
 		{
-			Name: "settings.save", Method: http.MethodPut, Path: "/settings/{part}", Access: view, IfMatch: true,
-			Owners: []*httpwire.Owner{settings.Owner, storeOwner},
-			Params: reflect.TypeFor[wire.SettingsParams](), Request: reflect.TypeFor[wire.SettingsSave](), Response: saved,
-			Codes:   []errcode.Code{wire.CodeNotFound, wire.CodeAuthRightRequired},
-			Summary: "Save a settings part",
-			Description: "Saves the whole part, sent in the body's field named by the path, with its version raised; If-Match " +
-				"names the tag the part was read with, else 412 stale_version. The parts connections and indexer need the right " +
-				"connections, every other part the right settings, else 403 auth_right_required names the one that is missing. " +
-				"An absent secret keeps the stored one, a value replaces it, and clear lists the ones to clear. Answers the part " +
-				"as GET " + Prefix + "/settings/{part} then answers it. A Filters save that changed the judgement, and a Connections " +
-				"save that turned an arr on or off, adds changed, the copies its re-judge changed, and seq, the state_seq they " +
-				"carry; a save that is sent again answers the part without both. 400 invalid_body lists the refused fields. " +
-				"404 not_found for display, whose route is PUT " + Prefix + "/me/display, and for a name that is no part.",
-		},
-		{
-			Name: "connections.test", Method: http.MethodPost, Path: "/connections/{arr}/test", Access: connections,
-			Owners: []*httpwire.Owner{settings.Owner, storeOwner},
-			Params: reflect.TypeFor[wire.ConnectionParams](), Request: reflect.TypeFor[wire.ConnectionTest](),
-			Response: reflect.TypeFor[wire.ConnectionCheck](),
-			Codes:    []errcode.Code{wire.CodeNotFound, wire.CodeCooldownActive},
-			Summary:  "Test an arr's connection",
-			Description: "Tests the arr with its saved API key: the arr's connection check reads its " +
-				"version and API generation, then, once that passed, its series or movie list for the count, all " +
-				"under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout; the wait " +
-				"for the arr's slot and the gate's attempt to clear the key's records after a pass stop 27 seconds " +
-				"after it. A test that passes the checks below and the cooldown logs one line naming the arr and, " +
-				"when its host is a plain name or IP address and the text holds no secret the process holds, the " +
-				"tested address as scheme, host and port, before it sends anything; a line it cannot write sends " +
-				"nothing. url, when set, is an address to test in place of the saved URL; one a Connections save would " +
-				"refuse answers 400 invalid_body on url. A test of the saved " +
-				"URL runs through the arr's upstream gate, so a pass turns a refused key back on, unless the list " +
-				"still has the key refused, and a failure counts nothing against it. outcome connected carries the " +
-				"version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed " +
-				"carries failure and, when the arr's check named what to fix, reason: key, base_path, url, " +
-				"wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). " +
-				"It changes no setting. 404 not_found when no URL is saved and none is sent, or when the arr's API " +
-				"key is not set, before anything is logged or counted; 429 cooldown_active for a second test of " +
-				"the same arr within 10 seconds.",
-		},
-		{
-			Name: "log_level.set", Method: http.MethodPost, Path: "/log-level/set", Access: configure, Owners: []*httpwire.Owner{storeOwner},
-			Request: reflect.TypeFor[wire.LogLevelSet](),
-			Summary: "Set the log level until restart",
-			Description: "Sets the level of every line logged from the next one on, until the process restarts and " +
-				"reads LOG_LEVEL again.",
-		},
-		{
-			Name: "display.save", Method: http.MethodPut, Path: "/me/display", Access: configure, IfMatch: true, Owners: []*httpwire.Owner{settings.Owner, storeOwner},
-			Request: reflect.TypeFor[wire.DisplaySettings](), Response: saved,
-			Summary: "Save the display settings",
-			Description: "Saves the Display part with its version raised; If-Match names the tag the part was read with, " +
-				"else 412 stale_version. Answers the part as GET " + Prefix + "/settings/display then answers it. 400 " +
-				"invalid_body lists the refused fields.",
+			Name: "indexer.test", Method: http.MethodPost, Path: "/settings/indexer/test", Access: connections,
+			Owners:   []*httpwire.Owner{storeOwner},
+			Request:  reflect.TypeFor[settingsapi.Save[settings.Indexer, settings.IndexerSecrets]](),
+			Response: reflect.TypeFor[wire.IndexerCheck](),
+			Codes:    append(addressCodes(), wire.CodeInvalidBody, wire.CodeCooldownActive),
+			Summary:  "Test the connection to Prowlarr",
+			Description: "Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also " +
+				"for another address. It asks Prowlarr at each address what the indexer behind it can do, which asks no " +
+				"tracker, and answers for each one whether that worked, else the class of the failure and the HTTP status. " +
+				"The AnimeBytes passkey is not tested. One line in the log names the addresses before anything is sent, as " +
+				"scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of that " +
+				"address, so a pass turns a refused key back on, and a failure counts nothing against it. " +
+				"400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 " +
+				"cooldown_active for a second test within 10 seconds.",
 		},
 		{
 			Name: "store.verify", Method: http.MethodPost, Path: "/store/verify", Access: configure, Owners: []*httpwire.Owner{storeOwner},
@@ -383,23 +373,23 @@ func triageEntries() []httpwire.Endpoint {
 				"400 duplicate_item when a copy is listed twice, which writes nothing.", maxBulk),
 		},
 		{
-			Name: "entries.ignore", Method: http.MethodPost, Path: "/entries/{al_id}/ignore", Access: triaging, Owners: []*httpwire.Owner{settings.Owner, storeOwner},
-			Params: entry, Response: ignored,
+			Name: "entries.ignore", Method: http.MethodPost, Path: "/entries/{al_id}/ignore", Access: triaging, Owners: []*httpwire.Owner{storeOwner},
+			Params: entry, Response: ignored, Codes: []errcode.Code{wire.CodeInvalidBody},
 			Summary: "Ignore an entry",
-			Description: "Adds the AniList id to the Filters part's ignore list and raises the part's version, with the " +
-				"Filters save's re-judge in the same transaction; changed counts the copies that re-judge changed. The " +
+			Description: "Adds the AniList id to the ignore list of the settings' filters and judges every copy anew in the " +
+				"same step; changed counts the copies that have another state now. The " +
 				"Library and Overview leave the entry's copies out when they read the list, and its alerts stop from the " +
-				"next pass. A repeat changes nothing and answers the stored version. " +
+				"next pass. A repeat changes nothing. " +
 				"400 invalid_body when the list already holds 512 ids.",
 		},
 		{
 			Name: "entries.unignore", Method: http.MethodPost, Path: "/entries/{al_id}/unignore", Access: triaging, Owners: []*httpwire.Owner{storeOwner},
 			Params: entry, Response: ignored,
 			Summary: "Unignore an entry",
-			Description: "Removes the AniList id from the Filters part's ignore list and raises the part's version, with " +
-				"the Filters save's re-judge in the same transaction; changed counts the copies that re-judge changed. The " +
+			Description: "Removes the AniList id from the ignore list of the settings' filters and judges every copy anew in " +
+				"the same step; changed counts the copies that have another state now. The " +
 				"Library and Overview show the entry's copies again when they read the list, and its alerts return from the " +
-				"next pass. A repeat changes nothing and answers the stored version.",
+				"next pass. A repeat changes nothing.",
 		},
 		{
 			Name: "last_seen.mark", Method: http.MethodPost, Path: "/me/last-seen/mark", Access: view, Owners: []*httpwire.Owner{storeOwner},
@@ -431,10 +421,6 @@ func reads() []httpwire.Endpoint {
 		ep.Params, ep.Codes = params, []errcode.Code{wire.CodeNotFound}
 		return ep
 	}
-	settingsGet := func(ep httpwire.Endpoint) httpwire.Endpoint {
-		ep.Params, ep.Codes = reflect.TypeFor[wire.SettingsParams](), []errcode.Code{wire.CodeNotFound, wire.CodeAuthRightRequired}
-		return ep
-	}
 	activityList := get("activity.list", "/activity", view, reflect.TypeFor[wire.Activity](), "The activity log",
 		"Finished runs and the grabs of the last week, newest first, one page at a time. "+
 			"kind, given once per kind, keeps pass or grab rows; entry keeps one AniList id's grabs; "+
@@ -450,7 +436,7 @@ func reads() []httpwire.Endpoint {
 	library := get("library.list", "/library", view, reflect.TypeFor[wire.Library](), "The library",
 		"One page of the copies the query matches, in its order, each with its judgement, offers, current grab, "+
 			"its dismissal while one is in force and whether it is new since the caller's mark. need, seen, "+
-			"arr, verdict and action are given once per value; alt absent reads the owner's Display setting. "+
+			"arr, verdict and action are given once per value; alt absent reads the display settings. "+
 			"q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, "+
 			"then a title that begins with q, then other matches.")
 	searched := []string{"title", "alt_titles", "groups"}
@@ -506,10 +492,6 @@ func reads() []httpwire.Endpoint {
 			"Every SeaDex tag with its torrent count and state, most used first, and each tag the filters name."),
 		get("arr_tags.all", "/arr-tags/all", view, reflect.TypeFor[wire.ArrTags](), "The arrs' tags",
 			"The union of the arrs' tag labels as each arr's last walk returned them, each label with the arrs that have it."),
-		settingsGet(get("settings.get", "/settings/{part}", view, reflect.TypeFor[wire.Settings](), "One settings part",
-			"The part with its version, tag and saved-at time; secrets cross as states, never as values. "+
-				"The parts connections and indexer need the right connections, every other part the right settings, else "+
-				"403 auth_right_required names the one that is missing. 404 not_found for a name that is no part.")),
 		get("feed_keys.all", "/feed/keys/all", connections, reflect.TypeFor[wire.FeedKeys](), "The feed keys",
 			"Each feed key's name, display prefix and suffix, and when it was created, last used and revoked. A key never crosses."),
 	}

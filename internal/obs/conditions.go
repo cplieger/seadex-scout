@@ -165,7 +165,7 @@ func conditionOf(c *healthstate.Condition) (Condition, bool) {
 // setting name, which live in the gates' memory; nil names none.
 type Tables struct {
 	Health   *healthstate.Tables
-	Settings *settings.Tables
+	Settings *settings.Sections
 	KeysOff  func() []string
 	// Access answers what is wrong with how people reach the app, and
 	// PublicURL the address they do it at; nil answers none.
@@ -200,9 +200,9 @@ func (t *Tables) Read(r *store.ReadTx) (*Inputs, error) {
 	return in, err
 }
 
-// enabledArrs are the arrs the Connections part in r turns on.
+// enabledArrs are the arrs that are turned on in r.
 func (t *Tables) enabledArrs(r *store.ReadTx) ([]string, error) {
-	conn, err := t.Settings.Connections(r)
+	conn, err := t.Settings.Connections(r.SQL())
 	if err != nil {
 		return nil, err
 	}

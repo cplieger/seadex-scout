@@ -132,9 +132,8 @@ type LastSeenUndo struct {
 	UndoOf StoreSeq `json:"undo_of"`
 }
 
-// IgnoreSaved answers an ignore or unignore: the Filters part's version
-// after it, and how many copies its re-judge changed.
+// IgnoreSaved answers an ignore or unignore: how many copies have another state
+// now.
 type IgnoreSaved struct {
-	Version RowVersion `json:"version"`
-	Changed Count      `json:"changed"`
+	Changed Count `json:"changed"`
 }

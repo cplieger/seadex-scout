@@ -6,9 +6,6 @@ import (
 
 	"github.com/cplieger/go/measure/v3"
 	"github.com/cplieger/seadex-scout/internal/obs"
-	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 // TestFeedSeries: each class's last read is served once there is one, beside
@@ -21,20 +18,9 @@ func TestFeedSeries(t *testing.T) {
 	if err := m.WatchFeed(p.st, p.tables, func() map[string]time.Time { return reads }); err != nil {
 		t.Fatal(err)
 	}
-	// Turning Sonarr on and off calls both hooks; this store holds no copy
-	// and no component.
-	p.tables.Settings.Bind(settings.Hooks{
-		Rejudge:     func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil },
-		Unconfigure: func(*store.Tx, settings.Removed, time.Time) error { return nil },
-	})
-	var version uint64
 	sonarr := func(on bool) {
 		t.Helper()
-		storetest.Write(t, p.st, func(tx *store.Tx) error {
-			saved, err := p.tables.Settings.Apply(tx, &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989", Enabled: on}}, version, at)
-			version = saved.Version
-			return err
-		})
+		p.sonarr(t, on)
 	}
 	tv, movies := map[string]string{"class": "tv"}, map[string]string{"class": "movies"}
 	series := func(name string, labels map[string]string) (float64, bool) { return value(gather(t, m), name, labels) }

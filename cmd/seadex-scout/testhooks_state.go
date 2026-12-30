@@ -24,7 +24,6 @@ const testStateCommand = "test-state"
 // TestState is what the stopped daemon's store holds of the settings, the
 // overrides and the runs.
 type TestState struct {
-	Versions    map[settings.PartName]uint64
 	Connections settings.Connections
 	Indexer     settings.Indexer
 	Overrides   []overrides.Override
@@ -86,26 +85,13 @@ func readTestRecords(r *store.ReadTx, s *storeSchema, out *TestState) (err error
 	return err
 }
 
-func readTestSettings(r *store.ReadTx, t *settings.Tables, out *TestState) (err error) {
-	out.Versions = map[settings.PartName]uint64{}
-	for _, name := range settings.Parts() {
-		m, merr := t.Meta(r, name)
-		if merr != nil {
-			return merr
-		}
-		out.Versions[name] = m.Version
-	}
-	if out.Connections, err = t.Connections(r); err != nil {
-		return err
-	}
-	if out.Checks, err = t.Checks(r); err != nil {
-		return err
-	}
-	if out.Filters, err = t.Filters(r); err != nil {
-		return err
-	}
-	out.Indexer, err = t.Indexer(r)
-	return err
+func readTestSettings(r *store.ReadTx, t *settings.Sections, out *TestState) error {
+	var errs [4]error
+	out.Connections, errs[0] = t.Connections(r.SQL())
+	out.Checks, errs[1] = settings.Valid(t.Checks.Get(r.SQL()))
+	out.Filters, errs[2] = settings.Valid(t.Filters.Get(r.SQL()))
+	out.Indexer, errs[3] = settings.Valid(t.Indexer.Get(r.SQL()))
+	return errors.Join(errs[:]...)
 }
 
 // readTestRuns reads every run row, by id from 1.

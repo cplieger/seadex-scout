@@ -134,7 +134,7 @@ const fixture = (over: { sensitive?: true; error?: false }): Declared =>
 describe("the secret-name list", () => {
   it("names a credential field in a wire type and passes over a state or an identity", () => {
     expect(secretFields(fixtureSchemas, "FixtureMinted")).toEqual(["FixtureMinted.token"]);
-    expect(secretFields(fixtureSchemas, "Settings")).toEqual([]);
+    expect(secretFields(fixtureSchemas, "View_ArrConnection")).toEqual([]);
     expect(secretFields(fixtureSchemas, "Library")).toEqual([]);
   });
 

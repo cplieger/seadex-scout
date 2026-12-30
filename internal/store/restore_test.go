@@ -78,7 +78,7 @@ func wantKeys(t *testing.T, st *store.Store, secrets int, names ...string) {
 		}
 		return err
 	})
-	if n := storetest.Count(t, st, "settings_secrets", "sealed = ?", sealedKey); n != secrets {
+	if n := storetest.Count(t, st, "settings_secrets", "text is not null"); n != secrets {
 		t.Errorf("%d secrets, want %d", n, secrets)
 	}
 }
@@ -89,7 +89,7 @@ func TestRestore(t *testing.T) {
 		st := r.restore(t)
 		wantKeys(t, st, 1, "before", "after")
 		for table, want := range map[string]int{
-			"overrides": 1, "settings": 1, "catalogue": 0, "map_entries": 0, "health": 0, "catalogue_fetch": 1, "map_release": 1,
+			"overrides": 1, "settings_sections": 1, "catalogue": 0, "map_entries": 0, "health": 0, "catalogue_fetch": 1, "map_release": 1,
 		} {
 			if n := storetest.Count(t, st, table, ""); n != want {
 				t.Errorf("%d rows of %s, want %d", n, table, want)

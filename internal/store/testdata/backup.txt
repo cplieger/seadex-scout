@@ -22,11 +22,13 @@ library_reads: no rows
 map_anidb: no rows
 map_entries: no rows
 map_release: no rows
-meta: id, seq, overrides_version, restore_told
+meta: id, seq, overrides_version, restore_told, cadence_at
 overrides: al_id, record, version, saved_at, tag, from_tag, attempt
 overrides_gone: al_id, tag
 runs: id, kind, result, started_at, finished_at, body
 seen: user_id, seq, at, prev_seq, prev_at
-settings: part, version, saved_at, body, tag, from_tag, attempt
-settings_secrets: part, field, sealed = NULL
+settings_changes: id, at, who, section, fields
+settings_secrets: section, name, binding, text = NULL, at
+settings_sections: name, body, tag, was, mark, who, at, offered
+settings_unsaved: one, tag
 view_inputs: id, body

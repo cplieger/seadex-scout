@@ -70,7 +70,7 @@ func main() {
 	args := os.Args[1:]
 	if len(args) > 0 && args[0] == modeStore {
 		// Its answers are for a person, so no JSON line stands between them.
-		configureLogger(os.Stderr, slog.LevelWarn, slogx.Text)
+		setLogger(slogx.Options{Format: slogx.Text, Output: os.Stderr, Level: slog.LevelWarn})
 		os.Exit(runStoreCommand(args[1:], defaultDataDir, os.Stdout, os.Stderr))
 	}
 	if err := validateInvocation(args); err != nil {
@@ -317,10 +317,10 @@ func run() (err error) {
 	loops.Go(func() {
 		passes.RunTimer(ctx, cadence, ex, c.fullDue, first)
 	})
-	loops.Go(func() { runCare(ctx, &c) })
+	loops.Go(func() { runCare(ctx, c) })
 	loops.Go(func() { c.db.db.Backups().Nights(ctx, backupHour) })
-	loops.Go(func() { runWatch(ctx, &c) })
-	loops.Go(func() { runFeedWatch(ctx, &c) })
+	loops.Go(func() { runWatch(ctx, c) })
+	loops.Go(func() { runFeedWatch(ctx, c) })
 
 	<-ctx.Done()
 	loops.Wait()

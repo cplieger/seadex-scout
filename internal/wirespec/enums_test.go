@@ -73,9 +73,10 @@ var wantEnums = map[string][]string{
 	},
 	"TagState":      {"in_use", "not_in_seadex"},
 	"NoticeKind":    {"store_restored"},
-	"SecretState":   {"set", "not_set", "unreadable"},
-	"SecretChange":  {"kept", "replaced", "cleared"},
+	"SecretState":   {"not_set", "usable", "again"},
 	"LogLevel":      {"debug", "info", "warn", "error"},
+	"Surface":       {"findings", "report", "feed"},
+	"Column":        {"action", "arr", "group", "monitored", "scope", "since", "size", "title", "verdict"},
 	"ProwlarrClass": {"credentials", "rate_limited", "malformed", "rejected", "unavailable"},
 	"HarvestLatch":  {"malformed", "rejected", "no_progress"},
 	"ArrFailureCode": {
@@ -123,7 +124,7 @@ var wantEnums = map[string][]string{
 		"queue_full", "held_limit", "job_running", "pass_not_found", "pass_publishing", "offer_expired",
 		"bad_offer", "bad_release", "bad_release_key", "duplicate_item", "feed_key_name_taken", "feed_key_invalid",
 		"overrides_invalid", "overrides_too_large", "override_not_found", "invalid_body", "auth_right_required", "accounts_unavailable", "arr_rejected",
-		"arr_refused", "arr_search_busy", "batch_running", "batch_too_large", "copy_changed",
+		"arr_refused", "arr_search_busy", "batch_running", "batch_too_large", "keep_days_needs_person", "copy_changed",
 		"finding_changed", "grab_in_progress", "no_grab_scope", "no_search_scope",
 		"nothing_to_dismiss", "outcome_unknown", "release_unavailable", "arr_changed",
 		"arr_unsupported", "arr_unauthorized", "arr_status", "arr_bad_answer", "arr_timeout",
@@ -142,9 +143,6 @@ func TestEnumsHoldExactlyTheirCodes(t *testing.T) {
 		if typ == reflect.TypeFor[health.Level]() {
 			continue // the conditions kit's, with its own test
 		}
-		if typ.PkgPath() != wirePkg {
-			t.Errorf("enum %s is registered from %s, want %s", name, typ.PkgPath(), wirePkg)
-		}
 		if typ.Kind() != reflect.String {
 			t.Errorf("enum %s is not a string enum", name)
 		}
@@ -153,16 +151,14 @@ func TestEnumsHoldExactlyTheirCodes(t *testing.T) {
 			t.Errorf("enum %s is registered but the spec lists no codes for it", name)
 			continue
 		}
-		got := slices.Clone(members[name])
-		want = slices.Clone(want)
-		slices.Sort(got)
-		slices.Sort(want)
-		if !slices.Equal(got, want) {
-			t.Errorf("enum %s holds %v, want %v", name, got, want)
-		}
+		want = slices.Sorted(slices.Values(want))
 		values := slices.Sorted(slices.Values(reflect.Zero(typ).Interface().(interface{ Values() []string }).Values()))
-		if !slices.Equal(values, got) {
-			t.Errorf("enum %s's Values lists %v, want its constants %v", name, values, got)
+		if !slices.Equal(values, want) {
+			t.Errorf("enum %s's Values lists %v, want %v", name, values, want)
+		}
+		// The words of the settings are the settings' own, and need no constant.
+		if got := slices.Sorted(slices.Values(members[name])); typ.PkgPath() == wirePkg && !slices.Equal(got, want) {
+			t.Errorf("enum %s has the constants %v, want %v", name, got, want)
 		}
 	}
 	codes := slices.Sorted(slices.Values(members["Code"]))

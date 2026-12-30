@@ -92,9 +92,9 @@ func (h *Holds) canonicalize() {
 
 // metaRow is the one view_meta row.
 type metaRow struct {
-	Parts     map[string]uint64 `json:"parts,omitempty"`
-	Build     string            `json:"build,omitempty"`
-	Overrides uint64            `json:"overrides,omitempty"`
+	Filters   string `json:"filters,omitempty"`
+	Build     string `json:"build,omitempty"`
+	Overrides uint64 `json:"overrides,omitempty"`
 }
 
 // sortedBy returns a sorted clone of xs, nil when xs is empty, so the

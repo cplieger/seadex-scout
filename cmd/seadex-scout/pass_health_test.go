@@ -28,7 +28,7 @@ func (p *passHarness) runExecuted(t *testing.T, kind passes.Kind) passes.Record 
 // runExecutedOn is runExecuted with an executor on cadence.
 func (p *passHarness) runExecutedOn(t *testing.T, cadence *passes.CadenceSource, kind passes.Kind) passes.Record {
 	t.Helper()
-	ex := newPassExecutor(&p.c, cadence, nil)
+	ex := newPassExecutor(p.c, cadence, nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
@@ -157,7 +157,7 @@ func TestFirstPassAfterAStart(t *testing.T) {
 	first := func(t *testing.T, o harnessOptions) passes.Kind {
 		t.Helper()
 		p.reopen(t, o)
-		ex := newPassExecutor(&p.c, passes.NewCadenceSource(passes.Scheduled(time.Hour), time.Time{}), nil)
+		ex := newPassExecutor(p.c, passes.NewCadenceSource(passes.Scheduled(time.Hour), time.Time{}), nil)
 		return passes.FirstPass(startFacts(t.Context(), p.c.db.db, &p.c.schema, p.c.clock.Now(), ex.LastCompletedFull(), p.deps.open.Build))
 	}
 	t.Run("same build", func(t *testing.T) {

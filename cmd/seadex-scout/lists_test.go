@@ -14,7 +14,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/animap/mapread"
-	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/seadex-scout/internal/arrcmd"
 	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -29,38 +28,39 @@ import (
 // toldBy is each table some page shows and the lists that show it, which must
 // move when one of its rows does.
 var toldBy = map[string][]string{
-	"copies":           {"copy", "library"},
-	"copy_items":       {"copy", "library"},
-	"feed_offers":      {"copy", "library"}, // a copy shows what the feed offers for it
-	"dismissals":       {"dismissal", "library"},
-	"catalogue":        {"entry", "library"},
-	"map_entries":      {"entry", "library"},
-	"map_anidb":        {"entry", "library"},
-	"library_items":    {"entry", "library"},
-	"catalogue_fetch":  {"upstream"},
-	"map_release":      {"upstream"},
-	"libraries":        {"arr_tags", "upstream"},
-	"feed_items":       {"feed"},
-	"feed_owners":      {"feed"},
-	"grab_attempts":    {"grabs", "library", "activity"},
-	"runs":             {"activity", "start"},
-	"seen":             {"start", "library", "activity"},
-	"settings":         {"settings", "start", "library"},
-	"settings_secrets": {"settings"},
-	"overrides":        {"overrides"},
-	"overrides_gone":   {"overrides"}, // the tag a new override names
-	"feed_keys":        {"feed_keys"},
-	"gate_disables":    {"health"}, // when a key was turned off, which its gate tells of before it is stored
-	findingsRead:       {"finding"},
-	healthRead:         {"health"},
-	grabsRead:          {"grabs", "library", "activity"},
+	"copies":            {"copy", "library"},
+	"copy_items":        {"copy", "library"},
+	"feed_offers":       {"copy", "library"}, // a copy shows what the feed offers for it
+	"dismissals":        {"dismissal", "library"},
+	"catalogue":         {"entry", "library"},
+	"map_entries":       {"entry", "library"},
+	"map_anidb":         {"entry", "library"},
+	"library_items":     {"entry", "library"},
+	"catalogue_fetch":   {"upstream"},
+	"map_release":       {"upstream"},
+	"libraries":         {"arr_tags", "upstream"},
+	"feed_items":        {"feed"},
+	"feed_owners":       {"feed"},
+	"grab_attempts":     {"grabs", "library", "activity"},
+	"runs":              {"activity", "start"},
+	"seen":              {"start", "library", "activity"},
+	"settings_sections": {"settings", "start", "library"},
+	"settings_secrets":  {"settings"},
+	"settings_changes":  {"settings"},
+	"overrides":         {"overrides"},
+	"overrides_gone":    {"overrides"}, // the tag a new override names
+	"feed_keys":         {"feed_keys"},
+	"gate_disables":     {"health"}, // when a key was turned off, which its gate tells of before it is stored
+	findingsRead:        {"finding"},
+	healthRead:          {"health"},
+	grabsRead:           {"grabs", "library", "activity"},
 }
 
 // together are the tables whose rows never move without those of another of
-// their kind: a part's secrets with the part, a copy's items with the copy, an
+// their kind: a section's secrets and its line in the history with the section, a copy's items with the copy, an
 // attempt with the grabs as read, a removed override's tag with the override, a
 // refused key with the arr it fails.
-var together = map[string]bool{"gate_disables": true, "settings_secrets": true, "copy_items": true, "grab_attempts": true, "overrides_gone": true}
+var together = map[string]bool{"gate_disables": true, "settings_secrets": true, "settings_changes": true, "copy_items": true, "grab_attempts": true, "overrides_gone": true}
 
 // What the pages show of health is each component's state and of the grabs
 // what the arrs said last, so these stand for the health table, whose other
@@ -74,16 +74,17 @@ const (
 
 // untold is each table whose rows no page shows, with why.
 var untold = map[string]string{
-	"health":        "its states are " + healthRead,
-	"meta":          "counters of the store, and the restore a start tells of",
-	"view_inputs":   "what the copies were judged from, for the next start",
-	"library_reads": "when a title was read, for the next look at the imports",
-	"anilist_memo":  "AniList's titles, for the next check",
-	"feed_state":    "its generation moves only with feed_items or feed_owners; the cursor is the title search's own",
-	"feed_titles":   "titles of the trackers, which a served item carries",
-	"feed_ledger":   "what the feed took note of, so it is new once",
-	"alerts":        "those that were told are " + findingsRead,
-	"grab_batches":  "no read shows a batch yet",
+	"health":           "its states are " + healthRead,
+	"meta":             "counters of the store, and the restore a start tells of",
+	"view_inputs":      "what the copies were judged from, for the next start",
+	"library_reads":    "when a title was read, for the next look at the imports",
+	"anilist_memo":     "AniList's titles, for the next check",
+	"feed_state":       "its generation moves only with feed_items or feed_owners; the cursor is the title search's own",
+	"feed_titles":      "titles of the trackers, which a served item carries",
+	"feed_ledger":      "what the feed took note of, so it is new once",
+	"alerts":           "those that were told are " + findingsRead,
+	"grab_batches":     "no read shows a batch yet",
+	"settings_unsaved": "the tag that a first save of a section names",
 }
 
 // shown is every table's rows and the two reads as text, by name.
@@ -186,13 +187,7 @@ func TestEveryChangeMovesItsLists(t *testing.T) {
 		{name: "an entry no longer ignored", do: func() { call(http.MethodPost, "/api/entries/3/unignore", "", http.StatusOK) }},
 		{name: "a Filters save", do: func() { p.saveSettings(t, &settings.Filters{RequireDualAudio: true}) }},
 		{name: "a new Sonarr key", do: func() {
-			var conn settings.Connections
-			p.read(t, func(r *store.ReadTx) (err error) { conn, err = p.c.schema.settings.Connections(r); return err })
-			_, path, _ := settings.SecretField(settings.SecretSonarrAPIKey)
-			edit := settings.SecretEdit{Set: map[string]masked.Secret{path: masked.NewSecret("another-key")}}
-			if _, err := p.c.SaveSettings(t.Context(), p.settingsSave(t, &conn, edit)); err != nil {
-				t.Fatal(err)
-			}
+			p.saveSettings(t, &p.c.inForce.connections, string(settings.SecretSonarrAPIKey), "another-key")
 		}},
 		{name: "an override", do: func() { p.saveOverride(t, 1001, movieOverride(1001, movedTMDB(1001))) }},
 		{name: "its removal", do: func() { p.removeOverride(t, 1001) }},
@@ -215,7 +210,7 @@ func TestEveryChangeMovesItsLists(t *testing.T) {
 			up.mu.Lock()
 			up.sonarrStatus = 0
 			up.mu.Unlock()
-			if status, got, env := p.testConnection(t, owner, "sonarr", `{}`); got.Outcome != wire.ConnectionConnected {
+			if status, got, env := p.testConnection(t, owner, "sonarr", ""); got.Outcome != wire.ConnectionConnected {
 				t.Fatalf("the test = %d %+v %+v, want connected", status, got, env)
 			}
 			p.runExecuted(t, passes.KindFull)
@@ -274,7 +269,7 @@ func TestEveryChangeMovesItsLists(t *testing.T) {
 			p.watchRound(t)
 		}},
 		{name: "the end of the batch", do: func() { p.write(t, p.c.schema.batches.CloseInterrupted) }},
-		{name: "the care that drops what is too old", wait: passes.RunsKept + time.Hour, do: func() {
+		{name: "the care that drops what is too old", wait: 90*24*time.Hour + time.Hour, do: func() {
 			p.c.db.db.RunCare(t.Context(), p.clock.now(), func() {})
 			for _, table := range []string{"runs", "grab_attempts", "grab_batches"} {
 				if n := storetest.Count(t, p.c.db.db, table, ""); n != 0 {
@@ -368,7 +363,7 @@ func TestFullGetEnvelope(t *testing.T) {
 	p.runExecuted(t, passes.KindFull)
 	for _, target := range []string{
 		"/bootstrap", "/library", "/library/counts", "/entries/1", "/entries/1/grabs", "/health", "/health/arr:sonarr", "/activity", "/releases", "/feed",
-		"/tags/all", "/arr-tags/all", "/feed/keys/all", "/settings/filters", "/overrides/all",
+		"/tags/all", "/arr-tags/all", "/feed/keys/all", "/overrides/all",
 	} {
 		w := p.call(t, owner, http.MethodGet, "/api"+target, nil)
 		e := decodeAnswer[wire.Envelope](t, target, w, http.StatusOK)
@@ -407,20 +402,14 @@ func TestAReadThatChangesIsTold(t *testing.T) {
 		"a Prowlarr key saved elsewhere": {
 			row: "health.component.get", target: at("/api/health/credentials"),
 			do: func(t *testing.T, p *passHarness) {
-				var ix settings.Indexer
-				p.read(t, func(r *store.ReadTx) (err error) { ix, err = p.c.schema.settings.Indexer(r); return err })
-				_, path, _ := settings.SecretField(settings.SecretABPasskey)
-				edit := settings.SecretEdit{Set: map[string]masked.Secret{path: masked.NewSecret("made-up-passkey")}}
-				if _, err := p.c.SaveSettings(t.Context(), p.settingsSave(t, &ix, edit)); err != nil {
-					t.Fatal(err)
-				}
+				p.saveSettings(t, &p.c.inForce.indexer, "ab_passkey", "made-up-passkey")
 			},
 		},
 		"the entry of a finding is ignored": {
 			row: "findings.get", target: toldFinding,
 			do: func(t *testing.T, p *passHarness) {
 				for _, id := range []int{1, 2, 3, 4, 1001} {
-					if _, err := p.c.SetIgnored(t.Context(), id, true); err != nil {
+					if _, err := p.c.SetIgnored(t.Context(), "test", id, true); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -499,27 +488,29 @@ func toldFinding(t *testing.T, p *passHarness) string {
 }
 
 // TestASaveIsToldOnceItIsInForce: the time of the next check is new in memory
-// only after the save's write, so an open page hears of the settings once more
-// then.
+// only after the save's write, so an open page hears of what the settings change once it
+// is, and of the section itself by the write.
 func TestASaveIsToldOnceItIsInForce(t *testing.T) {
 	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
-	lists := []string{store.TopicSettings, "start"}
-	first := p.listsNow(t, owner, lists)
-	p.c.fetch.applying.Lock() // holds the save back between its write and its force
+	section, lists := []string{store.SectionTopic(settings.SectionChecks)}, []string{store.TopicSettings, "start"}
+	first, before := p.listsNow(t, owner, section), p.listsNow(t, owner, lists)
+	p.c.taking.Lock() // holds the save back between its write and its force
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		p.saveSettings(t, &settings.Checks{QuickIntervalMinutes: 90})
 	}()
-	if still := p.unmoved(t, owner, first, lists); len(still) > 0 {
-		t.Errorf("the lists %v did not move with the write", still)
+	if still := p.unmoved(t, owner, first, section); len(still) > 0 {
+		t.Errorf("the list %v did not move with the write", still)
 	}
-	written := p.listsNow(t, owner, lists)
-	p.c.fetch.applying.Unlock()
+	if now := p.listsNow(t, owner, lists); !maps.Equal(now, before) {
+		t.Errorf("the lists moved from %v to %v before the save was in force", before, now)
+	}
+	p.c.taking.Unlock()
 	<-done
-	if still := p.unmoved(t, owner, written, lists); len(still) > 0 {
+	if still := p.unmoved(t, owner, before, lists); len(still) > 0 {
 		t.Errorf("the lists %v did not move once the save was in force", still)
 	}
 }

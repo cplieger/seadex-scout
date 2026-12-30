@@ -111,11 +111,11 @@ type Deps struct {
 	// latch (latchTicks). Zero or negative means quick checks only when
 	// triggered.
 	PollInterval time.Duration
-	// ConnectionsVersion is the version of the Connections part Library was
+	// ConnectionsTag is the tag of the connections Library was
 	// built from.
-	ConnectionsVersion uint64
-	// FiltersVersion is that of the Filters part, whose arr tags it was built from.
-	FiltersVersion uint64
+	ConnectionsTag string
+	// FiltersTag is that of the filters, whose arr tags it was built from.
+	FiltersTag string
 }
 
 // ScopeCallSource is the Prowlarr scopes' calls since the process started.
@@ -178,8 +178,8 @@ type Scout struct {
 	skipped []SkippedArr
 	// pollInterval is the running pass's quick-check interval.
 	pollInterval time.Duration
-	// connections and filters are the running pass's Fetch versions.
-	connections, filters uint64
+	// connections and filters are the running pass's Fetch tags.
+	connections, filters string
 	// oversizeRun and unreachableRun count consecutive ticks that were too large
 	// to fetch or could not read the upstream at all - diagnostics for a wedged
 	// fast path; a productive tick resets both.
@@ -237,18 +237,18 @@ func New(deps *Deps) *Scout {
 		pollInterval: deps.PollInterval,
 		calls:        deps.Calls,
 	}
-	s.next.Store(&Fetch{Library: deps.Library, PollInterval: deps.PollInterval, ConnectionsVersion: deps.ConnectionsVersion, FiltersVersion: deps.FiltersVersion})
+	s.next.Store(&Fetch{Library: deps.Library, PollInterval: deps.PollInterval, ConnectionsTag: deps.ConnectionsTag, FiltersTag: deps.FiltersTag})
 	return s
 }
 
 // Fetch is the configuration a pass fetches under: the arr walk, the
-// version of the Connections part it was built from, and the quick-check
+// tags of the settings it was built from, and the quick-check
 // interval.
 type Fetch struct {
-	Library            *arrwalk.Walker
-	ConnectionsVersion uint64
-	FiltersVersion     uint64
-	PollInterval       time.Duration
+	Library        *arrwalk.Walker
+	ConnectionsTag string
+	FiltersTag     string
+	PollInterval   time.Duration
 }
 
 // Reconfigure makes f the fetch configuration. A running pass keeps the one
@@ -260,10 +260,10 @@ func (s *Scout) Reconfigure(f Fetch) { s.next.Store(&f) }
 func (s *Scout) beginFetch() {
 	f := s.next.Load()
 	s.library, s.pollInterval = f.Library, f.PollInterval
-	s.connections, s.filters = f.ConnectionsVersion, f.FiltersVersion
+	s.connections, s.filters = f.ConnectionsTag, f.FiltersTag
 }
 
-// load is the stored state with the policy's Connections and Filters versions
+// load is the stored state with the policy's connections and filters tags
 // the ones the running pass's arr walk was built from, so the publish finds a
 // save of either that committed after the pass took its walk.
 func (s *Scout) load(ctx context.Context) (State, error) { return s.loadWith(ctx, s.store.Load) }
@@ -273,7 +273,7 @@ func (s *Scout) loadWith(ctx context.Context, read func(context.Context) (State,
 	if err != nil {
 		s.saveErr = err
 	}
-	st.Policy.ConnectionsVersion, st.Policy.FiltersVersion = s.connections, s.filters
+	st.Policy.ConnectionsTag, st.Policy.FiltersTag = s.connections, s.filters
 	return st, err
 }
 

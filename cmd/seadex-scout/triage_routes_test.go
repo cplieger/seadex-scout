@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
@@ -430,13 +431,9 @@ func equalAt(a, b *time.Time) bool {
 	return a.Equal(*b)
 }
 
-func (p *passHarness) filters(t harnessT, c credential) wire.Settings {
+func (p *passHarness) filters(t harnessT, c credential) settingsapi.View[settings.Filters] {
 	t.Helper()
-	s := decodeAnswer[wire.Settings](t, "GET /api/settings/filters", p.call(t, c, http.MethodGet, "/api/settings/filters", nil), http.StatusOK)
-	if s.Filters == nil {
-		t.Fatalf("GET /api/settings/filters answered no filters: %+v", s)
-	}
-	return s
+	return section[settings.Filters](t, p, c, settings.SectionFilters)
 }
 
 func TestIgnoreRoutes(t *testing.T) {
@@ -447,43 +444,39 @@ func TestIgnoreRoutes(t *testing.T) {
 	target := fmt.Sprintf("/api/entries/%d", finding.AniListID)
 	start := p.filters(t, owner)
 
-	var saved wire.IgnoreSaved
-	t.Run("ignore adds the id, raises the version and re-judges", func(t *testing.T) {
-		saved = decodeAnswer[wire.IgnoreSaved](t, "PUT", p.call(t, owner, http.MethodPost, target+"/ignore", nil), http.StatusOK)
+	ignored := start
+	t.Run("ignore adds the id and re-judges", func(t *testing.T) {
+		decodeAnswer[wire.IgnoreSaved](t, "PUT", p.call(t, owner, http.MethodPost, target+"/ignore", nil), http.StatusOK)
 		got := p.filters(t, owner)
-		if !slices.Contains(got.Filters.Ignore, wire.SafeInt(finding.AniListID)) || got.Version != start.Version+1 || saved.Version != got.Version {
-			t.Errorf("after ignore: filters %+v at version %d, answer %+v; want id %d at version %d", got.Filters.Ignore, got.Version, saved, finding.AniListID, start.Version+1)
+		if !slices.Contains(got.Value.Ignore, settings.AniListID(finding.AniListID)) || got.Tag == start.Tag || got.Saved == nil || got.Saved.By != harnessOwner {
+			t.Errorf("after ignore: %+v; want id %d under a new tag, saved by the owner", got, finding.AniListID)
 		}
-		var stored settings.Filters
-		err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) (err error) { stored, err = p.deps.schema.settings.Filters(r); return err })
-		if err != nil || !slices.Contains(stored.Ignore, finding.AniListID) {
-			t.Errorf("stored ignore list = %v (%v), want %d", stored.Ignore, err, finding.AniListID)
-		}
+		ignored = got
 	})
 	t.Run("a repeat changes nothing", func(t *testing.T) {
 		again := decodeAnswer[wire.IgnoreSaved](t, "repeat PUT", p.call(t, owner, http.MethodPost, target+"/ignore", nil), http.StatusOK)
-		if again.Version != saved.Version || again.Changed != 0 {
-			t.Errorf("repeat = %+v, want version %d and nothing changed", again, saved.Version)
+		if got := p.filters(t, owner); got.Tag != ignored.Tag || again.Changed != 0 {
+			t.Errorf("repeat = %+v under the tag %q, want nothing changed under %q", again, got.Tag, ignored.Tag)
 		}
 	})
 	t.Run("unignore removes the id and a repeat changes nothing", func(t *testing.T) {
-		gone := decodeAnswer[wire.IgnoreSaved](t, "DELETE", p.call(t, owner, http.MethodPost, target+"/unignore", nil), http.StatusOK)
+		decodeAnswer[wire.IgnoreSaved](t, "DELETE", p.call(t, owner, http.MethodPost, target+"/unignore", nil), http.StatusOK)
 		got := p.filters(t, owner)
-		if slices.Contains(got.Filters.Ignore, wire.SafeInt(finding.AniListID)) || gone.Version != saved.Version+1 || got.Version != gone.Version {
-			t.Errorf("after unignore: %v at version %d, answer %+v", got.Filters.Ignore, got.Version, gone)
+		if slices.Contains(got.Value.Ignore, settings.AniListID(finding.AniListID)) || got.Tag == ignored.Tag {
+			t.Errorf("after unignore: %+v, want the id gone under a new tag", got)
 		}
 		again := decodeAnswer[wire.IgnoreSaved](t, "repeat DELETE", p.call(t, owner, http.MethodPost, target+"/unignore", nil), http.StatusOK)
-		if again.Version != gone.Version || again.Changed != 0 {
-			t.Errorf("repeat DELETE = %+v, want version %d", again, gone.Version)
+		if p.filters(t, owner).Tag != got.Tag || again.Changed != 0 {
+			t.Errorf("repeat DELETE = %+v, want nothing changed", again)
 		}
 	})
 	t.Run("an id outside AniList's range answers invalid_path", func(t *testing.T) {
 		wantRouteError(t, "id 0", p.call(t, owner, http.MethodPost, "/api/entries/0/ignore", nil), http.StatusNotFound, codeInvalidPath)
 	})
 	t.Run("a 513th id answers invalid_body and writes nothing", func(t *testing.T) {
-		full := make([]int, 512)
+		full := make(settings.Ignored, 512)
 		for i := range full {
-			full[i] = 100000 + i
+			full[i] = settings.AniListID(100000 + i)
 		}
 		p.saveSettings(t, &settings.Filters{Ignore: full})
 		before := p.filters(t, owner)
@@ -494,8 +487,8 @@ func TestIgnoreRoutes(t *testing.T) {
 		if len(env.Fields) != 1 || env.Fields[0].Path != "ignore" || env.Fields[0].Code != errcode.FieldRange {
 			t.Errorf("fields = %+v, want the ignore list's range", env.Fields)
 		}
-		if got := p.filters(t, owner); got.Version != before.Version || !slices.Equal(got.Filters.Ignore, before.Filters.Ignore) {
-			t.Errorf("after the refusal: %d ids at version %d, want %d at version %d", len(got.Filters.Ignore), got.Version, len(before.Filters.Ignore), before.Version)
+		if got := p.filters(t, owner); got.Tag != before.Tag {
+			t.Errorf("the refusal saved %d ids", len(got.Value.Ignore))
 		}
 	})
 }

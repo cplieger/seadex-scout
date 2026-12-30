@@ -162,15 +162,12 @@ func (gs *Gates) Reconfigure(urls URLs) error {
 	return errors.Join(errs...)
 }
 
-// Candidate is a gate configured as arr gate name is, over the URL raw
+// Candidate is a gate configured as gate name is, over the entered URL raw
 // alone: a connection test of an address that is not saved runs on it, so
 // every attempt and redirect hop stays inside raw. It shares no hold, count or
 // record with name's gate and tells no observer.
 func (gs *Gates) Candidate(name, raw string) (*callgate.Gate, error) {
-	if name != Sonarr && name != Radarr {
-		return nil, fmt.Errorf("gates: %q is no arr gate", name)
-	}
-	cfgs, _ := gs.configs(&URLs{Sonarr: raw, Radarr: raw})
+	cfgs, _ := gs.configs(&URLs{Sonarr: raw, Radarr: raw, NyaaTorznab: raw, ABTorznab: raw})
 	c := cfgs[name]
 	// Its own service, so a passing Probe deletes no record of name's gate.
 	c.Service, c.Observer = name+"_candidate", callgate.Observer{}

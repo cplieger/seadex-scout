@@ -134,7 +134,7 @@ func (s *Scout) judgeStored(ctx context.Context, r *store.ReadTx, pol *Policy, i
 func (s *Scout) judgeUnder(pol *Policy, in *JudgeInputs) *Judgement {
 	in.Build, in.FeedConfigured = s.build, pol.Switches.Configured()
 	j := Judge(pol.auditor(), in)
-	j.FiltersVersion, j.OverridesVersion = pol.FiltersVersion, pol.OverridesVersion
+	j.FiltersTag, j.OverridesVersion = pol.FiltersTag, pol.OverridesVersion
 	j.Ignore = pol.Filters.IgnoreSet()
 	return j
 }

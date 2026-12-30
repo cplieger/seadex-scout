@@ -23,9 +23,12 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/indexer"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -76,11 +79,20 @@ func testServer(t *testing.T, cfg *Config) (*Server, *bytes.Buffer) {
 	if cfg.People == nil {
 		cfg.People = newCredentials(t, storetest.Open(t)).people
 	}
+	withSettings(cfg)
 	s, err := New(cfg)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	return s, &buf
+}
+
+// withSettings gives cfg settings of no store unless it has its own.
+func withSettings(cfg *Config) {
+	if cfg.Sections == nil {
+		cfg.Sections, cfg.Deps.Settings = settings.New(sealed.NewEphemeral()), &readsFixture{}
+		cfg.File = func() (*sqlitestore.DB, error) { return nil, sqlitestore.ErrClosed }
+	}
 }
 
 func serve(h http.Handler, method, host, target string, hdr http.Header) *httptest.ResponseRecorder {

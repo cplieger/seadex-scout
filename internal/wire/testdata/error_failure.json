@@ -1,7 +1,7 @@
 {
   "code": "arr_unauthorized",
   "message": "Sonarr refused access (403): forbidden by proxy",
-  "remediation": "Save the arr's API key again in Settings, Connections: the arr refused the one there is.",
+  "remediation": "Save the arr's API key again in Settings: the arr refused the one there is.",
   "detail": {
     "code": "arr_unauthorized",
     "detail": "forbidden by proxy",

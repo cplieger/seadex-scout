@@ -340,7 +340,7 @@ func TestAScopeSaveMovesTheOfferings(t *testing.T) {
 	}
 	p.c.ex = p.liveExecutor(t)
 	save := func(url string) {
-		p.saveSettings(t, &settings.Indexer{NyaaTorznabURL: url, ABTorznabURL: up.prowlarr.URL + "/2/api"})
+		p.saveSettings(t, &settings.Indexer{NyaaTorznabURL: settings.TorznabAddress(url), ABTorznabURL: settings.TorznabAddress(up.prowlarr.URL + "/2/api")})
 	}
 	reevaluates := 0
 	wait := func() {

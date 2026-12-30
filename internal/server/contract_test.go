@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -23,6 +22,7 @@ import (
 	"github.com/cplieger/go/httpwire/httpwiretest"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
+	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/scout"
@@ -69,34 +69,18 @@ func (k feedKeyTables) RevokeFeedKey(ctx context.Context, id uint64, read FeedKe
 	})
 }
 
-// ignoreTables edits the Filters part's ignore list through the settings
-// table, as the composition's writer does.
+// ignoreTables edits the ignore list with nothing that follows from it.
 type ignoreTables struct{ f *readsFixture }
 
-func (g ignoreTables) SetIgnored(ctx context.Context, id int, ignored bool) (settings.Saved, error) {
-	var saved settings.Saved
-	err := g.f.st.Write(ctx, opContractFixture, func(tx *store.Tx) error {
-		filters, err := g.f.rd.Settings.Filters(tx.Read())
-		if err != nil {
-			return err
-		}
-		meta, err := g.f.rd.Settings.Meta(tx.Read(), settings.PartFilters)
-		if err != nil {
-			return err
-		}
-		if slices.Contains(filters.Ignore, id) == ignored {
-			saved = settings.Saved{Part: &filters, Meta: meta}
+func (g ignoreTables) SetIgnored(ctx context.Context, who string, id int, ignored bool) (copies int, err error) {
+	return 0, g.f.st.Write(ctx, opContractFixture, func(tx *store.Tx) error {
+		ctx, q := tx.Read().SQL()
+		_, err := g.f.rd.Settings.Filters.Change(ctx, q, who, func(v *settings.Filters) error {
+			v.SetIgnored(id, ignored)
 			return nil
-		}
-		if ignored {
-			filters.Ignore = append(filters.Ignore, id)
-		} else {
-			filters.Ignore = slices.DeleteFunc(filters.Ignore, func(v int) bool { return v == id })
-		}
-		saved, err = g.f.rd.Settings.Apply(tx, &filters, meta.Version, readsT0)
+		})
 		return err
 	})
-	return saved, err
 }
 
 // sameVerifier answers every copy of an entry unchanged.
@@ -106,16 +90,18 @@ func (sameVerifier) VerifyEntry(context.Context, int) ([]scout.CopyCheck, error)
 	return []scout.CopyCheck{{Answer: scout.CheckSame, Key: frierenKey}}, nil
 }
 
-// connectedTester answers every connection test connected, with the saved
-// URLs below.
+// connectedTester answers every connection test connected.
 type connectedTester struct{}
 
-func (connectedTester) Saved(arr string) ArrTarget {
-	return ArrTarget{Arr: arr, URL: "http://" + arr + ".test", Key: masked.NewSecret("contract-key")}
+func (connectedTester) TestArr(context.Context, ArrTarget, time.Duration) (arrwalk.Connection, error) {
+	return arrwalk.Connection{Version: "4.0.20.3014", API: arrapi.APIv3, Items: 3}, nil
 }
 
-func (connectedTester) TestConnection(context.Context, ArrTarget, string, time.Duration) (arrwalk.Connection, error) {
-	return arrwalk.Connection{Version: "4.0.20.3014", API: arrapi.APIv3, Items: 3}, nil
+func (connectedTester) TestProwlarr(_ context.Context, tracker, _ string, _ masked.Secret) (indexer.Checked, error) {
+	if tracker == "ab" {
+		return indexer.Checked{Class: indexer.ClassCredentials, Status: 401}, nil
+	}
+	return indexer.Checked{}, nil
 }
 
 // radarrKey is the hexadecimal release_key of the contract fixture's radarr
@@ -158,11 +144,11 @@ func contractAPI(t *testing.T) (f *readsFixture, api *httpwire.API, dropped uint
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &Config{People: f.creds.people, Keys: sealed.NewEphemeral(), Deps: Deps{
+	cfg := &Config{People: f.creds.people, Keys: sealed.NewEphemeral(), Sections: f.rd.Settings, File: f.st.File, Deps: Deps{
 		Reads: f.rd, Passes: ex, Verifier: sameVerifier{}, EntryLocks: keylock.New(cmp.Compare[int]),
 		Dismissals: f.rd.Triage.Commands(f.st, f.rd.now), Ignores: ignoreTables{f},
 		Overrides: tableWriter{f}, Previewer: fixturePreview{&overridesFixture{}},
-		Settings: applyWriter{f}, FeedKeys: feedKeyTables{f}, LogLevel: new(slog.LevelVar), Connections: connectedTester{},
+		Settings: f, FeedKeys: feedKeyTables{f}, Connections: connectedTester{},
 	}}
 	api, _, err = newAPI(cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -184,6 +170,20 @@ func findingOf(t *testing.T, f *readsFixture) string {
 		return err
 	})
 	return id
+}
+
+// exported is f's settings as a file.
+func exported(t *testing.T, f *readsFixture) string {
+	t.Helper()
+	db, err := f.st.File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := f.rd.Settings.All.Export(t.Context(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 // productCase is one request of the product contract and the answer it
@@ -268,8 +268,14 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 	get("releases.list", wire.CodeBadQuery, owner, "/api/releases?status=nope")
 	get("health.component.get", "", owner, "/api/health/store")
 	get("health.component.get", wire.CodeNotFound, owner, "/api/health/arr:nope")
-	get("settings.get", "", owner, "/api/settings/checks")
-	get("settings.get", wire.CodeNotFound, owner, "/api/settings/nope")
+	for _, section := range f.rd.Settings.All.Names() {
+		get("settings."+section+".get", "", owner, "/api/settings/"+section)
+		get("settings."+section+".get", wire.CodeAuthRightRequired, readKey, "/api/settings/"+section)
+	}
+	for _, whole := range []string{"sections", "changes", "export"} {
+		get("settings."+whole, "", owner, "/api/settings/"+whole)
+		get("settings."+whole, wire.CodeAuthRightRequired, readKey, "/api/settings/"+whole)
+	}
 	get("lists.now", "", readKey, "/api/lists/now?kind=library")
 	get("lists.now", wire.CodeAuthRequired, nil, "/api/lists/now?kind=library")
 	get("feed_keys.all", "", allKey, "/api/feed/keys/all")
@@ -303,26 +309,42 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 	add("copies.dismiss_many", wire.CodeDuplicateItem, owner, http.MethodPost, "/api/copies/dismiss-many", "", `{"items":[`+item+`,`+item+`]}`)
 	add("copies.restore_many", "", owner, http.MethodPost, "/api/copies/restore-many", "", `{"items":[`+restore+`]}`)
 	add("copies.restore_many", wire.CodeDuplicateItem, owner, http.MethodPost, "/api/copies/restore-many", "", `{"items":[`+restore+`,`+restore+`]}`)
-	add("entries.ignore", "", owner, http.MethodPost, "/api/entries/"+al+"/ignore", "", "")
-	add("entries.ignore", wire.CodeAuthRightRequired, readKey, http.MethodPost, "/api/entries/"+al+"/ignore", "", "")
-	add("entries.unignore", "", owner, http.MethodPost, "/api/entries/"+al+"/unignore", "", "")
-	add("entries.unignore", wire.CodeAuthRightRequired, readKey, http.MethodPost, "/api/entries/"+al+"/unignore", "", "")
 	add("last_seen.mark", "", readKey, http.MethodPost, "/api/me/last-seen/mark", "", `{"seq":1}`)
 	add("last_seen.mark", codeInvalidBody, owner, http.MethodPost, "/api/me/last-seen/mark", "", `{"seq":"1"}`)
 	add("last_seen.mark", "", owner, http.MethodPost, "/api/me/last-seen/mark", "", `{"seq":2}`)
 	add("last_seen.undo", wire.CodeStaleVersion, owner, http.MethodPost, "/api/me/last-seen/undo", "", `{"undo_of":999}`)
 	add("last_seen.undo", "", owner, http.MethodPost, "/api/me/last-seen/undo", "", `{"undo_of":2}`)
 
-	add("settings.save", "", owner, http.MethodPut, "/api/settings/checks", f.tag(0), checksBody)
-	add("settings.save", wire.CodeStaleVersion, owner, http.MethodPut, "/api/settings/checks", f.tag(0), `{"checks":{"quick_interval_minutes":90,"trigger_only":false}}`)
-	add("connections.test", "", allKey, http.MethodPost, "/api/connections/sonarr/test", "", `{}`)
-	add("connections.test", codeInvalidBody, allKey, http.MethodPost, "/api/connections/radarr/test", "", `{"url":"http://user:made-up@other.test"}`)
-	add("connections.test", "", allKey, http.MethodPost, "/api/connections/radarr/test", "", `{"url":"http://other.test"}`)
-	add("log_level.set", "", owner, http.MethodPost, "/api/log-level/set", "", `{"level":"debug"}`)
-	add("log_level.set", codeInvalidBody, owner, http.MethodPost, "/api/log-level/set", "", `{"level":"loud"}`)
-	display := `{"columns":[],"include_alt_upgrades":false,"shortcuts_off":false}`
-	add("display.save", "", owner, http.MethodPut, "/api/me/display", f.tag(0), display)
-	add("display.save", wire.CodeIfMatchRequired, owner, http.MethodPut, "/api/me/display", "", display)
+	arr := `{"value":{"url":"http://other.test","public_url":"","enabled":false}%s}`
+	key2 := `,"secrets":{"api_key":"made-up-key"}`
+	bodies := map[string]string{
+		"sonarr": fmt.Sprintf(arr, ""), "radarr": fmt.Sprintf(arr, ""),
+		"indexer": `{"value":{"nyaa_torznab_url":"","ab_torznab_url":""}}`,
+		"checks":  checksBody(60),
+		"filters": `{"value":{"exclude_tags":{},"arr_tags_include":[],"arr_tags_exclude":[],"ignore":[],"exclude_remux":false,"require_dual_audio":false,"exclude_specials":false,"animebytes":false}}`,
+		"display": `{"value":{"columns":[],"include_alt_upgrades":false,"shortcuts_off":false}}`,
+		"log":     `{"value":{"level":"info"}}`,
+	}
+	for _, section := range f.rd.Settings.All.Names() {
+		row, at := "settings."+section+".save", "/api/settings/"+section
+		add(row+".check", "", owner, http.MethodPost, at+"/check", "", bodies[section])
+		add(row+".check", codeInvalidBody, owner, http.MethodPost, at+"/check", "", `{"value":{},"nope":1}`)
+		add(row, "", owner, http.MethodPut, at, f.sectionTag(t, section), bodies[section])
+		add(row, wire.CodeStaleVersion, owner, http.MethodPut, at, `"ANOTHERSTATE"`, bodies[section])
+	}
+	add("settings.import", "", owner, http.MethodPost, "/api/settings/import", "", exported(t, f))
+	add("settings.import", "settings_file_foreign", owner, http.MethodPost, "/api/settings/import", "", `{"app":"another"}`)
+	add("entries.ignore", "", owner, http.MethodPost, "/api/entries/"+al+"/ignore", "", "")
+	add("entries.ignore", wire.CodeAuthRightRequired, readKey, http.MethodPost, "/api/entries/"+al+"/ignore", "", "")
+	add("entries.unignore", "", owner, http.MethodPost, "/api/entries/"+al+"/unignore", "", "")
+	add("entries.unignore", wire.CodeAuthRightRequired, readKey, http.MethodPost, "/api/entries/"+al+"/unignore", "", "")
+	add("sonarr.test", "", allKey, http.MethodPost, "/api/settings/sonarr/test", "", fmt.Sprintf(arr, key2))
+	add("sonarr.test", wire.CodeCooldownActive, allKey, http.MethodPost, "/api/settings/sonarr/test", "", fmt.Sprintf(arr, key2))
+	add("radarr.test", codeInvalidBody, allKey, http.MethodPost, "/api/settings/radarr/test", "", fmt.Sprintf(arr, ""))
+	add("radarr.test", "", allKey, http.MethodPost, "/api/settings/radarr/test", "", fmt.Sprintf(arr, key2))
+	prowlarr := `{"value":{"nyaa_torznab_url":"http://prowlarr.test/1/api","ab_torznab_url":"http://prowlarr.test/2/api"}%s}`
+	add("indexer.test", codeInvalidBody, allKey, http.MethodPost, "/api/settings/indexer/test", "", fmt.Sprintf(prowlarr, ""))
+	add("indexer.test", "", allKey, http.MethodPost, "/api/settings/indexer/test", "", fmt.Sprintf(prowlarr, `,"secrets":{"prowlarr_key":"made-up-key"}`))
 	add("store.verify", "", owner, http.MethodPost, "/api/store/verify", "", "")
 	add("store.verify", wire.CodeAuthRightRequired, workKey, http.MethodPost, "/api/store/verify", "", "")
 	add("store.verify", "", allKey, http.MethodPost, "/api/store/verify", "", "")
@@ -389,7 +411,9 @@ func TestWhoMayCallEachRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	table, err := wirespec.Table(guard, rate)
+	table, err := wirespec.Table(guard, rate, &wirespec.SettingsBehind{
+		Sections: settings.New(sealed.NewEphemeral()), File: storetest.Open(t).File, Who: actorOf,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,8 +430,8 @@ func TestWritesSentAgain(t *testing.T) {
 	fixture := func(t *testing.T) (*readsFixture, func() *httpwire.API) {
 		f := newReadsFixture(t)
 		return f, func() *httpwire.API {
-			api, _, err := newAPI(&Config{People: f.creds.people, Keys: keys, Deps: Deps{
-				Reads: f.rd, Overrides: tableWriter{f}, Previewer: fixturePreview{&overridesFixture{}}, Settings: applyWriter{f},
+			api, _, err := newAPI(&Config{People: f.creds.people, Keys: keys, Sections: f.rd.Settings, File: f.st.File, Deps: Deps{
+				Reads: f.rd, Overrides: tableWriter{f}, Previewer: fixturePreview{&overridesFixture{}}, Settings: f,
 			}}, slog.New(slog.DiscardHandler))
 			if err != nil {
 				t.Fatal(err)
@@ -415,12 +439,12 @@ func TestWritesSentAgain(t *testing.T) {
 			return api
 		}
 	}
-	const display = `{"columns":["%s"],"include_alt_upgrades":false,"shortcuts_off":false}`
+	const display = `{"value":{"columns":["%s"],"include_alt_upgrades":false,"shortcuts_off":false}}`
 	for name, c := range map[string]struct {
 		write, read, body, change string
 	}{
-		"settings.save": {"/api/settings/checks", "/api/settings/checks", checksBody, `{"checks":{"quick_interval_minutes":90,"trigger_only":false}}`},
-		"display.save":  {"/api/me/display", "/api/settings/display", fmt.Sprintf(display, "title"), fmt.Sprintf(display, "size")},
+		"checks":  {"/api/settings/checks", "/api/settings/checks", checksBody(60), checksBody(90)},
+		"display": {"/api/settings/display", "/api/settings/display", fmt.Sprintf(display, "title"), fmt.Sprintf(display, "size")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, start := fixture(t)

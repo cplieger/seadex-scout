@@ -25,15 +25,43 @@ The owner may do everything. An API key has the rights ticked for it and no othe
 | --- | --- |
 | `view` | every read, an override preview, the last-visit mark and the live lists |
 | `triage` | starting and cancelling checks, checking an entry again, dismissing, hiding, saving, removing and importing overrides |
-| `settings` | saving the parts Checks and Filters, the display settings, the log level and the check of the store |
-| `connections` | reading and saving the parts Connections and Indexer, the connection test and the feed keys |
+| `settings` | reading and saving the sections `checks`, `filters`, `display` and `log`, the history and the file of the settings, and the check of the store |
+| `connections` | reading and saving the sections `sonarr`, `radarr` and `indexer`, their connection tests and the feed keys |
 | `api_keys` | listing, making, renaming and deleting API keys |
 
 A request without the right gets `403` with the code `auth_right_required`, which names the right. A right that is taken away counts from the next request. The download of a backup takes the owner, who signed in or confirmed it a moment ago, and never a key. The same goes for the owner's own account, such as the password, the sessions and the security log.
 
-## Secrets in settings
+## The settings
 
-A settings part's secrets never cross in an answer. The Connections and Indexer parts answer a `secrets` object keyed by each secret's path, such as `sonarr.api_key`, giving its `state`: `set`, `not_set`, or `unreadable` when the stored value is sealed with another key file. A save's answer adds each one's `change`: `kept`, `replaced` or `cleared`. A save sends a secret in its write-only field, such as `connections.sonarr.api_key`, and leaves the field out to keep it. To clear one, list its path in the part's `clear` array. An empty value, `null`, a `clear` entry that is no secret of the part, and a secret both sent and cleared are each refused with a field error, and the whole save with them.
+The settings are seven sections: `sonarr`, `radarr`, `indexer`, `checks`, `filters`, `display` and `log`. [Configuration](configuration.md#every-setting) lists their fields.
+
+| Call | What it does |
+| --- | --- |
+| `GET /api/settings/{section}` | Answers the section's `value`, its `tag`, how each secret is, and who saved it last |
+| `PUT /api/settings/{section}` | Saves the section whole, against its tag ([Saves and tags](#saves-and-tags)) |
+| `POST /api/settings/{section}/check` | Says what the save would refuse, and saves nothing |
+| `POST /api/settings/{section}/test` | For `sonarr`, `radarr` and `indexer`: tests the connection as the save would leave it ([Testing a connection](#testing-a-connection)) |
+| `GET /api/settings/sections` | Lists the sections that were saved, and in `missing` what seadex-scout cannot work without: one of `sonarr` and `radarr` |
+| `GET /api/settings/changes` | Answers who changed which fields and when, newest first, the last 1,000 changes. It never has a value |
+| `GET /api/settings/export` | Answers all sections as one JSON file, with no secret in it. It asks for both `settings` and `connections` |
+| `POST /api/settings/import` | Takes such a file, all of it or nothing. It asks for both rights too |
+
+A save sends every field of the section:
+
+```json
+{
+  "value": { "enabled": true, "url": "http://192.0.2.10:8989", "public_url": "" },
+  "secrets": { "api_key": "..." }
+}
+```
+
+A secret never comes back in an answer. `secrets` says how each one is: `not_set`, `usable`, or `again`, which means that you have to type it again, because it was sealed with another key file or the settings came from a backup. A save that leaves a secret out keeps it. `"clear": ["api_key"]` removes it.
+
+A field that is refused is named in `fields` with its path and a code, such as `value.url` with `address_user_info` for an address with a user name in it.
+
+An import takes the values of the file in the place of those that are there. The section `log` belongs to the installation, so an import leaves it as it is and offers the file's values: `GET /api/settings/log` answers them as `offered` until the next save. The file says which secrets there were, and the answer lists in `secrets_missing` those you have to type. It fits the version of seadex-scout that wrote it.
+
+A key may keep finished checks for a longer time, but only a signed-in person for a shorter one, since that deletes the older ones. A key is refused at `keep_days` with `keep_days_needs_person`.
 
 ## Refusals
 
@@ -74,7 +102,7 @@ The activity log's `kind` takes `pass` or `grab`, one `kind=` per kind, in any o
 | Parameter | Values | Absent means |
 | --- | --- | --- |
 | `need` | `any`, or one `need=` per group: `upgrade`, `manual`, `maybe`, `withheld` | every copy |
-| `alt` | `1` or `0`: count an upgrade over a copy you hold as an alt | your Display setting |
+| `alt` | `1` or `0`: count an upgrade over a copy you hold as an alt | your display settings |
 | `seen` | `new` or `changed` since your last-visit mark, or one `seen=` per change: `resolved`, `verdict`, `cleared`, `added`, `hidden`, `kept` | no last-visit filter |
 | `q` | words, each of which has to stand somewhere in the title, another title or a release group, without case and accents, or an exact AniList id. Words in double quotes are found as they stand | no text filter |
 | `arr`, `verdict`, `action` | one code per parameter | any |
@@ -82,7 +110,7 @@ The activity log's `kind` takes `pass` or `grab`, one `kind=` per kind, in any o
 | `monitored` | `1` or `0`; neither lists a copy whose `monitored` is absent | any |
 | `ignored`, `dismissed` | `1`: only the copies of ignored entries, or only the copies with a dismissal in force | listed, and left out of every `need` group and of `seen=new` |
 | `hidden` | `1`: only the copies the matcher hides | left out |
-| `changes` | a `seq` a settings or override save answered: the copies that save changed and no later write changed again | no such filter |
+| `changes` | a `seq` the save of an override answered: the copies that save changed and no later write changed again | no such filter |
 | `sort` | `title`, `arr`, `verdict`, `action`, `size`, `change` or `special`, with a `-` prefix for descending | the most actionable first: by verdict then title, or with `need` set, new copies first, then newer revisions, then the larger size change. With `q` set: an equal AniList id first, then titles starting with the text |
 
 `GET /api/library/counts` takes the same query without `sort`, `limit` or `cursor`, and answers `total`, the copies the matcher does not hide, `matched`, the copies the query matches, and `facets`: for each filter group, the count each of its values would match with that group's own filter replaced by the value and every other filter kept. A page's `total` at a facet value's query equals that facet's count in the same read.
@@ -91,7 +119,7 @@ The activity log's `kind` takes `pass` or `grab`, one `kind=` per kind, in any o
 
 ## Saves and tags
 
-A settings part, the display settings and each override are saved against the copy you read, so a save never overwrites a change made since. The read answers a `tag`: each settings part (`GET /api/settings/{part}`), each row of `GET /api/overrides/all`, an entry's `override_tag` (`GET /api/entries/{al_id}`), and the preview of an override (`POST /api/overrides/{al_id}/preview`), which a new override's first save sends. Each save answers the new tag. Send the tag back quoted in `If-Match`, such as `If-Match: "VZGW6CP4Q7VC6XCIEQXDJXWTIZ"`, on `PUT /api/settings/{part}`, `PUT /api/me/display`, `PUT /api/overrides/{al_id}` and `DELETE /api/overrides/{al_id}`. A tag is opaque text: compare it whole and never build one.
+Each section of the settings and each override is saved against the copy you read, so a save never overwrites a change made since. The read answers a `tag`: each section (`GET /api/settings/{section}`), each row of `GET /api/overrides/all`, an entry's `override_tag` (`GET /api/entries/{al_id}`), and the preview of an override (`POST /api/overrides/{al_id}/preview`), which a new override's first save sends. Each save answers the new tag. Send the tag back quoted in `If-Match`, such as `If-Match: "VZGW6CP4Q7VC6XCIEQXDJXWTIZ"`, on `PUT /api/settings/{section}`, `PUT /api/overrides/{al_id}` and `DELETE /api/overrides/{al_id}`. A tag is opaque text: compare it whole and never build one.
 
 | Status | Code | When |
 | --- | --- | --- |
@@ -99,13 +127,13 @@ A settings part, the display settings and each override are saved against the co
 | `400` | `if_match_invalid` | `If-Match` is not one quoted tag |
 | `412` | `stale_version` | the row changed since the read. Read it again, reapply the change and resend |
 
-A refused save changes nothing. The same save sent again after a lost answer is done once: seadex-scout answers it as it did the first time. A removal sent again answers `404`.
+A refused save changes nothing. The same save sent again after a lost answer is done once: seadex-scout answers it with what is stored now. A removal sent again answers `404`.
 
 ## Hearing that a list changed
 
 Each read answers the header `List-Version`, which names the lists it shows and at which version each is. The OpenAPI document names the lists of each read under `x-changes`. `GET /api/lists/live?kind=library&kind=settings` holds a line open and says at which version these lists are: at once, after each change, and at least every 15 seconds. `GET /api/lists/now?kind=library&kind=settings` says it once. A list at another version than the one you read is read again. The line says that a list changed, never what in it. A list the caller may not read is missing. The line ends with its session or key, and when the caller's rights change.
 
-The lists `library`, `activity` and `start` also move when the owner marks something as seen.
+The lists `library`, `activity` and `start` also move when the owner marks something as seen. Each section of the settings is a list of its own, such as `settings_sonarr`, which takes the right for that section. A save also moves `settings`, `library`, `start`, `feed`, `tags`, `arr_tags` and `health`.
 
 ## Writes from a script
 
@@ -115,4 +143,14 @@ A write may name the API version it was built against in `Wire-Version`. A write
 
 Verifying an entry (`POST /api/entries/{al_id}/verify`) only reads. It asks the arrs for each of the entry's items and stores nothing. When an item changed or is gone, it queues the entry's re-check, and that pass stores the change. If that re-check or a full check is already waiting or running, nothing new is queued and the answer is still `200`; open the entry again once a running check ends.
 
-Testing a connection (`POST /api/connections/{arr}/test`) changes no setting. Send `{}` to test the saved URL, or `{"url": "..."}` to test another address before you save it. The detection and the list stop at a deadline 25 seconds after the check starts; the wait for the arr's connection slot, and the attempt to clear the key's records after a pass, stop 27 seconds after it. A test that is let through writes one log line before anything is sent, whatever the log level. It names the arr and, as scheme, host and port, the address, unless its host is not a plain name or IP address or the text holds a secret seadex-scout holds; when the line cannot be written, nothing is sent. A test answers `404` `not_found` when the arr has no saved URL and none is sent, or when its API key is not set. The answer's `outcome` is `connected`, with the arr's `version`, its API generation and the size of its library in `items` (or `list_failure` when the list call failed), or `failed`, with the `failure` and, when the arr's check named one, the `reason` that says what to fix: `key`, `base_path`, `url`, `wrong_app`, `unsupported`, `not_arr_api` or `server`. A passing test of the saved URL also clears a key seadex-scout had stopped sending after the arr refused it, unless the list call still has the key refused. A second test of the same arr within 10 seconds gets `429` `cooldown_active`.
+## Testing a connection
+
+`POST /api/settings/sonarr/test`, `/api/settings/radarr/test` and `/api/settings/indexer/test` take what a save of the section takes, and save nothing. A key you leave out is the stored one, also for another address, because whoever may test may save that address too. A test with no address or no key gets `400` `invalid_body`, naming the field.
+
+Each test writes one log line before anything is sent, whatever the log level. It names the section and each address as scheme, host and port, unless that text holds a secret seadex-scout holds. When the line cannot be written, nothing is sent. A second test of the same section within 10 seconds gets `429` `cooldown_active`.
+
+For Sonarr and Radarr, the `outcome` is `connected`, with the `version`, the API generation and the size of the library in `items` (or `list_failure` when the list call failed), or `failed`, with the `failure` and, when the check named one, the `reason` that says what to fix: `key`, `base_path`, `url`, `wrong_app`, `unsupported`, `not_arr_api` or `server`. The detection and the list stop at a deadline 25 seconds after the check starts. The wait for the connection slot, and the attempt to clear the key's records after a pass, stop 27 seconds after it.
+
+For the indexer, `checks` has one entry for each address you sent, with its `outcome` and, when it failed, a `class` (`credentials`, `rate_limited`, `malformed`, `rejected` or `unavailable`) and the HTTP `status`. The test asks Prowlarr what the indexer can do, which asks no tracker.
+
+A passing test of exactly what is saved also clears a key seadex-scout had stopped sending after it was refused, unless the arr's list call still has the key refused. A test of anything else keeps nothing it learned.

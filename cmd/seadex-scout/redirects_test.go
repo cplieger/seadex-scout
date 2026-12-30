@@ -79,7 +79,7 @@ func TestArrClientKeepsItsBasePath(t *testing.T) {
 		{
 			name: "sonarr", base: "/sonarr", path: "/api/v3/series", routes: sonarr4Routes,
 			conn: func(url string) *settings.Connections {
-				return &settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: url}}
+				return &settings.Connections{Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(url)}}
 			},
 			read: func(ctx context.Context, s *sonarr.Client, _ *radarr.Client) error {
 				_, err := s.Series(ctx)
@@ -89,7 +89,7 @@ func TestArrClientKeepsItsBasePath(t *testing.T) {
 		{
 			name: "radarr", base: "/radarr", path: "/api/v3/movie", routes: radarrRoutes,
 			conn: func(url string) *settings.Connections {
-				return &settings.Connections{Radarr: settings.Arr{Enabled: true, URL: url}}
+				return &settings.Connections{Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(url)}}
 			},
 			read: func(ctx context.Context, _ *sonarr.Client, r *radarr.Client) error {
 				_, err := r.Movies(ctx)
@@ -155,8 +155,8 @@ func prowlarrRedirect(t *testing.T, path string, target func(sinkURL string) str
 	}))
 	defer prowlarr.Close()
 
-	stored := &settings.Indexer{NyaaTorznabURL: prowlarr.URL + path, ABTorznabURL: prowlarr.URL + "/2/api"}
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, stored.NyaaTorznabURL+"?t=search", http.NoBody)
+	stored := &settings.Indexer{NyaaTorznabURL: settings.TorznabAddress(prowlarr.URL + path), ABTorznabURL: settings.TorznabAddress(prowlarr.URL + "/2/api")}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, string(stored.NyaaTorznabURL)+"?t=search", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}

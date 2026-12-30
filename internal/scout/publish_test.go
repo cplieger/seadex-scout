@@ -221,7 +221,7 @@ func TestCancelledPassPublishesNothing(t *testing.T) {
 	}}
 	logger := scoutTestLogger()
 	sc := newScout(&Deps{
-		Logger: logger, Store: cancelling, Library: f.scout.library, ConnectionsVersion: storedConnections(t, f.st),
+		Logger: logger, Store: cancelling, Library: f.scout.library, ConnectionsTag: storedConnections(t, f.st), FiltersTag: storedFilters(t, f.st),
 		Mapping: fakeMapping{}, SeaDex: f.sd, Matcher: f.scout.matcher,
 	})
 	ex = f.executor(t, sc)

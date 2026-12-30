@@ -47,6 +47,9 @@ type ReadTx struct {
 	tx  *sqlitestore.Tx
 }
 
+// SQL is r for a library that reads the file with statements of its own.
+func (r *ReadTx) SQL() (context.Context, *sqlitestore.Tx) { return r.ctx, r.tx }
+
 // Scan is a row's columns read into dest, in the query's order.
 type Scan func(dest ...any) error
 

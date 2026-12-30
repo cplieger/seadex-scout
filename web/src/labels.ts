@@ -26,7 +26,6 @@ import type {
   RunOutcome,
   Scope,
   SearchNote,
-  SecretChange,
   SecretState,
   TagState,
   UnreachableCause,
@@ -103,6 +102,7 @@ const ERROR_CODE: Labels<ErrorCode> = {
   cursor_invalid: "The list moved on. Reload it.",
   sealing_key_unavailable: "seadex-scout cannot page this list right now. Try again shortly.",
   body_too_large: "The request was too large",
+  upload_over_cap: "The file is too large",
   idempotency_key_unsupported: "The request carried a header seadex-scout does not take here",
   http11_required: "This needs a connection seadex-scout can stream over. Check the reverse proxy.",
   rate_limited: "Too many requests at once. Wait a moment and try again.",
@@ -142,6 +142,20 @@ const ERROR_CODE: Labels<ErrorCode> = {
   override_not_found: "This entry has no correction any more",
   nothing_to_dismiss: "This copy has nothing to dismiss",
   finding_changed: "SeaDex's proposal for this copy changed since you loaded it",
+  address_malformed: "Write the address in full, such as https://nas.example:8989/sonarr",
+  address_scheme: "The address has to begin with https:// or http://",
+  address_user_info:
+    "Take the user name and password out of the address, and write any other @ as %40",
+  address_host: "The address needs the name or the IP address of a server",
+  address_port: "The port has to be a number from 1 to 65535",
+  address_query: "The address must not hold a ? or a #",
+  address_path: "The address must not hold a part that is . or .., a backslash or %2F",
+  address_torznab_query: "Behind the ? there must be no key, no passkey, no space and no #",
+  keep_days_needs_person:
+    "Only a person can keep finished checks for a shorter time, since that deletes the older ones.",
+  secret_in_the_open: "This would keep a secret as plain text",
+  settings_file_foreign: "This file is not from this version of seadex-scout",
+  right_missing: "These settings hold something you have no right to",
 };
 export const errorCodeLabel = (v: ErrorCode): string => ERROR_CODE[v];
 
@@ -297,18 +311,11 @@ const SEARCH_NOTE: Labels<SearchNote> = {
 export const searchNoteLabel = (v: SearchNote): string => SEARCH_NOTE[v];
 
 const SECRET_STATE: Labels<SecretState> = {
-  set: "set",
   not_set: "not set",
-  unreadable: "unreadable with this key file",
+  usable: "set",
+  again: "has to be typed again",
 };
 export const secretStateLabel = (v: SecretState): string => SECRET_STATE[v];
-
-const SECRET_CHANGE: Labels<SecretChange> = {
-  kept: "kept",
-  replaced: "replaced",
-  cleared: "cleared",
-};
-export const secretChangeLabel = (v: SecretChange): string => SECRET_CHANGE[v];
 
 const PROWLARR_CLASS: Labels<ProwlarrClass> = {
   credentials: "Prowlarr refused the key",
@@ -401,9 +408,9 @@ function notSentText(arr: Arr, f: NotSent): string {
     case "upstream_credential_wait":
       return `${name}'s API key was refused (401), so the scout waits until ${at ?? "later"} before sending it again`;
     case "upstream_credential_disabled":
-      return `${name}'s API key was refused, so the scout stopped sending it: run Test connection or save a new key in Settings → Connections`;
+      return `${name}'s API key was refused, so the scout stopped sending it: run Test connection or save a new key in Settings`;
     case "key_missing":
-      return `seadex-scout has no API key it can use for ${name}, so nothing was sent to it: save the key in Settings → Connections`;
+      return `seadex-scout has no API key it can use for ${name}, so nothing was sent to it: save the key in Settings`;
     case "destination_refused":
       return `the request would have gone outside the ${name} URL saved in Settings, so it was not sent`;
     default:

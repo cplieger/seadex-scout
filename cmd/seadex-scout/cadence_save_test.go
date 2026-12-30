@@ -18,10 +18,10 @@ import (
 const passesStopped = "the pass executor has stopped finishing passes"
 
 // newCadenceHarness composes the daemon inside the caller's synctest bubble
-// with no arr and the Checks part at interval minutes.
-func newCadenceHarness(t *testing.T, interval int) (*passHarness, harnessOptions) {
+// with no arr and quick checks at interval minutes.
+func newCadenceHarness(t *testing.T, interval settings.Minutes) (*passHarness, harnessOptions) {
 	t.Helper()
-	o := harnessOptions{inBubble: true, seed: []settings.Part{
+	o := harnessOptions{inBubble: true, seed: []any{
 		&settings.Connections{}, &settings.Checks{QuickIntervalMinutes: interval},
 	}}
 	return openPassHarness(t, t.TempDir(), newMemoryFakes(t), o), o
@@ -62,12 +62,12 @@ func (p *passHarness) runLoops(t *testing.T, first passes.Kind) (stop func()) {
 func TestWorkLoopsBeatTheirOwnHealthLoop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		capture.Default(t)
-		o := harnessOptions{inBubble: true, seed: []settings.Part{
+		o := harnessOptions{inBubble: true, seed: []any{
 			&settings.Connections{}, &settings.Checks{QuickIntervalMinutes: 15},
-			&settings.Indexer{NyaaTorznabURL: "http://" + memoryProwlarr + "/1/api"},
+			&settings.Indexer{NyaaTorznabURL: settings.TorznabAddress("http://" + memoryProwlarr + "/1/api")},
 		}}
 		p := openPassHarness(t, t.TempDir(), newMemoryFakes(t), o)
-		c := &p.c
+		c := p.c
 		ctx, cancel := context.WithCancel(t.Context())
 		watchCtx, stopWatch := context.WithCancel(ctx)
 		var loops sync.WaitGroup

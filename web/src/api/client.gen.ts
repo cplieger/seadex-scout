@@ -4,8 +4,8 @@ import { clientRequest } from "@cplieger/reactive/fetch";
 import type { ClientFailure, ClientResult, EndpointSpec } from "@cplieger/reactive/fetch";
 import { ifMatchHeader } from "@cplieger/httpwire";
 import { checkCount, checkUnique } from "./validators.gen.js";
-import { decodeActivity, decodeArrTags, decodeBootstrap, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeEntryGrabs, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeFinding, decodeHealth, decodeHealthDetail, decodeIgnoreSaved, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeListsWord, decodeOverridePreview, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeSettings, decodeSettingsSaved, decodeStoreVerify, decodeTags, decodeVersionAnswer } from "./decoders.gen.js";
-import type { Action, Activity, ActivityFilter, Arr, ArrTags, Bootstrap, ConnectionCheck, ConnectionTest, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, DisplaySettingsInput, Entry, EntryChecked, EntryGrabs, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Finding, Flag, Health, HealthDetail, IgnoreSaved, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, ListsWord, LogLevelSet, NeedFilter, Only, OverrideBody, OverridePreview, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, SeaDexFilter, SeenFilter, Settings, SettingsSave, SettingsSaved, SinceMark, StoreVerify, Tags, TrackerFilter, Verdict, VersionAnswer } from "./types.gen.js";
+import { decodeActivity, decodeArrTags, decodeBootstrap, decodeChecked, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeEntryGrabs, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeFinding, decodeHealth, decodeHealthDetail, decodeIgnoreSaved, decodeImported, decodeIndexerCheck, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeList_Change, decodeListsWord, decodeOverridePreview, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeSections, decodeStoreVerify, decodeTags, decodeVersionAnswer, decodeView_ArrConnection, decodeView_Checks, decodeView_Display, decodeView_Filters, decodeView_Indexer, decodeView_Log } from "./decoders.gen.js";
+import type { Action, Activity, ActivityFilter, Arr, ArrTags, Bootstrap, Checked, ConnectionCheck, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, Entry, EntryChecked, EntryGrabs, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Finding, Flag, Health, HealthDetail, IgnoreSaved, Imported, IndexerCheck, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, List_Change, ListsWord, NeedFilter, Only, OverrideBody, OverridePreview, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, Save_ArrConnection_ArrSecrets, Save_Checks_NoSecrets, Save_Display_NoSecrets, Save_Filters_NoSecrets, Save_Indexer_IndexerSecrets, Save_Log_NoSecrets, SeaDexFilter, Sections, SeenFilter, SinceMark, StoreVerify, Tags, TrackerFilter, Verdict, VersionAnswer, View_ArrConnection, View_Checks, View_Display, View_Filters, View_Indexer, View_Log } from "./types.gen.js";
 
 /** Options of every generated client function, which it hands the transport unchanged: expect is the Account-Expect value. */
 export interface ClientOpts {
@@ -231,63 +231,6 @@ export function bootstrapGet(opts?: ClientOpts): globalThis.Promise<ClientResult
   return clientRequest<Bootstrap, BootstrapGetError, 200>(buildSpec(() => bootstrapGetEndpoint.request()), bootstrapGetEndpoint.decode, opts);
 }
 
-export interface ConnectionsTestArgs {
-  readonly arr: Arr;
-  readonly body: ConnectionTest;
-}
-
-const connectionsTestCodes = ["not_found", "cooldown_active", "invalid_body", "stale_version", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "invalid_path", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "method_not_allowed", "account_mismatch"] as const;
-
-export type ConnectionsTestError = (typeof connectionsTestCodes)[number];
-
-export type ConnectionsTestFieldCode = ConnectionsTestError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
-
-/**
- * Test an arr's connection
- *
- * Tests the arr with its saved API key: the arr's connection check reads its version and API generation, then, once that passed, its series or movie list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout; the wait for the arr's slot and the gate's attempt to clear the key's records after a pass stop 27 seconds after it. A test that passes the checks below and the cooldown logs one line naming the arr and, when its host is a plain name or IP address and the text holds no secret the process holds, the tested address as scheme, host and port, before it sends anything; a line it cannot write sends nothing. url, when set, is an address to test in place of the saved URL; one a Connections save would refuse answers 400 invalid_body on url. A test of the saved URL runs through the arr's upstream gate, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed carries failure and, when the arr's check named what to fix, reason: key, base_path, url, wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). It changes no setting. 404 not_found when no URL is saved and none is sent, or when the arr's API key is not set, before anything is logged or counted; 429 cooldown_active for a second test of the same arr within 10 seconds.
- */
-export const connectionsTestEndpoint = {
-  name: "connections.test",
-  method: "POST",
-  path: "/api/connections/{arr}/test",
-  codes: connectionsTestCodes,
-  statuses: [200],
-  request(args: ConnectionsTestArgs): EndpointSpec<200, "POST"> | undefined {
-    const seg0 = args.arr;
-    if (unsafeSegment(seg0)) {
-      return undefined;
-    }
-    return {
-      method: "POST",
-      path: `/api/connections/${globalThis.encodeURIComponent(globalThis.String(seg0))}/test`,
-      operation: "connections.test",
-      route: "POST /api/connections/{arr}/test",
-      wire: WIRE_VERSION,
-      body: { kind: "json", value: args.body },
-      answers: { 200: { body: "json" } },
-      codes: connectionsTestCodes,
-      noEffect: ["not_found", "cooldown_active", "invalid_body", "stale_version", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "invalid_path", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
-      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
-    };
-  },
-  decode: (v: unknown, status: number): ConnectionCheck => {
-    if (status !== 200) {
-      throw new globalThis.TypeError("$: expected status 200");
-    }
-    return decodeConnectionCheck(v);
-  },
-} as const;
-
-/**
- * Test an arr's connection
- *
- * Tests the arr with its saved API key: the arr's connection check reads its version and API generation, then, once that passed, its series or movie list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout; the wait for the arr's slot and the gate's attempt to clear the key's records after a pass stop 27 seconds after it. A test that passes the checks below and the cooldown logs one line naming the arr and, when its host is a plain name or IP address and the text holds no secret the process holds, the tested address as scheme, host and port, before it sends anything; a line it cannot write sends nothing. url, when set, is an address to test in place of the saved URL; one a Connections save would refuse answers 400 invalid_body on url. A test of the saved URL runs through the arr's upstream gate, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed carries failure and, when the arr's check named what to fix, reason: key, base_path, url, wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). It changes no setting. 404 not_found when no URL is saved and none is sent, or when the arr's API key is not set, before anything is logged or counted; 429 cooldown_active for a second test of the same arr within 10 seconds.
- */
-export function connectionsTest(args: ConnectionsTestArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<ConnectionCheck, ConnectionsTestError, 200>> {
-  return clientRequest<ConnectionCheck, ConnectionsTestError, 200>(buildSpec(() => connectionsTestEndpoint.request(args)), connectionsTestEndpoint.decode, opts);
-}
-
 export interface CopiesDismissArgs {
   readonly arr: Arr;
   readonly al_id: number;
@@ -506,68 +449,6 @@ export const copiesRestoreManyEndpoint = {
  */
 export function copiesRestoreMany(args: CopiesRestoreManyArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<DismissalBulkResult, CopiesRestoreManyError, 200>> {
   return clientRequest<DismissalBulkResult, CopiesRestoreManyError, 200>(buildSpec(() => copiesRestoreManyEndpoint.request(args)), copiesRestoreManyEndpoint.decode, opts);
-}
-
-export interface DisplaySaveArgs {
-  readonly body: DisplaySettingsInput;
-  /** The tag a read of the row answered, sent as If-Match. */
-  readonly ifMatch: string;
-}
-
-const displaySaveCodes = ["invalid_body", "stale_version", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
-
-export type DisplaySaveError = (typeof displaySaveCodes)[number];
-
-export type DisplaySaveFieldCode = DisplaySaveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
-
-/**
- * Save the display settings
- *
- * Saves the Display part with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/settings/display then answers it. 400 invalid_body lists the refused fields.
- */
-export const displaySaveEndpoint = {
-  name: "display.save",
-  method: "PUT",
-  path: "/api/me/display",
-  codes: displaySaveCodes,
-  statuses: [200],
-  request(args: DisplaySaveArgs): EndpointSpec<200, "PUT"> | undefined {
-    const headers: globalThis.Record<string, string> = globalThis.Object.create(null);
-    const ifMatch = ifMatchHeader(args.ifMatch);
-    if (ifMatch === undefined) {
-      return undefined;
-    }
-    headers["If-Match"] = ifMatch;
-    return {
-      method: "PUT",
-      path: "/api/me/display",
-      operation: "display.save",
-      route: "PUT /api/me/display",
-      wire: WIRE_VERSION,
-      headers,
-      body: { kind: "json", value: args.body },
-      answers: { 200: { body: "json" } },
-      codes: displaySaveCodes,
-      noEffect: ["invalid_body", "stale_version", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
-      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
-      replay: { tag: true },
-    };
-  },
-  decode: (v: unknown, status: number): SettingsSaved => {
-    if (status !== 200) {
-      throw new globalThis.TypeError("$: expected status 200");
-    }
-    return decodeSettingsSaved(v);
-  },
-} as const;
-
-/**
- * Save the display settings
- *
- * Saves the Display part with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/settings/display then answers it. 400 invalid_body lists the refused fields.
- */
-export function displaySave(args: DisplaySaveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<SettingsSaved, DisplaySaveError, 200>> {
-  return clientRequest<SettingsSaved, DisplaySaveError, 200>(buildSpec(() => displaySaveEndpoint.request(args)), displaySaveEndpoint.decode, opts);
 }
 
 const documentApiCatalogCodes = ["http11_required", "idempotency_key_unsupported", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed"] as const;
@@ -866,7 +747,7 @@ export interface EntriesIgnoreArgs {
   readonly al_id: number;
 }
 
-const entriesIgnoreCodes = ["invalid_body", "stale_version", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "invalid_path", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+const entriesIgnoreCodes = ["invalid_body", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "invalid_path", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
 export type EntriesIgnoreError = (typeof entriesIgnoreCodes)[number];
 
@@ -875,7 +756,7 @@ export type EntriesIgnoreFieldCode = EntriesIgnoreError | "malformed" | "require
 /**
  * Ignore an entry
  *
- * Adds the AniList id to the Filters part's ignore list and raises the part's version, with the Filters save's re-judge in the same transaction; changed counts the copies that re-judge changed. The Library and Overview leave the entry's copies out when they read the list, and its alerts stop from the next pass. A repeat changes nothing and answers the stored version. 400 invalid_body when the list already holds 512 ids.
+ * Adds the AniList id to the ignore list of the settings' filters and judges every copy anew in the same step; changed counts the copies that have another state now. The Library and Overview leave the entry's copies out when they read the list, and its alerts stop from the next pass. A repeat changes nothing. 400 invalid_body when the list already holds 512 ids.
  */
 export const entriesIgnoreEndpoint = {
   name: "entries.ignore",
@@ -893,7 +774,7 @@ export const entriesIgnoreEndpoint = {
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: entriesIgnoreCodes,
-      noEffect: ["invalid_body", "stale_version", "store_full", "store_unavailable", "store_damaged", "invalid_path", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      noEffect: ["invalid_body", "store_full", "store_unavailable", "store_damaged", "invalid_path", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
       preLookup: ["idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
     };
   },
@@ -908,7 +789,7 @@ export const entriesIgnoreEndpoint = {
 /**
  * Ignore an entry
  *
- * Adds the AniList id to the Filters part's ignore list and raises the part's version, with the Filters save's re-judge in the same transaction; changed counts the copies that re-judge changed. The Library and Overview leave the entry's copies out when they read the list, and its alerts stop from the next pass. A repeat changes nothing and answers the stored version. 400 invalid_body when the list already holds 512 ids.
+ * Adds the AniList id to the ignore list of the settings' filters and judges every copy anew in the same step; changed counts the copies that have another state now. The Library and Overview leave the entry's copies out when they read the list, and its alerts stop from the next pass. A repeat changes nothing. 400 invalid_body when the list already holds 512 ids.
  */
 export function entriesIgnore(args: EntriesIgnoreArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<IgnoreSaved, EntriesIgnoreError, 200>> {
   return clientRequest<IgnoreSaved, EntriesIgnoreError, 200>(buildSpec(() => entriesIgnoreEndpoint.request(args)), entriesIgnoreEndpoint.decode, opts);
@@ -979,7 +860,7 @@ export type EntriesUnignoreFieldCode = EntriesUnignoreError | "malformed" | "req
 /**
  * Unignore an entry
  *
- * Removes the AniList id from the Filters part's ignore list and raises the part's version, with the Filters save's re-judge in the same transaction; changed counts the copies that re-judge changed. The Library and Overview show the entry's copies again when they read the list, and its alerts return from the next pass. A repeat changes nothing and answers the stored version.
+ * Removes the AniList id from the ignore list of the settings' filters and judges every copy anew in the same step; changed counts the copies that have another state now. The Library and Overview show the entry's copies again when they read the list, and its alerts return from the next pass. A repeat changes nothing.
  */
 export const entriesUnignoreEndpoint = {
   name: "entries.unignore",
@@ -1012,7 +893,7 @@ export const entriesUnignoreEndpoint = {
 /**
  * Unignore an entry
  *
- * Removes the AniList id from the Filters part's ignore list and raises the part's version, with the Filters save's re-judge in the same transaction; changed counts the copies that re-judge changed. The Library and Overview show the entry's copies again when they read the list, and its alerts return from the next pass. A repeat changes nothing and answers the stored version.
+ * Removes the AniList id from the ignore list of the settings' filters and judges every copy anew in the same step; changed counts the copies that have another state now. The Library and Overview show the entry's copies again when they read the list, and its alerts return from the next pass. A repeat changes nothing.
  */
 export function entriesUnignore(args: EntriesUnignoreArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<IgnoreSaved, EntriesUnignoreError, 200>> {
   return clientRequest<IgnoreSaved, EntriesUnignoreError, 200>(buildSpec(() => entriesUnignoreEndpoint.request(args)), entriesUnignoreEndpoint.decode, opts);
@@ -1479,6 +1360,58 @@ export function healthGet(opts?: ClientOpts): globalThis.Promise<ClientResult<He
   return clientRequest<Health, HealthGetError, 200>(buildSpec(() => healthGetEndpoint.request()), healthGetEndpoint.decode, opts);
 }
 
+export interface IndexerTestArgs {
+  readonly body: Save_Indexer_IndexerSecrets;
+}
+
+const indexerTestCodes = ["address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "invalid_body", "cooldown_active", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type IndexerTestError = (typeof indexerTestCodes)[number];
+
+export type IndexerTestFieldCode = IndexerTestError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Test the connection to Prowlarr
+ *
+ * Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It asks Prowlarr at each address what the indexer behind it can do, which asks no tracker, and answers for each one whether that worked, else the class of the failure and the HTTP status. The AnimeBytes passkey is not tested. One line in the log names the addresses before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of that address, so a pass turns a refused key back on, and a failure counts nothing against it. 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.
+ */
+export const indexerTestEndpoint = {
+  name: "indexer.test",
+  method: "POST",
+  path: "/api/settings/indexer/test",
+  codes: indexerTestCodes,
+  statuses: [200],
+  request(args: IndexerTestArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/settings/indexer/test",
+      operation: "indexer.test",
+      route: "POST /api/settings/indexer/test",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: indexerTestCodes,
+      noEffect: ["address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "invalid_body", "cooldown_active", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): IndexerCheck => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeIndexerCheck(v);
+  },
+} as const;
+
+/**
+ * Test the connection to Prowlarr
+ *
+ * Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It asks Prowlarr at each address what the indexer behind it can do, which asks no tracker, and answers for each one whether that worked, else the class of the failure and the HTTP status. The AnimeBytes passkey is not tested. One line in the log names the addresses before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of that address, so a pass turns a refused key back on, and a failure counts nothing against it. 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.
+ */
+export function indexerTest(args: IndexerTestArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<IndexerCheck, IndexerTestError, 200>> {
+  return clientRequest<IndexerCheck, IndexerTestError, 200>(buildSpec(() => indexerTestEndpoint.request(args)), indexerTestEndpoint.decode, opts);
+}
+
 export interface LastSeenMarkArgs {
   readonly body: LastSeenSet;
 }
@@ -1850,7 +1783,7 @@ export type LibraryListFieldCode = LibraryListError | "malformed" | "required" |
 /**
  * The library
  *
- * One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, then a title that begins with q, then other matches.
+ * One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the display settings. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, then a title that begins with q, then other matches.
  */
 export const libraryListEndpoint = {
   name: "library.list",
@@ -1937,7 +1870,7 @@ export const libraryListEndpoint = {
 /**
  * The library
  *
- * One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, then a title that begins with q, then other matches.
+ * One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the display settings. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, then a title that begins with q, then other matches.
  */
 export function libraryList(args: LibraryListArgs = {}, opts?: ClientOpts): globalThis.Promise<ClientResult<Library, LibraryListError, 200>> {
   return clientRequest<Library, LibraryListError, 200>(buildSpec(() => libraryListEndpoint.request(args)), libraryListEndpoint.decode, opts);
@@ -2054,58 +1987,6 @@ export const listsNowEndpoint = {
  */
 export function listsNow(args: ListsNowArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<ListsWord, ListsNowError, 200>> {
   return clientRequest<ListsWord, ListsNowError, 200>(buildSpec(() => listsNowEndpoint.request(args)), listsNowEndpoint.decode, opts);
-}
-
-export interface LogLevelSetArgs {
-  readonly body: LogLevelSet;
-}
-
-const logLevelSetCodes = ["outcome_unknown", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
-
-export type LogLevelSetError = (typeof logLevelSetCodes)[number];
-
-export type LogLevelSetFieldCode = LogLevelSetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
-
-/**
- * Set the log level until restart
- *
- * Sets the level of every line logged from the next one on, until the process restarts and reads LOG_LEVEL again.
- */
-export const logLevelSetEndpoint = {
-  name: "log_level.set",
-  method: "POST",
-  path: "/api/log-level/set",
-  codes: logLevelSetCodes,
-  statuses: [204],
-  request(args: LogLevelSetArgs): EndpointSpec<204, "POST"> {
-    return {
-      method: "POST",
-      path: "/api/log-level/set",
-      operation: "log_level.set",
-      route: "POST /api/log-level/set",
-      wire: WIRE_VERSION,
-      body: { kind: "json", value: args.body },
-      answers: { 204: { body: "none" } },
-      codes: logLevelSetCodes,
-      noEffect: ["store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
-      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
-    };
-  },
-  decode: (_v: unknown, status: number): undefined => {
-    if (status !== 204) {
-      throw new globalThis.TypeError("$: expected status 204");
-    }
-    return undefined;
-  },
-} as const;
-
-/**
- * Set the log level until restart
- *
- * Sets the level of every line logged from the next one on, until the process restarts and reads LOG_LEVEL again.
- */
-export function logLevelSet(args: LogLevelSetArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<undefined, LogLevelSetError, 204>> {
-  return clientRequest<undefined, LogLevelSetError, 204>(buildSpec(() => logLevelSetEndpoint.request(args)), logLevelSetEndpoint.decode, opts);
 }
 
 const overridesAllCodes = ["outcome_unknown", "store_full", "store_unavailable", "store_damaged", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
@@ -2538,6 +2419,58 @@ export function passesStart(args: PassesStartArgs, opts?: ClientOpts): globalThi
   return clientRequest<PassStarted, PassesStartError, 202>(buildSpec(() => passesStartEndpoint.request(args)), passesStartEndpoint.decode, opts);
 }
 
+export interface RadarrTestArgs {
+  readonly body: Save_ArrConnection_ArrSecrets;
+}
+
+const radarrTestCodes = ["address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "invalid_body", "cooldown_active", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type RadarrTestError = (typeof radarrTestCodes)[number];
+
+export type RadarrTestFieldCode = RadarrTestError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Test the connection to Radarr
+ *
+ * Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It reads Radarr's version and API generation and then its list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout. One line in the log names the address before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of Radarr, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed carries failure and, when the check named what to fix, reason: key, base_path, url, wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.
+ */
+export const radarrTestEndpoint = {
+  name: "radarr.test",
+  method: "POST",
+  path: "/api/settings/radarr/test",
+  codes: radarrTestCodes,
+  statuses: [200],
+  request(args: RadarrTestArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/settings/radarr/test",
+      operation: "radarr.test",
+      route: "POST /api/settings/radarr/test",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: radarrTestCodes,
+      noEffect: ["address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "invalid_body", "cooldown_active", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): ConnectionCheck => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeConnectionCheck(v);
+  },
+} as const;
+
+/**
+ * Test the connection to Radarr
+ *
+ * Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It reads Radarr's version and API generation and then its list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout. One line in the log names the address before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of Radarr, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed carries failure and, when the check named what to fix, reason: key, base_path, url, wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.
+ */
+export function radarrTest(args: RadarrTestArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<ConnectionCheck, RadarrTestError, 200>> {
+  return clientRequest<ConnectionCheck, RadarrTestError, 200>(buildSpec(() => radarrTestEndpoint.request(args)), radarrTestEndpoint.decode, opts);
+}
+
 export interface ReleasesListArgs {
   readonly q?: string;
   readonly tracker?: TrackerFilter;
@@ -2607,90 +2540,129 @@ export function releasesList(args: ReleasesListArgs = {}, opts?: ClientOpts): gl
   return clientRequest<Releases, ReleasesListError, 200>(buildSpec(() => releasesListEndpoint.request(args)), releasesListEndpoint.decode, opts);
 }
 
-export interface SettingsGetArgs {
-  readonly part: string;
+export interface SettingsChangesArgs {
+  readonly cursor?: string;
+  readonly limit?: number;
 }
 
-const settingsGetCodes = ["not_found", "auth_right_required", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "invalid_path", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "method_not_allowed", "account_mismatch"] as const;
+const settingsChangesCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "bad_query", "cursor_invalid", "sealing_key_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
-export type SettingsGetError = (typeof settingsGetCodes)[number];
+export type SettingsChangesError = (typeof settingsChangesCodes)[number];
 
-export type SettingsGetFieldCode = SettingsGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+export type SettingsChangesFieldCode = SettingsChangesError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
 
 /**
- * One settings part
+ * Page through the history of the settings
  *
- * The part with its version, tag and saved-at time; secrets cross as states, never as values. The parts connections and indexer need the right connections, every other part the right settings, else 403 auth_right_required names the one that is missing. 404 not_found for a name that is no part.
+ * Answers who changed which fields and when, newest first. It never has a value. It holds the last 1,000 changes, and only those of sections that the caller may read.
  */
-export const settingsGetEndpoint = {
-  name: "settings.get",
+export const settingsChangesEndpoint = {
+  name: "settings.changes",
   method: "GET",
-  path: "/api/settings/{part}",
-  codes: settingsGetCodes,
+  path: "/api/settings/changes",
+  codes: settingsChangesCodes,
   statuses: [200],
-  request(args: SettingsGetArgs): EndpointSpec<200, "GET"> | undefined {
-    const seg0 = args.part;
-    if (unsafeSegment(seg0)) {
-      return undefined;
-    }
+  request(args: SettingsChangesArgs): EndpointSpec<200, "GET"> {
     return {
       method: "GET",
-      path: `/api/settings/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
-      operation: "settings.get",
-      route: "GET /api/settings/{part}",
+      path: "/api/settings/changes" + qs([["cursor", globalThis.Object.hasOwn(args, "cursor") ? args.cursor : undefined], ["limit", globalThis.Object.hasOwn(args, "limit") ? args.limit : undefined]]),
+      operation: "settings.changes",
+      route: "GET /api/settings/changes",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
-      codes: settingsGetCodes,
-      noEffect: ["not_found", "auth_right_required", "store_full", "store_unavailable", "store_damaged", "invalid_path", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
-      preLookup: ["auth_right_required", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      codes: settingsChangesCodes,
+      noEffect: ["stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "bad_query", "cursor_invalid", "sealing_key_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["cursor_invalid", "sealing_key_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
     };
   },
-  decode: (v: unknown, status: number): Settings => {
+  decode: (v: unknown, status: number): List_Change => {
     if (status !== 200) {
       throw new globalThis.TypeError("$: expected status 200");
     }
-    return decodeSettings(v);
+    return decodeList_Change(v);
   },
 } as const;
 
 /**
- * One settings part
+ * Page through the history of the settings
  *
- * The part with its version, tag and saved-at time; secrets cross as states, never as values. The parts connections and indexer need the right connections, every other part the right settings, else 403 auth_right_required names the one that is missing. 404 not_found for a name that is no part.
+ * Answers who changed which fields and when, newest first. It never has a value. It holds the last 1,000 changes, and only those of sections that the caller may read.
  */
-export function settingsGet(args: SettingsGetArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Settings, SettingsGetError, 200>> {
-  return clientRequest<Settings, SettingsGetError, 200>(buildSpec(() => settingsGetEndpoint.request(args)), settingsGetEndpoint.decode, opts);
+export function settingsChanges(args: SettingsChangesArgs = {}, opts?: ClientOpts): globalThis.Promise<ClientResult<List_Change, SettingsChangesError, 200>> {
+  return clientRequest<List_Change, SettingsChangesError, 200>(buildSpec(() => settingsChangesEndpoint.request(args)), settingsChangesEndpoint.decode, opts);
 }
 
-export interface SettingsSaveArgs {
-  readonly part: string;
-  readonly body: SettingsSave;
+const settingsChecksGetCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsChecksGetError = (typeof settingsChecksGetCodes)[number];
+
+export type SettingsChecksGetFieldCode = SettingsChecksGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read the settings Checks
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export const settingsChecksGetEndpoint = {
+  name: "settings.checks.get",
+  method: "GET",
+  path: "/api/settings/checks",
+  codes: settingsChecksGetCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/settings/checks",
+      operation: "settings.checks.get",
+      route: "GET /api/settings/checks",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: settingsChecksGetCodes,
+      noEffect: ["stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): View_Checks => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_Checks(v);
+  },
+} as const;
+
+/**
+ * Read the settings Checks
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export function settingsChecksGet(opts?: ClientOpts): globalThis.Promise<ClientResult<View_Checks, SettingsChecksGetError, 200>> {
+  return clientRequest<View_Checks, SettingsChecksGetError, 200>(buildSpec(() => settingsChecksGetEndpoint.request()), settingsChecksGetEndpoint.decode, opts);
+}
+
+export interface SettingsChecksSaveArgs {
+  readonly body: Save_Checks_NoSecrets;
   /** The tag a read of the row answered, sent as If-Match. */
   readonly ifMatch: string;
 }
 
-const settingsSaveCodes = ["not_found", "auth_right_required", "invalid_body", "stale_version", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "invalid_path", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "method_not_allowed", "account_mismatch"] as const;
+const settingsChecksSaveCodes = ["invalid_body", "secret_in_the_open", "keep_days_needs_person", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
-export type SettingsSaveError = (typeof settingsSaveCodes)[number];
+export type SettingsChecksSaveError = (typeof settingsChecksSaveCodes)[number];
 
-export type SettingsSaveFieldCode = SettingsSaveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+export type SettingsChecksSaveFieldCode = SettingsChecksSaveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
 
 /**
- * Save a settings part
+ * Save the settings Checks
  *
- * Saves the whole part, sent in the body's field named by the path, with its version raised; If-Match names the tag the part was read with, else 412 stale_version. The parts connections and indexer need the right connections, every other part the right settings, else 403 auth_right_required names the one that is missing. An absent secret keeps the stored one, a value replaces it, and clear lists the ones to clear. Answers the part as GET /api/settings/{part} then answers it. A Filters save that changed the judgement, and a Connections save that turned an arr on or off, adds changed, the copies its re-judge changed, and seq, the state_seq they carry; a save that is sent again answers the part without both. 400 invalid_body lists the refused fields. 404 not_found for display, whose route is PUT /api/me/display, and for a name that is no part.
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
  */
-export const settingsSaveEndpoint = {
-  name: "settings.save",
+export const settingsChecksSaveEndpoint = {
+  name: "settings.checks.save",
   method: "PUT",
-  path: "/api/settings/{part}",
-  codes: settingsSaveCodes,
+  path: "/api/settings/checks",
+  codes: settingsChecksSaveCodes,
   statuses: [200],
-  request(args: SettingsSaveArgs): EndpointSpec<200, "PUT"> | undefined {
-    const seg0 = args.part;
-    if (unsafeSegment(seg0)) {
-      return undefined;
-    }
+  request(args: SettingsChecksSaveArgs): EndpointSpec<200, "PUT"> | undefined {
     const headers: globalThis.Record<string, string> = globalThis.Object.create(null);
     const ifMatch = ifMatchHeader(args.ifMatch);
     if (ifMatch === undefined) {
@@ -2699,34 +2671,1251 @@ export const settingsSaveEndpoint = {
     headers["If-Match"] = ifMatch;
     return {
       method: "PUT",
-      path: `/api/settings/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
-      operation: "settings.save",
-      route: "PUT /api/settings/{part}",
+      path: "/api/settings/checks",
+      operation: "settings.checks.save",
+      route: "PUT /api/settings/checks",
       wire: WIRE_VERSION,
       headers,
       body: { kind: "json", value: args.body },
       answers: { 200: { body: "json" } },
-      codes: settingsSaveCodes,
-      noEffect: ["not_found", "auth_right_required", "invalid_body", "stale_version", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "invalid_path", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
-      preLookup: ["auth_right_required", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      codes: settingsChecksSaveCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "keep_days_needs_person", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
       replay: { tag: true },
     };
   },
-  decode: (v: unknown, status: number): SettingsSaved => {
+  decode: (v: unknown, status: number): View_Checks => {
     if (status !== 200) {
       throw new globalThis.TypeError("$: expected status 200");
     }
-    return decodeSettingsSaved(v);
+    return decodeView_Checks(v);
   },
 } as const;
 
 /**
- * Save a settings part
+ * Save the settings Checks
  *
- * Saves the whole part, sent in the body's field named by the path, with its version raised; If-Match names the tag the part was read with, else 412 stale_version. The parts connections and indexer need the right connections, every other part the right settings, else 403 auth_right_required names the one that is missing. An absent secret keeps the stored one, a value replaces it, and clear lists the ones to clear. Answers the part as GET /api/settings/{part} then answers it. A Filters save that changed the judgement, and a Connections save that turned an arr on or off, adds changed, the copies its re-judge changed, and seq, the state_seq they carry; a save that is sent again answers the part without both. 400 invalid_body lists the refused fields. 404 not_found for display, whose route is PUT /api/me/display, and for a name that is no part.
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
  */
-export function settingsSave(args: SettingsSaveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<SettingsSaved, SettingsSaveError, 200>> {
-  return clientRequest<SettingsSaved, SettingsSaveError, 200>(buildSpec(() => settingsSaveEndpoint.request(args)), settingsSaveEndpoint.decode, opts);
+export function settingsChecksSave(args: SettingsChecksSaveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<View_Checks, SettingsChecksSaveError, 200>> {
+  return clientRequest<View_Checks, SettingsChecksSaveError, 200>(buildSpec(() => settingsChecksSaveEndpoint.request(args)), settingsChecksSaveEndpoint.decode, opts);
+}
+
+export interface SettingsChecksSaveCheckArgs {
+  readonly body: Save_Checks_NoSecrets;
+}
+
+const settingsChecksSaveCheckCodes = ["invalid_body", "secret_in_the_open", "keep_days_needs_person", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsChecksSaveCheckError = (typeof settingsChecksSaveCheckCodes)[number];
+
+export type SettingsChecksSaveCheckFieldCode = SettingsChecksSaveCheckError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Check settings.checks.save
+ *
+ * Takes what settings.checks.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export const settingsChecksSaveCheckEndpoint = {
+  name: "settings.checks.save.check",
+  method: "POST",
+  path: "/api/settings/checks/check",
+  codes: settingsChecksSaveCheckCodes,
+  statuses: [200],
+  request(args: SettingsChecksSaveCheckArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/settings/checks/check",
+      operation: "settings.checks.save.check",
+      route: "POST /api/settings/checks/check",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsChecksSaveCheckCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "keep_days_needs_person", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Checked => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeChecked(v);
+  },
+} as const;
+
+/**
+ * Check settings.checks.save
+ *
+ * Takes what settings.checks.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export function settingsChecksSaveCheck(args: SettingsChecksSaveCheckArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Checked, SettingsChecksSaveCheckError, 200>> {
+  return clientRequest<Checked, SettingsChecksSaveCheckError, 200>(buildSpec(() => settingsChecksSaveCheckEndpoint.request(args)), settingsChecksSaveCheckEndpoint.decode, opts);
+}
+
+const settingsDisplayGetCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsDisplayGetError = (typeof settingsDisplayGetCodes)[number];
+
+export type SettingsDisplayGetFieldCode = SettingsDisplayGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read the settings Display
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export const settingsDisplayGetEndpoint = {
+  name: "settings.display.get",
+  method: "GET",
+  path: "/api/settings/display",
+  codes: settingsDisplayGetCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/settings/display",
+      operation: "settings.display.get",
+      route: "GET /api/settings/display",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: settingsDisplayGetCodes,
+      noEffect: ["stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): View_Display => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_Display(v);
+  },
+} as const;
+
+/**
+ * Read the settings Display
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export function settingsDisplayGet(opts?: ClientOpts): globalThis.Promise<ClientResult<View_Display, SettingsDisplayGetError, 200>> {
+  return clientRequest<View_Display, SettingsDisplayGetError, 200>(buildSpec(() => settingsDisplayGetEndpoint.request()), settingsDisplayGetEndpoint.decode, opts);
+}
+
+export interface SettingsDisplaySaveArgs {
+  readonly body: Save_Display_NoSecrets;
+  /** The tag a read of the row answered, sent as If-Match. */
+  readonly ifMatch: string;
+}
+
+const settingsDisplaySaveCodes = ["invalid_body", "secret_in_the_open", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsDisplaySaveError = (typeof settingsDisplaySaveCodes)[number];
+
+export type SettingsDisplaySaveFieldCode = SettingsDisplaySaveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Save the settings Display
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export const settingsDisplaySaveEndpoint = {
+  name: "settings.display.save",
+  method: "PUT",
+  path: "/api/settings/display",
+  codes: settingsDisplaySaveCodes,
+  statuses: [200],
+  request(args: SettingsDisplaySaveArgs): EndpointSpec<200, "PUT"> | undefined {
+    const headers: globalThis.Record<string, string> = globalThis.Object.create(null);
+    const ifMatch = ifMatchHeader(args.ifMatch);
+    if (ifMatch === undefined) {
+      return undefined;
+    }
+    headers["If-Match"] = ifMatch;
+    return {
+      method: "PUT",
+      path: "/api/settings/display",
+      operation: "settings.display.save",
+      route: "PUT /api/settings/display",
+      wire: WIRE_VERSION,
+      headers,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsDisplaySaveCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      replay: { tag: true },
+    };
+  },
+  decode: (v: unknown, status: number): View_Display => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_Display(v);
+  },
+} as const;
+
+/**
+ * Save the settings Display
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export function settingsDisplaySave(args: SettingsDisplaySaveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<View_Display, SettingsDisplaySaveError, 200>> {
+  return clientRequest<View_Display, SettingsDisplaySaveError, 200>(buildSpec(() => settingsDisplaySaveEndpoint.request(args)), settingsDisplaySaveEndpoint.decode, opts);
+}
+
+export interface SettingsDisplaySaveCheckArgs {
+  readonly body: Save_Display_NoSecrets;
+}
+
+const settingsDisplaySaveCheckCodes = ["invalid_body", "secret_in_the_open", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsDisplaySaveCheckError = (typeof settingsDisplaySaveCheckCodes)[number];
+
+export type SettingsDisplaySaveCheckFieldCode = SettingsDisplaySaveCheckError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Check settings.display.save
+ *
+ * Takes what settings.display.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export const settingsDisplaySaveCheckEndpoint = {
+  name: "settings.display.save.check",
+  method: "POST",
+  path: "/api/settings/display/check",
+  codes: settingsDisplaySaveCheckCodes,
+  statuses: [200],
+  request(args: SettingsDisplaySaveCheckArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/settings/display/check",
+      operation: "settings.display.save.check",
+      route: "POST /api/settings/display/check",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsDisplaySaveCheckCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Checked => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeChecked(v);
+  },
+} as const;
+
+/**
+ * Check settings.display.save
+ *
+ * Takes what settings.display.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export function settingsDisplaySaveCheck(args: SettingsDisplaySaveCheckArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Checked, SettingsDisplaySaveCheckError, 200>> {
+  return clientRequest<Checked, SettingsDisplaySaveCheckError, 200>(buildSpec(() => settingsDisplaySaveCheckEndpoint.request(args)), settingsDisplaySaveCheckEndpoint.decode, opts);
+}
+
+const settingsExportCodes = ["right_missing", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "http11_required", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsExportError = (typeof settingsExportCodes)[number];
+
+export type SettingsExportFieldCode = SettingsExportError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Take the settings away as a file
+ *
+ * Answers one JSON file with every section, and the tables of the app that belong to its settings. No secret is in it, only which ones there were. It asks for the right of each section, and leaves out one that belongs to this installation when the caller may not read it.
+ */
+export const settingsExportEndpoint = {
+  name: "settings.export",
+  method: "GET",
+  path: "/api/settings/export",
+  codes: settingsExportCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/settings/export",
+      operation: "settings.export",
+      route: "GET /api/settings/export",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "bytes", types: ["application/json"] } },
+      codes: settingsExportCodes,
+      noEffect: ["right_missing", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "http11_required", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["http11_required", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): globalThis.Blob => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeBlob(v);
+  },
+} as const;
+
+/**
+ * Take the settings away as a file
+ *
+ * Answers one JSON file with every section, and the tables of the app that belong to its settings. No secret is in it, only which ones there were. It asks for the right of each section, and leaves out one that belongs to this installation when the caller may not read it.
+ */
+export function settingsExport(opts?: ClientOpts): globalThis.Promise<ClientResult<globalThis.Blob, SettingsExportError, 200>> {
+  return clientRequest<globalThis.Blob, SettingsExportError, 200>(buildSpec(() => settingsExportEndpoint.request()), settingsExportEndpoint.decode, opts);
+}
+
+const settingsFiltersGetCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsFiltersGetError = (typeof settingsFiltersGetCodes)[number];
+
+export type SettingsFiltersGetFieldCode = SettingsFiltersGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read the settings Filters
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export const settingsFiltersGetEndpoint = {
+  name: "settings.filters.get",
+  method: "GET",
+  path: "/api/settings/filters",
+  codes: settingsFiltersGetCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/settings/filters",
+      operation: "settings.filters.get",
+      route: "GET /api/settings/filters",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: settingsFiltersGetCodes,
+      noEffect: ["stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): View_Filters => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_Filters(v);
+  },
+} as const;
+
+/**
+ * Read the settings Filters
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export function settingsFiltersGet(opts?: ClientOpts): globalThis.Promise<ClientResult<View_Filters, SettingsFiltersGetError, 200>> {
+  return clientRequest<View_Filters, SettingsFiltersGetError, 200>(buildSpec(() => settingsFiltersGetEndpoint.request()), settingsFiltersGetEndpoint.decode, opts);
+}
+
+export interface SettingsFiltersSaveArgs {
+  readonly body: Save_Filters_NoSecrets;
+  /** The tag a read of the row answered, sent as If-Match. */
+  readonly ifMatch: string;
+}
+
+const settingsFiltersSaveCodes = ["invalid_body", "secret_in_the_open", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsFiltersSaveError = (typeof settingsFiltersSaveCodes)[number];
+
+export type SettingsFiltersSaveFieldCode = SettingsFiltersSaveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Save the settings Filters
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export const settingsFiltersSaveEndpoint = {
+  name: "settings.filters.save",
+  method: "PUT",
+  path: "/api/settings/filters",
+  codes: settingsFiltersSaveCodes,
+  statuses: [200],
+  request(args: SettingsFiltersSaveArgs): EndpointSpec<200, "PUT"> | undefined {
+    const headers: globalThis.Record<string, string> = globalThis.Object.create(null);
+    const ifMatch = ifMatchHeader(args.ifMatch);
+    if (ifMatch === undefined) {
+      return undefined;
+    }
+    headers["If-Match"] = ifMatch;
+    return {
+      method: "PUT",
+      path: "/api/settings/filters",
+      operation: "settings.filters.save",
+      route: "PUT /api/settings/filters",
+      wire: WIRE_VERSION,
+      headers,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsFiltersSaveCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      replay: { tag: true },
+    };
+  },
+  decode: (v: unknown, status: number): View_Filters => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_Filters(v);
+  },
+} as const;
+
+/**
+ * Save the settings Filters
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export function settingsFiltersSave(args: SettingsFiltersSaveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<View_Filters, SettingsFiltersSaveError, 200>> {
+  return clientRequest<View_Filters, SettingsFiltersSaveError, 200>(buildSpec(() => settingsFiltersSaveEndpoint.request(args)), settingsFiltersSaveEndpoint.decode, opts);
+}
+
+export interface SettingsFiltersSaveCheckArgs {
+  readonly body: Save_Filters_NoSecrets;
+}
+
+const settingsFiltersSaveCheckCodes = ["invalid_body", "secret_in_the_open", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsFiltersSaveCheckError = (typeof settingsFiltersSaveCheckCodes)[number];
+
+export type SettingsFiltersSaveCheckFieldCode = SettingsFiltersSaveCheckError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Check settings.filters.save
+ *
+ * Takes what settings.filters.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export const settingsFiltersSaveCheckEndpoint = {
+  name: "settings.filters.save.check",
+  method: "POST",
+  path: "/api/settings/filters/check",
+  codes: settingsFiltersSaveCheckCodes,
+  statuses: [200],
+  request(args: SettingsFiltersSaveCheckArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/settings/filters/check",
+      operation: "settings.filters.save.check",
+      route: "POST /api/settings/filters/check",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsFiltersSaveCheckCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Checked => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeChecked(v);
+  },
+} as const;
+
+/**
+ * Check settings.filters.save
+ *
+ * Takes what settings.filters.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export function settingsFiltersSaveCheck(args: SettingsFiltersSaveCheckArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Checked, SettingsFiltersSaveCheckError, 200>> {
+  return clientRequest<Checked, SettingsFiltersSaveCheckError, 200>(buildSpec(() => settingsFiltersSaveCheckEndpoint.request(args)), settingsFiltersSaveCheckEndpoint.decode, opts);
+}
+
+export interface SettingsImportArgs {
+  /** Sent as the request body, as application/json. */
+  readonly body: globalThis.Blob;
+}
+
+const settingsImportCodes = ["invalid_body", "right_missing", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "keep_days_needs_person", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "upload_over_cap", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsImportError = (typeof settingsImportCodes)[number];
+
+export type SettingsImportFieldCode = SettingsImportError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Bring a file of settings in
+ *
+ * Takes a file that this app has written, all of it or nothing, in place of what is there. What belongs to this installation, such as its address, stays, and the values of the file are offered where the caller may save them. A field that is refused is named by its section, such as mail.port. It asks for the right of every other section.
+ */
+export const settingsImportEndpoint = {
+  name: "settings.import",
+  method: "POST",
+  path: "/api/settings/import",
+  codes: settingsImportCodes,
+  statuses: [200],
+  request(args: SettingsImportArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/settings/import",
+      operation: "settings.import",
+      route: "POST /api/settings/import",
+      wire: WIRE_VERSION,
+      body: { kind: "bytes", value: args.body, type: "application/json" },
+      answers: { 200: { body: "json" } },
+      codes: settingsImportCodes,
+      noEffect: ["invalid_body", "right_missing", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "keep_days_needs_person", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Imported => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeImported(v);
+  },
+} as const;
+
+/**
+ * Bring a file of settings in
+ *
+ * Takes a file that this app has written, all of it or nothing, in place of what is there. What belongs to this installation, such as its address, stays, and the values of the file are offered where the caller may save them. A field that is refused is named by its section, such as mail.port. It asks for the right of every other section.
+ */
+export function settingsImport(args: SettingsImportArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Imported, SettingsImportError, 200>> {
+  return clientRequest<Imported, SettingsImportError, 200>(buildSpec(() => settingsImportEndpoint.request(args)), settingsImportEndpoint.decode, opts);
+}
+
+const settingsIndexerGetCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsIndexerGetError = (typeof settingsIndexerGetCodes)[number];
+
+export type SettingsIndexerGetFieldCode = SettingsIndexerGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read the settings Indexer
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export const settingsIndexerGetEndpoint = {
+  name: "settings.indexer.get",
+  method: "GET",
+  path: "/api/settings/indexer",
+  codes: settingsIndexerGetCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/settings/indexer",
+      operation: "settings.indexer.get",
+      route: "GET /api/settings/indexer",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: settingsIndexerGetCodes,
+      noEffect: ["stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): View_Indexer => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_Indexer(v);
+  },
+} as const;
+
+/**
+ * Read the settings Indexer
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export function settingsIndexerGet(opts?: ClientOpts): globalThis.Promise<ClientResult<View_Indexer, SettingsIndexerGetError, 200>> {
+  return clientRequest<View_Indexer, SettingsIndexerGetError, 200>(buildSpec(() => settingsIndexerGetEndpoint.request()), settingsIndexerGetEndpoint.decode, opts);
+}
+
+export interface SettingsIndexerSaveArgs {
+  readonly body: Save_Indexer_IndexerSecrets;
+  /** The tag a read of the row answered, sent as If-Match. */
+  readonly ifMatch: string;
+}
+
+const settingsIndexerSaveCodes = ["invalid_body", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsIndexerSaveError = (typeof settingsIndexerSaveCodes)[number];
+
+export type SettingsIndexerSaveFieldCode = SettingsIndexerSaveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Save the settings Indexer
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export const settingsIndexerSaveEndpoint = {
+  name: "settings.indexer.save",
+  method: "PUT",
+  path: "/api/settings/indexer",
+  codes: settingsIndexerSaveCodes,
+  statuses: [200],
+  request(args: SettingsIndexerSaveArgs): EndpointSpec<200, "PUT"> | undefined {
+    const headers: globalThis.Record<string, string> = globalThis.Object.create(null);
+    const ifMatch = ifMatchHeader(args.ifMatch);
+    if (ifMatch === undefined) {
+      return undefined;
+    }
+    headers["If-Match"] = ifMatch;
+    return {
+      method: "PUT",
+      path: "/api/settings/indexer",
+      operation: "settings.indexer.save",
+      route: "PUT /api/settings/indexer",
+      wire: WIRE_VERSION,
+      headers,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsIndexerSaveCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      replay: { tag: true },
+    };
+  },
+  decode: (v: unknown, status: number): View_Indexer => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_Indexer(v);
+  },
+} as const;
+
+/**
+ * Save the settings Indexer
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export function settingsIndexerSave(args: SettingsIndexerSaveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<View_Indexer, SettingsIndexerSaveError, 200>> {
+  return clientRequest<View_Indexer, SettingsIndexerSaveError, 200>(buildSpec(() => settingsIndexerSaveEndpoint.request(args)), settingsIndexerSaveEndpoint.decode, opts);
+}
+
+export interface SettingsIndexerSaveCheckArgs {
+  readonly body: Save_Indexer_IndexerSecrets;
+}
+
+const settingsIndexerSaveCheckCodes = ["invalid_body", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsIndexerSaveCheckError = (typeof settingsIndexerSaveCheckCodes)[number];
+
+export type SettingsIndexerSaveCheckFieldCode = SettingsIndexerSaveCheckError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Check settings.indexer.save
+ *
+ * Takes what settings.indexer.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export const settingsIndexerSaveCheckEndpoint = {
+  name: "settings.indexer.save.check",
+  method: "POST",
+  path: "/api/settings/indexer/check",
+  codes: settingsIndexerSaveCheckCodes,
+  statuses: [200],
+  request(args: SettingsIndexerSaveCheckArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/settings/indexer/check",
+      operation: "settings.indexer.save.check",
+      route: "POST /api/settings/indexer/check",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsIndexerSaveCheckCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Checked => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeChecked(v);
+  },
+} as const;
+
+/**
+ * Check settings.indexer.save
+ *
+ * Takes what settings.indexer.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export function settingsIndexerSaveCheck(args: SettingsIndexerSaveCheckArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Checked, SettingsIndexerSaveCheckError, 200>> {
+  return clientRequest<Checked, SettingsIndexerSaveCheckError, 200>(buildSpec(() => settingsIndexerSaveCheckEndpoint.request(args)), settingsIndexerSaveCheckEndpoint.decode, opts);
+}
+
+const settingsLogGetCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsLogGetError = (typeof settingsLogGetCodes)[number];
+
+export type SettingsLogGetFieldCode = SettingsLogGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read the settings Log
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export const settingsLogGetEndpoint = {
+  name: "settings.log.get",
+  method: "GET",
+  path: "/api/settings/log",
+  codes: settingsLogGetCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/settings/log",
+      operation: "settings.log.get",
+      route: "GET /api/settings/log",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: settingsLogGetCodes,
+      noEffect: ["stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): View_Log => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_Log(v);
+  },
+} as const;
+
+/**
+ * Read the settings Log
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export function settingsLogGet(opts?: ClientOpts): globalThis.Promise<ClientResult<View_Log, SettingsLogGetError, 200>> {
+  return clientRequest<View_Log, SettingsLogGetError, 200>(buildSpec(() => settingsLogGetEndpoint.request()), settingsLogGetEndpoint.decode, opts);
+}
+
+export interface SettingsLogSaveArgs {
+  readonly body: Save_Log_NoSecrets;
+  /** The tag a read of the row answered, sent as If-Match. */
+  readonly ifMatch: string;
+}
+
+const settingsLogSaveCodes = ["invalid_body", "secret_in_the_open", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsLogSaveError = (typeof settingsLogSaveCodes)[number];
+
+export type SettingsLogSaveFieldCode = SettingsLogSaveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Save the settings Log
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export const settingsLogSaveEndpoint = {
+  name: "settings.log.save",
+  method: "PUT",
+  path: "/api/settings/log",
+  codes: settingsLogSaveCodes,
+  statuses: [200],
+  request(args: SettingsLogSaveArgs): EndpointSpec<200, "PUT"> | undefined {
+    const headers: globalThis.Record<string, string> = globalThis.Object.create(null);
+    const ifMatch = ifMatchHeader(args.ifMatch);
+    if (ifMatch === undefined) {
+      return undefined;
+    }
+    headers["If-Match"] = ifMatch;
+    return {
+      method: "PUT",
+      path: "/api/settings/log",
+      operation: "settings.log.save",
+      route: "PUT /api/settings/log",
+      wire: WIRE_VERSION,
+      headers,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsLogSaveCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      replay: { tag: true },
+    };
+  },
+  decode: (v: unknown, status: number): View_Log => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_Log(v);
+  },
+} as const;
+
+/**
+ * Save the settings Log
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export function settingsLogSave(args: SettingsLogSaveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<View_Log, SettingsLogSaveError, 200>> {
+  return clientRequest<View_Log, SettingsLogSaveError, 200>(buildSpec(() => settingsLogSaveEndpoint.request(args)), settingsLogSaveEndpoint.decode, opts);
+}
+
+export interface SettingsLogSaveCheckArgs {
+  readonly body: Save_Log_NoSecrets;
+}
+
+const settingsLogSaveCheckCodes = ["invalid_body", "secret_in_the_open", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsLogSaveCheckError = (typeof settingsLogSaveCheckCodes)[number];
+
+export type SettingsLogSaveCheckFieldCode = SettingsLogSaveCheckError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Check settings.log.save
+ *
+ * Takes what settings.log.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export const settingsLogSaveCheckEndpoint = {
+  name: "settings.log.save.check",
+  method: "POST",
+  path: "/api/settings/log/check",
+  codes: settingsLogSaveCheckCodes,
+  statuses: [200],
+  request(args: SettingsLogSaveCheckArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/settings/log/check",
+      operation: "settings.log.save.check",
+      route: "POST /api/settings/log/check",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsLogSaveCheckCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Checked => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeChecked(v);
+  },
+} as const;
+
+/**
+ * Check settings.log.save
+ *
+ * Takes what settings.log.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export function settingsLogSaveCheck(args: SettingsLogSaveCheckArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Checked, SettingsLogSaveCheckError, 200>> {
+  return clientRequest<Checked, SettingsLogSaveCheckError, 200>(buildSpec(() => settingsLogSaveCheckEndpoint.request(args)), settingsLogSaveCheckEndpoint.decode, opts);
+}
+
+const settingsRadarrGetCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsRadarrGetError = (typeof settingsRadarrGetCodes)[number];
+
+export type SettingsRadarrGetFieldCode = SettingsRadarrGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read the settings Radarr
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export const settingsRadarrGetEndpoint = {
+  name: "settings.radarr.get",
+  method: "GET",
+  path: "/api/settings/radarr",
+  codes: settingsRadarrGetCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/settings/radarr",
+      operation: "settings.radarr.get",
+      route: "GET /api/settings/radarr",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: settingsRadarrGetCodes,
+      noEffect: ["stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): View_ArrConnection => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_ArrConnection(v);
+  },
+} as const;
+
+/**
+ * Read the settings Radarr
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export function settingsRadarrGet(opts?: ClientOpts): globalThis.Promise<ClientResult<View_ArrConnection, SettingsRadarrGetError, 200>> {
+  return clientRequest<View_ArrConnection, SettingsRadarrGetError, 200>(buildSpec(() => settingsRadarrGetEndpoint.request()), settingsRadarrGetEndpoint.decode, opts);
+}
+
+export interface SettingsRadarrSaveArgs {
+  readonly body: Save_ArrConnection_ArrSecrets;
+  /** The tag a read of the row answered, sent as If-Match. */
+  readonly ifMatch: string;
+}
+
+const settingsRadarrSaveCodes = ["invalid_body", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsRadarrSaveError = (typeof settingsRadarrSaveCodes)[number];
+
+export type SettingsRadarrSaveFieldCode = SettingsRadarrSaveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Save the settings Radarr
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export const settingsRadarrSaveEndpoint = {
+  name: "settings.radarr.save",
+  method: "PUT",
+  path: "/api/settings/radarr",
+  codes: settingsRadarrSaveCodes,
+  statuses: [200],
+  request(args: SettingsRadarrSaveArgs): EndpointSpec<200, "PUT"> | undefined {
+    const headers: globalThis.Record<string, string> = globalThis.Object.create(null);
+    const ifMatch = ifMatchHeader(args.ifMatch);
+    if (ifMatch === undefined) {
+      return undefined;
+    }
+    headers["If-Match"] = ifMatch;
+    return {
+      method: "PUT",
+      path: "/api/settings/radarr",
+      operation: "settings.radarr.save",
+      route: "PUT /api/settings/radarr",
+      wire: WIRE_VERSION,
+      headers,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsRadarrSaveCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      replay: { tag: true },
+    };
+  },
+  decode: (v: unknown, status: number): View_ArrConnection => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_ArrConnection(v);
+  },
+} as const;
+
+/**
+ * Save the settings Radarr
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export function settingsRadarrSave(args: SettingsRadarrSaveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<View_ArrConnection, SettingsRadarrSaveError, 200>> {
+  return clientRequest<View_ArrConnection, SettingsRadarrSaveError, 200>(buildSpec(() => settingsRadarrSaveEndpoint.request(args)), settingsRadarrSaveEndpoint.decode, opts);
+}
+
+export interface SettingsRadarrSaveCheckArgs {
+  readonly body: Save_ArrConnection_ArrSecrets;
+}
+
+const settingsRadarrSaveCheckCodes = ["invalid_body", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsRadarrSaveCheckError = (typeof settingsRadarrSaveCheckCodes)[number];
+
+export type SettingsRadarrSaveCheckFieldCode = SettingsRadarrSaveCheckError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Check settings.radarr.save
+ *
+ * Takes what settings.radarr.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export const settingsRadarrSaveCheckEndpoint = {
+  name: "settings.radarr.save.check",
+  method: "POST",
+  path: "/api/settings/radarr/check",
+  codes: settingsRadarrSaveCheckCodes,
+  statuses: [200],
+  request(args: SettingsRadarrSaveCheckArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/settings/radarr/check",
+      operation: "settings.radarr.save.check",
+      route: "POST /api/settings/radarr/check",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsRadarrSaveCheckCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Checked => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeChecked(v);
+  },
+} as const;
+
+/**
+ * Check settings.radarr.save
+ *
+ * Takes what settings.radarr.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export function settingsRadarrSaveCheck(args: SettingsRadarrSaveCheckArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Checked, SettingsRadarrSaveCheckError, 200>> {
+  return clientRequest<Checked, SettingsRadarrSaveCheckError, 200>(buildSpec(() => settingsRadarrSaveCheckEndpoint.request(args)), settingsRadarrSaveCheckEndpoint.decode, opts);
+}
+
+const settingsSectionsCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsSectionsError = (typeof settingsSectionsCodes)[number];
+
+export type SettingsSectionsFieldCode = SettingsSectionsError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * List the sections of the settings
+ *
+ * Answers each section that the caller may read, without its values: whether anybody has saved it, whether something of it is no longer valid, and whether a secret has to be typed again. It says as well what the app cannot work without and is not set now.
+ */
+export const settingsSectionsEndpoint = {
+  name: "settings.sections",
+  method: "GET",
+  path: "/api/settings/sections",
+  codes: settingsSectionsCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/settings/sections",
+      operation: "settings.sections",
+      route: "GET /api/settings/sections",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: settingsSectionsCodes,
+      noEffect: ["stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Sections => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeSections(v);
+  },
+} as const;
+
+/**
+ * List the sections of the settings
+ *
+ * Answers each section that the caller may read, without its values: whether anybody has saved it, whether something of it is no longer valid, and whether a secret has to be typed again. It says as well what the app cannot work without and is not set now.
+ */
+export function settingsSections(opts?: ClientOpts): globalThis.Promise<ClientResult<Sections, SettingsSectionsError, 200>> {
+  return clientRequest<Sections, SettingsSectionsError, 200>(buildSpec(() => settingsSectionsEndpoint.request()), settingsSectionsEndpoint.decode, opts);
+}
+
+const settingsSonarrGetCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsSonarrGetError = (typeof settingsSonarrGetCodes)[number];
+
+export type SettingsSonarrGetFieldCode = SettingsSonarrGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read the settings Sonarr
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export const settingsSonarrGetEndpoint = {
+  name: "settings.sonarr.get",
+  method: "GET",
+  path: "/api/settings/sonarr",
+  codes: settingsSonarrGetCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/settings/sonarr",
+      operation: "settings.sonarr.get",
+      route: "GET /api/settings/sonarr",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: settingsSonarrGetCodes,
+      noEffect: ["stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): View_ArrConnection => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_ArrConnection(v);
+  },
+} as const;
+
+/**
+ * Read the settings Sonarr
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export function settingsSonarrGet(opts?: ClientOpts): globalThis.Promise<ClientResult<View_ArrConnection, SettingsSonarrGetError, 200>> {
+  return clientRequest<View_ArrConnection, SettingsSonarrGetError, 200>(buildSpec(() => settingsSonarrGetEndpoint.request()), settingsSonarrGetEndpoint.decode, opts);
+}
+
+export interface SettingsSonarrSaveArgs {
+  readonly body: Save_ArrConnection_ArrSecrets;
+  /** The tag a read of the row answered, sent as If-Match. */
+  readonly ifMatch: string;
+}
+
+const settingsSonarrSaveCodes = ["invalid_body", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsSonarrSaveError = (typeof settingsSonarrSaveCodes)[number];
+
+export type SettingsSonarrSaveFieldCode = SettingsSonarrSaveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Save the settings Sonarr
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export const settingsSonarrSaveEndpoint = {
+  name: "settings.sonarr.save",
+  method: "PUT",
+  path: "/api/settings/sonarr",
+  codes: settingsSonarrSaveCodes,
+  statuses: [200],
+  request(args: SettingsSonarrSaveArgs): EndpointSpec<200, "PUT"> | undefined {
+    const headers: globalThis.Record<string, string> = globalThis.Object.create(null);
+    const ifMatch = ifMatchHeader(args.ifMatch);
+    if (ifMatch === undefined) {
+      return undefined;
+    }
+    headers["If-Match"] = ifMatch;
+    return {
+      method: "PUT",
+      path: "/api/settings/sonarr",
+      operation: "settings.sonarr.save",
+      route: "PUT /api/settings/sonarr",
+      wire: WIRE_VERSION,
+      headers,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsSonarrSaveCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      replay: { tag: true },
+    };
+  },
+  decode: (v: unknown, status: number): View_ArrConnection => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_ArrConnection(v);
+  },
+} as const;
+
+/**
+ * Save the settings Sonarr
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export function settingsSonarrSave(args: SettingsSonarrSaveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<View_ArrConnection, SettingsSonarrSaveError, 200>> {
+  return clientRequest<View_ArrConnection, SettingsSonarrSaveError, 200>(buildSpec(() => settingsSonarrSaveEndpoint.request(args)), settingsSonarrSaveEndpoint.decode, opts);
+}
+
+export interface SettingsSonarrSaveCheckArgs {
+  readonly body: Save_ArrConnection_ArrSecrets;
+}
+
+const settingsSonarrSaveCheckCodes = ["invalid_body", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsSonarrSaveCheckError = (typeof settingsSonarrSaveCheckCodes)[number];
+
+export type SettingsSonarrSaveCheckFieldCode = SettingsSonarrSaveCheckError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Check settings.sonarr.save
+ *
+ * Takes what settings.sonarr.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export const settingsSonarrSaveCheckEndpoint = {
+  name: "settings.sonarr.save.check",
+  method: "POST",
+  path: "/api/settings/sonarr/check",
+  codes: settingsSonarrSaveCheckCodes,
+  statuses: [200],
+  request(args: SettingsSonarrSaveCheckArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/settings/sonarr/check",
+      operation: "settings.sonarr.save.check",
+      route: "POST /api/settings/sonarr/check",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsSonarrSaveCheckCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Checked => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeChecked(v);
+  },
+} as const;
+
+/**
+ * Check settings.sonarr.save
+ *
+ * Takes what settings.sonarr.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export function settingsSonarrSaveCheck(args: SettingsSonarrSaveCheckArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Checked, SettingsSonarrSaveCheckError, 200>> {
+  return clientRequest<Checked, SettingsSonarrSaveCheckError, 200>(buildSpec(() => settingsSonarrSaveCheckEndpoint.request(args)), settingsSonarrSaveCheckEndpoint.decode, opts);
+}
+
+export interface SonarrTestArgs {
+  readonly body: Save_ArrConnection_ArrSecrets;
+}
+
+const sonarrTestCodes = ["address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "invalid_body", "cooldown_active", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SonarrTestError = (typeof sonarrTestCodes)[number];
+
+export type SonarrTestFieldCode = SonarrTestError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Test the connection to Sonarr
+ *
+ * Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It reads Sonarr's version and API generation and then its list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout. One line in the log names the address before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of Sonarr, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed carries failure and, when the check named what to fix, reason: key, base_path, url, wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.
+ */
+export const sonarrTestEndpoint = {
+  name: "sonarr.test",
+  method: "POST",
+  path: "/api/settings/sonarr/test",
+  codes: sonarrTestCodes,
+  statuses: [200],
+  request(args: SonarrTestArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/settings/sonarr/test",
+      operation: "sonarr.test",
+      route: "POST /api/settings/sonarr/test",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: sonarrTestCodes,
+      noEffect: ["address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "invalid_body", "cooldown_active", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): ConnectionCheck => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeConnectionCheck(v);
+  },
+} as const;
+
+/**
+ * Test the connection to Sonarr
+ *
+ * Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It reads Sonarr's version and API generation and then its list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout. One line in the log names the address before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of Sonarr, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed carries failure and, when the check named what to fix, reason: key, base_path, url, wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.
+ */
+export function sonarrTest(args: SonarrTestArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<ConnectionCheck, SonarrTestError, 200>> {
+  return clientRequest<ConnectionCheck, SonarrTestError, 200>(buildSpec(() => sonarrTestEndpoint.request(args)), sonarrTestEndpoint.decode, opts);
 }
 
 const storeBackupCodes = ["outcome_unknown", "store_full", "store_unavailable", "store_damaged", "http11_required", "idempotency_key_unsupported", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
@@ -2875,12 +4064,10 @@ export const ENDPOINTS = {
   "activity.list": activityListEndpoint,
   "arr_tags.all": arrTagsAllEndpoint,
   "bootstrap.get": bootstrapGetEndpoint,
-  "connections.test": connectionsTestEndpoint,
   "copies.dismiss": copiesDismissEndpoint,
   "copies.dismiss_many": copiesDismissManyEndpoint,
   "copies.restore": copiesRestoreEndpoint,
   "copies.restore_many": copiesRestoreManyEndpoint,
-  "display.save": displaySaveEndpoint,
   "document.api_catalog": documentApiCatalogEndpoint,
   "document.get": documentGetEndpoint,
   "document.reference": documentReferenceEndpoint,
@@ -2899,6 +4086,7 @@ export const ENDPOINTS = {
   "findings.get": findingsGetEndpoint,
   "health.component.get": healthComponentGetEndpoint,
   "health.get": healthGetEndpoint,
+  "indexer.test": indexerTestEndpoint,
   "last_seen.mark": lastSeenMarkEndpoint,
   "last_seen.undo": lastSeenUndoEndpoint,
   "library.counts": libraryCountsEndpoint,
@@ -2906,7 +4094,6 @@ export const ENDPOINTS = {
   "library.list": libraryListEndpoint,
   "lists.live": listsLiveEndpoint,
   "lists.now": listsNowEndpoint,
-  "log_level.set": logLevelSetEndpoint,
   "overrides.all": overridesAllEndpoint,
   "overrides.delete": overridesDeleteEndpoint,
   "overrides.export": overridesExportEndpoint,
@@ -2915,9 +4102,34 @@ export const ENDPOINTS = {
   "overrides.save": overridesSaveEndpoint,
   "passes.cancel": passesCancelEndpoint,
   "passes.start": passesStartEndpoint,
+  "radarr.test": radarrTestEndpoint,
   "releases.list": releasesListEndpoint,
-  "settings.get": settingsGetEndpoint,
-  "settings.save": settingsSaveEndpoint,
+  "settings.changes": settingsChangesEndpoint,
+  "settings.checks.get": settingsChecksGetEndpoint,
+  "settings.checks.save": settingsChecksSaveEndpoint,
+  "settings.checks.save.check": settingsChecksSaveCheckEndpoint,
+  "settings.display.get": settingsDisplayGetEndpoint,
+  "settings.display.save": settingsDisplaySaveEndpoint,
+  "settings.display.save.check": settingsDisplaySaveCheckEndpoint,
+  "settings.export": settingsExportEndpoint,
+  "settings.filters.get": settingsFiltersGetEndpoint,
+  "settings.filters.save": settingsFiltersSaveEndpoint,
+  "settings.filters.save.check": settingsFiltersSaveCheckEndpoint,
+  "settings.import": settingsImportEndpoint,
+  "settings.indexer.get": settingsIndexerGetEndpoint,
+  "settings.indexer.save": settingsIndexerSaveEndpoint,
+  "settings.indexer.save.check": settingsIndexerSaveCheckEndpoint,
+  "settings.log.get": settingsLogGetEndpoint,
+  "settings.log.save": settingsLogSaveEndpoint,
+  "settings.log.save.check": settingsLogSaveCheckEndpoint,
+  "settings.radarr.get": settingsRadarrGetEndpoint,
+  "settings.radarr.save": settingsRadarrSaveEndpoint,
+  "settings.radarr.save.check": settingsRadarrSaveCheckEndpoint,
+  "settings.sections": settingsSectionsEndpoint,
+  "settings.sonarr.get": settingsSonarrGetEndpoint,
+  "settings.sonarr.save": settingsSonarrSaveEndpoint,
+  "settings.sonarr.save.check": settingsSonarrSaveCheckEndpoint,
+  "sonarr.test": sonarrTestEndpoint,
   "store.backup": storeBackupEndpoint,
   "store.verify": storeVerifyEndpoint,
   "tags.all": tagsAllEndpoint,
@@ -2953,20 +4165,17 @@ export const ERROR_CODES = {
   "not_found": { status: 404, remediation: "Check the path; nothing is served at it.", noEffect: true, preLookup: false },
   "method_not_allowed": { status: 405, remediation: "Resend with a method the Allow header lists.", noEffect: false, preLookup: false },
   "account_mismatch": { status: 409, remediation: "Another account is signed in on this server now; reload, then act again as that account or sign in again.", noEffect: true, preLookup: true },
-  "cooldown_active": { status: 429, remediation: "Wait for retry_after_ms; this action ran on this item recently.", noEffect: true, preLookup: false },
-  "invalid_body": { status: 400, remediation: "Fix the fields the error names, then send the request again.", noEffect: true, preLookup: false },
+  "bad_release_key": { status: 400, remediation: "Send release_key as 32 lowercase hexadecimal characters.", noEffect: true, preLookup: false },
+  "nothing_to_dismiss": { status: 409, remediation: "Reload the entry; it has no finding to dismiss.", noEffect: true, preLookup: false },
+  "finding_changed": { status: 409, remediation: "Reload the entry; SeaDex's recommendation changed.", noEffect: true, preLookup: false },
   "stale_version": { status: 412, remediation: "Read the row again, reapply the change, and resend with the new tag.", noEffect: true, preLookup: false },
   "unsupported_media_type": { status: 415, remediation: "Send the body as JSON, with Content-Type: application/json.", noEffect: true, preLookup: true },
   "bad_body": { status: 400, remediation: "Fix the request body as the fields describe, then resend it.", noEffect: true, preLookup: true },
   "body_too_large": { status: 413, remediation: "Send a smaller request body.", noEffect: true, preLookup: true },
+  "invalid_body": { status: 400, remediation: "Fix the fields the error names, then send the request again.", noEffect: true, preLookup: false },
   "invalid_path": { status: 404, remediation: "Check the path's values; nothing is served at them.", noEffect: true, preLookup: false },
   "wire_mismatch": { status: 409, remediation: "Reload the page, or update the program: it was built for a version of the API this server does not have.", noEffect: true, preLookup: true },
-  "bad_release_key": { status: 400, remediation: "Send release_key as 32 lowercase hexadecimal characters.", noEffect: true, preLookup: false },
-  "nothing_to_dismiss": { status: 409, remediation: "Reload the entry; it has no finding to dismiss.", noEffect: true, preLookup: false },
-  "finding_changed": { status: 409, remediation: "Reload the entry; SeaDex's recommendation changed.", noEffect: true, preLookup: false },
   "duplicate_item": { status: 400, remediation: "List each copy once.", noEffect: true, preLookup: false },
-  "if_match_required": { status: 428, remediation: "Read the row, then resend with If-Match set to the tag the read returned.", noEffect: true, preLookup: true },
-  "if_match_invalid": { status: 400, remediation: "Send If-Match as the quoted tag a read of the row returned.", noEffect: true, preLookup: true },
   "http11_required": { status: 426, remediation: "Retry over HTTP/1.1 or HTTP/2.", noEffect: true, preLookup: true },
   "queue_full": { status: 503, remediation: "Retry after the running passes finish.", noEffect: true, preLookup: false },
   "job_running": { status: 409, remediation: "Retry once the conflicting job finishes.", noEffect: true, preLookup: false },
@@ -2974,10 +4183,26 @@ export const ERROR_CODES = {
   "pass_publishing": { status: 409, remediation: "The pass is publishing, which a cancel does not stop; read GET /api/activity for its result.", noEffect: true, preLookup: false },
   "feed_key_invalid": { status: 400, remediation: "Name the key with 1 to 64 bytes once trimmed.", noEffect: true, preLookup: false },
   "feed_key_name_taken": { status: 409, remediation: "Pick a name no other usable feed key has, ignoring case.", noEffect: true, preLookup: false },
+  "address_host": { status: 400, remediation: "Write the address differently: its host has to be a name or an IP address.", noEffect: true, preLookup: false },
+  "address_malformed": { status: 400, remediation: "Write the address differently: write it in full, such as https://nas.example:8989/sonarr, with no space before or after it and an IPv6 address in brackets.", noEffect: true, preLookup: false },
+  "address_path": { status: 400, remediation: "Write the address differently: its path must not hold a part that is . or .., a backslash or an encoded slash.", noEffect: true, preLookup: false },
+  "address_port": { status: 400, remediation: "Write the address differently: its port has to be a number from 1 to 65535.", noEffect: true, preLookup: false },
+  "address_query": { status: 400, remediation: "Write the address differently: it must not hold a ? or a #.", noEffect: true, preLookup: false },
+  "address_scheme": { status: 400, remediation: "Write the address differently: it has to begin with https://, or with http:// where the app allows that.", noEffect: true, preLookup: false },
+  "address_torznab_query": { status: 400, remediation: "Behind the ? it must not hold a key, a passkey, a space or a #.", noEffect: true, preLookup: false },
+  "address_user_info": { status: 400, remediation: "Write the address differently: move the user name and password out of the address, to their own setting, and write any other @ as %40.", noEffect: true, preLookup: false },
+  "cooldown_active": { status: 429, remediation: "Wait for retry_after_ms; this action ran on this item recently.", noEffect: true, preLookup: false },
   "held_limit": { status: 429, remediation: "Wait for an open request or stream to end, then retry.", noEffect: true, preLookup: true },
   "overrides_too_large": { status: 413, remediation: "Send an overrides.json file of at most 4 MiB.", noEffect: true, preLookup: false },
   "overrides_invalid": { status: 400, remediation: "Fix the records listed in fields and resend.", noEffect: true, preLookup: false },
   "override_not_found": { status: 404, remediation: "Read the overrides again: this entry has none.", noEffect: true, preLookup: false },
+  "if_match_required": { status: 428, remediation: "Read the row, then resend with If-Match set to the tag the read returned.", noEffect: true, preLookup: true },
+  "if_match_invalid": { status: 400, remediation: "Send If-Match as the quoted tag a read of the row returned.", noEffect: true, preLookup: true },
+  "settings_file_foreign": { status: 422, remediation: "Choose a file of settings that this app has written in the version it has now.", noEffect: true, preLookup: false },
+  "secret_in_the_open": { status: 422, remediation: "Leave this entry out: its name is that of a secret, and it would stand in every backup as plain text.", noEffect: true, preLookup: false },
+  "keep_days_needs_person": { status: 400, remediation: "Only a person can keep finished checks for a shorter time, since that deletes the older ones.", noEffect: true, preLookup: false },
+  "right_missing": { status: 403, remediation: "Ask an administrator for the right that the message names.", noEffect: true, preLookup: false },
+  "upload_over_cap": { status: 413, remediation: "The body went over its cap while the request ran, so part of it may have taken effect. Read the result, then send a smaller body.", noEffect: false, preLookup: false },
   "auth_recent_auth_required": { status: 403, remediation: "Confirm it is you to continue.", noEffect: true, preLookup: true },
   "person_required": { status: 403, remediation: "This needs a person's signed-in session.", noEffect: true, preLookup: true },
 } as const;

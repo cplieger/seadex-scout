@@ -94,13 +94,9 @@ func (st *Store) Write(ctx context.Context, op Op, fn func(*Tx) error) error {
 	ctx = context.WithValue(ctx, opKey{}, op)
 	tx, err := st.save(ctx, op, fn)
 	if err != nil {
-		st.classify(ctx, op, err)
 		return err
 	}
-	if st.opts.BeforeLines != nil {
-		st.opts.BeforeLines(ctx)
-	}
-	tx.writeLines(ctx)
+	st.writeLines(ctx, tx)
 	return nil
 }
 
@@ -116,19 +112,29 @@ func (st *Store) save(ctx context.Context, op Op, fn func(*Tx) error) (*Tx, erro
 	var tx *Tx
 	err := st.db.Save(ctx, func(ctx context.Context, sq *sqlitestore.Tx) error {
 		tx = &Tx{r: ReadTx{ctx: ctx, tx: sq}, op: op}
-		if err := fn(tx); err != nil {
-			return err
-		}
-		if st.opts.Refuse != nil {
-			if err := st.opts.Refuse(op.Name); err != nil {
-				return err
-			}
-		}
-		return nil
+		return st.run(tx, fn)
 	})
 	if err != nil {
+		st.classify(ctx, op, err)
 		return nil, err
 	}
+	st.landed(tx)
+	return tx, nil
+}
+
+// run is fn in tx.
+func (st *Store) run(tx *Tx, fn func(*Tx) error) error {
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if st.opts.Refuse != nil {
+		return st.opts.Refuse(tx.op.Name)
+	}
+	return nil
+}
+
+// landed does what tx, which is on the disk, left for after it.
+func (st *Store) landed(tx *Tx) {
 	topics := slices.Sorted(maps.Keys(tx.topics))
 	if st.opts.Told != nil && len(topics) > 0 {
 		st.opts.Told(topics)
@@ -141,10 +147,71 @@ func (st *Store) save(ctx context.Context, op Op, fn func(*Tx) error) (*Tx, erro
 			st.opts.OnSaved(topic, tx.topics[topic])
 		}
 	}
-	return tx, nil
 }
 
-func (tx *Tx) writeLines(ctx context.Context) {
+// OpSettings is a save of the settings with all that follows from it.
+var OpSettings = Op{Name: "settings.save"}
+
+// kindJoined numbers the saves of Join: a save that was taken back gives its number to
+// the next one, so whatever stands under a number the file has reached is on the disk.
+const kindJoined = "joined"
+
+// Join runs fn in sq, a save of the app's file that the settings' calls make. What fn
+// leaves for after the commit waits for Settle.
+func (st *Store) Join(ctx context.Context, sq *sqlitestore.Tx, op Op, fn func(*Tx) error) error {
+	ctx = context.WithValue(ctx, opKey{}, op)
+	tx := &Tx{r: ReadTx{ctx: ctx, tx: sq}, op: op}
+	if err := st.run(tx, fn); err != nil {
+		return err
+	}
+	n, err := sq.Changed(ctx, kindJoined)
+	if err != nil {
+		return err
+	}
+	st.joinedMu.Lock()
+	defer st.joinedMu.Unlock()
+	st.joined[n] = func() {
+		st.landed(tx)
+		st.writeLines(ctx, tx)
+	}
+	return nil
+}
+
+// Settle does what the joined saves left that are on the disk, in their order.
+func (st *Store) Settle(ctx context.Context) error {
+	var n map[string]uint64
+	err := st.View(ctx, func(r *ReadTx) (err error) {
+		_, n, err = r.tx.Numbers(ctx, kindJoined)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	select {
+	case st.turn <- struct{}{}:
+		defer func() { <-st.turn }()
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
+	st.joinedMu.Lock()
+	var left []func()
+	for _, k := range slices.Sorted(maps.Keys(st.joined)) {
+		if k <= n[kindJoined] {
+			left = append(left, st.joined[k])
+			delete(st.joined, k)
+		}
+	}
+	st.joinedMu.Unlock()
+	for _, do := range left {
+		do()
+	}
+	return nil
+}
+
+func (st *Store) writeLines(ctx context.Context, tx *Tx) {
+	if st.opts.BeforeLines != nil {
+		st.opts.BeforeLines(ctx)
+	}
 	common := LineAttrs(ctx)
 	for _, l := range tx.lines {
 		log := cmp.Or(l.log, slog.Default())

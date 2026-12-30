@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 
@@ -8,7 +9,11 @@ import (
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/go/sqlitestore"
+	libsettings "github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/triage"
+	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // Deps is what the bound handlers read.
@@ -45,17 +50,22 @@ type Deps struct {
 	// Previewer judges a draft override; nil only where the preview is not
 	// admitted.
 	Previewer OverridePreviewer
-	// Settings commits the settings saves; nil only where no save route is
-	// admitted.
-	Settings SettingsWriter
+	// Settings is what the settings' calls bring about.
+	Settings SettingsBehind
 	// FeedKeys commits the feed key writes; nil only where no feed key
 	// route is admitted.
 	FeedKeys FeedKeyWriter
-	// LogLevel is the process log's level, which log_level.set sets;
-	// nil only where that route is not admitted.
-	LogLevel *slog.LevelVar
 	// Health is the ops listener's /healthz checks; none answers healthy.
 	Health []health.Check
+}
+
+// SettingsBehind is what the settings' calls bring about beside the sections.
+type SettingsBehind interface {
+	// SettingsSaved saves in tx what follows from a save of section, whose fields
+	// changed are new.
+	SettingsSaved(ctx context.Context, tx *sqlitestore.Tx, section string, changed []string, f *settings.Follows) error
+	// TakeOver puts in force what is stored.
+	TakeOver(ctx context.Context) error
 }
 
 // bindings is every product row's handler.
@@ -66,7 +76,6 @@ func bindings(d *Deps, b *binder, log *slog.Logger) []httpwire.Binding {
 	}
 	pr := &passRoutes{ex: d.Passes, entries: d.EntryLocks, rd: rd}
 	tr := &triageRoutes{cmd: d.Dismissals, ignores: d.Ignores}
-	sr := &settingsRoutes{saves: d.Settings, level: d.LogLevel}
 	dr := newDataRoutes(rd, log)
 	fr := &feedKeyRoutes{rd: rd, keys: d.FeedKeys}
 	vr := &verifyRoute{rd: rd, check: d.Verifier, pr: pr}
@@ -85,7 +94,6 @@ func bindings(d *Deps, b *binder, log *slog.Logger) []httpwire.Binding {
 		bindJSON(b, "activity.list", rd.activity),
 		bindJSON(b, "health.get", rd.HealthList),
 		bindJSON(b, "health.component.get", rd.healthDetail),
-		bindJSON(b, "settings.get", rd.settings),
 		bindJSON(b, "tags.all", rd.tags),
 		bindJSON(b, "arr_tags.all", rd.arrTags),
 		bindJSON(b, "feed_keys.all", rd.feedKeys),
@@ -104,10 +112,9 @@ func bindings(d *Deps, b *binder, log *slog.Logger) []httpwire.Binding {
 		bindJSON(b, "entries.unignore", tr.unignore),
 		bindJSON(b, "last_seen.mark", tr.markSeen),
 		bindJSON(b, "last_seen.undo", tr.undoSeen),
-		bindJSON(b, "settings.save", sr.save),
-		bindJSON(b, "connections.test", cr.test),
-		bindJSON(b, "log_level.set", sr.setLogLevel),
-		bindJSON(b, "display.save", sr.saveDisplay),
+		bindJSON(b, "sonarr.test", cr.testArr(wire.ArrSonarr, func(s *settings.Sections) *libsettings.Section[settings.ArrConnection] { return s.Sonarr })),
+		bindJSON(b, "radarr.test", cr.testArr(wire.ArrRadarr, func(s *settings.Sections) *libsettings.Section[settings.ArrConnection] { return s.Radarr })),
+		bindJSON(b, "indexer.test", cr.testIndexer),
 		bindJSON(b, "overrides.all", or.list),
 		bindRaw(b, "overrides.export", or.export),
 		bindJSON(b, "overrides.preview", or.preview),

@@ -1,22 +1,18 @@
 package main
 
 import (
-	"context"
-	"log/slog"
 	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 
-	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // heldSecrets is the composition root's one in-memory copy of the stored
-// secrets as Settings holds them: opened at start and swapped by each
-// committed save that wrote one; the reads answer from it. Which key goes
+// secrets as Settings holds them: opened at start and again after each save; the reads answer from it. Which key goes
 // to which destination now is not its: the fetch configuration holds each
 // key with its URLs (the arr keys, and the Indexer configuration's).
 // Its Redactor holds every value this process has held, a replaced one
@@ -29,21 +25,9 @@ type heldSecrets struct {
 }
 
 func newHeldSecrets(stored map[settings.SecretName]settings.Secret) *heldSecrets {
-	h := &heldSecrets{secrets: maps.Clone(stored)}
-	for _, name := range settings.SecretNames() {
-		if v := h.secrets[name].Value; !v.IsZero() {
-			h.values = append(h.values, v.Reveal())
-		}
-	}
-	h.red = arrtext.New(h.values...)
+	h := &heldSecrets{red: arrtext.New()}
+	h.take(stored)
 	return h
-}
-
-// get is name's value now, zero while it is not set or unreadable.
-func (h *heldSecrets) get(name settings.SecretName) masked.Secret {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.secrets[name].Value
 }
 
 // held is what the reads answer from now.
@@ -53,18 +37,10 @@ func (h *heldSecrets) held() server.Held {
 	return server.Held{Secrets: maps.Clone(h.secrets), Redactor: h.red}
 }
 
-// holds reports whether s carries a value this process has held.
-func (h *heldSecrets) holds(s string) bool {
-	h.mu.Lock()
-	red := h.red
-	h.mu.Unlock()
-	return red.Holds(s)
-}
-
 // text is s through the Redactor held now, extra replaced too: the arr text
 // rule (arrTextRule) every table stores arr-written text through, and the
 // rule the indexer logs and stores Prowlarr text through, with an upstream's
-// own wire credentials as extra (indexer.Upstreams.Redact). A commit that
+// own wire credentials as extra (indexer.Upstreams.Redact). A save that
 // replaces a secret swaps the Redactor before the fetch configuration sends
 // the new value, so a reply that quotes it is stored redacted.
 func (h *heldSecrets) text(s string, extra ...string) string {
@@ -97,32 +73,18 @@ func (a *arrTextRule) redact(s string) string {
 	return h.text(s)
 }
 
-// commit takes in a committed save's secrets.
-func (h *heldSecrets) commit(outcomes []settings.SecretOutcome) {
+// take takes in the secrets as they are after a save.
+func (h *heldSecrets) take(secrets map[settings.SecretName]settings.Secret) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	grew := false
-	for _, o := range outcomes {
-		h.secrets[o.Name] = o.Secret
-		if o.Change == settings.SecretReplaced {
-			h.values, grew = append(h.values, o.Secret.Value.Reveal()), true
+	h.secrets = maps.Clone(secrets)
+	had := len(h.values)
+	for _, name := range settings.SecretNames() {
+		if v := h.secrets[name].Value; !v.IsZero() && !slices.Contains(h.values, v.Reveal()) {
+			h.values = append(h.values, v.Reveal())
 		}
 	}
-	if grew {
+	if len(h.values) > had {
 		h.red = arrtext.New(h.values...)
 	}
-}
-
-// storedSecrets reads every stored secret at start, none from a store that
-// cannot be read.
-func storedSecrets(ctx context.Context, db *store.Store, t *settings.Tables) map[settings.SecretName]settings.Secret {
-	stored := map[settings.SecretName]settings.Secret{}
-	err := db.View(ctx, func(r *store.ReadTx) (rerr error) {
-		stored, rerr = t.Secrets(r)
-		return rerr
-	})
-	if err != nil {
-		slog.Error("stored secrets could not be read; seadex-scout runs without them until a restart", "error", err)
-	}
-	return stored
 }

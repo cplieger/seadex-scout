@@ -96,7 +96,7 @@ func TestCheckWithoutKeysKeepsWhatIsKnown(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.compose(t, harnessOptions{})
-	ex := newPassExecutor(&p.c, passes.NewCadenceSource(passes.Scheduled(time.Hour), time.Time{}), nil)
+	ex := newPassExecutor(p.c, passes.NewCadenceSource(passes.Scheduled(time.Hour), time.Time{}), nil)
 	if got := passes.FirstPass(startFacts(t.Context(), p.c.db.db, &p.deps.schema, p.c.clock.Now(), ex.LastCompletedFull(), p.deps.open.Build)); got != passes.KindFull {
 		t.Errorf("first pass once the key file is back = %q, want full", got)
 	}

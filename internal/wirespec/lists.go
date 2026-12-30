@@ -30,6 +30,13 @@ var madeOf = map[string][]string{
 	listActivity: {store.TopicRuns, store.TopicGrabs, store.TopicLastSeen},
 }
 
+// listTags is the list of SeaDex's tags with what the filters do to each.
+const listTags = "tags"
+
+// bySettings are the lists that move with every save of the settings. Whoever may make
+// their reads hears of them by these names, and never of a section they may not read.
+var bySettings = []string{store.TopicFeed, listTags, store.TopicArrTags, store.TopicHealth}
+
 // ListsOf names the lists that move with part, a topic of the store or one of
 // the lists of this package.
 func ListsOf(part string) []string {
@@ -38,6 +45,12 @@ func ListsOf(part string) []string {
 		if slices.Contains(parts, part) {
 			out = append(out, list)
 		}
+	}
+	switch part {
+	case store.TopicSettings:
+		out = append(out, bySettings...)
+	case store.TopicEntry:
+		out = append(out, listTags)
 	}
 	return out
 }
@@ -52,18 +65,17 @@ var shows = map[string][]string{
 	"entries.get":          {store.TopicCopy, store.TopicEntry, store.TopicDismissal, store.TopicGrabs, store.TopicOverrides},
 	"entries.grabs":        {store.TopicCopy, store.TopicGrabs},
 	"findings.get":         {store.TopicFinding},
-	"feed.get":             {store.TopicFeed, store.TopicSettings},
+	"feed.get":             {store.TopicFeed},
 	"releases.list":        {store.TopicFeed, store.TopicCopy, store.TopicGrabs},
 	"health.get":           healthLists,
 	"health.component.get": healthLists,
-	"tags.all":             {store.TopicEntry, store.TopicSettings},
-	"arr_tags.all":         {store.TopicArrTags, store.TopicSettings},
-	"settings.get":         {store.TopicSettings},
+	"tags.all":             {listTags},
+	"arr_tags.all":         {store.TopicArrTags},
 	"overrides.all":        {store.TopicOverrides},
 	"feed_keys.all":        {store.TopicFeedKeys},
 }
 
-var healthLists = []string{store.TopicHealth, store.TopicUpstream, store.TopicSettings, ListStoreHealth, ListRunProgress, ListGateState}
+var healthLists = []string{store.TopicHealth, store.TopicUpstream, ListStoreHealth, ListRunProgress, ListGateState}
 
 // withLists gives each of rows the lists it shows.
 func withLists(rows []httpwire.Endpoint) []httpwire.Endpoint {

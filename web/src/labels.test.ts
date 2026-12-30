@@ -34,7 +34,6 @@ import {
   runOutcomeLabel,
   scopeLabel,
   searchNoteLabel,
-  secretChangeLabel,
   secretStateLabel,
   tagStateLabel,
   unreachableCauseWords,
@@ -81,7 +80,6 @@ const LABELLED: Record<string, (v: never) => string> = {
   RunOutcome: runOutcomeLabel,
   Scope: scopeLabel,
   SearchNote: searchNoteLabel,
-  SecretChange: secretChangeLabel,
   SecretState: secretStateLabel,
   TagState: tagStateLabel,
   UnreachableCause: unreachableCauseWords,
@@ -114,6 +112,8 @@ const UNLABELLED = new Map([
   ["ExportFormat", "an export link's query value, sent as the link holds it"],
   ["RangeUnit", "a field error's range unit, read with its bounds and never shown alone"],
   ["CopyShape", "the copy row's union tag, never shown"],
+  ["Column", "a choice of the display settings, worded by their page"],
+  ["Surface", "a choice of the filters, worded by their page"],
   ["GrabState", "its words need the record's times and counts: the grab screens' table"],
   ["NoticeKind", "its words need the notice's date and keys: the status menu's Notices"],
   ["DismissalOutcome", "a bulk write's per-item result, counted by the screen that sent it"],
@@ -333,10 +333,10 @@ describe("arrFailureText", () => {
       "Sonarr's API key was refused (401), so the scout waits until later before sending it again",
     );
     expect(sonarr({ code: "arr_not_sent", reason: "upstream_credential_disabled" })).toBe(
-      "Sonarr's API key was refused, so the scout stopped sending it: run Test connection or save a new key in Settings → Connections",
+      "Sonarr's API key was refused, so the scout stopped sending it: run Test connection or save a new key in Settings",
     );
     expect(sonarr({ code: "arr_not_sent", reason: "key_missing" })).toBe(
-      "seadex-scout has no API key it can use for Sonarr, so nothing was sent to it: save the key in Settings → Connections",
+      "seadex-scout has no API key it can use for Sonarr, so nothing was sent to it: save the key in Settings",
     );
     expect(sonarr({ code: "arr_not_sent", reason: "destination_refused" })).toBe(
       "the request would have gone outside the Sonarr URL saved in Settings, so it was not sent",

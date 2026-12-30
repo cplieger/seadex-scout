@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +17,7 @@ import (
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/slogx/capture"
-	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
 	"github.com/cplieger/seadex-scout/internal/gates"
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -57,14 +58,29 @@ func (p *passHarness) torznabAnswer(t harnessT, target, key string) *httptest.Re
 	return w
 }
 
-// saveIndexer saves the stored Indexer part as the owner c, changed by edit.
-func (p *passHarness) saveIndexer(t harnessT, c credential, edit func(*wire.IndexerSave)) {
+// indexerEdit is a save of the indexer's section: its addresses, a new key or passkey,
+// and the secrets to remove.
+type indexerEdit struct {
+	settings.Indexer
+	prowlarr, passkey string
+	clear             []string
+}
+
+// saveIndexer saves the stored section as the owner c, changed by edit.
+func (p *passHarness) saveIndexer(t harnessT, c credential, edit func(*indexerEdit)) {
 	t.Helper()
-	got := p.getPart(t, c, settings.PartIndexer)
-	x := indexerSave(got.Indexer)
+	is := section[settings.Indexer](t, p, c, settings.SectionIndexer)
+	x := indexerEdit{Indexer: is.Value}
 	edit(&x)
-	w := p.putVersioned(t, c, "/api/settings/indexer", uint64(got.Version), partBody(t, settings.PartIndexer, x))
-	decodeAnswer[wire.SettingsSaved](t, "the Indexer save", w, http.StatusOK)
+	typed := map[string]string{}
+	for name, text := range map[string]string{"prowlarr_key": x.prowlarr, "ab_passkey": x.passkey} {
+		if text != "" {
+			typed[name] = text
+		}
+	}
+	r := p.request(t, c, http.MethodPut, "/api/settings/indexer", []byte(asJSON(t, map[string]any{"value": x.Indexer, "secrets": typed, "clear": append([]string{}, x.clear...)})))
+	r.Header.Set("If-Match", strconv.Quote(is.Tag))
+	decodeAnswer[settingsapi.View[settings.Indexer]](t, "the save", p.serveDaemon(t, r), http.StatusOK)
 }
 
 const nyaaSearch = "/nyaa/api?t=search&q=Series"
@@ -102,28 +118,28 @@ func TestIndexerSavesApplyAtOnce(t *testing.T) {
 		}
 	})
 	t.Run("the first URL serves the feed", func(t *testing.T) {
-		p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.NyaaTorznabURL = at("/1/api") })
+		p.saveIndexer(t, owner, func(x *indexerEdit) { x.NyaaTorznabURL = settings.TorznabAddress(at("/1/api")) })
 		if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
 			t.Errorf("the search after the first save = %s, want a feed", got)
 		}
 		wantSent(t, "/1/api", keys.prowlarrKey)
 	})
 	t.Run("a moved URL is the next search's", func(t *testing.T) {
-		p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.NyaaTorznabURL = at("/3/api") })
+		p.saveIndexer(t, owner, func(x *indexerEdit) { x.NyaaTorznabURL = settings.TorznabAddress(at("/3/api")) })
 		if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
 			t.Errorf("the search after the move = %s, want a feed", got)
 		}
 		wantSent(t, "/3/api", keys.prowlarrKey)
 	})
 	t.Run("another Prowlarr key is the next search's", func(t *testing.T) {
-		p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new(httpwire.NewSecret("live-prowlarr-sentinel-2")) })
+		p.saveIndexer(t, owner, func(x *indexerEdit) { x.prowlarr = "live-prowlarr-sentinel-2" })
 		if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
 			t.Errorf("the search after the key save = %s, want a feed", got)
 		}
 		wantSent(t, "/3/api", "live-prowlarr-sentinel-2")
 	})
 	t.Run("clearing every URL answers API Disabled", func(t *testing.T) {
-		p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.NyaaTorznabURL, x.ABTorznabURL = "", "" })
+		p.saveIndexer(t, owner, func(x *indexerEdit) { x.NyaaTorznabURL, x.ABTorznabURL = "", "" })
 		if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "910" {
 			t.Errorf("the search with every URL cleared = %s, want 910 API Disabled", got)
 		}
@@ -132,7 +148,7 @@ func TestIndexerSavesApplyAtOnce(t *testing.T) {
 		}
 	})
 	t.Run("setting a URL again serves the feed again", func(t *testing.T) {
-		p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.NyaaTorznabURL = at("/1/api") })
+		p.saveIndexer(t, owner, func(x *indexerEdit) { x.NyaaTorznabURL = settings.TorznabAddress(at("/1/api")) })
 		if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
 			t.Errorf("the search after the URL came back = %s, want a feed", got)
 		}
@@ -159,7 +175,7 @@ func TestATorznabURLSaveMovesTheHarvest(t *testing.T) {
 		b.ReleaseGroup, b.URL = "Newer", "https://nyaa.si/view/9001"
 		b.Files[0].Name = "Series 1 - 01 [Newer].mkv"
 	})
-	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.NyaaTorznabURL = up.prowlarr.URL + "/3/api" })
+	p.saveIndexer(t, owner, func(x *indexerEdit) { x.NyaaTorznabURL = settings.TorznabAddress(up.prowlarr.URL + "/3/api") })
 	up.prowlarrRequests()
 	full()
 	seen := up.prowlarrRequests()
@@ -208,11 +224,11 @@ func TestAPasskeySaveAppliesToTheNextRead(t *testing.T) {
 	if body := read(t); !strings.Contains(body, "/download/"+keys.abPasskey) {
 		t.Fatalf("the AnimeBytes feed before the save = %s, want a link with the held passkey", body)
 	}
-	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ABPasskey = new(httpwire.NewSecret("live-ab-passkey-2")) })
+	p.saveIndexer(t, owner, func(x *indexerEdit) { x.passkey = "live-ab-passkey-2" })
 	if body := read(t); !strings.Contains(body, "/download/live-ab-passkey-2") || strings.Contains(body, keys.abPasskey) {
 		t.Errorf("the AnimeBytes feed after the save = %s, want its links under the saved passkey only", body)
 	}
-	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.Clear = []string{"ab_passkey"} })
+	p.saveIndexer(t, owner, func(x *indexerEdit) { x.clear = []string{"ab_passkey"} })
 	if body := read(t); !strings.Contains(body, "<error") || !strings.Contains(body, "passkey") || strings.Contains(body, "live-ab-passkey") {
 		t.Errorf("the AnimeBytes feed after the clear = %s, want the missing-passkey error and no passkey", body)
 	}
@@ -266,7 +282,7 @@ func TestAKeySaveOverAWaitingProwlarrKey(t *testing.T) {
 	}
 	up.failProwlarr(0)
 	up.prowlarrRequests()
-	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new(httpwire.NewSecret("live-prowlarr-sentinel-2")) })
+	p.saveIndexer(t, owner, func(x *indexerEdit) { x.prowlarr = "live-prowlarr-sentinel-2" })
 	if v := p.keyVerdict(t, owner, settings.SecretProwlarrKey); v.Verdict != wire.KeyAccepted {
 		t.Errorf("the saved Prowlarr key = %+v, want accepted", v)
 	}
@@ -299,7 +315,7 @@ func TestAClearedScopeNoLongerJudgesTheKey(t *testing.T) {
 	if v := p.keyVerdict(t, owner, settings.SecretProwlarrKey); v.Verdict != wire.KeyCredentialWait || v.Upstream != "prowlarr:ab" {
 		t.Fatalf("the Prowlarr key after the AnimeBytes scope's 401 = %+v, want credential_wait at prowlarr:ab", v)
 	}
-	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ABTorznabURL = "" })
+	p.saveIndexer(t, owner, func(x *indexerEdit) { x.ABTorznabURL = "" })
 	if v := p.keyVerdict(t, owner, settings.SecretProwlarrKey); v.Verdict != wire.KeyAccepted || v.Upstream != "prowlarr:nyaa" {
 		t.Errorf("the Prowlarr key with the AnimeBytes URL cleared = %+v, want accepted at prowlarr:nyaa", v)
 	}
@@ -327,7 +343,7 @@ func TestThePassReadsThePasskeySwitch(t *testing.T) {
 	if got := state(t); got != wire.HealthNotConfigured {
 		t.Fatalf("prowlarr:ab with no passkey = %s, want not_configured", got)
 	}
-	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ABPasskey = new(httpwire.NewSecret("live-ab-passkey-2")) })
+	p.saveIndexer(t, owner, func(x *indexerEdit) { x.passkey = "live-ab-passkey-2" })
 	if got := state(t); got == wire.HealthNotConfigured {
 		t.Errorf("prowlarr:ab after the passkey save = %s, want configured", got)
 	}
@@ -346,7 +362,7 @@ func TestALateRefusalOfARetiredKeyTurnsNothingOff(t *testing.T) {
 	done := make(chan string, 1)
 	go func() { done <- p.torznab(t, nyaaSearch, keys.feedKey) }()
 	<-reached
-	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new(httpwire.NewSecret("live-prowlarr-sentinel-2")) })
+	p.saveIndexer(t, owner, func(x *indexerEdit) { x.prowlarr = "live-prowlarr-sentinel-2" })
 	up.failProwlarr(http.StatusUnauthorized)
 	release()
 	<-done
@@ -366,7 +382,7 @@ func TestALateRefusalOfARetiredKeyTurnsNothingOff(t *testing.T) {
 	if seen := up.prowlarrRequests(); len(seen) != 1 || seen[0].key != "live-prowlarr-sentinel-2" {
 		t.Errorf("Prowlarr answered %+v, want one search with the saved key", seen)
 	}
-	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new(httpwire.NewSecret(keys.prowlarrKey)) })
+	p.saveIndexer(t, owner, func(x *indexerEdit) { x.prowlarr = keys.prowlarrKey })
 	if v := p.keyVerdict(t, owner, settings.SecretProwlarrKey); v.Verdict != wire.KeyAccepted {
 		t.Errorf("the first key saved again = %+v, want accepted", v)
 	}
@@ -392,13 +408,13 @@ func TestASaveCutsOffOnlyTheScopeItMoves(t *testing.T) {
 		refused map[string]bool
 	}{
 		{"Sonarr's address", func() {
-			p.saveSettings(t, &settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL + "/sonarr"}})
+			p.saveSettings(t, &settings.Connections{Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL + "/sonarr")}})
 		}, nil},
 		{"the AnimeBytes URL", func() {
-			p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ABTorznabURL = up.prowlarr.URL + "/3/api" })
+			p.saveIndexer(t, owner, func(x *indexerEdit) { x.ABTorznabURL = settings.TorznabAddress(up.prowlarr.URL + "/3/api") })
 		}, map[string]bool{feedscope.AB: true}},
 		{"the Prowlarr key", func() {
-			p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new(httpwire.NewSecret("live-prowlarr-sentinel-2")) })
+			p.saveIndexer(t, owner, func(x *indexerEdit) { x.prowlarr = "live-prowlarr-sentinel-2" })
 		}, map[string]bool{feedscope.AB: true, feedscope.Nyaa: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -420,10 +436,12 @@ func TestASaveCutsOffOnlyTheScopeItMoves(t *testing.T) {
 // one failed later, and the failures stay counted.
 func TestASavedTargetStartsTheScopesVerdictAnew(t *testing.T) {
 	t.Parallel()
-	for name, edit := range map[string]func(up *upstreamFakes, x *wire.IndexerSave){
-		"another URL": func(up *upstreamFakes, x *wire.IndexerSave) { x.NyaaTorznabURL = up.prowlarr.URL + "/3/api" },
-		"another key": func(_ *upstreamFakes, x *wire.IndexerSave) {
-			x.ProwlarrKey = new(httpwire.NewSecret("live-prowlarr-sentinel-2"))
+	for name, edit := range map[string]func(up *upstreamFakes, x *indexerEdit){
+		"another URL": func(up *upstreamFakes, x *indexerEdit) {
+			x.NyaaTorznabURL = settings.TorznabAddress(up.prowlarr.URL + "/3/api")
+		},
+		"another key": func(_ *upstreamFakes, x *indexerEdit) {
+			x.prowlarr = "live-prowlarr-sentinel-2"
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -450,7 +468,7 @@ func TestASavedTargetStartsTheScopesVerdictAnew(t *testing.T) {
 			done := make(chan string, 1)
 			go func() { done <- p.torznab(t, nyaaSearch, keys.feedKey) }()
 			<-reached
-			p.saveIndexer(t, owner, func(x *wire.IndexerSave) { edit(up, x) })
+			p.saveIndexer(t, owner, func(x *indexerEdit) { edit(up, x) })
 			release()
 			<-done
 			d := afterAPass(t)
@@ -481,20 +499,22 @@ func TestAnIndexerSaveDuringAFullCheckIsWhatItPublishes(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
 		nyaaOff         bool
-		edit            func(up *upstreamFakes, x *wire.IndexerSave)
+		edit            func(up *upstreamFakes, x *indexerEdit)
 		journaled, lost []string
 	}{
 		{
 			name: "Nyaa turned off", journaled: []string{ab}, lost: []string{nyaa},
-			edit: func(_ *upstreamFakes, x *wire.IndexerSave) { x.NyaaTorznabURL = "" },
+			edit: func(_ *upstreamFakes, x *indexerEdit) { x.NyaaTorznabURL = "" },
 		},
 		{
 			name: "Nyaa turned on", nyaaOff: true, journaled: []string{ab, nyaa},
-			edit: func(up *upstreamFakes, x *wire.IndexerSave) { x.NyaaTorznabURL = up.prowlarr.URL + "/1/api" },
+			edit: func(up *upstreamFakes, x *indexerEdit) {
+				x.NyaaTorznabURL = settings.TorznabAddress(up.prowlarr.URL + "/1/api")
+			},
 		},
 		{
 			name: "the passkey cleared", journaled: []string{nyaa},
-			edit: func(_ *upstreamFakes, x *wire.IndexerSave) { x.Clear = []string{"ab_passkey"} },
+			edit: func(_ *upstreamFakes, x *indexerEdit) { x.clear = []string{"ab_passkey"} },
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -512,7 +532,7 @@ func TestAnIndexerSaveDuringAFullCheckIsWhatItPublishes(t *testing.T) {
 			})
 
 			release, done := p.runHeld(t, t.Context(), fakeProwlarr)
-			p.saveIndexer(t, owner, func(x *wire.IndexerSave) { tc.edit(up, x) })
+			p.saveIndexer(t, owner, func(x *indexerEdit) { tc.edit(up, x) })
 			release()
 			if rep := <-done; rep.Failed || rep.Degraded != "" || rep.Reevaluate {
 				t.Fatalf("the full check over the save = %+v, want a clean one that published", rep)

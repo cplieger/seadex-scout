@@ -1090,7 +1090,7 @@ func TestProductiveTickRecordsNothingWhenNothingChanged(t *testing.T) {
 			if err := store.Save(t.Context(), asLoaded(t, store, &State{Mapping: frierenMappingCache()})); err != nil {
 				t.Fatalf("seed: %v", err)
 			}
-			deps.Store, deps.Mapping, deps.ConnectionsVersion = store, tc.mapping, storedConnections(t, store)
+			deps.Store, deps.Mapping, deps.ConnectionsTag, deps.FiltersTag = store, tc.mapping, storedConnections(t, store), storedFilters(t, store)
 			s := newScout(deps)
 
 			if healthy := timerPass(t.Context(), s); !healthy {
@@ -1137,7 +1137,7 @@ func TestTickAfterAFailedLoadLeavesTheStoredInputs(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	store := &cancelledLoad{StoreState: real}
-	deps.Store, deps.ConnectionsVersion = store, storedConnections(t, real)
+	deps.Store, deps.ConnectionsTag, deps.FiltersTag = store, storedConnections(t, real), storedFilters(t, real)
 	s := newScout(deps)
 	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("reconcile healthy=false, want true")

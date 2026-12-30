@@ -10,7 +10,7 @@ The [shared rules](https://github.com/cplieger/.github/blob/main/CONTRIBUTING.md
 ## Rules
 
 - Metric names, labels and alert names are a public contract. Change them together with `alerts/promql.yaml`, `alerts/promql_test.yaml`, `shippedAlerts` in `alerts_test.go` and [Monitoring and alerts](docs/monitoring.md). Log lines are diagnostic and may change in any release.
-- A new setting is a field of its part in `internal/settings`, with its default and check in that part's `normalize`, and a row in `docs/configuration.md`. A setting's zero value must be its default, so a part saved before the field existed reads correctly. A secret is never a setting: it gets a fixed name in `internal/settings/secrets.go` and is read through `settings.Secret`.
+- A new setting is a field of its section in `internal/settings`, with its default in `New`, its limits in its type or in the section's check, and a row in `docs/configuration.md`. What a save of it brings about is worked out in `internal/settings/follows.go`. A secret is never a field: it is named in `Secrets` of the section with the fields it is for, and gets a name in `internal/settings/secrets.go`.
 
 ## The web client
 

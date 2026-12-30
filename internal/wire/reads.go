@@ -5,6 +5,8 @@ import (
 
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/go/storewire/settingsapi"
+	"github.com/cplieger/seadex-scout/internal/settings"
 )
 
 // Bootstrap is GET /api/bootstrap's answer: what every page needs before
@@ -12,10 +14,10 @@ import (
 // PublicOrigin is the https address people reach the app at, empty while none
 // is known.
 type Bootstrap struct {
-	DeadlineAt   *time.Time      `json:"deadline_at,omitempty"`
-	PublicOrigin string          `json:"public_origin"`
-	LastSeen     LastSeen        `json:"last_seen"`
-	Display      DisplaySettings `json:"display"`
+	DeadlineAt   *time.Time       `json:"deadline_at,omitempty"`
+	PublicOrigin string           `json:"public_origin"`
+	LastSeen     LastSeen         `json:"last_seen"`
+	Display      settings.Display `json:"display"`
 	Envelope
 }
 
@@ -223,24 +225,24 @@ type CredentialsDetail struct {
 	FeedRefused   Count              `json:"feed_refused"`
 }
 
-// CredentialSecret is one outbound secret, named by the settings part and
-// field path that set it, with its state and its gate's verdict, absent on a
+// CredentialSecret is one outbound secret, named by its section of the settings
+// and its name there, with its state and its gate's verdict, absent on a
 // secret that is not set or that no gate binds. DisabledAt is when a key
 // turned off was turned off, Disable why and Status the HTTP status that did
 // it, which a waiting key has too; Until is when a waiting key is sent again;
 // Upstream is the component whose gate gives the verdict. NotInUse marks a key of a
 // Sonarr or Radarr that is turned off: its verdict stands and raises no problem.
 type CredentialSecret struct {
-	Until      *time.Time  `json:"until,omitempty"`
-	DisabledAt *time.Time  `json:"disabled_at,omitempty"`
-	Part       string      `json:"part"`
-	Path       string      `json:"path"`
-	State      SecretState `json:"state"`
-	Upstream   string      `json:"upstream,omitzero"`
-	Verdict    KeyVerdict  `json:"verdict,omitzero"`
-	Disable    GateDisable `json:"disable,omitzero"`
-	Status     SafeInt     `json:"status,omitzero"`
-	NotInUse   bool        `json:"not_in_use,omitempty"`
+	Until      *time.Time              `json:"until,omitempty"`
+	DisabledAt *time.Time              `json:"disabled_at,omitempty"`
+	Section    string                  `json:"section"`
+	Secret     string                  `json:"secret"`
+	State      settingsapi.SecretState `json:"state"`
+	Upstream   string                  `json:"upstream,omitzero"`
+	Verdict    KeyVerdict              `json:"verdict,omitzero"`
+	Disable    GateDisable             `json:"disable,omitzero"`
+	Status     SafeInt                 `json:"status,omitzero"`
+	NotInUse   bool                    `json:"not_in_use,omitempty"`
 }
 
 // ArrWalkDetail is the series an arr's last walk could not fetch episodes

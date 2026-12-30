@@ -106,7 +106,7 @@ func TestErrorAttrIsKind(t *testing.T) {
 					prevLevel := logLevel
 					t.Cleanup(func() { logLevel = prevLevel })
 					var out bytes.Buffer
-					configureLogger(&out, slog.LevelDebug, format)
+					setLogger(slogx.Options{Format: format, Output: &out, Level: slog.LevelDebug})
 					tc.log(slog.Default())
 					line := out.String()
 					for _, leak := range []string{"SECRET", "apikey", "/config", "10.9.8.7", "stored-bytes"} {
@@ -152,7 +152,7 @@ func TestPathErrorKindIsOpAndReason(t *testing.T) {
 			prevLevel := logLevel
 			t.Cleanup(func() { logLevel = prevLevel })
 			var out bytes.Buffer
-			configureLogger(&out, slog.LevelDebug, slogx.JSON)
+			setLogger(slogx.Options{Format: slogx.JSON, Output: &out, Level: slog.LevelDebug})
 			slog.Error("probe", "error", tc.err)
 			line := out.String()
 			if lineHolds(t, line, file) {
@@ -176,7 +176,7 @@ func TestRecoveredPanicStackHoldsNoPath(t *testing.T) {
 	prevLevel := logLevel
 	t.Cleanup(func() { logLevel = prevLevel })
 	var out bytes.Buffer
-	configureLogger(&out, slog.LevelDebug, slogx.JSON)
+	setLogger(slogx.Options{Format: slogx.JSON, Output: &out, Level: slog.LevelDebug})
 	panics := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(value) })
 	httpserver.Recoverer(httpserver.WithRecoverLogger(slog.Default()))(panics).
 		ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))

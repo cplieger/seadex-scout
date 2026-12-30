@@ -19,11 +19,8 @@ func TestTagsRead(t *testing.T) {
 	tagged := func(alID int, tags ...string) seadex.Entry {
 		return seadex.Entry{AniListID: alID, Torrents: []seadex.Torrent{{Tags: tags}}}
 	}
+	f.exclude(t, "gone", "typed", "dub")
 	f.write(t, func(tx *store.Tx) error {
-		filters := &settings.Filters{ExcludeTags: map[string][]string{"gone": {"feed"}, "typed": {"feed"}, "dub": {"feed"}}}
-		if _, err := f.rd.Settings.Apply(tx, filters, 0, readsT0); err != nil {
-			return err
-		}
 		return f.rd.Inputs.ReplaceCatalogue(tx, []seadex.Entry{
 			tagged(1, "Dub", "Best Release"), tagged(2, "Dub", "Best Release", "Deband\u202erecommended"), tagged(3, "Dub", "Deband\u202erecommended"),
 		}, readsT0)
@@ -69,15 +66,7 @@ func TestTagsRead(t *testing.T) {
 		}
 	})
 	t.Run("an answered key saved as an exclusion names its tag in use", func(t *testing.T) {
-		f.write(t, func(tx *store.Tx) error {
-			cur, err := f.rd.Settings.Filters(tx.Read())
-			if err != nil {
-				return err
-			}
-			cur.ExcludeTags[byTag["deband recommended"].Tag] = []string{"feed"}
-			_, err = f.rd.Settings.Apply(tx, &cur, 1, readsT0)
-			return err
-		})
+		f.exclude(t, "gone", "typed", "dub", settings.Tag(byTag["deband recommended"].Tag))
 		var again wire.Tags
 		if w := f.get(t, "/api/tags/all", &again); w.Code != http.StatusOK {
 			t.Fatalf("GET /api/tags = %d %s", w.Code, w.Body)
@@ -92,14 +81,8 @@ func TestTagsRead(t *testing.T) {
 
 func TestArrTagsRead(t *testing.T) {
 	f := newReadsFixture(t)
+	f.arrs(t, "http://sonarr:8989", "http://radarr:7878")
 	f.write(t, func(tx *store.Tx) error {
-		c := &settings.Connections{
-			Sonarr: settings.Arr{URL: "http://sonarr:8989", Enabled: true},
-			Radarr: settings.Arr{URL: "http://radarr:7878", Enabled: true},
-		}
-		if _, err := f.rd.Settings.Apply(tx, c, 0, readsT0); err != nil {
-			return err
-		}
 		for arr, labels := range map[string][]string{"sonarr": {"anime", "Keep"}, "radarr": {"4k", "Anime"}} {
 			if err := f.rd.Inputs.ReplaceLibrary(tx, arr, nil); err != nil {
 				return err
@@ -130,11 +113,7 @@ func TestArrTagsRead(t *testing.T) {
 		}
 	})
 	t.Run("an arr turned off lists none", func(t *testing.T) {
-		f.write(t, func(tx *store.Tx) error {
-			c := &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989", Enabled: true}}
-			_, err := f.rd.Settings.Apply(tx, c, 1, readsT0)
-			return err
-		})
+		f.arrs(t, "http://sonarr:8989", "")
 		got := read(t)
 		for _, tg := range got {
 			if slices.Contains(tg.Arrs, wire.ArrRadarr) {
@@ -149,14 +128,8 @@ func TestArrTagsRead(t *testing.T) {
 
 func TestArrTagsReadSanitizesLabels(t *testing.T) {
 	f := newReadsFixture(t)
+	f.arrs(t, "http://sonarr:8989", "http://radarr:7878")
 	f.write(t, func(tx *store.Tx) error {
-		c := &settings.Connections{
-			Sonarr: settings.Arr{URL: "http://sonarr:8989", Enabled: true},
-			Radarr: settings.Arr{URL: "http://radarr:7878", Enabled: true},
-		}
-		if _, err := f.rd.Settings.Apply(tx, c, 0, readsT0); err != nil {
-			return err
-		}
 		for arr, labels := range map[string][]string{"sonarr": {"hdr", "\u202e"}, "radarr": {"hdr\u202e", " \u200f "}} {
 			if err := f.rd.Inputs.ReplaceLibrary(tx, arr, nil); err != nil {
 				return err

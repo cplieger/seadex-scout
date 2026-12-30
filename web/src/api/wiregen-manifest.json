@@ -165,6 +165,126 @@
     {
       "go": {
         "package": "github.com/cplieger/go/httpwire",
+        "name": "Checked"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbChecked"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "Checked"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeChecked"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "Checked"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Checked"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "CheckedField"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbCheckedField"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "CheckedField"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeCheckedField"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "CheckedField"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CheckedField"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "CheckedWarning"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbCheckedWarning"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "CheckedWarning"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeCheckedWarning"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "CheckedWarning"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CheckedWarning"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "ClosedValue"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbClosedValue"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "ClosedValue"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeClosedValue"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "ClosedValue"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ClosedValue"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
         "name": "Envelope"
       },
       "ts": {
@@ -250,6 +370,36 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "EnvelopeRange"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "List"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbList_Change"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "List"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeList_Change"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "List"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "List_Change"
       }
     },
     {
@@ -380,6 +530,936 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "listsQuery"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Change"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbChange"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Change"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeChange"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Change"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Change"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "ChangesQuery"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbChangesQuery"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "ChangesQuery"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ChangesQuery"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Fault"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbFault"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Fault"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeFault"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Fault"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Fault"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Imported"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbImported"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Imported"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "settingsImportEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Imported"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeImported"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Imported"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Imported"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "NoSecrets"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbNoSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "NoSecrets"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "NoSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbSave_ArrConnection_ArrSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbSave_Checks_NoSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbSave_Display_NoSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbSave_Filters_NoSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbSave_Indexer_IndexerSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbSave_Log_NoSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Save_ArrConnection_ArrSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Save_Checks_NoSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Save_Display_NoSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Save_Filters_NoSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Save_Indexer_IndexerSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Save_Log_NoSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Saved"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbSaved"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Saved"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeSaved"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Saved"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Saved"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "SecretState"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbSecretState"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "SecretState"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "SecretState"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "SectionState"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbSectionState"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "SectionState"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeSectionState"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "SectionState"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "SectionState"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Sections"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbSections"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Sections"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "settingsSectionsEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Sections"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeSections"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Sections"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Sections"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbView_ArrConnection"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbView_Checks"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbView_Display"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbView_Filters"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbView_Indexer"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbView_Log"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "settingsChecksGetEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "settingsDisplayGetEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "settingsFiltersGetEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "settingsIndexerGetEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "settingsLogGetEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "settingsRadarrGetEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "settingsSonarrGetEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeView_ArrConnection"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeView_Checks"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeView_Display"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeView_Filters"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeView_Indexer"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeView_Log"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "View_ArrConnection"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "View_Checks"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "View_Display"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "View_Filters"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "View_Indexer"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "View_Log"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "ArrConnection"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbArrConnection"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "ArrConnection"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeArrConnection"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "ArrConnection"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ArrConnection"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "ArrSecrets"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbArrSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "ArrSecrets"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ArrSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Checks"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbChecks"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Checks"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeChecks"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Checks"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Checks"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Column"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbColumn"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Column"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Column"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Display"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbDisplay"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Display"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeDisplay"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Display"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Display"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Display"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "DisplayInput"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Filters"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbFilters"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Filters"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeFilters"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Filters"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Filters"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Filters"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "FiltersInput"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Indexer"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbIndexer"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Indexer"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeIndexer"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Indexer"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Indexer"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "IndexerSecrets"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbIndexerSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "IndexerSecrets"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "IndexerSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Log"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbLog"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Log"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeLog"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Log"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Log"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "LogLevel"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbLogLevel"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "LogLevel"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "LogLevel"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Surface"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbSurface"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "Surface"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Surface"
       }
     },
     {
@@ -800,56 +1880,6 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "ArrFailureCode"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ArrConnection"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbArrConnection"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ArrConnection"
-      },
-      "ts": {
-        "file": "decoders.gen.ts",
-        "export": "decodeArrConnection"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ArrConnection"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ArrConnection"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ArrConnectionSave"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbArrConnectionSave"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ArrConnectionSave"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ArrConnectionSave"
       }
     },
     {
@@ -1325,36 +2355,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ChecksSettings"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbChecksSettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ChecksSettings"
-      },
-      "ts": {
-        "file": "decoders.gen.ts",
-        "export": "decodeChecksSettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ChecksSettings"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChecksSettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "Component"
       },
       "ts": {
@@ -1635,26 +2635,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ConnectionParams"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbConnectionParams"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ConnectionParams"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ConnectionParams"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "ConnectionReason"
       },
       "ts": {
@@ -1685,26 +2665,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ConnectionTest"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbConnectionTest"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ConnectionTest"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ConnectionTest"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "ConnectionURL"
       },
       "ts": {
@@ -1730,56 +2690,6 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "ConnectionReason"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ConnectionsSave"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbConnectionsSave"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ConnectionsSave"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ConnectionsSave"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ConnectionsSettings"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbConnectionsSettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ConnectionsSettings"
-      },
-      "ts": {
-        "file": "decoders.gen.ts",
-        "export": "decodeConnectionsSettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ConnectionsSettings"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ConnectionsSettings"
       }
     },
     {
@@ -2405,46 +3315,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "DisplaySettings"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbDisplaySettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "DisplaySettings"
-      },
-      "ts": {
-        "file": "decoders.gen.ts",
-        "export": "decodeDisplaySettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "DisplaySettings"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "DisplaySettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "DisplaySettings"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "DisplaySettingsInput"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "Entry"
       },
       "ts": {
@@ -2870,46 +3740,6 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "FeedWithheld"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "FiltersSettings"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbFiltersSettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "FiltersSettings"
-      },
-      "ts": {
-        "file": "decoders.gen.ts",
-        "export": "decodeFiltersSettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "FiltersSettings"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "FiltersSettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "FiltersSettings"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "FiltersSettingsInput"
       }
     },
     {
@@ -3745,51 +4575,31 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "IndexerSave"
+        "name": "IndexerCheck"
       },
       "ts": {
         "file": "arbitraries.gen.ts",
-        "export": "arbIndexerSave"
+        "export": "arbIndexerCheck"
       }
     },
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "IndexerSave"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "IndexerSave"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "IndexerSettings"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbIndexerSettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "IndexerSettings"
+        "name": "IndexerCheck"
       },
       "ts": {
         "file": "decoders.gen.ts",
-        "export": "decodeIndexerSettings"
+        "export": "decodeIndexerCheck"
       }
     },
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "IndexerSettings"
+        "name": "IndexerCheck"
       },
       "ts": {
         "file": "types.gen.ts",
-        "export": "IndexerSettings"
+        "export": "IndexerCheck"
       }
     },
     {
@@ -4260,96 +5070,6 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "LibraryFilter"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "LogDebug"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LogLevel"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "LogError"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LogLevel"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "LogInfo"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LogLevel"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "LogLevel"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbLogLevel"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "LogLevel"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LogLevel"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "LogLevelSet"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbLogLevelSet"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "LogLevelSet"
-      },
-      "ts": {
-        "file": "client.gen.ts",
-        "export": "logLevelSetEndpoint"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "LogLevelSet"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LogLevelSet"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "LogWarn"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LogLevel"
       }
     },
     {
@@ -6305,136 +7025,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecretChange"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbSecretChange"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecretChange"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SecretChange"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecretCleared"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SecretChange"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecretEntry"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbSecretEntry"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecretEntry"
-      },
-      "ts": {
-        "file": "decoders.gen.ts",
-        "export": "decodeSecretEntry"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecretEntry"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SecretEntry"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecretKept"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SecretChange"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecretNotSet"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SecretState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecretReplaced"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SecretChange"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecretSet"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SecretState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecretState"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbSecretState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecretState"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SecretState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SecretUnreadable"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SecretState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "SeenAdded"
       },
       "ts": {
@@ -6530,106 +7120,6 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "SeenFilter"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "Settings"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbSettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "Settings"
-      },
-      "ts": {
-        "file": "decoders.gen.ts",
-        "export": "decodeSettings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "Settings"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "Settings"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SettingsParams"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbSettingsParams"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SettingsParams"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SettingsParams"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SettingsSave"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbSettingsSave"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SettingsSave"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SettingsSave"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SettingsSaved"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbSettingsSaved"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SettingsSaved"
-      },
-      "ts": {
-        "file": "decoders.gen.ts",
-        "export": "decodeSettingsSaved"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SettingsSaved"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SettingsSaved"
       }
     },
     {
@@ -7100,6 +7590,36 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "TrackerFilter"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "TrackerCheck"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbTrackerCheck"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "TrackerCheck"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeTrackerCheck"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "TrackerCheck"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "TrackerCheck"
       }
     },
     {

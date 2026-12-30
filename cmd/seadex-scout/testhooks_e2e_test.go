@@ -13,14 +13,13 @@ import (
 	"github.com/cplieger/seadex-scout/internal/fakeup"
 	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/passes"
-	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
 // TestE2EDaemonOneClock composes the e2e daemon as run does, on an e2eClock
-// five years past the wall clock: the run rows, the grab log, the grab
-// batches and the seeded Connections part all stamp e2eClock.
+// five years past the wall clock: the run rows, the grab log and the grab
+// batches all stamp e2eClock.
 func TestE2EDaemonOneClock(t *testing.T) {
 	saved := e2eClock
 	e2eClock = fakeup.NewClock()
@@ -70,9 +69,9 @@ func TestE2EDaemonOneClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d.seed == nil {
-		t.Fatal("the Connections part from the environment gives no seed")
+		t.Fatal("the settings from the environment give no seed")
 	}
-	if err := d.seed(t.Context(), db); err != nil {
+	if err := d.seed(t.Context(), db, d.schema.settings); err != nil {
 		t.Fatal(err)
 	}
 	if err := startTransaction(t.Context(), db, &d.schema); err != nil {
@@ -96,8 +95,10 @@ func TestE2EDaemonOneClock(t *testing.T) {
 			return rerr
 		}
 		stamps["the batch's start"], stamps["the batch's interrupted end"] = b.Started, b.Ended
-		m, rerr := d.schema.settings.Meta(r, settings.PartConnections)
-		stamps["the seeded Connections part's save"] = m.SavedAt
+		conn, rerr := d.schema.settings.Connections(r.SQL())
+		if conn.Sonarr.PublicURL != "https://sonarr.example.com" {
+			t.Errorf("Sonarr is saved as %+v, want the one of the environment", conn.Sonarr)
+		}
 		return rerr
 	}); err != nil {
 		t.Fatal(err)

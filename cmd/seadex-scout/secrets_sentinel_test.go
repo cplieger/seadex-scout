@@ -15,7 +15,6 @@ import (
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/passes"
-	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
@@ -140,18 +139,13 @@ func TestARotatedQuotedSecretStaysRedacted(t *testing.T) {
 	p.up.failSonarrList(http.StatusInternalServerError, quotingSecrets(sentinelKeys.abPasskey))
 	first := p.runExecuted(t, passes.KindFull)
 
-	got := p.getPart(t, owner, settings.PartIndexer)
-	x := indexerSave(got.Indexer)
-	x.ABPasskey = new(httpwire.NewSecret(rotated))
-	if w := p.putVersioned(t, owner, "/api/settings/indexer", uint64(got.Version), partBody(t, settings.PartIndexer, x)); w.Code != http.StatusOK {
-		t.Fatalf("the passkey save = %d %s, want 200", w.Code, w.Body)
-	}
+	p.saveIndexer(t, owner, func(x *indexerEdit) { x.passkey = rotated })
 	p.up.failSonarrList(http.StatusInternalServerError, "After the save: "+quotingSecrets(rotated))
 	second := p.runExecuted(t, passes.KindFull)
 	// No seed on the reopen: the harness's seed would write the test keys
 	// again, and a real restart reads the passkey the owner saved.
 	p.reopen(t, harnessOptions{feed: true, keys: &sentinelKeys, noSeed: true})
-	if !p.c.secrets.holds(rotated) || p.c.secrets.holds(sentinelKeys.abPasskey) {
+	if red := p.c.secrets.held().Redactor; !red.Holds(rotated) || red.Holds(sentinelKeys.abPasskey) {
 		t.Fatal("the restarted daemon does not hold the new passkey alone")
 	}
 	rows := p.runRows(t)
@@ -226,9 +220,6 @@ func sentinelReadTargets(t *testing.T, p *passHarness, owner credential) []strin
 	fill := map[string][]string{"{al_id}": {"1"}, "{finding}": {"000000000000"}}
 	for _, c := range health.Components {
 		fill["{component}"] = append(fill["{component}"], c.ID)
-	}
-	for _, part := range settings.Parts() {
-		fill["{part}"] = append(fill["{part}"], string(part))
 	}
 	var targets []string
 	table, err := wirespec.Product(t.Context(), t.TempDir())

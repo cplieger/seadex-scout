@@ -154,7 +154,8 @@ CREATE TABLE meta (
   id integer primary key check (id = 1),
   seq integer not null default 0,
   overrides_version integer not null default 0,
-  restore_told integer not null default 1
+  restore_told integer not null default 1,
+  cadence_at integer not null default 0
 ) strict;
 CREATE TABLE overrides (
   al_id integer primary key check (al_id > 0),
@@ -184,21 +185,10 @@ CREATE TABLE seen (
   prev_seq integer not null default 0,
   prev_at integer not null default 0
 ) strict, without rowid;
-CREATE TABLE settings (
-  part text primary key,
-  version integer not null,
-  saved_at integer not null,
-  body text not null,
-  tag text not null,
-  from_tag text not null,
-  attempt text not null
-) strict, without rowid;
-CREATE TABLE settings_secrets (
-  part text not null,
-  field text not null,
-  sealed text,
-  primary key (part, field)
-) strict, without rowid;
+CREATE TABLE settings_changes(id integer primary key autoincrement, at int not null, who text not null, section text not null, fields text not null) strict;
+CREATE TABLE settings_secrets(section text not null, name text not null, binding int not null, text text, at int not null, primary key(section, name)) strict, without rowid;
+CREATE TABLE settings_sections(name text primary key, body text not null, tag text not null, was text not null, mark text not null, who text not null, at int not null, offered text) strict, without rowid;
+CREATE TABLE settings_unsaved(one int not null primary key check(one = 1), tag text not null) strict;
 CREATE TABLE view_inputs (
   id integer primary key check (id = 1),
   body text not null

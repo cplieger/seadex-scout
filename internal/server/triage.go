@@ -7,18 +7,17 @@ import (
 
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-// Ignores is the Filters part's ignore list writer.
+// Ignores writes the ignore list of the settings' filters.
 type Ignores interface {
-	// SetIgnored adds aniListID to the ignore list, or removes it, as a
-	// Filters save that re-judges in its own transaction. A list that
-	// already says so writes nothing and answers the stored version.
-	SetIgnored(ctx context.Context, aniListID int, ignored bool) (settings.Saved, error)
+	// SetIgnored puts aniListID into the list, or takes it out, and judges the
+	// copies anew in the same save. It answers how many have another state now,
+	// none for a list that says so already. who stands in the history.
+	SetIgnored(ctx context.Context, who string, aniListID int, ignored bool) (copies int, err error)
 }
 
 // triageRoutes are the dismissal, ignore and last-seen routes.
@@ -126,11 +125,11 @@ func (tr *triageRoutes) unignore(ctx context.Context, c httpwire.Call[wire.Entry
 }
 
 func (tr *triageRoutes) setIgnored(ctx context.Context, id wire.ALID, ignored bool) (wire.IgnoreSaved, error) {
-	saved, err := tr.ignores.SetIgnored(ctx, int(id), ignored)
-	if err != nil {
-		return wire.IgnoreSaved{}, err
+	n, err := tr.ignores.SetIgnored(ctx, actorOf(ctx), int(id), ignored)
+	if bad, refused := errors.AsType[errcode.FieldErrors](err); refused {
+		err = &httpwire.Error{Code: wire.CodeInvalidBody, Message: "the ignore list is full", Fields: bad}
 	}
-	return wire.IgnoreSaved{Version: wire.FromStore[wire.RowVersion](saved.Version), Changed: wire.Count(saved.Rejudged.Changed)}, nil
+	return wire.IgnoreSaved{Changed: wire.Count(n)}, err
 }
 
 func (tr *triageRoutes) markSeen(ctx context.Context, c httpwire.Call[none, none, wire.LastSeenSet, none]) (wire.LastSeen, error) {

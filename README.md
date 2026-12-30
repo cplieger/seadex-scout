@@ -55,10 +55,10 @@ services:
 1. In the folder that holds `compose.yaml`, create the config folder: `mkdir config && sudo chown 1000:1000 config`. If your `.env` sets `PUID` and `PGID`, use those numbers instead of `1000`. The first start writes the key file `config/keys/seadex-scout.key`, which seals the secrets, so a backup of `config` carries the key with them: encrypt it ([Security](docs/hardening.md#the-key-file)).
 2. Run `docker compose up -d`. Then open `https://<server>:9119` from a device in your home network, with the IP address of your server, such as `https://192.0.2.10:9119`. Your browser warns you, because seadex-scout made its certificate itself. To be sure it is the right one, run `docker exec seadex-scout /seadex-scout admin fingerprint` and compare the line `certificate` with the SHA-256 fingerprint the browser shows. Then accept the warning. You do this once.
 3. Set up your account: a mail address as your user name, such as `anna@example.com`, a password, and an authenticator app as the second factor. seadex-scout sends no mail today. If the page asks for a setup code, run `docker exec seadex-scout /seadex-scout admin setup-token` on the server and enter the code it prints. It asks everybody who does not come straight from your home network by the IP address ([The first account](docs/hardening.md#the-first-account)).
-4. In Settings, Connections, turn on Sonarr and enter its address and API key, then save. The address is the one you open Sonarr at from another device on your network, such as `http://192.0.2.10:8989`, not `localhost`. The API key is on Sonarr's Settings, General page. Add Radarr the same way.
+4. In Settings, turn on Sonarr and enter its address and API key, then save. The address is the one you open Sonarr at from another device on your network, such as `http://192.0.2.10:8989`, not `localhost`. The API key is on Sonarr's Settings, General page. Add Radarr the same way.
 5. To get a message for each new upgrade, publish port `8119` to your monitoring network as the comment in `compose.yaml` shows, scrape `http://<host>:8119/metrics`, load [`alerts/promql.yaml`](alerts/promql.yaml) into your metric store, and add the [release route](docs/monitoring.md#the-release-route) to your Alertmanager. With Loki and no metric store, you get no seadex-scout alerts. This step is optional.
 
-The findings appear in the web UI once the next check finishes. If **Test** in Settings, Connections fails, the address or the key is wrong, or Sonarr is down.
+The findings appear in the web UI once the next check finishes. If **Test** in Settings fails, the address or the key is wrong, or Sonarr is down.
 
 On Unraid, open the **Apps** tab, search for seadex-scout and click **Install**. Then start it and continue with step 2.
 
@@ -82,7 +82,7 @@ Right after setup, the indexer's RSS list is empty. It lists only picks SeaDex a
 
 ## Configuration reference
 
-Settings live in seadex-scout's store, the folder `/config/sqlite-live`, and each part has its own page under Settings in the web UI. A save takes effect without a restart. A part reads as its defaults until it is first saved, so a new install checks nothing and serves no feed. The Sonarr, Radarr and Prowlarr API keys and the AnimeBytes passkey are write-only fields of their Settings part. The environment holds only what seadex-scout needs before you can sign in.
+Settings live in seadex-scout's store, the folder `/config/sqlite-live`, and each section is saved on its own. A save takes effect without a restart. A section reads as its defaults until it is first saved, so a new install checks nothing and serves no feed. The Sonarr, Radarr and Prowlarr API keys and the AnimeBytes passkey are write-only fields: nobody reads them back. The environment holds only what seadex-scout needs before you can sign in.
 
 | Variable | Description | Default |
 | --- | --- | --- |
@@ -92,21 +92,22 @@ Settings live in seadex-scout's store, the folder `/config/sqlite-live`, and eac
 | `PLAIN_LISTEN_ADDR` | The address of the feed over plain HTTP. Everything else there leads to HTTPS. | `:9118` |
 | `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, such as `127.0.0.1:9200`. `seadex-scout health`, the image's healthcheck, asks the same address. | `:8119` |
 | `TZ` | Optional. The time zone of the nightly backup at 3 o'clock, such as `Europe/Paris`. The log stays in UTC. | `UTC` |
-| `LOG_LEVEL` | `debug`, `info`, `warn` or `error`, the level at start. A level set in the web UI applies from the next log line and lasts until a restart. No alert rule reads the log. | `info` |
 | `LOG_FORMAT` | `json` or `text`. | `json` |
 
 The settings most people change:
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| Connections, `sonarr` and `radarr` | off | Each arr's `enabled`, `url` and `public_url`, the address your browser uses for links. |
+| Sonarr and Radarr, `enabled` | off | Each has its `url`, and `public_url`, the address your browser uses for links. |
 | Checks, `quick_interval_minutes` | `15` | How often to check SeaDex for changes, at least 15 minutes. `trigger_only` hands scheduling to an outside tool. |
+| Checks, `keep_days` | `90` | How many days a finished check stays in the activity log. |
 | Filters, `animebytes` | off | Turn on when you have an AnimeBytes account, to hear about releases only AnimeBytes has, with their links. A release you already hold counts either way. |
 | Filters, `exclude_remux` | off | Leave out releases classified as remux. |
 | Filters, `require_dual_audio` | off | Leave out releases that are not dual audio. |
 | Filters, `exclude_specials` | off | Leave out the Sonarr copy of entries that land only in a series' season 0, such as specials and films TVDB lists there. Their Radarr copy stays. |
 | Filters, `ignore` | none | AniList IDs of shows to stop warning about. They still appear in the library and the indexer. |
 | Filters, `arr_tags_include` and `arr_tags_exclude` | none | Check only items with one of the include tags, and never items with an exclude tag. An exclude wins. |
+| Log, `level` | `info` | How much the log says: `debug`, `info`, `warn` or `error`. |
 
 [Configuration](docs/configuration.md) lists every setting, including the indexer's, and shows how to run checks from an outside scheduler.
 
@@ -147,7 +148,7 @@ seadex-scout never logs an API key, and sends the Prowlarr key in a request head
 The image has a Docker healthcheck. [Knowing the app is alive](docs/monitoring.md#knowing-the-app-is-alive) says what it proves and who is told. A failed read of your Sonarr or Radarr library, or a SeaDex outage, keeps the container healthy, because a restart cannot fix either. The web UI and the alert rules report them, and your existing findings stay.
 
 - The container restarts in a loop at the first start. The `config` folder does not belong to the container user. Run the `chown` from the quick start.
-- The log says `sonarr is enabled but its API key is not set; sonarr is not walked until one is saved in Settings, Connections`. Save the key in Settings, Connections.
+- The log says `sonarr is enabled but its API key is not set; sonarr is not walked until one is saved in Settings`. Save the key in Settings.
 - The log says `sonarr ping failed at startup`. Use Sonarr's network address, not `localhost`, and check that Sonarr is running.
 - The log says `sonarr API unsupported`. Sonarr answered, but seadex-scout cannot read its API. The `reason` attribute names the fix, and [Monitoring and alerts](docs/monitoring.md#logs) lists each one.
 - The indexer finds nothing on searches. Tick **Anime Standard Format Search** on the indexer in Sonarr.

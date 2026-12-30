@@ -201,10 +201,10 @@ type Change struct {
 	StateChanged bool
 }
 
-// Meta is the view_meta row: the judgement build and the version of each
-// settings part and of the overrides set the last publish read.
+// Meta is the view_meta row: the judgement build, the tag of the filters and the
+// version of the overrides set the last publish read.
 type Meta struct {
-	Parts     map[string]uint64
+	Filters   string
 	Build     string
 	Overrides uint64
 }

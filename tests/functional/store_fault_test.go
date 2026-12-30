@@ -17,7 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/seadex-scout/internal/wire"
+	"github.com/cplieger/go/storewire/settingsapi"
+	"github.com/cplieger/seadex-scout/internal/settings"
 )
 
 // TestShutdownAnswersUnknownCommit: a settings save the disk fails in the
@@ -32,11 +33,10 @@ func TestShutdownAnswersUnknownCommit(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /api/settings/filters = %d %s", resp.StatusCode, body)
 	}
-	tag := decodeAs[wire.Settings](t, "the filters part", body).Tag
-	save := mustJSON(t, map[string]any{"filters": wire.FiltersSettings{
-		ExcludeTags: map[string][]string{}, ArrTagsInclude: []string{}, ArrTagsExclude: []string{},
-		Ignore: []wire.SafeInt{entryID}, ExcludeSpecials: true,
-	}})
+	is := decodeAs[settingsapi.View[settings.Filters]](t, "the filters", body)
+	tag := is.Tag
+	is.Value.Ignore, is.Value.ExcludeSpecials = settings.Ignored{entryID}, true
+	save := mustJSON(t, map[string]any{"value": is.Value})
 	site.d.refuseWrites(t)
 
 	resp, body = owner.send(t, http.MethodPut, "/api/settings/filters", save, http.Header{"If-Match": {strconv.Quote(tag)}})

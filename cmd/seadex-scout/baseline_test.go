@@ -228,16 +228,17 @@ func TestStateSavePrunesTheFeedLedgerByTheFullCheck(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				st := scout.State{Feed: p}
+				loaded, err := db.state.Load(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				st := scout.State{Feed: p, Policy: loaded.Policy}
 				if fetched {
 					st.Catalogue = &scout.CatalogueFetch{Entries: entries, Window: window}
 				}
 				if err := db.state.Save(t.Context(), &st); err != nil {
 					t.Fatal(err)
 				}
-			}
-			if _, err := db.state.Load(t.Context()); err != nil {
-				t.Fatal(err)
 			}
 			save(stored, false, true)
 			save([]seadex.Entry{listed}, tc.window, tc.fetched)

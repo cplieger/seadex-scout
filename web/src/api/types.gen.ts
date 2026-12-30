@@ -16,6 +16,8 @@ export type ArrFailureReason = "v5_unreachable" | "unsupported_version" | "unkno
 
 export type CancelState = "dropped" | "stopping";
 
+export type Column = "action" | "arr" | "group" | "monitored" | "scope" | "since" | "size" | "title" | "verdict";
+
 export type ComponentKind = "scout" | "arr" | "arr_watch" | "seadex" | "anilist" | "mapping" | "indexer" | "prowlarr" | "store" | "credentials" | "access";
 
 export type ConnectionOutcome = "connected" | "failed";
@@ -94,15 +96,15 @@ export type SeaDexFilter = "best" | "alt";
 
 export type SearchNote = "anime_season_query" | "single_episode_season" | "absolute_special";
 
-export type SecretChange = "kept" | "replaced" | "cleared";
-
-export type SecretState = "set" | "not_set" | "unreadable";
+export type SecretState = "not_set" | "usable" | "again";
 
 export type SeenFilter = "new" | "changed" | "resolved" | "verdict" | "cleared" | "added" | "hidden" | "kept";
 
 export type SinceMark = "mark";
 
 export type StartKind = "tick" | "reconcile" | "reevaluate";
+
+export type Surface = "findings" | "report" | "feed";
 
 export type TagState = "in_use" | "not_in_seadex";
 
@@ -121,6 +123,7 @@ export const ENUM_VALUES = {
   ArrFailureCode: ["arr_changed", "arr_unsupported", "arr_unauthorized", "arr_status", "arr_bad_answer", "arr_timeout", "arr_unreachable", "arr_episodes_failed", "arr_not_sent"],
   ArrFailureReason: ["v5_unreachable", "unsupported_version", "unknown_generation", "wrong_app", "not_api", "no_version_header", "unknown", "upstream_held", "upstream_cooling", "upstream_credential_wait", "upstream_credential_disabled", "destination_refused", "key_missing"],
   CancelState: ["dropped", "stopping"],
+  Column: ["action", "arr", "group", "monitored", "scope", "since", "size", "title", "verdict"],
   ComponentKind: ["scout", "arr", "arr_watch", "seadex", "anilist", "mapping", "indexer", "prowlarr", "store", "credentials", "access"],
   ConnectionOutcome: ["connected", "failed"],
   ConnectionReason: ["key", "base_path", "url", "wrong_app", "unsupported", "not_arr_api", "server"],
@@ -160,11 +163,11 @@ export const ENUM_VALUES = {
   Scope: ["season", "episodes"],
   SeaDexFilter: ["best", "alt"],
   SearchNote: ["anime_season_query", "single_episode_season", "absolute_special"],
-  SecretChange: ["kept", "replaced", "cleared"],
-  SecretState: ["set", "not_set", "unreadable"],
+  SecretState: ["not_set", "usable", "again"],
   SeenFilter: ["new", "changed", "resolved", "verdict", "cleared", "added", "hidden", "kept"],
   SinceMark: ["mark"],
   StartKind: ["tick", "reconcile", "reevaluate"],
+  Surface: ["findings", "report", "feed"],
   TagState: ["in_use", "not_in_seadex"],
   TrackerFilter: ["nyaa", "ab"],
   UnreachableCause: ["dns", "refused", "reset", "tls", "redirect", "unknown"],
@@ -331,20 +334,10 @@ export interface ActivityTotals {
   copies_removed: number;
 }
 
-/**
- * ArrConnection is one arr's connection; its API key's state is in the
- * part's secrets.
- */
+/** ArrConnection is where Sonarr or Radarr is. */
 export interface ArrConnection {
   url: string;
-  public_url: string;
-  enabled: boolean;
-}
-
-/** ArrConnectionSave is one arr's connection as a save sends it. */
-export interface ArrConnectionSave {
-  api_key?: string;
-  url: string;
+  /** PublicURL is where a person's browser reaches it, empty for URL. */
   public_url: string;
   enabled: boolean;
 }
@@ -365,6 +358,11 @@ export interface ArrItem {
   tmdb_id?: number;
   year?: number;
   has_file: boolean;
+}
+
+/** ArrSecrets are the secrets of Sonarr's or Radarr's section, as a save sends them. */
+export interface ArrSecrets {
+  api_key?: string;
 }
 
 /**
@@ -407,16 +405,83 @@ export interface Bootstrap {
   deadline_at?: string;
   public_origin: string;
   last_seen: LastSeen;
-  display: DisplaySettings;
+  display: Display;
   build: string;
   seq: number;
   wire: number;
 }
 
-/** ChecksSettings is the quick-check cadence part. */
-export interface ChecksSettings {
+/** Change is a line of the history. It never has a value. */
+export interface Change {
+  at: string;
+  id: string;
+  by: string;
+  section: string;
+  /**
+   * Fields are the paths of what was changed, inside the section. A secret that
+   * goes on with another address than it was given for ends with "(kept)".
+   */
+  fields: string[];
+}
+
+/** ChangesQuery pages through the history. */
+export interface ChangesQuery {
+  cursor?: string;
+  limit?: number;
+}
+
+/**
+ * Checked is what a check answers: what the save would refuse, which values
+ * cannot be chosen, and what it warns of.
+ */
+export interface Checked {
+  /**
+   * Fields are by the path a refused save names them with, such as
+   * sites[2].address.
+   */
+  fields: { [key: string]: CheckedField };
+  warnings: CheckedWarning[];
+}
+
+/**
+ * CheckedField is one field of a check. The save would refuse exactly where
+ * some field has a Code.
+ */
+export interface CheckedField {
+  /** Range is the limit a value with the code range is outside of. */
+  range?: EnvelopeRange;
+  code?: string;
+  closed?: ClosedValue[];
+}
+
+/**
+ * CheckedWarning stops no save. Field is set where the save would refuse,
+ * had anything the finding rests on been changed.
+ */
+export interface CheckedWarning {
+  code: string;
+  field?: string;
+  /** Count is how many things the warning is about, where the rule says it. */
+  count?: number;
+}
+
+/** Checks is when a quick check comes, and how long the finished ones stay. */
+export interface Checks {
+  /** QuickIntervalMinutes is the time between two quick checks unless TriggerOnly. */
   quick_interval_minutes: number;
+  /** KeepDays is how long a finished check stays in the activity log. */
+  keep_days: number;
+  /** TriggerOnly makes no quick check but those that somebody starts. */
   trigger_only: boolean;
+}
+
+/**
+ * ClosedValue is a value of a field that cannot be chosen now, or an entry
+ * that a list cannot take, and why.
+ */
+export interface ClosedValue {
+  value: unknown;
+  code: string;
 }
 
 /**
@@ -467,36 +532,6 @@ export interface Condition {
   seen?: string;
   /** Facts are the condition's typed facts, as its code's FactSpecs declare. */
   facts?: Facts;
-}
-
-/** ConnectionParams is POST /api/settings/connections/{arr}/test's path. */
-export interface ConnectionParams {
-  arr: Arr;
-}
-
-/**
- * ConnectionTest is a connection test's body: URL is an address to test in
- * place of the arr's saved URL, absent to test the saved one.
- */
-export interface ConnectionTest {
-  url?: string;
-}
-
-/**
- * ConnectionsSave is the Connections part as a save sends it. Each API key
- * is write-only: absent keeps the stored key, a value replaces it, and Clear
- * lists the paths ("sonarr.api_key") to clear.
- */
-export interface ConnectionsSave {
-  sonarr: ArrConnectionSave;
-  radarr: ArrConnectionSave;
-  clear?: string[] | null;
-}
-
-/** ConnectionsSettings is the Sonarr and Radarr connections part. */
-export interface ConnectionsSettings {
-  sonarr: ArrConnection;
-  radarr: ArrConnection;
 }
 
 /**
@@ -634,8 +669,8 @@ export interface CopyScope {
 }
 
 /**
- * CredentialSecret is one outbound secret, named by the settings part and
- * field path that set it, with its state and its gate's verdict, absent on a
+ * CredentialSecret is one outbound secret, named by its section of the settings
+ * and its name there, with its state and its gate's verdict, absent on a
  * secret that is not set or that no gate binds. DisabledAt is when a key
  * turned off was turned off, Disable why and Status the HTTP status that did
  * it, which a waiting key has too; Until is when a waiting key is sent again;
@@ -645,8 +680,8 @@ export interface CopyScope {
 export interface CredentialSecret {
   until?: string;
   disabled_at?: string;
-  part: string;
-  path: string;
+  section: string;
+  secret: string;
   state: SecretState;
   upstream?: string;
   verdict?: KeyVerdict;
@@ -734,16 +769,18 @@ export interface DismissalSet {
   release_key: string;
 }
 
-/** DisplaySettings is the owner's display part. */
-export interface DisplaySettings {
-  columns: string[];
+/** Display is how the pages look. */
+export interface Display {
+  /** Columns are those of the Library, none for the ones it comes with. */
+  columns: Column[];
   include_alt_upgrades: boolean;
   shortcuts_off: boolean;
 }
 
-/** DisplaySettings is the owner's display part. */
-export interface DisplaySettingsInput {
-  columns: string[] | null;
+/** Display is how the pages look. */
+export interface DisplayInput {
+  /** Columns are those of the Library, none for the ones it comes with. */
+  columns: Column[] | null;
   include_alt_upgrades: boolean;
   shortcuts_off: boolean;
 }
@@ -847,6 +884,16 @@ export interface EpisodeRef {
 export type Facts = { [key: string]: unknown };
 
 /**
+ * Fault is one field that is wrong, by its path in what the section's calls take
+ * and answer, such as value.port.
+ */
+export interface Fault {
+  range?: EnvelopeRange;
+  path: string;
+  code: string;
+}
+
+/**
  * Feed is GET /api/feed's answer: what the Torznab feed serves now, per
  * scope. Generation is the publish that built it, 0 before the first.
  */
@@ -918,14 +965,13 @@ export interface FeedScope {
   configured: boolean;
 }
 
-/**
- * FiltersSettings is the judgement policy part. ExcludeTags maps a SeaDex
- * tag to the surfaces it excludes releases from.
- */
-export interface FiltersSettings {
-  exclude_tags: { [key: string]: string[] };
+/** Filters is what counts, for every judgement. */
+export interface Filters {
+  /** ExcludeTags are SeaDex tags with the places their releases are left out of. */
+  exclude_tags: { [key: string]: Surface[] };
   arr_tags_include: string[];
   arr_tags_exclude: string[];
+  /** Ignore are the entries nobody wants to hear of, by AniList id. */
   ignore: number[];
   exclude_remux: boolean;
   require_dual_audio: boolean;
@@ -933,14 +979,13 @@ export interface FiltersSettings {
   animebytes: boolean;
 }
 
-/**
- * FiltersSettings is the judgement policy part. ExcludeTags maps a SeaDex
- * tag to the surfaces it excludes releases from.
- */
-export interface FiltersSettingsInput {
-  exclude_tags: { [key: string]: string[] | null } | null;
+/** Filters is what counts, for every judgement. */
+export interface FiltersInput {
+  /** ExcludeTags are SeaDex tags with the places their releases are left out of. */
+  exclude_tags: { [key: string]: Surface[] | null } | null;
   arr_tags_include: string[] | null;
   arr_tags_exclude: string[] | null;
+  /** Ignore are the entries nobody wants to hear of, by AniList id. */
   ignore: number[] | null;
   exclude_remux: boolean;
   require_dual_audio: boolean;
@@ -1089,33 +1134,60 @@ export interface Holds {
 }
 
 /**
- * IgnoreSaved answers an ignore or unignore: the Filters part's version
- * after it, and how many copies its re-judge changed.
+ * IgnoreSaved answers an ignore or unignore: how many copies have another state
+ * now.
  */
 export interface IgnoreSaved {
-  version: number;
   changed: number;
 }
 
-/**
- * IndexerSave is the Indexer part as a save sends it, with its write-only
- * secrets as ConnectionsSave's.
- */
-export interface IndexerSave {
-  prowlarr_key?: string;
-  ab_passkey?: string;
+/** Imported is what came of a file. */
+export interface Imported {
+  /** Changed are the fields that are new, by the section that was taken in. */
+  changed: { [key: string]: string[] };
+  /**
+   * Unknown counts, by section, the fields this version does not know. The empty
+   * name has the sections and tables it does not know.
+   */
+  unknown: { [key: string]: number };
+  /** Sections were taken in. */
+  sections: string[];
+  /**
+   * Kept belong to this installation and stay as they were. The values of the
+   * file are offered where the caller has the right of the section.
+   */
+  kept: string[];
+  /**
+   * Absent are sections that the file does not hold, since nobody had saved them
+   * where it was written, or whoever wrote it may not read them there. They stay as
+   * they are.
+   */
+  absent: string[];
+  /**
+   * SecretsMissing are the secrets that a person has to type, such as
+   * mail.password.
+   */
+  secrets_missing: string[];
+}
+
+/** Indexer is where the Torznab feed gets its releases: Prowlarr's address of each tracker. */
+export interface Indexer {
   nyaa_torznab_url: string;
   ab_torznab_url: string;
-  clear?: string[] | null;
 }
 
 /**
- * IndexerSettings is the Torznab feed's part; its secrets' states are in the
- * part's secrets.
+ * IndexerCheck answers a test of the indexer's settings: a check of each address
+ * that was sent.
  */
-export interface IndexerSettings {
-  nyaa_torznab_url: string;
-  ab_torznab_url: string;
+export interface IndexerCheck {
+  checks: TrackerCheck[];
+}
+
+/** IndexerSecrets are those of the indexer's. */
+export interface IndexerSecrets {
+  prowlarr_key?: string;
+  ab_passkey?: string;
 }
 
 /**
@@ -1298,6 +1370,23 @@ export interface LibraryQuery {
 }
 
 /**
+ * List is a List row's Response, or held by value in an exported field of
+ * it, embedded with no JSON name or under json:",embed", beside the app's
+ * own fields, none of which may take one of its five member names. The
+ * binder writes a nil Items as [] and answers internal_error for a page
+ * outside docs/concepts/paging.md's page bounds.
+ */
+export interface List_Change {
+  items: Change[];
+  next_cursor?: string;
+  prev_cursor?: string;
+  /** Offset is the count of items before this page's first, read with Total. */
+  offset: number;
+  /** Total is the count of items matching the query at this read. */
+  total: number;
+}
+
+/**
  * ListsWord says at which version each list is that the caller asked for. One
  * that is missing the caller may not read, or the server does not have.
  */
@@ -1305,8 +1394,8 @@ export interface ListsWord {
   at: { [key: string]: string };
 }
 
-/** LogLevelSet is POST /api/log-level/set's body. */
-export interface LogLevelSet {
+/** Log is what the app writes about itself. */
+export interface Log {
   level: LogLevel;
 }
 
@@ -1317,6 +1406,10 @@ export interface Mapping {
   tvdb_id?: number;
   anidb_id?: number;
   season_tvdb?: number;
+}
+
+/** NoSecrets is the S of a section that has none. */
+export interface NoSecrets {
 }
 
 /**
@@ -1588,6 +1681,84 @@ export interface RunningPass {
 }
 
 /**
+ * Save is a section as a save sends it, whole. S is a struct with one
+ * [httpwire.Secret] for each secret of the section, or [NoSecrets].
+ */
+export interface Save_ArrConnection_ArrSecrets {
+  value: ArrConnection;
+  /** Secrets are the ones to change. One that is left out or empty stays. */
+  secrets?: ArrSecrets;
+  /** Clear names the secrets to remove. */
+  clear?: string[] | null;
+}
+
+/**
+ * Save is a section as a save sends it, whole. S is a struct with one
+ * [httpwire.Secret] for each secret of the section, or [NoSecrets].
+ */
+export interface Save_Checks_NoSecrets {
+  value: Checks;
+  /** Secrets are the ones to change. One that is left out or empty stays. */
+  secrets?: NoSecrets;
+  /** Clear names the secrets to remove. */
+  clear?: string[] | null;
+}
+
+/**
+ * Save is a section as a save sends it, whole. S is a struct with one
+ * [httpwire.Secret] for each secret of the section, or [NoSecrets].
+ */
+export interface Save_Display_NoSecrets {
+  value: DisplayInput;
+  /** Secrets are the ones to change. One that is left out or empty stays. */
+  secrets?: NoSecrets;
+  /** Clear names the secrets to remove. */
+  clear?: string[] | null;
+}
+
+/**
+ * Save is a section as a save sends it, whole. S is a struct with one
+ * [httpwire.Secret] for each secret of the section, or [NoSecrets].
+ */
+export interface Save_Filters_NoSecrets {
+  value: FiltersInput;
+  /** Secrets are the ones to change. One that is left out or empty stays. */
+  secrets?: NoSecrets;
+  /** Clear names the secrets to remove. */
+  clear?: string[] | null;
+}
+
+/**
+ * Save is a section as a save sends it, whole. S is a struct with one
+ * [httpwire.Secret] for each secret of the section, or [NoSecrets].
+ */
+export interface Save_Indexer_IndexerSecrets {
+  value: Indexer;
+  /** Secrets are the ones to change. One that is left out or empty stays. */
+  secrets?: IndexerSecrets;
+  /** Clear names the secrets to remove. */
+  clear?: string[] | null;
+}
+
+/**
+ * Save is a section as a save sends it, whole. S is a struct with one
+ * [httpwire.Secret] for each secret of the section, or [NoSecrets].
+ */
+export interface Save_Log_NoSecrets {
+  value: Log;
+  /** Secrets are the ones to change. One that is left out or empty stays. */
+  secrets?: NoSecrets;
+  /** Clear names the secrets to remove. */
+  clear?: string[] | null;
+}
+
+/** Saved is when a section was saved last, and by whom. */
+export interface Saved {
+  at: string;
+  by: string;
+}
+
+/**
  * SeaDexRecord is SeaDex's own record of an entry: its notes, its
  * theoretical best when set, and its page.
  */
@@ -1612,66 +1783,33 @@ export interface SeaDexRelease {
   best: boolean;
 }
 
-/**
- * SecretEntry is one stored secret's state and, in a save's answer, what
- * the save did to it.
- */
-export interface SecretEntry {
-  state: SecretState;
-  change?: SecretChange;
+/** SectionState is a section without its values. */
+export interface SectionState {
+  /** Saved is left out while nobody has saved the section. */
+  saved?: Saved;
+  name: string;
+  title: string;
+  /** Invalid says that this version no longer takes something of what is stored. */
+  invalid: boolean;
+  /** SecretMissing says that a person has to type a secret again. */
+  secret_missing: boolean;
+  /**
+   * Offered says that a backup or a file has other values, which wait for a
+   * person.
+   */
+  offered: boolean;
 }
 
-/** Settings is GET /api/settings/{part}'s answer. */
-export interface Settings {
-  saved_at?: string;
-  secrets?: { [key: string]: SecretEntry };
-  connections?: ConnectionsSettings;
-  checks?: ChecksSettings;
-  filters?: FiltersSettings;
-  display?: DisplaySettings;
-  indexer?: IndexerSettings;
-  part: string;
-  tag: string;
-  version: number;
-  build: string;
-  seq: number;
-  wire: number;
-}
-
-/** SettingsParams is GET /api/settings/{part}'s path. */
-export interface SettingsParams {
-  part: string;
-}
-
-/**
- * SettingsSave is PUT /api/settings/{part}'s body: the whole part the path
- * names, in the field of that name, and no other field.
- */
-export interface SettingsSave {
-  connections?: ConnectionsSave;
-  checks?: ChecksSettings;
-  filters?: FiltersSettingsInput;
-  indexer?: IndexerSave;
-}
-
-/**
- * SettingsSaved answers a settings save: the part as GET
- * /api/settings/{part} then answers it, and on a save that re-judged, how
- * many copies changed and the seq those copies carry as their state_seq.
- */
-export interface SettingsSaved {
-  changed?: number;
-  seq?: number;
-  saved_at?: string;
-  secrets?: { [key: string]: SecretEntry };
-  connections?: ConnectionsSettings;
-  checks?: ChecksSettings;
-  filters?: FiltersSettings;
-  display?: DisplaySettings;
-  indexer?: IndexerSettings;
-  part: string;
-  tag: string;
-  version: number;
+/** Sections is what the list of the sections answers. */
+export interface Sections {
+  sections: SectionState[];
+  /**
+   * Missing is what the app cannot work without and is not set now: groups of sections
+   * and tables, of which one each is enough. A section that somebody has saved is in it
+   * again while something of it is not valid or a secret has to be typed again. It names
+   * sections that the caller may not read, too.
+   */
+  missing: string[][];
 }
 
 /**
@@ -1714,6 +1852,17 @@ export interface Tags {
   wire: number;
 }
 
+/**
+ * TrackerCheck is one of them: Class says why it failed, and Status is the HTTP
+ * status Prowlarr answered, where there was one.
+ */
+export interface TrackerCheck {
+  tracker: TrackerFilter;
+  outcome: ConnectionOutcome;
+  class?: ProwlarrClass;
+  status?: number;
+}
+
 /** UnreadSeries is one series a walk could not fetch episodes for. */
 export interface UnreadSeries {
   failure?: ArrFailure;
@@ -1743,6 +1892,156 @@ export interface VersionAnswer {
    * (WithAppVersion).
    */
   app?: string;
+}
+
+/** View is a section as its calls answer it. */
+export interface View_ArrConnection {
+  /**
+   * Value is what the app works with now. A field that has another type in this
+   * version stands there with its default, and Invalid names it.
+   */
+  value: ArrConnection;
+  /** Tag comes back with a save, in If-Match. There is one before the first save too. */
+  tag: string;
+  /** Secrets says of each secret how it is, never what it is. */
+  secrets: { [key: string]: SecretState };
+  /** Saved is left out before the first save. */
+  saved?: Saved;
+  /**
+   * Offered is what a backup or a file says of a section that belongs to this
+   * installation. It has no effect until a person saves it.
+   */
+  offered?: ArrConnection;
+  /**
+   * Invalid is what this version no longer takes of what is stored. It has to be
+   * put right with the next save where it is the field's type that refuses it.
+   */
+  invalid?: Fault[];
+}
+
+/** View is a section as its calls answer it. */
+export interface View_Checks {
+  /**
+   * Value is what the app works with now. A field that has another type in this
+   * version stands there with its default, and Invalid names it.
+   */
+  value: Checks;
+  /** Tag comes back with a save, in If-Match. There is one before the first save too. */
+  tag: string;
+  /** Secrets says of each secret how it is, never what it is. */
+  secrets: { [key: string]: SecretState };
+  /** Saved is left out before the first save. */
+  saved?: Saved;
+  /**
+   * Offered is what a backup or a file says of a section that belongs to this
+   * installation. It has no effect until a person saves it.
+   */
+  offered?: Checks;
+  /**
+   * Invalid is what this version no longer takes of what is stored. It has to be
+   * put right with the next save where it is the field's type that refuses it.
+   */
+  invalid?: Fault[];
+}
+
+/** View is a section as its calls answer it. */
+export interface View_Display {
+  /**
+   * Value is what the app works with now. A field that has another type in this
+   * version stands there with its default, and Invalid names it.
+   */
+  value: Display;
+  /** Tag comes back with a save, in If-Match. There is one before the first save too. */
+  tag: string;
+  /** Secrets says of each secret how it is, never what it is. */
+  secrets: { [key: string]: SecretState };
+  /** Saved is left out before the first save. */
+  saved?: Saved;
+  /**
+   * Offered is what a backup or a file says of a section that belongs to this
+   * installation. It has no effect until a person saves it.
+   */
+  offered?: Display;
+  /**
+   * Invalid is what this version no longer takes of what is stored. It has to be
+   * put right with the next save where it is the field's type that refuses it.
+   */
+  invalid?: Fault[];
+}
+
+/** View is a section as its calls answer it. */
+export interface View_Filters {
+  /**
+   * Value is what the app works with now. A field that has another type in this
+   * version stands there with its default, and Invalid names it.
+   */
+  value: Filters;
+  /** Tag comes back with a save, in If-Match. There is one before the first save too. */
+  tag: string;
+  /** Secrets says of each secret how it is, never what it is. */
+  secrets: { [key: string]: SecretState };
+  /** Saved is left out before the first save. */
+  saved?: Saved;
+  /**
+   * Offered is what a backup or a file says of a section that belongs to this
+   * installation. It has no effect until a person saves it.
+   */
+  offered?: Filters;
+  /**
+   * Invalid is what this version no longer takes of what is stored. It has to be
+   * put right with the next save where it is the field's type that refuses it.
+   */
+  invalid?: Fault[];
+}
+
+/** View is a section as its calls answer it. */
+export interface View_Indexer {
+  /**
+   * Value is what the app works with now. A field that has another type in this
+   * version stands there with its default, and Invalid names it.
+   */
+  value: Indexer;
+  /** Tag comes back with a save, in If-Match. There is one before the first save too. */
+  tag: string;
+  /** Secrets says of each secret how it is, never what it is. */
+  secrets: { [key: string]: SecretState };
+  /** Saved is left out before the first save. */
+  saved?: Saved;
+  /**
+   * Offered is what a backup or a file says of a section that belongs to this
+   * installation. It has no effect until a person saves it.
+   */
+  offered?: Indexer;
+  /**
+   * Invalid is what this version no longer takes of what is stored. It has to be
+   * put right with the next save where it is the field's type that refuses it.
+   */
+  invalid?: Fault[];
+}
+
+/** View is a section as its calls answer it. */
+export interface View_Log {
+  /**
+   * Value is what the app works with now. A field that has another type in this
+   * version stands there with its default, and Invalid names it.
+   */
+  value: Log;
+  /** Tag comes back with a save, in If-Match. There is one before the first save too. */
+  tag: string;
+  /** Secrets says of each secret how it is, never what it is. */
+  secrets: { [key: string]: SecretState };
+  /** Saved is left out before the first save. */
+  saved?: Saved;
+  /**
+   * Offered is what a backup or a file says of a section that belongs to this
+   * installation. It has no effect until a person saves it.
+   */
+  offered?: Log;
+  /**
+   * Invalid is what this version no longer takes of what is stored. It has to be
+   * put right with the next save where it is the field's type that refuses it.
+   */
+  invalid?: Fault[];
 }
 
 /**

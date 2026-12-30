@@ -22,7 +22,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/seadexapi"
-	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
@@ -100,10 +99,10 @@ func TestCycleSavePersistsSanitizedArrURL(t *testing.T) {
 		Library: arrwalk.NewWalker(&arrwalk.Config{
 			Sonarr: onePass{sonarr}, Logger: logger, SonarrURL: "https://user:pass@sonarr.example",
 		}),
-		ConnectionsVersion: storedConnections(t, store),
-		Mapping:            fakeMapping{},
-		SeaDex:             &fakeSeaDex{entries: seadexFrierenEntry()},
-		Matcher:            match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
+		ConnectionsTag: storedConnections(t, store), FiltersTag: storedFilters(t, store),
+		Mapping: fakeMapping{},
+		SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
+		Matcher: match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -145,17 +144,17 @@ func TestAPassComparesTheConnectionsItsWalkWasBuiltFrom(t *testing.T) {
 			}
 			built := storedConnections(t, store)
 			if tc.savedBehind {
-				saveConnections(t, store, &settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: "http://sonarr.example.net"}})
+				saveConnections(t, store, "http://sonarr.example.net", "")
 			}
 			sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", TitleSlug: "frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
 			s := newScout(&Deps{
-				Logger:             logger,
-				Store:              store,
-				Library:            arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
-				ConnectionsVersion: built,
-				Mapping:            fakeMapping{},
-				SeaDex:             &fakeSeaDex{entries: seadexFrierenEntry()},
-				Matcher:            match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
+				Logger:         logger,
+				Store:          store,
+				Library:        arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
+				ConnectionsTag: built, FiltersTag: storedFilters(t, store),
+				Mapping: fakeMapping{},
+				SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
+				Matcher: match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
 			})
 			rep := s.Run(t.Context(), passes.Request{Kind: passes.KindFull})
 			if rep.Failed || rep.Reevaluate != tc.savedBehind {

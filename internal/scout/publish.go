@@ -19,7 +19,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/match"
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -46,13 +45,13 @@ type Judgement struct {
 	// notPlaced names the copies of a series in another episode order that
 	// their translation did not place.
 	notPlaced map[view.Key]bool
-	// Ignore is the ignore set of the Filters part the judgement was made
+	// Ignore is the ignore set of the filters the judgement was made
 	// under, which the alert ledger's firing set leaves out.
 	Ignore map[int]struct{}
-	// Build is the judgement build view_meta records, with the Filters
-	// part's and the override set's versions the judgement was made under.
+	// Build is the judgement build view_meta records, with the filters' tag
+	// and the override set's version the judgement was made under.
 	Build            string
-	FiltersVersion   uint64
+	FiltersTag       string
 	OverridesVersion uint64
 	// Prune deletes every stored copy that Copies does not name and holds
 	// does not keep.
@@ -498,10 +497,7 @@ func writeJudgement(tx *store.Tx, cw copyWriter, j *Judgement, keptFrom time.Tim
 
 // meta is the view_meta row j's write records.
 func (j *Judgement) meta() *view.Meta {
-	return &view.Meta{
-		Build: j.Build, Overrides: j.OverridesVersion,
-		Parts: map[string]uint64{string(settings.PartFilters): j.FiltersVersion},
-	}
+	return &view.Meta{Build: j.Build, Overrides: j.OverridesVersion, Filters: j.FiltersTag}
 }
 
 // putCopies writes each judged or hidden copy of j that kept does not name.

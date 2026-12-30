@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "tracker": "nyaa",
+      "outcome": "connected"
+    },
+    {
+      "tracker": "ab",
+      "outcome": "failed",
+      "class": "credentials",
+      "status": 401
+    }
+  ]
+}

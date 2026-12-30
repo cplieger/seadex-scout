@@ -2,12 +2,14 @@
 -- is a JSON text that is always read and written whole. Times are
 -- milliseconds in UTC, 0 for none.
 
--- meta is one row: the change sequence, and whether the newest restore was told.
+-- meta is one row: the change sequence, whether the newest restore was told, and when
+-- a save last gave the quick checks other times.
 create table meta (
   id integer primary key check (id = 1),
   seq integer not null default 0,
   overrides_version integer not null default 0,
-  restore_told integer not null default 1
+  restore_told integer not null default 1,
+  cadence_at integer not null default 0
 ) strict;
 insert into meta (id) values (1);
 
@@ -96,26 +98,6 @@ create table view_inputs (
   id integer primary key check (id = 1),
   body text not null
 ) strict;
-
--- settings: one row for each part of the settings a person has saved.
-create table settings (
-  part text primary key,
-  version integer not null,
-  saved_at integer not null,
-  body text not null,
-  tag text not null,
-  from_tag text not null,
-  attempt text not null
-) strict, without rowid;
-
--- settings_secrets: a part's keys, sealed with the key file. A backup holds
--- none of them.
-create table settings_secrets (
-  part text not null,
-  field text not null,
-  sealed text,
-  primary key (part, field)
-) strict, without rowid;
 
 -- catalogue: SeaDex's entries as the last checks fetched them.
 create table catalogue (

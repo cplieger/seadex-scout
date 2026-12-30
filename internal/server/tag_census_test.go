@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -23,10 +24,7 @@ func TestTagsFollowTheStoredCatalogue(t *testing.T) {
 		}
 		return e
 	}
-	f.write(t, func(tx *store.Tx) error {
-		_, err := f.rd.Settings.Apply(tx, &settings.Filters{ExcludeTags: map[string][]string{"hdr": {"feed"}, "dub": {"feed"}}}, 0, readsT0)
-		return err
-	})
+	f.exclude(t, "hdr", "dub")
 	for _, step := range []struct {
 		name  string
 		write func(tx *store.Tx) error
@@ -59,7 +57,10 @@ func TestTagsFollowTheStoredCatalogue(t *testing.T) {
 		{
 			name: "one that is gone leaves with its last exclusion, and its neighbour stays",
 			write: func(tx *store.Tx) error {
-				_, err := f.rd.Settings.Apply(tx, &settings.Filters{ExcludeTags: map[string][]string{"dub": {"feed"}}}, 1, readsT0)
+				v := f.rd.Settings.Filters.Default()
+				v.ExcludeTags["dub"] = []settings.Surface{"feed"}
+				ctx, q := tx.Read().SQL()
+				_, err := storetest.SaveIn(ctx, q, f.rd.Settings.Filters, v)
 				return err
 			},
 			want: map[string]int{"dub": 0},

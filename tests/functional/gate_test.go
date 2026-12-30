@@ -32,8 +32,11 @@ func TestGatedRoutesOverHTTP(t *testing.T) {
 	u := startUpstream(t)
 	site := startAuthSite(t, u)
 	owner := site.setUp(t)
-	owner.savePart(t, "connections", map[string]any{"sonarr": arrSave(u.Sonarr.URL(), sonarrKey), "radarr": arrOff})
-	owner.savePart(t, "indexer", map[string]any{"prowlarr_key": prowlarrKey, "nyaa_torznab_url": u.Prowlarr.URL() + "/1/api", "ab_torznab_url": ""})
+	owner.saveSection(t, "sonarr", arrSave(u.Sonarr.URL(), sonarrKey))
+	owner.saveSection(t, "indexer", map[string]any{
+		"value":   map[string]any{"nyaa_torznab_url": u.Prowlarr.URL() + "/1/api", "ab_torznab_url": ""},
+		"secrets": map[string]string{"prowlarr_key": prowlarrKey},
+	})
 	// The save turned the Nyaa feed on, so a re-evaluate follows it.
 	site.d.waitPass(t, passes.KindReevaluate, 1)
 	reader, readerID := owner.mintScoped(t, "reader", access.RightView)
@@ -177,30 +180,32 @@ func (b *browser) mintScoped(t *testing.T, label string, rights ...string) (stri
 	return created.Key, int64(created.Details.ID)
 }
 
-// savePart saves part as b's session, at the state a read of it answers,
-// failing the test unless the save commits. Its secrets are clear text, as a
-// form sends them.
-func (b *browser) savePart(t *testing.T, part string, save map[string]any) {
+// saveSection sends save for the section name of the settings as b's session, at the
+// state a read of it answers, failing the test unless it is saved. Its secrets are clear
+// text, as a form sends them.
+func (b *browser) saveSection(t *testing.T, name string, save map[string]any) {
 	t.Helper()
-	path := "/api/settings/" + part
+	path := "/api/settings/" + name
 	resp, body := b.send(t, http.MethodGet, path, nil, nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET %s = %d %s", path, resp.StatusCode, body)
 	}
-	tag := decodeAs[wire.Settings](t, "the "+part+" part", body).Tag
-	resp, body = b.send(t, http.MethodPut, path, mustJSON(t, map[string]any{part: save}), http.Header{"If-Match": {strconv.Quote(tag)}})
+	var is struct {
+		Tag string `json:"tag"`
+	}
+	if err := json.Unmarshal(body, &is); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = b.send(t, http.MethodPut, path, mustJSON(t, save), http.Header{"If-Match": {strconv.Quote(is.Tag)}})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("PUT %s = %d %s, want 200", path, resp.StatusCode, body)
 	}
 }
 
-// arrSave is an arr's half of a connections save, turned on.
+// arrSave is what a save or a test of an arr sends, turned on.
 func arrSave(url, key string) map[string]any {
-	return map[string]any{"enabled": true, "url": url, "public_url": "", "api_key": key}
+	return map[string]any{"value": map[string]any{"enabled": true, "url": url, "public_url": ""}, "secrets": map[string]string{"api_key": key}}
 }
-
-// arrOff is the half of an arr that is off.
-var arrOff = map[string]any{"enabled": false, "url": "", "public_url": ""}
 
 // eventStream is one GET /api/lists/live held open.
 type eventStream struct {

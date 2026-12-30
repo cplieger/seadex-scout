@@ -43,8 +43,7 @@ func TestASaveDuringAPassPublishesNothing(t *testing.T) {
 		p.clock.advance(time.Hour)
 		f.serve(t, up, p.clock.now())
 
-		var saved settings.Saved
-		s := p.saveDuringFullCheck(t, fakeSonarr, func() { saved = p.saveSettings(t, &settings.Filters{RequireDualAudio: true}) })
+		s := p.saveDuringFullCheck(t, fakeSonarr, func() { p.saveSettings(t, &settings.Filters{RequireDualAudio: true}) })
 		wantSkippedForTheSave(t, p, &s)
 		got := p.copies(t)
 		for _, k := range unlisted {
@@ -52,8 +51,8 @@ func TestASaveDuringAPassPublishesNothing(t *testing.T) {
 				t.Errorf("%v after the re-evaluate = %q finding %q; want %s with no finding, as the saved filter judges it", k, c.Judged.Action, c.Judged.Finding, wire.ActionNoneFiltered)
 			}
 		}
-		if v := p.viewMeta(t).Parts[string(settings.PartFilters)]; v != saved.Version {
-			t.Errorf("view_meta names filters version %d, want the saved %d", v, saved.Version)
+		if got, want := p.viewMeta(t).Filters, p.c.fetch.applied.filtersTag; got != want {
+			t.Errorf("view_meta names the filters %q, want the saved %q", got, want)
 		}
 	})
 
@@ -94,8 +93,8 @@ func TestASaveDuringAPassPublishesNothing(t *testing.T) {
 
 		s := p.saveDuringFullCheck(t, fakeRadarr, func() {
 			p.saveSettings(t, &settings.Connections{
-				Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL},
-				Radarr: settings.Arr{URL: up.radarr.URL},
+				Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL)},
+				Radarr: settings.ArrConnection{URL: settings.Address(up.radarr.URL)},
 			})
 		})
 		wantSkippedForTheSave(t, p, &s)
@@ -220,13 +219,10 @@ func TestDisablingAnArrDropsItsCopies(t *testing.T) {
 	if len(copiesOf(first, library.ArrRadarr)) == 0 {
 		t.Fatal("the first full check judged no radarr copy")
 	}
-	saved := p.saveSettings(t, &settings.Connections{
-		Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL},
-		Radarr: settings.Arr{URL: up.radarr.URL},
+	p.saveSettings(t, &settings.Connections{
+		Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL)},
+		Radarr: settings.ArrConnection{URL: settings.Address(up.radarr.URL)},
 	})
-	if !saved.Rejudges {
-		t.Error("a save that turns radarr off did not re-judge")
-	}
 	sonarr := copiesOf(first, library.ArrSonarr)
 	check := func(what string) {
 		t.Helper()
@@ -263,11 +259,11 @@ func TestATurnedOffArrKeepsItsLibraryUntilAFullCheckWalks(t *testing.T) {
 	if len(radarr) == 0 || len(stored) == 0 {
 		t.Fatalf("the first full check left radarr copies %v and library %v, want both", radarr, stored)
 	}
-	turn := func(on bool) settings.Saved {
+	turn := func(on bool) {
 		t.Helper()
-		return p.saveSettings(t, &settings.Connections{
-			Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL},
-			Radarr: settings.Arr{Enabled: on, URL: up.radarr.URL},
+		p.saveSettings(t, &settings.Connections{
+			Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL)},
+			Radarr: settings.ArrConnection{Enabled: on, URL: settings.Address(up.radarr.URL)},
 		})
 	}
 	for _, pass := range []passes.Request{
@@ -288,9 +284,7 @@ func TestATurnedOffArrKeepsItsLibraryUntilAFullCheckWalks(t *testing.T) {
 		if got := slices.Sorted(maps.Keys(p.libraryItems(t, library.ArrRadarr))); !slices.Equal(got, stored) {
 			t.Errorf("radarr's library after the %s pass = %v, want the stored %v", pass.Kind, got, stored)
 		}
-		if saved := turn(true); !saved.Rejudges {
-			t.Errorf("turning radarr back on after the %s pass did not re-judge", pass.Kind)
-		}
+		turn(true)
 		if got := keySet(copiesOf(p.copies(t), library.ArrRadarr)); !maps.Equal(got, radarr) {
 			t.Errorf("radarr copies once it is back on after the %s pass = %v, want %v", pass.Kind, got, radarr)
 		}
@@ -325,8 +319,8 @@ func TestDisablingAnArrEndsItsProblem(t *testing.T) {
 
 	rev := p.rev(t)
 	p.saveSettings(t, &settings.Connections{
-		Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL},
-		Radarr: settings.Arr{URL: up.radarr.URL},
+		Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL)},
+		Radarr: settings.ArrConnection{URL: settings.Address(up.radarr.URL)},
 	})
 	if got := p.rev(t); got != rev+1 {
 		t.Fatalf("the save made %d writes, want one", got-rev)
@@ -349,7 +343,7 @@ func TestDisablingAnArrEndsItsProblem(t *testing.T) {
 func TestChecksSaveSwapsTheCadence(t *testing.T) {
 	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
-	if got, want := p.c.cadence.Load(), passes.Scheduled(settings.DefaultQuickInterval); got != want {
+	if got, want := p.c.cadence.Load(), passes.Scheduled(15*time.Minute); got != want {
 		t.Fatalf("the cadence before any Checks save = %v, want the default %v", got, want)
 	}
 	p.saveSettings(t, &settings.Checks{TriggerOnly: true})
@@ -362,24 +356,23 @@ func TestChecksSaveSwapsTheCadence(t *testing.T) {
 	}
 }
 
-// TestSavesReconfigureFromTheCommittedPart: the fetch configuration and
-// the cadence move only with what a save committed. A Connections row that
-// stops decoding after its save changes neither. A save that moves an arr to
+// TestASectionThatNoLongerReadsStaysInForce: one that
+// stops decoding after its save changes nothing at the save of another. A save that moves an arr to
 // a new path moves its gate's destinations there and keeps the gate's
 // running hold.
-func TestSavesReconfigureFromTheCommittedPart(t *testing.T) {
+func TestASectionThatNoLongerReadsStaysInForce(t *testing.T) {
 	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	p.saveSettings(t, &settings.Checks{TriggerOnly: true})
 	p.saveSettings(t, &settings.Connections{
-		Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL},
-		Radarr: settings.Arr{URL: up.radarr.URL},
+		Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL)},
+		Radarr: settings.ArrConnection{URL: settings.Address(up.radarr.URL)},
 	})
-	p.breakPart(t, settings.PartConnections)
-	p.saveSettings(t, &settings.Filters{ArrTagsExclude: []string{"4k"}})
+	p.breakSection(t, settings.SectionSonarr)
+	p.saveSettings(t, &settings.Filters{ArrTagsExclude: []settings.ArrTag{"4k"}})
 	if got := p.c.fetch.arrs.walker.EnabledArrs(); !slices.Equal(got, []string{library.ArrSonarr}) {
-		t.Errorf("the arrs walked after a Filters save beside the broken Connections row = %v, want the committed [sonarr]", got)
+		t.Errorf("the arrs walked after a Filters save beside the broken section = %v, want the committed [sonarr]", got)
 	}
 	if got := p.c.cadence.Load(); got != passes.TriggerOnly() {
 		t.Errorf("the cadence after a Filters save = %v, want the committed trigger-only", got)
@@ -404,7 +397,7 @@ func testNewPathKeepsTheHold(t *testing.T) {
 	if held.Until.IsZero() {
 		t.Fatalf("sonarr's gate after a 429 = %+v, want a hold", held)
 	}
-	p.saveSettings(t, &settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL + "/sonarr"}})
+	p.saveSettings(t, &settings.Connections{Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL + "/sonarr")}})
 	if got := p.c.gates.State(gates.Sonarr); !got.Until.Equal(held.Until) {
 		t.Errorf("sonarr's gate after a save to a new path = %+v, want the hold until %v kept", got, held.Until)
 	}
@@ -424,34 +417,28 @@ func testNewPathKeepsTheHold(t *testing.T) {
 	}
 }
 
-// TestABrokenPartFailsTheCheck restarts over a part that no longer reads: the
+// TestABrokenSectionFailsTheCheck restarts over a section that no longer reads: the
 // start names it, and a full check fails, asks no app for its library and
 // changes nothing that is stored.
-func TestABrokenPartFailsTheCheck(t *testing.T) {
-	for part, tc := range map[settings.PartName]struct {
-		save settings.Part
-		line capture.Message
-	}{
-		settings.PartConnections: {line: "settings part unreadable; every check fails until it is restored"},
-		settings.PartFilters: {
-			save: &settings.Filters{ArrTagsExclude: []string{"4k"}},
-			line: "settings part unreadable; every check fails until it is restored",
-		},
-		settings.PartIndexer: {line: "settings part unreadable; every check fails and the Torznab feed is not served until it is restored"},
+func TestABrokenSectionFailsTheCheck(t *testing.T) {
+	for part, line := range map[string]capture.Message{
+		settings.SectionSonarr:  "settings unreadable; every check fails until they are saved again",
+		settings.SectionFilters: "settings unreadable; every check fails until they are saved again",
+		settings.SectionIndexer: "settings unreadable; every check fails and the Torznab feed is not served until they are saved again",
 	} {
-		t.Run(string(part), func(t *testing.T) {
+		t.Run(part, func(t *testing.T) {
 			up := newUpstreamFakes(t)
 			p := newPassHarness(t, up, harnessOptions{feed: true})
 			f := skipFixture()
 			firstFullCheck(t, p, &f)
-			if tc.save != nil {
-				p.saveSettings(t, tc.save)
+			if part == settings.SectionFilters {
+				p.saveSettings(t, &settings.Filters{ArrTagsExclude: []settings.ArrTag{"4k"}})
 			}
-			p.breakPart(t, part)
+			p.breakSection(t, part)
 			rec := capture.Default(t)
 			p.reopen(t, harnessOptions{feed: true, noSeed: true})
-			if got, ok := rec.AttrValueExact(tc.line, "part"); !ok || got != string(part) {
-				t.Errorf("start ERROR names part %q (logged %t), want %s", got, ok, part)
+			if got, ok := rec.AttrValueExact(line, "section"); !ok || got != part {
+				t.Errorf("start ERROR names section %q (logged %t), want %s", got, ok, part)
 			}
 			p.clock.advance(time.Hour)
 			f.serve(t, up, p.clock.now())
@@ -487,8 +474,8 @@ func TestACorrectedAddressForgetsTheRefusal(t *testing.T) {
 	}
 	up.failLists(0, 0, 0)
 	p.saveSettings(t, &settings.Connections{
-		Sonarr: settings.Arr{Enabled: true, URL: strings.Replace(up.sonarr.URL, "127.0.0.1", "localhost", 1)},
-		Radarr: settings.Arr{Enabled: true, URL: up.radarr.URL},
+		Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(strings.Replace(up.sonarr.URL, "127.0.0.1", "localhost", 1))},
+		Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.radarr.URL)},
 	})
 	if v := p.keyVerdict(t, owner, settings.SecretSonarrAPIKey); v.Verdict != wire.KeyAccepted {
 		t.Errorf("Sonarr's key at the corrected address = %+v, want accepted", v)

@@ -17,6 +17,7 @@ import (
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
@@ -118,7 +119,7 @@ var goldens = map[string]any{
 		DeadlineAt:   &at2,
 		PublicOrigin: "https://scout.example",
 		LastSeen:     wire.LastSeen{Seq: 90200, At: &at1},
-		Display:      wire.DisplaySettings{Columns: []string{"verdict"}, IncludeAltUpgrades: true},
+		Display:      settings.Display{Columns: []settings.Column{"verdict"}, IncludeAltUpgrades: true},
 	},
 	"library": wire.Library{
 		Envelope: wire.NewEnvelope(90311, "v3.0.0-dev.3"),
@@ -290,13 +291,13 @@ var goldens = map[string]any{
 		Credentials: &wire.CredentialsDetail{
 			FeedRefused: 3, FeedRefusedAt: &at2,
 			Secrets: []wire.CredentialSecret{
-				{Verdict: wire.KeyCredentialWait, Status: 401, Until: &at2, Upstream: "arr:sonarr", Part: "connections", Path: "sonarr.api_key", State: wire.SecretSet},
-				{Part: "connections", Path: "radarr.api_key", State: wire.SecretUnreadable},
+				{Verdict: wire.KeyCredentialWait, Status: 401, Until: &at2, Upstream: "arr:sonarr", Section: "sonarr", Secret: "api_key", State: "usable"},
+				{Section: "radarr", Secret: "api_key", State: "again"},
 				{
 					Verdict: wire.KeyCredentialDisabled, Disable: wire.DisableRepeated, Status: 403, Upstream: "prowlarr:nyaa",
-					Part: "indexer", Path: "prowlarr_key", State: wire.SecretSet, DisabledAt: &at2,
+					Section: "indexer", Secret: "prowlarr_key", State: "usable", DisabledAt: &at2,
 				},
-				{Part: "indexer", Path: "ab_passkey", State: wire.SecretNotSet},
+				{Section: "indexer", Secret: "ab_passkey", State: "not_set"},
 			},
 		},
 	},
@@ -310,15 +311,6 @@ var goldens = map[string]any{
 			LastAt: &at2, Failures: []wire.ProwlarrFailures{{Class: wire.ProwlarrMalformed, Count: 3}, {Class: wire.ProwlarrUnavailable, Count: 1}},
 			LastClass: wire.ProwlarrMalformed, LastError: "decode torznab: unexpected EOF", HarvestLatch: wire.HarvestMalformed,
 			LatencyMS: 840, Successes: 12,
-		},
-	},
-	"settings_connections": wire.Settings{
-		Envelope: wire.NewEnvelope(90311, "v3.0.0-dev.3"),
-		Part:     "connections", Version: 2, Tag: "9f86d081884c7d65.2", SavedAt: &at1,
-		Secrets: map[string]wire.SecretEntry{"sonarr.api_key": {State: wire.SecretSet}, "radarr.api_key": {State: wire.SecretNotSet}},
-		Connections: &wire.ConnectionsSettings{
-			Sonarr: wire.ArrConnection{URL: "http://sonarr.example:8989", Enabled: true},
-			Radarr: wire.ArrConnection{},
 		},
 	},
 	"entry_checked": wire.EntryChecked{Copies: []wire.CopyChecked{
@@ -344,7 +336,7 @@ var goldens = map[string]any{
 		{ALID: 2, Arr: wire.ArrRadarr, Outcome: wire.OutcomeNotFound},
 	}},
 	"last_seen":    wire.LastSeen{Seq: 90311, At: &at1},
-	"ignore_saved": wire.IgnoreSaved{Version: 7, Changed: 2},
+	"ignore_saved": wire.IgnoreSaved{Changed: 2},
 	"overrides": wire.Overrides{
 		Envelope: wire.NewEnvelope(90311, "v3.0.0-dev.3"),
 		Overrides: []wire.OverrideRow{
@@ -372,26 +364,9 @@ var goldens = map[string]any{
 		},
 	}},
 	"overrides_imported": wire.OverridesImported{Added: 2, Updated: 1, Unchanged: 40, Removed: 3, Changed: 5, Seq: rejudgeSeq},
-	"settings_saved": wire.SettingsSaved{
-		Changed: &eps, Seq: &rejudgeSeq,
-		PartSettings: wire.PartSettings{
-			Part: "filters", Version: 8, Tag: "9f86d081884c7d65.8", SavedAt: &at2,
-			Filters: &wire.FiltersSettings{
-				ExcludeTags: map[string][]string{"remux": {"best"}}, ArrTagsInclude: []string{}, ArrTagsExclude: []string{"4k"},
-				Ignore: []wire.SafeInt{21}, RequireDualAudio: true,
-			},
-		},
-	},
-	"secrets_saved": wire.SettingsSaved{PartSettings: wire.PartSettings{
-		Part: "connections", Version: 3, Tag: "9f86d081884c7d65.3", SavedAt: &at2,
-		Secrets: map[string]wire.SecretEntry{
-			"sonarr.api_key": {State: wire.SecretSet, Change: wire.SecretReplaced}, "radarr.api_key": {State: wire.SecretNotSet, Change: wire.SecretCleared},
-		},
-		Connections: &wire.ConnectionsSettings{Sonarr: wire.ArrConnection{URL: "http://sonarr.example:8989", Enabled: true}},
-	}},
-	"display_saved": wire.SettingsSaved{PartSettings: wire.PartSettings{
-		Part: "display", Version: 4, Tag: "9f86d081884c7d65.4", SavedAt: &at2,
-		Display: &wire.DisplaySettings{Columns: []string{"verdict"}, ShortcutsOff: true},
+	"indexer_checked": wire.IndexerCheck{Checks: []wire.TrackerCheck{
+		{Tracker: wire.TrackerNyaa, Outcome: wire.ConnectionConnected},
+		{Tracker: wire.TrackerAB, Outcome: wire.ConnectionFailed, Class: wire.ProwlarrCredentials, Status: 401},
 	}},
 	"store_verify": wire.StoreVerify{Faults: []string{"row 3 missing from index copies_by_item"}},
 }

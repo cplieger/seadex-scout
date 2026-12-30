@@ -37,7 +37,7 @@ func TestASettingsSaveAfterTheJudgingOvertakesThePass(t *testing.T) {
 	f := newVerifyFixture(t)
 	before, _ := f.copy(t)
 	f.eraiBest()
-	b := &betweenStore{StoreState: f.st, between: func() { saveFilters(t, f.st, &settings.Filters{ExcludeRemux: true}) }}
+	b := &betweenStore{StoreState: f.st, between: func() { saveFilters(t, f.st, settings.Filters{ExcludeRemux: true}) }}
 	f.scout.store = b
 	tk, err := f.executor(t, f.scout).Submit(passes.Request{Kind: passes.KindFull, Source: passes.SourceUI})
 	if err != nil {
@@ -70,7 +70,7 @@ func TestAnIndexerSaveAfterTheJudgingIsJudgedAgain(t *testing.T) {
 	if items() == 0 {
 		t.Fatal("nothing is offered before the save, so it has nothing to take away")
 	}
-	b := &betweenStore{StoreState: f.st, between: func() { saveIndexer(t, f.st, &settings.Indexer{}) }}
+	b := &betweenStore{StoreState: f.st, between: func() { saveIndexer(t, f.st, settings.Indexer{}) }}
 	f.scout.store = b
 	if rep := f.scout.Run(t.Context(), passes.Request{Kind: passes.KindFull}); rep.Failed || rep.Reevaluate || b.judged != 2 {
 		t.Fatalf("full check = %+v after %d judgings, want it published after 2", rep, b.judged)

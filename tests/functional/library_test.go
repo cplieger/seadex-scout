@@ -209,7 +209,7 @@ func TestLibraryCountsMatchTheirLinks(t *testing.T) {
 	u.serveOverviewLibrary(t, overviewEntries, time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC))
 	site := startAuthSite(t, u)
 	owner := site.setUp(t)
-	owner.savePart(t, "connections", map[string]any{"sonarr": arrSave(u.Sonarr.URL(), sonarrKey), "radarr": arrOff})
+	owner.saveSection(t, "sonarr", arrSave(u.Sonarr.URL(), sonarrKey))
 	site.fullCheck(t)
 
 	mark := owner.library(t, "limit=1").Seq
@@ -224,10 +224,10 @@ func TestLibraryCountsMatchTheirLinks(t *testing.T) {
 	after[1].best = newBestGroup
 	after = append(after, libraryEntry{id: addedEntry, group: otherGroup, best: bestGroup})
 	u.serveOverviewLibrary(t, after, time.Now())
-	owner.savePart(t, "filters", map[string]any{
+	owner.saveSection(t, "filters", map[string]any{"value": map[string]any{
 		"exclude_tags": map[string][]string{}, "arr_tags_include": []string{}, "arr_tags_exclude": []string{}, "ignore": []int{ignoredEntry},
 		"exclude_specials": true, "animebytes": false, "exclude_remux": false, "require_dual_audio": false,
-	})
+	}})
 	site.fullCheck(t)
 
 	var dismissed *wire.LibraryCopy

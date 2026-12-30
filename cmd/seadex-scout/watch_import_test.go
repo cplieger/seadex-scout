@@ -118,8 +118,8 @@ func TestAnotherRadarrErasesNothingBeforeAFullCheck(t *testing.T) {
 	}
 	h.clock.advance(time.Minute)
 	h.saveSettings(t, &settings.Connections{
-		Sonarr: settings.Arr{Enabled: true, URL: h.up.sonarr.URL},
-		Radarr: settings.Arr{Enabled: true, URL: strings.Replace(h.up.radarr.URL, "127.0.0.1", "localhost", 1)},
+		Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(h.up.sonarr.URL)},
+		Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(strings.Replace(h.up.radarr.URL, "127.0.0.1", "localhost", 1))},
 	})
 	if !h.c.fetch.fullCheckOwed(h.c.ex.LastFullFinished()) {
 		t.Error("no full check is owed after the address changed")
@@ -142,24 +142,19 @@ func TestAnotherRadarrErasesNothingBeforeAFullCheck(t *testing.T) {
 }
 
 // TestASaveSentAgainOwesNoOtherFullCheck: whoever lost the answer sends the save
-// again, which changes nothing, so the full check since then still counts.
+// again, which only puts in force what is there, so the full check since then still counts.
 func TestASaveSentAgainOwesNoOtherFullCheck(t *testing.T) {
 	t.Parallel()
 	h := newImportHarness(t)
 	h.clock.advance(time.Minute)
-	save := h.settingsSave(t, &settings.Connections{
-		Sonarr: settings.Arr{Enabled: true, URL: h.up.sonarr.URL}, Radarr: settings.Arr{Enabled: true, URL: h.up.radarr.URL, PublicURL: "https://radarr.example"},
-	}, settings.SecretEdit{})
-	save.Against.Attempt = "made-up-attempt"
-	for _, when := range []string{"the save", "the same save again"} {
-		if _, err := h.c.SaveSettings(t.Context(), save); err != nil {
-			t.Fatalf("%s: %v", when, err)
-		}
-		if when == "the save" {
-			h.clock.advance(time.Minute)
-			submit(t, h.c.ex, passes.KindFull)
-			h.clock.advance(time.Minute)
-		}
+	h.saveSettings(t, &settings.Connections{
+		Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(h.up.sonarr.URL)}, Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(h.up.radarr.URL), PublicURL: "https://radarr.example"},
+	})
+	h.clock.advance(time.Minute)
+	submit(t, h.c.ex, passes.KindFull)
+	h.clock.advance(time.Minute)
+	if err := h.c.TakeOver(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 	if h.c.fetch.fullCheckOwed(h.c.ex.LastFullFinished()) {
 		t.Error("another full check is owed")
@@ -194,7 +189,7 @@ func TestATitleNeverReadWholeGoesWithItsArrsWord(t *testing.T) {
 // round asked for, each run to its end.
 func (h *importHarness) watchAsks(t *testing.T) func() int {
 	t.Helper()
-	loop := watchLoop(&h.c, nil)
+	loop := watchLoop(h.c, nil)
 	return func() int {
 		t.Helper()
 		before, began := len(h.runRows(t)), h.clock.now()
@@ -358,18 +353,16 @@ func TestASaveOfAnotherAddressForgetsTheOldFailure(t *testing.T) {
 	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	health, now := p.c.schema.health, p.clock.now()
-	var conn settings.Connections
 	p.write(t, func(tx *store.Tx) (err error) {
 		for _, arr := range []string{library.ArrSonarr, library.ArrRadarr} {
 			err = errors.Join(err, health.ObserveArrWatch(tx, arr, healthstate.ArrWatchFacts{
 				Failure: &arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable}, FailingSince: now.Add(-2 * time.Hour), Failing: true,
 			}, now))
 		}
-		c, cerr := p.c.schema.settings.Connections(tx.Read())
-		conn = c
-		return errors.Join(err, cerr)
+		return err
 	})
-	conn.Sonarr.URL = strings.Replace(conn.Sonarr.URL, "127.0.0.1", "localhost", 1)
+	conn := p.c.inForce.connections
+	conn.Sonarr.URL = settings.Address(strings.Replace(string(conn.Sonarr.URL), "127.0.0.1", "localhost", 1))
 	p.saveSettings(t, &conn)
 	p.read(t, func(r *store.ReadTx) error {
 		if f, known, err := health.ArrWatchFacts(r, library.ArrSonarr); known || err != nil {

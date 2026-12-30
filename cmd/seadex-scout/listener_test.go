@@ -21,6 +21,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/server"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -109,6 +110,7 @@ func listen(t *testing.T, cfg *server.Config) (ls *server.Listeners, product, op
 	}
 	t.Cleanup(func() { _ = re.close() })
 	cfg.People, cfg.Certs, cfg.Trusted = re.people, re.certs, re.trusted
+	cfg.Sections, cfg.File, cfg.Deps.Settings = settings.New(cfg.Keys), st.File, &composed{}
 	srv, err := server.New(cfg)
 	if err != nil {
 		t.Fatal(err)

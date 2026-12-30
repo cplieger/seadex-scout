@@ -102,7 +102,7 @@ A program signs in with an API key, sent as `Authorization: Bearer <key>` over H
 | --- | --- |
 | `view` | See the library, what SeaDex recommends for it, the feed and how seadex-scout is doing. |
 | `triage` | Start and stop checks, dismiss a finding, hide an entry, and correct which show or film an entry belongs to. |
-| `settings` | Change how often seadex-scout checks, what it leaves out and what it shows, and check its data. |
+| `settings` | Change how often seadex-scout checks, how long it keeps what it checked, what it leaves out, what it shows and what it logs, and check its data. |
 | `connections` | Set the addresses and API keys of Sonarr, Radarr and Prowlarr, and make the keys that open the feed. |
 | `api_keys` | Make API keys with at most the same rights. |
 

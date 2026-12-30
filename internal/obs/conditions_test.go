@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/measure/v3"
@@ -209,12 +210,15 @@ type conditionStore struct {
 
 func newConditionStore(t *testing.T) *conditionStore {
 	t.Helper()
-	p := &conditionStore{st: storetest.Open(t), tables: &obs.Tables{Settings: &settings.Tables{}, Now: func() time.Time { return at }}}
+	p := &conditionStore{st: storetest.Open(t), tables: &obs.Tables{Settings: settings.New(sealed.NewEphemeral()), Now: func() time.Time { return at }}}
 	p.tables.Health = healthstate.New(func(s string) string { return s })
-	// A Connections save that turns an arr on re-judges; this store holds no
-	// copy.
-	p.tables.Settings.Bind(settings.Hooks{Rejudge: func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil }})
 	return p
+}
+
+// sonarr saves Sonarr as turned on or off.
+func (p *conditionStore) sonarr(t *testing.T, on bool) {
+	t.Helper()
+	storetest.Save(t, p.st, p.tables.Settings.Sonarr, settings.ArrConnection{URL: "http://sonarr:8989", Enabled: on})
 }
 
 func wantCondition(t *testing.T, m *obs.Metrics, what string, p obs.Condition, want float64) {
@@ -285,10 +289,8 @@ func TestScrapeHoldsNoReadFamilies(t *testing.T) {
 	m := obs.New("v3.0.0-test")
 	p := newConditionStore(t)
 	m.WatchConditions(p.st, p.tables)
+	p.sonarr(t, true)
 	storetest.Write(t, p.st, func(tx *store.Tx) error {
-		if _, err := p.tables.Settings.Apply(tx, &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989", Enabled: true}}, 0, at); err != nil {
-			return err
-		}
 		cut := healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkPartial, PartialStreak: degradation.ReconcileEscalationThreshold}
 		if err := p.tables.Health.ObserveArr(tx, "sonarr", &cut, nil, at); err != nil {
 			return err
@@ -317,10 +319,8 @@ func TestFailedReadServesTheLastRun(t *testing.T) {
 	p := newConditionStore(t)
 	m.WatchConditions(p.st, p.tables)
 	walk := obs.Condition{Code: "walk_failed", ID: "sonarr"}
+	p.sonarr(t, true)
 	storetest.Write(t, p.st, func(tx *store.Tx) error {
-		if _, err := p.tables.Settings.Apply(tx, &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989", Enabled: true}}, 0, at); err != nil {
-			return err
-		}
 		return p.tables.Health.ObserveArr(tx, "sonarr", &healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed}, nil, at)
 	})
 	if v := mustValue(t, gather(t, m), condition, conditionLabels(walk)); v != 1 {
@@ -361,25 +361,15 @@ func TestConditionSeriesDropAnUndeclaredSecret(t *testing.T) {
 func TestAnArrTurnedOffLosesItsSeries(t *testing.T) {
 	m, p := obs.New("v3.0.0-test"), newConditionStore(t)
 	m.WatchConditions(p.st, p.tables)
-	p.tables.Settings.Bind(settings.Hooks{
-		Rejudge: func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil },
-		Unconfigure: func(tx *store.Tx, r settings.Removed, now time.Time) error {
-			return p.tables.Health.Unconfigure(tx, []string{healthstate.ComponentID(healthstate.KindArr, "sonarr")}, now)
-		},
-	})
-	sonarr := settings.Arr{URL: "http://sonarr:8989", Enabled: true}
+	p.sonarr(t, true)
 	storetest.Write(t, p.st, func(tx *store.Tx) error {
-		if _, err := p.tables.Settings.Apply(tx, &settings.Connections{Sonarr: sonarr}, 0, at); err != nil {
-			return err
-		}
 		return p.tables.Health.ObserveArr(tx, "sonarr", &healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed}, nil, at)
 	})
 	walk := obs.Condition{Code: "walk_failed", ID: "sonarr"}
 	wantCondition(t, m, "a failed walk", walk, 1)
-	sonarr.Enabled = false
+	p.sonarr(t, false)
 	storetest.Write(t, p.st, func(tx *store.Tx) error {
-		_, err := p.tables.Settings.Apply(tx, &settings.Connections{Sonarr: sonarr}, 1, at)
-		return err
+		return p.tables.Health.Unconfigure(tx, []string{healthstate.ComponentID(healthstate.KindArr, "sonarr")}, at)
 	})
 	if v, ok := value(gather(t, m), condition, conditionLabels(walk)); ok {
 		t.Errorf("%+v = %v after Sonarr was turned off, want no series", walk, v)

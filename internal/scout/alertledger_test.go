@@ -144,7 +144,7 @@ func TestPublishGatesTheAlertLedger(t *testing.T) {
 func TestTheAlertLedgerJudgesUnderThePassPolicy(t *testing.T) {
 	t.Run("a judgement carries the ignore set of the policy it was made under", func(t *testing.T) {
 		s := &Scout{}
-		j := s.judgeUnder(&Policy{Filters: settings.Filters{Ignore: []int{9, 5}}}, &JudgeInputs{Result: &match.Result{}, Index: mapping.NewIndex(mapping.Source{})})
+		j := s.judgeUnder(&Policy{Filters: settings.Filters{Ignore: settings.Ignored{9, 5}}}, &JudgeInputs{Result: &match.Result{}, Index: mapping.NewIndex(mapping.Source{})})
 		if !maps.Equal(j.Ignore, map[int]struct{}{5: {}, 9: {}}) {
 			t.Errorf("Ignore = %v, want {5 9}", j.Ignore)
 		}
@@ -161,15 +161,11 @@ func TestTheAlertLedgerJudgesUnderThePassPolicy(t *testing.T) {
 			t.Errorf("ledger calls = %+v, want one Gate with the ignore set %v", *calls, j.Ignore)
 		}
 	})
-	t.Run("IgnoreSet reads the stored Filters part", func(t *testing.T) {
+	t.Run("IgnoreSet reads the stored filters", func(t *testing.T) {
 		s := newStoreState(t)
-		s.t.Settings.Bind(settings.Hooks{Rejudge: func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil }})
+		saveFilters(t, s, settings.Filters{Ignore: settings.Ignored{7}})
 		var got map[int]struct{}
-		err := s.db.Write(t.Context(), OpPublish, func(tx *store.Tx) error {
-			if _, err := s.t.Settings.Apply(tx, &settings.Filters{Ignore: []int{7}}, 0, time.Now()); err != nil {
-				return err
-			}
-			var err error
+		err := s.db.Write(t.Context(), OpPublish, func(tx *store.Tx) (err error) {
 			got, err = s.IgnoreSet(tx)
 			return err
 		})

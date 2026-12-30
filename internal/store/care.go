@@ -56,7 +56,17 @@ func (st *Store) RunCare(ctx context.Context, now time.Time, beat func()) {
 // Prune is the RetainFunc of statement, a delete of rows topics name, that
 // takes the oldest time kept and the most rows it may delete.
 func Prune(statement string, kept time.Duration, topics ...string) RetainFunc {
+	return PruneBy(statement, func(*ReadTx) (time.Duration, error) { return kept, nil }, topics...)
+}
+
+// PruneBy is Prune where a setting says how long a row is kept. While that cannot be
+// read nothing goes.
+func PruneBy(statement string, by func(*ReadTx) (time.Duration, error), topics ...string) RetainFunc {
 	return func(tx *Tx, now time.Time) (bool, error) {
+		kept, err := by(tx.Read())
+		if err != nil {
+			return false, err
+		}
 		n, err := tx.ExecFor(topics, statement, MillisOf(now.Add(-kept)), pruneBatch)
 		return n == pruneBatch, err
 	}

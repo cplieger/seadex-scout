@@ -108,10 +108,8 @@ func frierenCopy() *view.Copy {
 func TestBootstrapRead(t *testing.T) {
 	f := newReadsFixture(t)
 	finished := readsT0.Add(30 * time.Minute)
+	storetest.Save(t, f.st, f.rd.Settings.Display, settings.Display{Columns: []settings.Column{"verdict"}})
 	f.write(t, func(tx *store.Tx) error {
-		if _, err := f.rd.Settings.Apply(tx, &settings.Display{Columns: []string{"verdict"}}, 0, readsT0); err != nil {
-			return err
-		}
 		rec := passes.Record{Queued: readsT0, Started: readsT0, Kind: passes.KindFull, Trigger: passes.SourceTimer, Phase: passes.PhaseStarted, ID: 1}
 		if err := f.rd.Runs.Begin(tx, &rec); err != nil {
 			return err
@@ -157,7 +155,7 @@ func TestBootstrapRead(t *testing.T) {
 		if got.PublicOrigin != "https://scout.example" {
 			t.Errorf("public_origin = %q, want https://scout.example", got.PublicOrigin)
 		}
-		if !slices.Equal(got.Display.Columns, []string{"verdict"}) {
+		if !slices.Equal(got.Display.Columns, []settings.Column{"verdict"}) {
 			t.Errorf("display = %+v, want the saved columns [verdict]", got.Display)
 		}
 	})
@@ -340,10 +338,7 @@ func TestEntryRead(t *testing.T) {
 
 func TestFeedRead(t *testing.T) {
 	f := newReadsFixture(t)
-	f.write(t, func(tx *store.Tx) error {
-		_, err := f.rd.Settings.Apply(tx, &settings.Indexer{NyaaTorznabURL: "http://prowlarr:9696/1/api"}, 0, readsT0)
-		return err
-	})
+	f.indexer(t, "http://prowlarr:9696/1/api", "")
 	var got wire.Feed
 	f.get(t, "/api/feed", &got)
 	want := []wire.FeedScope{{Scope: "nyaa", Configured: true}, {Scope: "ab"}}

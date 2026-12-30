@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -39,7 +40,7 @@ func newAPI(cfg *Config, log *slog.Logger) (*httpwire.API, httpserver.Credential
 	if err != nil {
 		return nil, none, err
 	}
-	table, err := wirespec.Table(guard, rate)
+	table, err := wirespec.Table(guard, rate, settingsBehind(cfg))
 	if err != nil {
 		return nil, none, err
 	}
@@ -54,6 +55,23 @@ func newAPI(cfg *Config, log *slog.Logger) (*httpwire.API, httpserver.Credential
 		httpwire.WithAppVersion(cfg.Version),
 		httpwire.WithLogger(log))
 	return api, table.CredentialNames(), err
+}
+
+// settingsBehind is what stands behind the settings' calls. In the hold state each
+// answers that the store cannot be opened.
+func settingsBehind(cfg *Config) *wirespec.SettingsBehind {
+	b := &wirespec.SettingsBehind{
+		Sections: cfg.Sections, Who: actorOf,
+		File: func() (*sqlitestore.DB, error) { return nil, holdRefusal(cfg.Hold) },
+	}
+	if cfg.Hold != "" {
+		return b
+	}
+	b.File, b.Landed = cfg.File, cfg.Deps.Settings.TakeOver
+	b.Saved = func(ctx context.Context, tx *sqlitestore.Tx, section string, changed []string, f *settings.Follows) error {
+		return cfg.Deps.Settings.SettingsSaved(store.WithActor(ctx, actorOf(ctx)), tx, section, changed, f)
+	}
+	return b
 }
 
 // streamCap admits streamsInTotal streams at once.
@@ -102,9 +120,6 @@ func bindJSON[P, Q, B, R any](b *binder, name string, h httpwire.Handler[P, Q, B
 		if fields := refusalFields(err); len(fields) > 0 {
 			if e := ownerRefusal(ep.Owners, err); e != nil {
 				e.Fields = fields
-				if ie, ok := errors.AsType[*settings.InvalidError](err); ok {
-					e.Message = cmp.Or(ie.Advice, e.Message)
-				}
 				return resp, e
 			}
 		}
@@ -135,12 +150,9 @@ func ownerRefusal(owners []*httpwire.Owner, err error) *httpwire.Error {
 	return nil
 }
 
-// refusalFields is the field errors a settings or override refusal in err
-// carries, none for any other error.
+// refusalFields is the field errors an override refusal in err carries, none for
+// any other error.
 func refusalFields(err error) []errcode.Field {
-	if ie, ok := errors.AsType[*settings.InvalidError](err); ok {
-		return ie.Fields
-	}
 	if fe, ok := errors.AsType[*overrides.FileError](err); ok {
 		return fileFields(fe)
 	}

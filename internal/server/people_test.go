@@ -100,7 +100,9 @@ func (c *credentials) newSession(t testing.TB, signedIn, steppedUp time.Time) (c
 // hint is the Account-Hint the API answers the caller as.
 func (c *credentials) hint(t testing.TB, as caller) string {
 	t.Helper()
-	api, _, err := newAPI(&Config{People: c.people, Keys: sealed.NewEphemeral()}, slog.New(slog.DiscardHandler))
+	cfg := &Config{People: c.people, Keys: sealed.NewEphemeral()}
+	withSettings(cfg)
+	api, _, err := newAPI(cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

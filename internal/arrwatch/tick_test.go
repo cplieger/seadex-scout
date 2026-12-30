@@ -49,9 +49,9 @@ type fixture struct {
 	asked  [][]int
 	readAt map[int]time.Time
 	refuse bool
-	// off is arr turned off in the settings, and version theirs.
-	off     bool
-	version uint64
+	// off is arr turned off in the settings, and saves how often they were saved.
+	off   bool
+	saves int
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -62,13 +62,16 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
+// tag is that of the settings now.
+func (f *fixture) tag() string { return strings.Repeat("saved ", f.saves) }
+
 // restart is the watch and the grab log of a new process over the store.
 func (f *fixture) restart() {
 	now := func() time.Time { return f.now }
 	f.log = grablog.New(func(s string) string { return s }, now)
 	f.watch = arrwatch.New(f.st, arrwatch.Sources{
-		Current: func(_ *store.ReadTx, _ string, version uint64) (bool, error) {
-			return !f.off && version == f.version, nil
+		Current: func(_ *store.ReadTx, _, tag string) (bool, error) {
+			return !f.off && tag == f.tag(), nil
 		},
 		Recheck:   func(ids []int) bool { f.asked = append(f.asked, ids); return !f.refuse },
 		ReadTimes: func(*store.ReadTx, string, []int) (map[int]time.Time, error) { return f.readAt, nil },
@@ -87,7 +90,7 @@ func (f *fixture) tick(a *arrFake, n int) {
 func (f *fixture) tickOn(a *arrFake, reads arrwatch.Arr, n int) {
 	f.t.Helper()
 	f.now = t0.Add(time.Duration(n) * arrwatch.Interval)
-	if err := f.watch.Tick(f.t.Context(), f.now, arrwatch.Target{Name: a.w.arr, Arr: reads, Version: f.version}, func() {}); err != nil {
+	if err := f.watch.Tick(f.t.Context(), f.now, arrwatch.Target{Name: a.w.arr, Arr: reads, Tag: f.tag()}, func() {}); err != nil {
 		f.t.Fatalf("tick %d: %v", n, err)
 	}
 }
@@ -422,7 +425,7 @@ func TestASaveDuringATick(t *testing.T) {
 			if fails {
 				a.fail(historyRead, readFailure{status: http.StatusBadGateway})
 			}
-			f.tickOn(a, savedMeanwhile{Arr: a.client(t), save: func() { f.version++ }}, 1)
+			f.tickOn(a, savedMeanwhile{Arr: a.client(t), save: func() { f.saves++ }}, 1)
 			if _, found := f.watchCondition("sonarr"); found || len(f.grabs()) != 0 || len(f.asked) != 0 {
 				t.Errorf("the tick wrote the watch's health (%t), heard %+v and asked for %v; want nothing of the old server", found, f.grabs(), f.asked)
 			}

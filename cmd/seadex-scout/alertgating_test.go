@@ -121,8 +121,8 @@ func TestAlertGating(t *testing.T) {
 		up.findSeries(1).Title = "Series 1 Renamed"
 		up.mu.Unlock()
 		p.saveSettings(t, &settings.Connections{
-			Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL, PublicURL: "https://sonarr.example.com"},
-			Radarr: settings.Arr{Enabled: true, URL: up.radarr.URL},
+			Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL), PublicURL: "https://sonarr.example.com"},
+			Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.radarr.URL)},
 		})
 		full(t)
 		if title := p.copies(t)[s1].Title; title != "Series 1 Renamed" {

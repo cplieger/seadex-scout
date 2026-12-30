@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 // sonarrIndexerTest is the request Sonarr's indexer test sends: the first RSS
@@ -23,28 +24,21 @@ const sonarrIndexerTest = "/nyaa/api?t=tvsearch&cat=5000,5070&extended=1&offset=
 // feedFixture is a store and the feed the composition root builds over it,
 // with the settings saves' hooks bound as the root binds them.
 type feedFixture struct {
-	db       openedStore
-	feed     builtIndexer
-	ss       storeSchema
-	versions map[settings.PartName]uint64
+	db   openedStore
+	feed builtIndexer
+	ss   storeSchema
 }
 
 func openFeed(t *testing.T) *feedFixture {
 	t.Helper()
 	ss := newStoreSchema(time.Now)
-	// The fixture stores no copy, so a re-judge judges nothing.
-	ss.settings.Bind(settings.Hooks{
-		Rejudge:     func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil },
-		Unconfigure: unconfigure(ss.health, ss.inputs),
-	})
 	db, err := openStore(t.Context(), &ss, t.TempDir(), store.Options{Build: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.db.Close() })
-	f := &feedFixture{db: db, ss: ss, versions: map[settings.PartName]uint64{}}
-	part := &settings.Indexer{NyaaTorznabURL: "http://prowlarr.example.com:9696/1/api"}
-	f.save(t, part)
+	f := &feedFixture{db: db, ss: ss}
+	f.save(t, settings.Indexer{NyaaTorznabURL: "http://prowlarr.example.com:9696/1/api"})
 	f.feed = buildIndexer(&f.db, &f.ss, &indexer.Upstreams{Live: nyaaOn}, newProwlarrClient(nil), time.Now, nil)
 	t.Cleanup(f.feed.cleanup)
 	installStartSnapshot(t.Context(), f.db, f.feed.feed)
@@ -58,12 +52,13 @@ func (f *feedFixture) write(t *testing.T, op store.Op, fn func(*store.Tx) error)
 	}
 }
 
-func (f *feedFixture) save(t *testing.T, p settings.Part) {
+// save saves ix with what it takes out of the configuration.
+func (f *feedFixture) save(t *testing.T, ix settings.Indexer) {
 	t.Helper()
-	f.write(t, settings.OpSave, func(tx *store.Tx) error {
-		saved, err := f.ss.settings.Apply(tx, p, f.versions[p.PartName()], time.Now())
-		f.versions[p.PartName()] = saved.Version
-		return err
+	st := storetest.Save(t, f.db.db, f.ss.settings.Indexer, ix)
+	follows := ix.Follows(st.Changed)
+	f.write(t, store.OpSettings, func(tx *store.Tx) error {
+		return f.ss.health.Unconfigure(tx, goneComponents(&follows), time.Now())
 	})
 }
 
@@ -147,7 +142,7 @@ func TestFeedHealth(t *testing.T) {
 		if got := f.judged(t, healthstate.KindIndexer); got != noKey {
 			t.Errorf("with its only key revoked = %+v, want %+v", got, noKey)
 		}
-		f.save(t, &settings.Indexer{})
+		f.save(t, settings.Indexer{})
 		if got := f.condition(t, healthstate.KindIndexer); got != (healthstate.Verdict{}) {
 			t.Errorf("the save that cleared every Torznab URL left %+v", got)
 		}

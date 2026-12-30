@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/seadex-scout/internal/wire"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
@@ -26,7 +26,7 @@ var notCredentials = map[string]string{
 	"DismissalSet.release_key":  "the identity of the release a dismissal is made against",
 	"DismissalItem.release_key": "the identity of the release a dismissal is made against",
 	"ReleaseItem.key":           "a feed item's identity: its tracker and torrent id",
-	"PartSettings.secrets":      "each stored secret's state and change by its path, never its value",
+	"CredentialSecret.secret":   "a secret's name in its section",
 }
 
 // shownOnce are the fields that carry a credential the owner sees once, in
@@ -127,18 +127,13 @@ func TestNoCredentialField(t *testing.T) {
 			}
 		}
 	})
-	t.Run("a request takes a secret as httpwire's Secret alone", func(t *testing.T) {
-		secret := reflect.TypeFor[httpwire.Secret]()
-		var taken []string
-		for _, typ := range []reflect.Type{reflect.TypeFor[wire.ArrConnectionSave](), reflect.TypeFor[wire.IndexerSave]()} {
+	t.Run("a request takes each secret of the settings as httpwire's Secret", func(t *testing.T) {
+		for _, typ := range []reflect.Type{reflect.TypeFor[settings.ArrSecrets](), reflect.TypeFor[settings.IndexerSecrets]()} {
 			for f := range typ.Fields() {
-				if f.Type == reflect.PointerTo(secret) {
-					taken = append(taken, typ.Name()+"."+f.Name)
+				if !httpwire.IsSecret(f.Type) {
+					t.Errorf("%s.%s is no Secret: Derive refuses one in an answer", typ.Name(), f.Name)
 				}
 			}
-		}
-		if want := []string{"ArrConnectionSave.APIKey", "IndexerSave.ProwlarrKey", "IndexerSave.ABPasskey"}; !slices.Equal(taken, want) {
-			t.Errorf("fields of the type Secret = %v, want %v: Derive refuses one in an answer", taken, want)
 		}
 	})
 	t.Run("each allowed field is a text field of the wire", func(t *testing.T) {

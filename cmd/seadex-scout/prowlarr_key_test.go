@@ -68,7 +68,7 @@ func TestPassJudgesTheProwlarrKey(t *testing.T) {
 	t.Run("the scope and credentials wait on the key", func(t *testing.T) {
 		p.stateIn(t, owner, "prowlarr:nyaa", wire.HealthDegraded, "credential_wait")
 		p.stateIn(t, owner, "credentials", wire.HealthDegraded, "credential_wait")
-		if s := prowlarrKey(t); s.State != wire.SecretSet || s.Verdict != wire.KeyCredentialWait || s.Until == nil || s.Upstream != "prowlarr:nyaa" {
+		if s := prowlarrKey(t); s.State != "usable" || s.Verdict != wire.KeyCredentialWait || s.Until == nil || s.Upstream != "prowlarr:nyaa" {
 			t.Errorf("%s = %+v, want set and waiting with its end, at prowlarr:nyaa's gate", keyName, s)
 		}
 	})

@@ -228,7 +228,7 @@ func TestGateAccountExpect(t *testing.T) {
 	if hint := p.accountHint(t, owner); hint == "" {
 		t.Fatal("a session's read answered no Account-Hint")
 	}
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://192.0.2.10:9119/api/log-level/set", strings.NewReader(`{"level":"debug"}`))
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://192.0.2.10:9119/api/settings/log/check", strings.NewReader(`{"value":{"level":"debug"}}`))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	owner.apply(p, r)
@@ -237,7 +237,7 @@ func TestGateAccountExpect(t *testing.T) {
 		t.Fatalf("a session write with no Account-Expect = %d %s, want 409 account_mismatch", w.Code, w.Body)
 	}
 	key := p.ownerKey(t, allOfThe...)
-	if w := p.gated(t, key, http.MethodPost, "/api/log-level/set", []byte(`{"level":"debug"}`), nil); w.Code/100 != 2 {
+	if w := p.gated(t, key, http.MethodPost, "/api/settings/log/check", []byte(`{"value":{"level":"debug"}}`), nil); w.Code/100 != 2 {
 		t.Errorf("a key's write with no Account-Expect = %d %s, want it served", w.Code, w.Body)
 	}
 }
@@ -250,7 +250,7 @@ func TestGateCrossOriginLogLine(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
 	before := rec.Len()
-	w := p.gated(t, owner, http.MethodPost, "/api/log-level/set", []byte(`{"level":"debug"}`), http.Header{"Sec-Fetch-Site": {"cross-site"}})
+	w := p.gated(t, owner, http.MethodPost, "/api/settings/log/check", []byte(`{"value":{"level":"debug"}}`), http.Header{"Sec-Fetch-Site": {"cross-site"}})
 	if env := gateEnvelopeOf(w); w.Code != http.StatusForbidden || env.Code != "cross_origin_refused" {
 		t.Fatalf("a cross-site write = %d %s, want 403 cross_origin_refused", w.Code, w.Body)
 	}
@@ -260,11 +260,11 @@ func TestGateCrossOriginLogLine(t *testing.T) {
 	checkAccessLine(t, "a cross-site write", rec.Records()[before:], http.MethodPost, "(no route)", w)
 
 	before = rec.Len()
-	w = p.gated(t, owner, http.MethodPost, "/api/log-level/set", []byte(`{"level":`), nil)
+	w = p.gated(t, owner, http.MethodPost, "/api/settings/log/check", []byte(`{"value":`), nil)
 	if env := gateEnvelopeOf(w); w.Code != http.StatusBadRequest || env.Code != "bad_body" {
 		t.Fatalf("a malformed body = %d %s, want 400 bad_body", w.Code, w.Body)
 	}
-	checkAccessLine(t, "a malformed body", rec.Records()[before:], http.MethodPost, "/api/log-level/set", w)
+	checkAccessLine(t, "a malformed body", rec.Records()[before:], http.MethodPost, "/api/settings/log/check", w)
 
 	before = rec.Len()
 	w = p.gated(t, credential{}, http.MethodGet, "/api/library", nil, nil)

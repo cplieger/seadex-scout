@@ -22,12 +22,12 @@ const callBudget = 120 * time.Second
 // answers as well as after its wake.
 var Lease = health.Lease{Interval: Interval, Cycles: 1, Timeout: callBudget, Attempts: 1}
 
-// Target is one enabled arr a round of the watch reads, at the version of the
-// connections Arr was made from.
+// Target is one enabled arr a round of the watch reads, with the tag of the
+// settings Arr was made from.
 type Target struct {
-	Arr     Arr
-	Name    string
-	Version uint64
+	Arr  Arr
+	Name string
+	Tag  string
 }
 
 // Loop is what Run reads its rounds from. Ticks is the watch's ticker,

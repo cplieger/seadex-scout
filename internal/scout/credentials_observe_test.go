@@ -55,21 +55,10 @@ func TestPassObservesProwlarrScopes(t *testing.T) {
 	}
 }
 
-// saveIndexer stores ix as st's Indexer part, with no save hook.
-func saveIndexer(t *testing.T, st *StoreState, ix *settings.Indexer) {
+// saveIndexer saves ix, with nothing that follows from it.
+func saveIndexer(t *testing.T, st *StoreState, ix settings.Indexer) {
 	t.Helper()
-	bindNoHooks(st)
-	err := st.db.Write(t.Context(), settings.OpSave, func(tx *store.Tx) error {
-		m, err := st.t.Settings.Meta(tx.Read(), settings.PartIndexer)
-		if err != nil {
-			return err
-		}
-		_, err = st.t.Settings.Apply(tx, ix, m.Version, time.Now())
-		return err
-	})
-	if err != nil {
-		t.Fatalf("saving the indexer: %v", err)
-	}
+	storetest.Save(t, st.db, st.t.Settings.Indexer, ix)
 }
 
 func condition(t *testing.T, st *StoreState, id string) healthstate.Verdict {
@@ -96,7 +85,7 @@ func TestPublishWritesProwlarr(t *testing.T) {
 	newState := func(t *testing.T) *StoreState {
 		t.Helper()
 		st := newStoreState(t)
-		saveIndexer(t, st, &settings.Indexer{NyaaTorznabURL: "http://prowlarr.example.com/1/api", ABTorznabURL: "http://prowlarr.example.com/2/api"})
+		saveIndexer(t, st, settings.Indexer{NyaaTorznabURL: "http://prowlarr.example.com/1/api", ABTorznabURL: "http://prowlarr.example.com/2/api"})
 		return st
 	}
 
@@ -124,29 +113,12 @@ func TestPublishWritesProwlarr(t *testing.T) {
 
 	t.Run("a scope with no Torznab URL is not written", func(t *testing.T) {
 		st := newStoreState(t)
-		saveIndexer(t, st, &settings.Indexer{NyaaTorznabURL: "http://prowlarr.example.com/1/api"})
+		saveIndexer(t, st, settings.Indexer{NyaaTorznabURL: "http://prowlarr.example.com/1/api"})
 		publish(t, st, Observed{At: at, Prowlarr: map[string]indexer.ScopeFacts{"ab": {Observed: true}, "nyaa": failed}})
 		if got := condition(t, st, ab); got.State != "" {
 			t.Errorf("%s = %+v, want no condition for a scope the settings do not set", ab, got)
 		}
 	})
-}
-
-// saveConnections stores c as st's Connections part over whatever it held.
-func saveConnections(t *testing.T, st *StoreState, c *settings.Connections) {
-	t.Helper()
-	bindNoHooks(st)
-	err := st.db.Write(t.Context(), settings.OpSave, func(tx *store.Tx) error {
-		m, err := st.t.Settings.Meta(tx.Read(), settings.PartConnections)
-		if err != nil {
-			return err
-		}
-		_, err = st.t.Settings.Apply(tx, c, m.Version, time.Now())
-		return err
-	})
-	if err != nil {
-		t.Fatalf("saving the connections: %v", err)
-	}
 }
 
 // feedOn is an Indexer configuration with the Nyaa scope on, the feed a

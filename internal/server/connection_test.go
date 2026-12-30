@@ -7,45 +7,52 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpwire"
+	libsettings "github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
+	"github.com/cplieger/seadex-scout/internal/indexer"
+	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // stubTester answers every connection test with conn and err, first
-// calling onTest; unkeyed reports the arr's key unset.
+// calling onTest with the target.
 type stubTester struct {
-	onTest  func()
-	err     error
-	conn    arrwalk.Connection
-	unkeyed bool
+	onTest func(ArrTarget)
+	err    error
+	conn   arrwalk.Connection
 }
 
-func (s *stubTester) Saved(arr string) ArrTarget {
-	t := ArrTarget{Arr: arr, URL: "http://sonarr:8989"}
-	if !s.unkeyed {
-		t.Key = masked.NewSecret("stub-key")
-	}
-	return t
-}
-
-func (s *stubTester) TestConnection(context.Context, ArrTarget, string, time.Duration) (arrwalk.Connection, error) {
-	s.onTest()
+func (s *stubTester) TestArr(_ context.Context, t ArrTarget, _ time.Duration) (arrwalk.Connection, error) {
+	s.onTest(t)
 	return s.conn, s.err
 }
 
-// testOf is the connection test of Sonarr at url.
-func testOf(url string) httpwire.Call[wire.ConnectionParams, none, wire.ConnectionTest, none] {
-	return httpwire.Call[wire.ConnectionParams, none, wire.ConnectionTest, none]{
-		Params: wire.ConnectionParams{Arr: wire.ArrSonarr}, Body: wire.ConnectionTest{URL: url},
+func (*stubTester) TestProwlarr(context.Context, string, string, masked.Secret) (indexer.Checked, error) {
+	return indexer.Checked{}, errors.New("no test of Prowlarr was asked for")
+}
+
+// sonarrTest tests the connection to Sonarr at url with key over f's settings.
+func sonarrTest(t *testing.T, f *readsFixture, tester ConnectionTester, log *slog.Logger, url, key string) (wire.ConnectionCheck, error) {
+	t.Helper()
+	test := newConnectionRoutes(f.rd, tester, log).testArr(wire.ArrSonarr, func(s *settings.Sections) *libsettings.Section[settings.ArrConnection] { return s.Sonarr })
+	var c httpwire.Call[none, none, settingsapi.Save[settings.ArrConnection, settings.ArrSecrets], none]
+	if err := c.Body.Value.URL.UnmarshalText([]byte(url)); err != nil {
+		t.Fatal(err)
 	}
+	c.Body.Secrets.APIKey = settings.Key{Secret: httpwire.NewSecret(key)}
+	return test(t.Context(), c)
 }
 
 // failingHandler refuses every record.
@@ -55,46 +62,51 @@ func (failingHandler) Handle(context.Context, slog.Record) error {
 	return errors.New("log volume full")
 }
 
-// TestConnectionTestLineGuardsTheSend: the line shows the address as
-// logattr.URL renders it, so a secret typed into its path does not reach the
-// log;
-// a line that cannot be written sends nothing; and an arr with no key answers
-// 404 before the line or the cooldown, so a retry after setting the key is
-// not refused.
+// TestConnectionTestLineGuardsTheSend: a line that cannot be written sends nothing, and
+// a test with no address or no key is refused at its field, with no line.
 func TestConnectionTestLineGuardsTheSend(t *testing.T) {
-	const key = "0123456789abcdef0123456789abcdef"
-	t.Run("a secret in the path is not shown", func(t *testing.T) {
-		var buf bytes.Buffer
-		stub := &stubTester{onTest: func() {}, conn: arrwalk.Connection{Version: "4.0.20.3014", API: arrapi.APIv3}}
-		cr := newConnectionRoutes(&Reads{Held: redacting(key)}, stub, slog.New(slog.NewJSONHandler(&buf, nil)))
-		_, _ = cr.test(t.Context(), testOf("http://other:8989/"+key))
-		if strings.Contains(buf.String(), key) || !strings.Contains(buf.String(), `"url":"http://other:8989"`) {
-			t.Errorf("the line = %s, want the url as scheme, host and port alone", buf.String())
-		}
-	})
+	never := &stubTester{onTest: func(ArrTarget) { t.Error("a refused test ran its check") }}
 	t.Run("an unwritable line sends nothing", func(t *testing.T) {
-		sent := false
-		stub := &stubTester{onTest: func() { sent = true }}
-		log := slog.New(failingHandler{slog.DiscardHandler})
-		cr := newConnectionRoutes(&Reads{Held: redacting()}, stub, log)
-		if _, err := cr.test(t.Context(), testOf("http://other:8989")); err == nil || sent {
-			t.Errorf("the test with an unwritable line = %v, sent %t; want an error and nothing sent", err, sent)
+		if _, err := sonarrTest(t, newReadsFixture(t), never, slog.New(failingHandler{slog.DiscardHandler}), "http://other:8989", "made-up"); err == nil {
+			t.Error("a test with an unwritable line passed")
 		}
 	})
-	t.Run("no key answers 404 before the line and the cooldown", func(t *testing.T) {
-		var buf bytes.Buffer
-		stub := &stubTester{onTest: func() { t.Error("a test with no key ran its check") }, unkeyed: true}
-		cr := newConnectionRoutes(&Reads{Held: redacting()}, stub, slog.New(slog.NewJSONHandler(&buf, nil)))
-		for range 2 {
-			_, err := cr.test(t.Context(), testOf(""))
-			if e, ok := errors.AsType[*httpwire.Error](err); !ok || e.Code != wire.CodeNotFound {
-				t.Errorf("the test with no key = %v, want 404 not_found each time", err)
+	for _, c := range []struct{ url, key, want string }{{"", "made-up", "value.url"}, {"http://other:8989", "", "secrets.api_key"}} {
+		t.Run("without "+c.want, func(t *testing.T) {
+			var buf bytes.Buffer
+			f := newReadsFixture(t)
+			for range 2 {
+				_, err := sonarrTest(t, f, never, slog.New(slog.NewJSONHandler(&buf, nil)), c.url, c.key)
+				if e, ok := errors.AsType[*httpwire.Error](err); !ok || e.Code != wire.CodeInvalidBody || len(e.Fields) != 1 || e.Fields[0].Path != c.want || e.Fields[0].Code != errcode.FieldRequired {
+					t.Errorf("= %v, want %s required each time", err, c.want)
+				}
 			}
+			if buf.Len() != 0 {
+				t.Errorf("the log holds %s, want no line for a test that sends nothing", buf.String())
+			}
+		})
+	}
+}
+
+// TestConnectionTestSendsTheStoredKeyToATypedAddress: whoever may test may save the
+// address too, so a key that is left out is the stored one, for another address as well.
+func TestConnectionTestSendsTheStoredKeyToATypedAddress(t *testing.T) {
+	f := newReadsFixture(t)
+	storetest.Save(t, f.st, f.rd.Settings.Sonarr, settings.ArrConnection{URL: "http://sonarr:8989", Enabled: true}, "api_key", keySentinel)
+	for url, saved := range map[string]bool{"http://sonarr:8989": true, "http://other:8989": false} {
+		var buf bytes.Buffer
+		var sent ArrTarget
+		stub := &stubTester{onTest: func(t ArrTarget) { sent = t }, conn: arrwalk.Connection{Version: "4.0.20.3014", API: arrapi.APIv3}}
+		if _, err := sonarrTest(t, f, stub, slog.New(slog.NewJSONHandler(&buf, nil)), url, ""); err != nil {
+			t.Fatal(err)
 		}
-		if buf.Len() != 0 {
-			t.Errorf("the log holds %s, want no line for a test that sends nothing", buf.String())
+		if sent.URL != url || sent.Key.Reveal() != keySentinel {
+			t.Errorf("sent to %q, the stored key %t; want %q with it", sent.URL, sent.Key.Reveal() == keySentinel, url)
 		}
-	})
+		if line := buf.String(); !strings.Contains(line, `"saved":`+strconv.FormatBool(saved)) || strings.Contains(line, keySentinel) {
+			t.Errorf("the line %s, want saved %t and no key", line, saved)
+		}
+	}
 }
 
 // TestConnectionTestLogsFirst: an admitted test writes its one line before
@@ -111,24 +123,23 @@ func TestConnectionTestLogsFirst(t *testing.T) {
 		{name: "the answer has no wire form", conn: arrwalk.Connection{Failure: &arrwalk.ArrFailure{Code: arrwalk.FailureOutcomeUnknown}}},
 		{name: "a pass", conn: arrwalk.Connection{Version: "4.0.20.3014", API: arrapi.APIv3}},
 	}
+	f := newReadsFixture(t)
 	for _, tc := range cases {
 		for _, level := range []slog.Level{slog.LevelInfo, slog.LevelError} {
 			t.Run(tc.name+" at "+level.String(), func(t *testing.T) {
 				var buf bytes.Buffer
 				log := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: level}))
-				stub := &stubTester{err: tc.err, conn: tc.conn}
-				stub.onTest = func() {
+				stub := &stubTester{err: tc.err, conn: tc.conn, onTest: func(ArrTarget) {
 					if buf.Len() == 0 {
 						t.Error("the check ran before the test's line was written")
 					}
-				}
-				cr := newConnectionRoutes(&Reads{Held: redacting()}, stub, log)
-				_, _ = cr.test(t.Context(), testOf("http://other:8989"))
+				}}
+				_, _ = sonarrTest(t, f, stub, log, "http://other:8989", "made-up")
 				var line map[string]any
 				if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
 					t.Fatalf("the log holds %q, want one JSON line: %v", buf.String(), err)
 				}
-				if line["msg"] != "connection test" || line["level"] != "INFO" || line["arr"] != "sonarr" ||
+				if line["msg"] != "connection test" || line["level"] != "INFO" || line["section"] != "sonarr" ||
 					line["url"] != "http://other:8989" || line["saved"] != false {
 					t.Errorf("the line = %v, want the INFO connection test of sonarr at http://other:8989, not saved", line)
 				}
@@ -142,6 +153,7 @@ func TestConnectionTestLogsFirst(t *testing.T) {
 // the arr's Redactor holds.
 func TestConnectionTestLineAddress(t *testing.T) {
 	const key = "0123456789abcdef0123456789abcdef"
+	f := newReadsFixture(t)
 	for _, c := range []struct {
 		want    any
 		name    string
@@ -155,10 +167,9 @@ func TestConnectionTestLineAddress(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			stub := &stubTester{onTest: func() {}, conn: arrwalk.Connection{Version: "4.0.20.3014", API: arrapi.APIv3}}
-			cr := newConnectionRoutes(&Reads{Held: redacting(c.held)}, stub,
-				slog.New(slog.NewJSONHandler(&buf, nil)))
-			_, _ = cr.test(t.Context(), testOf(c.address))
+			stub := &stubTester{onTest: func(ArrTarget) {}, conn: arrwalk.Connection{Version: "4.0.20.3014", API: arrapi.APIv3}}
+			f.rd.Held = redacting(c.held)
+			_, _ = sonarrTest(t, f, stub, slog.New(slog.NewJSONHandler(&buf, nil)), c.address, "made-up")
 			var line map[string]any
 			if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
 				t.Fatalf("the log holds %q, want one JSON line: %v", buf.String(), err)

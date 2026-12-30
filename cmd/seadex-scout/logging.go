@@ -19,52 +19,39 @@ import (
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/ownersock"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
-// The log variables, read once at start.
-var (
-	envLogLevel  = envx.K("LOG_LEVEL")
-	envLogFormat = envx.K("LOG_FORMAT")
-)
+// envLogFormat is the log's format, read once at start.
+var envLogFormat = envx.K("LOG_FORMAT")
 
-// logLevel is the installed default logger's level, which
-// log_level.set sets until restart. Like slog's default logger it is
-// process state: installLogger and configureLogger replace it.
+// logLevel is the installed default logger's level, info until the store is open and
+// the settings say another. Like slog's default logger it is process state:
+// setLogger replaces it.
 var logLevel = new(slog.LevelVar)
 
-// installLogger installs the initial JSON handler on stdout before the log
-// variables are read, so even their warnings emit as structured JSON. The
-// level starts at Info until configureLogger applies LOG_LEVEL and
-// LOG_FORMAT.
+// installLogger installs the initial JSON handler on stdout before LOG_FORMAT
+// is read, so even its warning is structured JSON.
 func installLogger() {
 	setLogger(slogx.Options{Format: slogx.JSON, Output: os.Stdout})
 }
 
-// configureLogger installs the final handler on out. Both formats render the
-// record time in UTC (via slogx.UTCTime).
-func configureLogger(out io.Writer, level slog.Level, format slogx.Format) {
-	setLogger(slogx.Options{Format: format, Output: out, Level: level})
-}
-
 // setLogger installs slogx's handler under errorKindHandler as the default
-// logger; every logger v3 builds or hands a library derives from it.
+// logger; every logger v3 builds or hands a library derives from it. Both formats
+// render the record time in UTC (slogx.UTCTime).
 func setLogger(opts slogx.Options) {
 	h, level := slogx.NewHandler(opts)
 	logLevel = level
 	slog.SetDefault(slog.New(errorKindHandler{h}))
 }
 
-// setupLogging installs the handler on out that LOG_LEVEL and LOG_FORMAT
-// name: info and JSON while unset or unrecognized. An unrecognized value is
-// warned of, through the installed handler, by its variable's name only.
+// setupLogging installs the handler on out that LOG_FORMAT names, JSON while it
+// is unset or unrecognized. An unrecognized value is warned of, through the
+// installed handler, by the variable's name only.
 func setupLogging(out io.Writer) {
-	level, levelOK := slogx.ParseLevel(envx.String(envLogLevel), slog.LevelInfo)
 	format, formatOK := slogx.ParseFormat(envx.String(envLogFormat), slogx.JSON)
-	configureLogger(out, level, format)
-	if !levelOK {
-		slog.Warn("unrecognized LOG_LEVEL; defaulting to info", "variable", envLogLevel.String())
-	}
+	setLogger(slogx.Options{Format: format, Output: out})
 	if !formatOK {
 		slog.Warn("unrecognized LOG_FORMAT; defaulting to json", "variable", envLogFormat.String())
 	}
@@ -170,6 +157,9 @@ var socketSentinels = []namedSentinel{
 	{errors.ErrUnsupported, "unsupported"},
 }
 
+// settingsSentinels are why a section of the settings is not in force.
+var settingsSentinels = []namedSentinel{{settings.ErrInvalid, "settings.ErrInvalid"}}
+
 // errorKind names err by the first kind its chain holds: an
 // owner's sentinel, a filesafe or socket sentinel, the context's end, an httpclient
 // cause or status, a path error's op and its errno's text (slogx.Reason),
@@ -180,7 +170,7 @@ func errorKind(err error) string {
 			return s.kind
 		}
 	}
-	for _, s := range slices.Concat(filesafeSentinels, socketSentinels) {
+	for _, s := range slices.Concat(settingsSentinels, filesafeSentinels, socketSentinels) {
 		if errors.Is(err, s.err) {
 			return s.kind
 		}

@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -18,7 +19,11 @@ var Catalog = mustCatalog()
 // mustCatalog panics on a refusal: its input is constant, so a refusal is a
 // build bug every test run reports.
 func mustCatalog() *httpwire.Catalog {
-	c, err := httpwire.NewCatalog(appCodes, accesswire.Specs(), accesswire.RouteSpecs())
+	addresses := map[errcode.Code]httpwire.Spec{}
+	for code, advice := range settings.AddressCodes() {
+		addresses[code] = refused(400, advice)
+	}
+	c, err := httpwire.NewCatalog(appCodes, addresses, accesswire.Specs(), accesswire.RouteSpecs())
 	if err != nil {
 		panic(err)
 	}
@@ -53,8 +58,8 @@ var hostRefusal = httpwire.PlainSpecs(httpserver.HostRefusalSpecs(wire.AllowedHo
 var appCodes = map[errcode.Code]httpwire.Spec{
 	wire.CodeHostNotAllowed:     hostRefusal,
 	wire.CodeUIUnbuilt:          mayHaveRun(503, "Run an image that ships the web UI, or build it with go generate ./internal/webui/... and restart; the API under "+Prefix+"/ answers meanwhile."),
-	wire.CodeArrUnauthorized:    failure(502, true, "Save the arr's API key again in Settings, Connections: the arr refused the one there is."),
-	wire.CodeArrUnreachable:     failure(502, true, "Check the arr's URL in Settings → Connections and that the arr is up."),
+	wire.CodeArrUnauthorized:    failure(502, true, "Save the arr's API key again in Settings: the arr refused the one there is."),
+	wire.CodeArrUnreachable:     failure(502, true, "Check the arr's URL in Settings and that the arr is up."),
 	wire.CodeArrTimeout:         failure(504, false, "Retry later; the arr did not answer in time and the request may have reached it."),
 	wire.CodeArrStatus:          failure(502, true, "Read detail.status; retry when it is transient."),
 	wire.CodeArrChanged:         failure(502, true, "Run a full check; the arr's item changed shape since it was read."),
@@ -89,4 +94,5 @@ var appCodes = map[errcode.Code]httpwire.Spec{
 	wire.CodeJobRunning:         refused(409, "Retry once the conflicting job finishes."),
 	wire.CodeBatchRunning:       refused(409, "Wait for the running batch named in reason, or cancel it."),
 	wire.CodeBatchTooLarge:      refused(400, "Send at most 50 copies."),
+	wire.CodeKeepDaysPerson:     refused(400, "Only a person can keep finished checks for a shorter time, since that deletes the older ones."),
 }

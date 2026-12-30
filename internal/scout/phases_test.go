@@ -180,19 +180,19 @@ func newPhaseFixture(t *testing.T) *phaseFixture {
 	// check's memo does not answer.
 	f.sd.entries = append(f.sd.entries, seadex.Entry{AniListID: 900001})
 	f.sd.windowEntries = append(seadexFrierenEntry(), seadex.Entry{AniListID: 900002})
-	saveIndexer(t, st, &settings.Indexer{NyaaTorznabURL: feedOn().NyaaTorznabURL})
+	saveIndexer(t, st, settings.Indexer{NyaaTorznabURL: settings.TorznabAddress(feedOn().NyaaTorznabURL)})
 	feed := indexer.NewFeedWriter(&indexer.FeedWriterConfig{
 		Store: st.db, Tables: &indexer.Tables{}, Feed: &indexer.Feed{}, Live: feedOn,
 	}, logger, nil)
 	sc := newScout(&Deps{
-		Logger:             logger,
-		Store:              f.store,
-		Library:            arrwalk.NewWalker(&arrwalk.Config{Sonarr: timedSonarr{arr}, Radarr: f.radarr, Logger: logger}),
-		ConnectionsVersion: storedConnections(t, st),
-		Mapping:            f.mapping,
-		SeaDex:             f.sd,
-		Matcher:            match.New(match.Config{AniList: timedAniList{}, Logger: logger}),
-		Feed:               timedFeed{feed},
+		Logger:         logger,
+		Store:          f.store,
+		Library:        arrwalk.NewWalker(&arrwalk.Config{Sonarr: timedSonarr{arr}, Radarr: f.radarr, Logger: logger}),
+		ConnectionsTag: storedConnections(t, st), FiltersTag: storedFilters(t, st),
+		Mapping: f.mapping,
+		SeaDex:  f.sd,
+		Matcher: match.New(match.Config{AniList: timedAniList{}, Logger: logger}),
+		Feed:    timedFeed{feed},
 	})
 	f.ex = passes.NewExecutor(func(ctx context.Context, req passes.Request) passes.Outcome {
 		rep := sc.Run(ctx, req)

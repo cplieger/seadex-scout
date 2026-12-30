@@ -9,12 +9,12 @@ import (
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 // TestMadeByPeople: the backup an app that nobody has set up makes of itself
 // holds nothing a person made, and one that somebody moved here does.
 func TestMadeByPeople(t *testing.T) {
-	const saved = `insert into settings (part, version, saved_at, body, tag, from_tag, attempt) values ('display', 1, 1, '{}', 'tag-1', '', '')`
 	const person = `insert into access_users (id, username, display_name, rights, oidc_name, enabled, owner, waiting) values (1, 'anna', 'Anna', '[]', '', 1, 1, 0)`
 	open := func(t *testing.T, dir string) *store.Store {
 		t.Helper()
@@ -54,10 +54,8 @@ func TestMadeByPeople(t *testing.T) {
 	})
 	t.Run("a person's save", func(t *testing.T) {
 		st := open(t, t.TempDir())
-		if err := st.Write(t.Context(), store.Op{Name: "test"}, func(tx *store.Tx) error { _, err := tx.Exec(saved); return err }); err != nil {
-			t.Fatal(err)
-		}
-		want(t, st, "with a saved part", true)
+		storetest.Save(t, st, sections.Display, sections.Display.Default())
+		want(t, st, "with a saved section", true)
 	})
 	t.Run("a backup from elsewhere", func(t *testing.T) {
 		old, dir := open(t, t.TempDir()), t.TempDir()

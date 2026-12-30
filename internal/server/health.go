@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,8 @@ import (
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpwire"
+	libsettings "github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -242,14 +245,14 @@ func (rd *Reads) unobserved(r *store.ReadTx, id string, g *healthstate.GateReads
 	c = wire.Component{ID: id, Kind: wire.ComponentKind(kind), State: wire.HealthState(v.State), Reason: v.Reason, Gate: gateState(kind, id, g)}
 	switch kind {
 	case healthstate.KindArr, healthstate.KindArrWatch:
-		conn, err := rd.Settings.Connections(r)
+		conn, err := rd.Settings.Connections(r.SQL())
 		c.Arr = wire.Arr(key)
 		return c, err == nil && conn.Enabled(key), err
 	case healthstate.KindProwlarr:
-		ix, err := rd.Settings.Indexer(r)
+		ix, err := settings.Valid(rd.Settings.Indexer.Get(r.SQL()))
 		return c, err == nil && slices.Contains(ix.Trackers(), key), err
 	case healthstate.KindIndexer:
-		ix, err := rd.Settings.Indexer(r)
+		ix, err := settings.Valid(rd.Settings.Indexer.Get(r.SQL()))
 		return c, err == nil && ix.Configured(), err
 	default:
 		return c, true, nil
@@ -308,9 +311,9 @@ func (rd *Reads) projectCredentials(g *healthstate.GateReads) *wire.CredentialsD
 	refused, at := rd.Requests.Refused()
 	out := &wire.CredentialsDetail{Secrets: []wire.CredentialSecret{}, FeedRefused: wire.Count(refused), FeedRefusedAt: timePtr(at)}
 	held := rd.held().Secrets
-	for _, name := range settings.OutboundSecrets() {
-		part, path, _ := settings.SecretField(name)
-		s := wire.CredentialSecret{Part: string(part), Path: path, State: secretState(held[name].State)}
+	for _, name := range settings.SecretNames() {
+		section, secret := name.Place()
+		s := wire.CredentialSecret{Section: section, Secret: secret, State: settingsapi.SecretState(cmp.Or(held[name].State, libsettings.NotSet))}
 		if k, ok := keyRead(g, name); ok {
 			s.Upstream, s.Verdict, s.NotInUse = k.Upstream, keyVerdicts[k.Code], k.Idle
 			s.Disable, s.Status = disables[k.Disable], wire.SafeInt(k.Status)
@@ -325,6 +328,15 @@ func (rd *Reads) projectCredentials(g *healthstate.GateReads) *wire.CredentialsD
 		out.Secrets = append(out.Secrets, s)
 	}
 	return out
+}
+
+// keyRead is name's verdict at its gate in g, false for a key no gate binds.
+func keyRead(g *healthstate.GateReads, name settings.SecretName) (healthstate.KeyRead, bool) {
+	if g == nil {
+		return healthstate.KeyRead{}, false
+	}
+	k, ok := g.Keys[string(name)]
+	return k, ok
 }
 
 // disables is why a gate turned a key off, in the wire's words.

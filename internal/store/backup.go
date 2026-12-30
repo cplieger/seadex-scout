@@ -33,7 +33,7 @@ func (st *Store) HasBackup(ctx context.Context) (bool, error) {
 
 // madeByPeople are the store's tables that hold what a person set up or
 // decided.
-var madeByPeople = []string{"settings", "overrides", "feed_keys", "dismissals"}
+var madeByPeople = []string{"settings_sections", "overrides", "feed_keys", "dismissals"}
 
 // MadeByPeople reports whether the store, or a backup in its folder, holds
 // something a person made. A backup that this build cannot read counts as one

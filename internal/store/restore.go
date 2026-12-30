@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"log/slog"
 	"time"
 
@@ -26,7 +25,7 @@ func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	if today == nil {
 		return nil
 	}
-	return errors.Join(keepFeedKeys(ctx, today, tx), keepSecrets(ctx, today, tx))
+	return keepFeedKeys(ctx, today, tx)
 }
 
 // wentBack is the app part's hook of a return to an earlier state.
@@ -72,14 +71,6 @@ func copyRows(ctx context.Context, today, tx *sqlitestore.Tx, n int, query, inse
 		}
 	}
 	return nil
-}
-
-// keepSecrets takes today's secrets, of which a backup holds none. Each is
-// sealed for the address it is sent to, so one whose address the backup
-// changes does not open, and Settings asks for it again.
-func keepSecrets(ctx context.Context, today, tx *sqlitestore.Tx) error {
-	return copyRows(ctx, today, tx, 3, "select part, field, sealed from settings_secrets where sealed is not null",
-		"insert into settings_secrets (part, field, sealed) values (?, ?, ?) on conflict (part, field) do update set sealed = excluded.sealed")
 }
 
 // NoticeKept is how long after a restore its record stands as a health

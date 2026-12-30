@@ -296,8 +296,19 @@ func (t *Tables) CloseInterrupted(tx *store.Tx) error {
 	return nil
 }
 
-// RunsKept is how long a finished run is kept.
-const RunsKept = 90 * 24 * time.Hour
+// Prune deletes the runs that finished longer ago than kept says; an open one has no finish.
+func Prune(kept func(*store.ReadTx) (time.Duration, error)) store.RetainFunc {
+	return store.PruneBy("delete from runs where id in (select id from runs where finished_at > 0 and finished_at < ? limit ?)", kept, store.TopicRuns)
+}
 
-// Prune deletes runs that finished RunsKept ago; an open one has no finish.
-var Prune = store.Prune("delete from runs where id in (select id from runs where finished_at > 0 and finished_at < ? limit ?)", RunsKept, store.TopicRuns)
+// NoteCadence says that a save gave the quick checks other times at at.
+func NoteCadence(tx *store.Tx, at time.Time) error {
+	_, err := tx.Exec("update meta set cadence_at = ?", store.MillisOf(at))
+	return err
+}
+
+// CadenceAt is when NoteCadence was called last, zero for never.
+func CadenceAt(r *store.ReadTx) (time.Time, error) {
+	at, err := store.Value[store.Millis](r, "select cadence_at from meta")
+	return at.TimeOrZero(), err
+}

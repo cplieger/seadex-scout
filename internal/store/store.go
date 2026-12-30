@@ -12,12 +12,15 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/access/accessdb"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/signin"
 )
 
@@ -106,6 +109,9 @@ type Options struct {
 	Told func(topics []string)
 	// Opened receives the open file, for a test that lets its saves fail.
 	Opened func(*sqlitestore.DB)
+	// Settings are the sections whose tables stand in the app's file. nil is a set
+	// that opens no secret, enough for a command beside the stopped app.
+	Settings *settings.Sections
 	// Now is the clock of the times the store writes. nil is time.Now.
 	Now func() time.Time
 	// Build names this build.
@@ -128,8 +134,12 @@ type Store struct {
 	set      *sqlitestore.Set
 	db       *sqlitestore.DB
 	// turn is held by the write that runs, until what follows it has run.
-	turn    chan struct{}
-	backups *backup.Backups
+	turn chan struct{}
+	// joined is what each save of Join left for Settle, by its number.
+	joined   map[uint64]func()
+	joinedMu sync.Mutex
+	closed   func()
+	backups  *backup.Backups
 	// peopleDamagedAt is PeopleDamagedAt, nil for never.
 	peopleDamagedAt atomic.Pointer[time.Time]
 	opening         string
@@ -141,11 +151,15 @@ type Store struct {
 }
 
 func config(dir string, o *Options) sqlitestore.Config {
+	sections := o.Settings
+	if sections == nil {
+		sections = settings.New(nil)
+	}
 	return sqlitestore.Config{
 		Dir: LiveDir(dir), Version: o.Build,
 		Files: []sqlitestore.File{
 			{Name: peopleName, Parts: []sqlitestore.Part{accessdb.Part(), signin.Part}},
-			{Name: FileName, Parts: []sqlitestore.Part{appPart()}},
+			{Name: FileName, Parts: []sqlitestore.Part{sections.All.Part(), appPart()}},
 		},
 	}
 }
@@ -158,7 +172,6 @@ func appPart() sqlitestore.Part {
 		Name:     "app",
 		Steps:    []sqlitestore.Step{{SQL: schema}},
 		NoBackup: noBackup,
-		Secret:   []string{"settings_secrets.sealed"},
 		Restored: restored,
 		WentBack: wentBack,
 	}
@@ -169,7 +182,7 @@ func appPart() sqlitestore.Part {
 // another process has the store open and is an *OpenError for every other
 // failure.
 func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint:gocritic // hugeParam: the store keeps a copy
-	st := &Store{opts: o, turn: make(chan struct{}, 1), opening: rand.Text()}
+	st := &Store{opts: o, turn: make(chan struct{}, 1), joined: map[uint64]func(){}, opening: rand.Text()}
 	st.conf = BackupConfig(dir, &st.opts)
 	st.conf.Open = func() *sqlitestore.Set { return st.set }
 	if err := os.MkdirAll(st.conf.Store.Dir, 0o700); err != nil {
@@ -197,7 +210,31 @@ func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint
 	if o.Opened != nil {
 		o.Opened(st.db)
 	}
+	st.follow()
 	return st, nil
+}
+
+// follow hears of the saves that the settings' calls make by themselves: which section
+// is new, and that nobody knows how one ended.
+func (st *Store) follow() {
+	st.db.OnSaved(func(all []sqlitestore.Change) {
+		for _, c := range all {
+			if section, is := strings.CutPrefix(c.Kind, "settings."); is && st.opts.OnSaved != nil {
+				st.opts.OnSaved(SectionTopic(section), nil)
+			}
+		}
+	})
+	closed := make(chan struct{})
+	st.closed = sync.OnceFunc(func() { close(closed) })
+	go func() {
+		select {
+		case <-st.db.Stopped():
+			st.turn <- struct{}{} // a Write that met it tells of it first
+			defer func() { <-st.turn }()
+			st.classify(context.Background(), OpSettings, ErrUnknown)
+		case <-closed:
+		}
+	}()
 }
 
 // firstStart reports that nothing says the app has run here: a store that is
@@ -208,6 +245,14 @@ func (st *Store) firstStart(ctx context.Context) bool {
 	}
 	found, err := st.HasBackup(ctx)
 	return err == nil && !found
+}
+
+// File is the app's own file, for a library that saves in it by itself (Join).
+func (st *Store) File() (*sqlitestore.DB, error) {
+	if st.stopping.Load() {
+		return nil, fmt.Errorf("%w: %w", ErrStopping, sqlitestore.ErrClosed)
+	}
+	return st.db, nil
 }
 
 // People is the file of who may use the app, or why it does not open.
@@ -231,7 +276,10 @@ func classifyOpen(err error, set *sqlitestore.Set) error {
 func (st *Store) Opening() string { return st.opening }
 
 // Close waits for every write and read and closes the store.
-func (st *Store) Close() error { return st.set.Close(context.Background()) }
+func (st *Store) Close() error {
+	st.closed()
+	return st.set.Close(context.Background())
+}
 
 // Damaged reports that a read or a write met damage in the file.
 func (st *Store) Damaged() bool { return st.damaged.Load() }

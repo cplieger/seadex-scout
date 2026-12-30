@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/seadex"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -23,7 +24,7 @@ func (rd *Reads) tags(ctx context.Context, _ httpwire.Call[none, none, none, non
 		if err != nil {
 			return err
 		}
-		f, err := rd.Settings.Filters(r)
+		f, err := settings.Valid(rd.Settings.Filters.Get(r.SQL()))
 		if err != nil {
 			return err
 		}
@@ -33,7 +34,8 @@ func (rd *Reads) tags(ctx context.Context, _ httpwire.Call[none, none, none, non
 			used[c.Key] = true
 			out.Tags = append(out.Tags, wire.Tag{Tag: text(c.Key), Label: text(c.Label), State: wire.TagInUse, Count: wire.Count(c.Torrents)})
 		}
-		for tag := range f.ExcludeTags {
+		for key := range f.ExcludeTags {
+			tag := string(key)
 			if !used[tag] {
 				out.Tags = append(out.Tags, wire.Tag{Tag: text(tag), Label: text(tag), State: wire.TagNotInSeaDex})
 			}
@@ -62,7 +64,7 @@ func tagLists(entries []seadex.Entry) iter.Seq[[]string] {
 func (rd *Reads) arrTags(ctx context.Context, _ httpwire.Call[none, none, none, none]) (wire.ArrTags, error) {
 	out := wire.ArrTags{Tags: []wire.ArrTag{}}
 	err := rd.read(ctx, &out.Envelope, func(r *store.ReadTx) error {
-		conn, err := rd.Settings.Connections(r)
+		conn, err := rd.Settings.Connections(r.SQL())
 		if err != nil {
 			return err
 		}

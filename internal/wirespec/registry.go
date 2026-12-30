@@ -4,6 +4,8 @@ import (
 	"reflect"
 
 	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/go/storewire/settingsapi"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -48,9 +50,10 @@ func Enums() []reflect.Type {
 		reflect.TypeFor[wire.ActivityKind](),
 		reflect.TypeFor[wire.TagState](),
 		reflect.TypeFor[wire.NoticeKind](),
-		reflect.TypeFor[wire.SecretState](),
-		reflect.TypeFor[wire.SecretChange](),
-		reflect.TypeFor[wire.LogLevel](),
+		reflect.TypeFor[settingsapi.SecretState](),
+		reflect.TypeFor[settings.LogLevel](),
+		reflect.TypeFor[settings.Column](),
+		reflect.TypeFor[settings.Surface](),
 		reflect.TypeFor[wire.ProwlarrClass](),
 		reflect.TypeFor[wire.HarvestLatch](),
 		reflect.TypeFor[wire.ArrFailureCode](),

@@ -25,20 +25,19 @@ func TestASaveAnswersWhileAGateWaitsForTheStore(t *testing.T) {
 	const limit = 20 * time.Second
 	for name, tc := range map[string]struct {
 		gate   string
-		path   string
 		secret settings.SecretName
-		part   func(up *upstreamFakes) settings.Part
+		value  func(up *upstreamFakes) any
 	}{
 		"an arr's gate": {
-			gate: gates.Sonarr, path: "sonarr.api_key", secret: settings.SecretSonarrAPIKey,
-			part: func(up *upstreamFakes) settings.Part {
-				return &settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL}}
+			gate: gates.Sonarr, secret: settings.SecretSonarrAPIKey,
+			value: func(up *upstreamFakes) any {
+				return &settings.Connections{Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL)}}
 			},
 		},
 		"Prowlarr's gate": {
-			gate: gates.Prowlarr(feedscope.Nyaa), path: "prowlarr_key", secret: settings.SecretProwlarrKey,
-			part: func(up *upstreamFakes) settings.Part {
-				return &settings.Indexer{NyaaTorznabURL: up.prowlarr.URL + "/1/api"}
+			gate: gates.Prowlarr(feedscope.Nyaa), secret: settings.SecretProwlarrKey,
+			value: func(up *upstreamFakes) any {
+				return &settings.Indexer{NyaaTorznabURL: settings.TorznabAddress(up.prowlarr.URL + "/1/api")}
 			},
 		},
 	} {
@@ -58,7 +57,7 @@ func TestASaveAnswersWhileAGateWaitsForTheStore(t *testing.T) {
 			defer cancel()
 			var once sync.Once
 			p.armed.atEnd = func(op string) {
-				if op != settings.OpSave.Name {
+				if op != store.OpSettings.Name {
 					return
 				}
 				once.Do(func() {
@@ -67,10 +66,9 @@ func TestASaveAnswersWhileAGateWaitsForTheStore(t *testing.T) {
 					}
 				})
 			}
-			save := p.settingsSave(t, tc.part(up), settings.SecretEdit{Set: map[string]masked.Secret{tc.path: fresh}})
 			saved := make(chan error, 1)
 			go func() {
-				_, err := p.c.SaveSettings(t.Context(), save)
+				_, err := p.trySaveSettings(t.Context(), tc.value(up), string(tc.secret), fresh.Reveal())
 				saved <- err
 			}()
 			select {

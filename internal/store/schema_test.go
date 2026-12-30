@@ -16,7 +16,7 @@ func TestQueries(t *testing.T) {
 	var db *sqlitestore.DB
 	storetest.Open(t, storetest.File(&db))
 	libtest.Queries(t, db, ".", "../alerting", "../arrcmd", "../feedkeys", "../gates", "../grablog", "../healthstate",
-		"../indexer", "../inputs", "../overrides", "../passes", "../settings", "../triage", "../view")
+		"../indexer", "../inputs", "../overrides", "../passes", "../triage", "../view")
 }
 
 // TestSchema shows a change of the tables where the code is read.
@@ -31,8 +31,9 @@ func TestSchema(t *testing.T) {
 func TestBackupColumns(t *testing.T) {
 	var db *sqlitestore.DB
 	st := storetest.Open(t, storetest.File(&db))
+	inserts := oneRowEach(t)
 	storetest.Write(t, st, func(tx *store.Tx) error {
-		for _, insert := range oneRowEach(t) {
+		for _, insert := range inserts {
 			if _, err := tx.Exec(insert); err != nil {
 				return err
 			}
@@ -42,8 +43,8 @@ func TestBackupColumns(t *testing.T) {
 	libtest.Backup(t, db, "testdata/backup.txt")
 }
 
-// oneRowEach are inserts of a row into each table. Every column of a type has
-// the same value, so a row that points at another finds it.
+// oneRowEach are inserts of a row into each table of the app and of the settings. Every
+// column of a type has the same value, so a row that points at another finds it.
 func oneRowEach(t *testing.T) (inserts []string) {
 	t.Helper()
 	tables, err := os.ReadFile("schema.sql")
@@ -56,7 +57,7 @@ func oneRowEach(t *testing.T) (inserts []string) {
 	}
 	defer empty.Close()
 	empty.SetMaxOpenConns(1) // each connection has a memory of its own
-	if _, err := empty.Exec(string(tables)); err != nil {
+	if _, err := empty.Exec(sections.All.Part().Steps[0].SQL + string(tables)); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := empty.Query(`select 'insert or replace into ' || s.name || ' values (' || group_concat(iif(c.type = 'TEXT', '''x''', '1')) || ')'

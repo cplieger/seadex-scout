@@ -1,51 +1,150 @@
 package main
 
 import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 
+	"github.com/cplieger/go/sqlitestore"
+	libsettings "github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
-// settingsMeta reads part name's stored version and saved-at time.
-func (p *passHarness) settingsMeta(t harnessT, name settings.PartName) settings.Meta {
+// savedSettings is what a save did: how many copies have another state now, and the
+// change sequence they carry.
+type savedSettings struct {
+	copies int
+	seq    uint64
+}
+
+// saveSettings saves v, a pointer to a section's value or to both arrs' as Connections,
+// with secrets by name and text in turn, as the settings' calls do.
+func (p *passHarness) saveSettings(t harnessT, v any, secrets ...string) savedSettings {
 	t.Helper()
-	var m settings.Meta
-	err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) (err error) {
-		m, err = p.deps.schema.settings.Meta(r, name)
-		return err
-	})
+	saved, err := p.trySaveSettings(t.Context(), v, secrets...)
 	if err != nil {
-		t.Fatalf("reading %s's version: %v", name, err)
-	}
-	return m
-}
-
-// trySaveSettings saves part through the composed daemon, loaded at its
-// stored version.
-func (p *passHarness) trySaveSettings(t harnessT, part settings.Part) (settings.Saved, error) {
-	t.Helper()
-	return p.c.SaveSettings(t.Context(), p.settingsSave(t, part, settings.SecretEdit{}))
-}
-
-// settingsSave is a save of part and secrets loaded at the stored version.
-func (p *passHarness) settingsSave(t harnessT, part settings.Part, secrets settings.SecretEdit) *settings.Save {
-	t.Helper()
-	return &settings.Save{Part: part, Secrets: secrets, Against: store.Against{Tag: p.settingsMeta(t, part.PartName()).Stamp.Tag}}
-}
-
-func (p *passHarness) saveSettings(t harnessT, part settings.Part) settings.Saved {
-	t.Helper()
-	saved, err := p.trySaveSettings(t, part)
-	if err != nil {
-		t.Fatalf("saving %s: %v", part.PartName(), err)
+		t.Fatalf("saving %T: %v", v, err)
 	}
 	return saved
+}
+
+func (p *passHarness) trySaveSettings(ctx context.Context, v any, secrets ...string) (saved savedSettings, err error) {
+	s := p.c.schema.settings
+	db, err := p.c.db.db.File()
+	if err != nil {
+		return saved, err
+	}
+	err = db.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
+		switch v := v.(type) {
+		case *settings.Connections:
+			return errors.Join(
+				saveSection(ctx, p, tx, s.Sonarr, v.Sonarr, &saved, arrFollows(settings.SectionSonarr), secretsOf(secrets, settings.SecretSonarrAPIKey)...),
+				saveSection(ctx, p, tx, s.Radarr, v.Radarr, &saved, arrFollows(settings.SectionRadarr), secretsOf(secrets, settings.SecretRadarrAPIKey)...),
+			)
+		case *settings.Indexer:
+			return saveSection(ctx, p, tx, s.Indexer, *v, &saved, (*settings.Indexer).Follows, secrets...)
+		case *settings.Checks:
+			full := *v
+			full.QuickIntervalMinutes, full.KeepDays = cmp.Or(v.QuickIntervalMinutes, 15), cmp.Or(v.KeepDays, 90)
+			return saveSection(ctx, p, tx, s.Checks, full, &saved, (*settings.Checks).Follows)
+		case *settings.Filters:
+			return saveSection(ctx, p, tx, s.Filters, wholeFilters(v), &saved, (*settings.Filters).Follows)
+		case *settings.Display:
+			full := *v
+			full.Columns = append([]settings.Column{}, v.Columns...)
+			return saveSection(ctx, p, tx, s.Display, full, &saved, func(*settings.Display, []string) settings.Follows { return settings.Follows{} })
+		}
+		return fmt.Errorf("no section holds a %T", v)
+	})
+	if err == nil {
+		err = p.c.TakeOver(ctx)
+	}
+	return saved, err
+}
+
+func arrFollows(arr string) func(*settings.ArrConnection, []string) settings.Follows {
+	return func(a *settings.ArrConnection, changed []string) settings.Follows { return a.Follows(arr, changed) }
+}
+
+// secretsOf is name's text among secrets, by the name it has in its section.
+func secretsOf(secrets []string, name settings.SecretName) (out []string) {
+	for i := 0; i+1 < len(secrets); i += 2 {
+		if _, in := name.Place(); secrets[i] == string(name) {
+			out = append(out, in, secrets[i+1])
+		}
+	}
+	return out
+}
+
+// wholeFilters is v with each list a page sends.
+func wholeFilters(v *settings.Filters) settings.Filters {
+	f := *v
+	f.ExcludeTags = map[settings.Tag][]settings.Surface{}
+	maps.Copy(f.ExcludeTags, v.ExcludeTags)
+	f.ArrTagsInclude, f.ArrTagsExclude = append([]settings.ArrTag{}, v.ArrTagsInclude...), append([]settings.ArrTag{}, v.ArrTagsExclude...)
+	f.Ignore = append(settings.Ignored{}, v.Ignore...)
+	return f
+}
+
+func saveSection[T any](ctx context.Context, p *passHarness, tx *sqlitestore.Tx, s *libsettings.Section[T], v T, saved *savedSettings, follows func(*T, []string) settings.Follows, secrets ...string) error {
+	st, err := storetest.SaveIn(ctx, tx, s, v, secrets...)
+	if err != nil {
+		return err
+	}
+	f := follows(&st.Value, st.Changed)
+	return p.c.db.db.Join(ctx, tx, store.OpSettings, func(tx *store.Tx) error {
+		n, err := p.c.follow(tx, s.Name, st.Changed, &f)
+		if err != nil {
+			return err
+		}
+		saved.copies += n
+		saved.seq, err = tx.Head()
+		return errors.Join(err, savedAt(tx, s.Name, p.deps.clock.Now()))
+	})
+}
+
+// section is GET /api/settings/{name} as c.
+func section[T any](t harnessT, p *passHarness, c credential, name string) settingsapi.View[T] {
+	t.Helper()
+	return decodeAnswer[settingsapi.View[T]](t, "GET "+name, p.call(t, c, http.MethodGet, "/api/settings/"+name, nil), http.StatusOK)
+}
+
+// putSection saves v with secrets, by name and text in turn, over the section at tag.
+func (p *passHarness) putSection(t harnessT, c credential, name, tag string, v any, secrets ...string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := p.request(t, c, http.MethodPut, "/api/settings/"+name, sectionBody(t, v, secrets...))
+	r.Header.Set("If-Match", strconv.Quote(tag))
+	return p.serveDaemon(t, r)
+}
+
+// sectionBody is v as a save or a test sends it.
+func sectionBody(t harnessT, v any, secrets ...string) []byte {
+	t.Helper()
+	body := map[string]any{"value": v}
+	typed := map[string]string{}
+	for i := 0; i+1 < len(secrets); i += 2 {
+		typed[secrets[i]] = secrets[i+1]
+	}
+	if len(typed) > 0 {
+		body["secrets"] = typed
+	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 // storedOverride reads id's override.

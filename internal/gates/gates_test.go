@@ -436,11 +436,11 @@ func TestASavedAddressReachesItsServer(t *testing.T) {
 		"HTTP://Sonarr:80/", "http://nas/tv shows/sonarr", "http://nas/fernsehen für mich", "http://nas/a|b", "http://nas/a//sonarr/",
 	} {
 		t.Run(strings.ReplaceAll(address, "/", " "), func(t *testing.T) {
-			part, err := settings.Validate(&settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: address}})
-			if err != nil {
+			var typed settings.Address
+			if err := typed.UnmarshalText([]byte(address)); err != nil {
 				t.Fatal(err)
 			}
-			saved := part.(*settings.Connections).Sonarr.URL
+			saved := string(typed)
 			f := newFixture(t, URLs{Sonarr: saved})
 			g := f.gs.Gate(Sonarr)
 			arr := &fakeArr{}

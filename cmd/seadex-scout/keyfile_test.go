@@ -15,6 +15,7 @@ import (
 
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/core/slogx/capture"
+	libsettings "github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -115,7 +116,7 @@ func TestMissingKeyFileIsAnOutage(t *testing.T) {
 		t.Errorf("sign-in = %d %s, want 503 accounts_unavailable", w.Code, w.Body)
 	}
 	p.rssRead(t, keys.feedKey)
-	if s := p.c.secrets.held().Secrets[settings.SecretSonarrAPIKey]; s.State != settings.SecretUnreadable || !s.Value.IsZero() {
+	if s := p.c.secrets.held().Secrets[settings.SecretSonarrAPIKey]; s.State != libsettings.Again || !s.Value.IsZero() {
 		t.Errorf("the Sonarr key with no key file = %v, want unreadable", s.State)
 	}
 	calls := p.up.fakeCalls(fakeSonarr)

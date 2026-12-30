@@ -13,10 +13,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/cplieger/go/core/masked"
-	"github.com/cplieger/seadex-scout/internal/passes"
+	libsettings "github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
@@ -34,9 +33,9 @@ const (
 	// testAnimapCAEnv a PEM file holding the certificate it presents.
 	testAnimapEnv   = "SEADEX_SCOUT_TEST_ANIMAP_URL"
 	testAnimapCAEnv = "SEADEX_SCOUT_TEST_ANIMAP_CA"
-	// testConnectionsEnv is the Connections part as JSON, and
-	// testSecretsEnv stored secrets as a JSON object by name, saved at a
-	// start whose store holds none of the part: until a first account
+	// testConnectionsEnv is Sonarr's and Radarr's section as JSON, each by its
+	// name, and testSecretsEnv stored secrets as a JSON object by name, saved at
+	// a start whose store holds none of the section: until a first account
 	// exists, no route can save them.
 	testConnectionsEnv = "SEADEX_SCOUT_TEST_CONNECTIONS"
 	testSecretsEnv     = "SEADEX_SCOUT_TEST_SECRETS" //nolint:gosec // G101: a variable's name, not a credential
@@ -56,7 +55,7 @@ func applyTestHooks() error {
 	if err != nil {
 		return err
 	}
-	saves, err := savesFromEnv()
+	seed, err := seedFromEnv()
 	if err != nil {
 		return err
 	}
@@ -74,7 +73,7 @@ func applyTestHooks() error {
 		if transport != nil {
 			d.upstream.transport = transport
 		}
-		d.seed = seedSaves(d.schema.settings, d.clock, saves)
+		d.seed = seed
 	}
 	return applyE2EHooks()
 }
@@ -99,33 +98,43 @@ func animapFromEnv() (string, http.RoundTripper, error) {
 	return animap, transport, nil
 }
 
-// savesFromEnv is each part the environment names, with its secrets.
-func savesFromEnv() ([]*settings.Save, error) {
+// seedFromEnv saves the sections the environment names with their secrets, each unless
+// somebody has saved it; nil for none.
+func seedFromEnv() (func(context.Context, *store.Store, *settings.Sections) error, error) {
+	var arrs map[string]settings.ArrConnection
 	var secrets map[settings.SecretName]string
-	if err := decodeEnv(testSecretsEnv, &secrets); err != nil {
+	if err := errors.Join(decodeEnv(testConnectionsEnv, &arrs), decodeEnv(testSecretsEnv, &secrets)); err != nil {
 		return nil, err
 	}
-	var saves []*settings.Save
-	for env, p := range map[string]settings.Part{testConnectionsEnv: &settings.Connections{}} {
-		if os.Getenv(env) == "" {
-			continue
-		}
-		if err := decodeEnv(env, p); err != nil {
-			return nil, err
-		}
-		save := &settings.Save{Part: p, Against: store.Against{Tag: store.Unsaved}, Secrets: settings.SecretEdit{Set: map[string]masked.Secret{}}}
-		for name, value := range secrets {
-			if part, field, _ := settings.SecretField(name); part == p.PartName() {
-				save.Secrets.Set[field] = masked.NewSecret(value)
-				delete(secrets, name)
+	if len(arrs) == 0 {
+		return nil, nil
+	}
+	return func(ctx context.Context, st *store.Store, t *settings.Sections) error {
+		return st.Write(ctx, store.OpSettings, func(tx *store.Tx) error {
+			var errs []error
+			for name, s := range map[settings.SecretName]*libsettings.Section[settings.ArrConnection]{
+				settings.SecretSonarrAPIKey: t.Sonarr, settings.SecretRadarrAPIKey: t.Radarr,
+			} {
+				if v, named := arrs[s.Name]; named {
+					errs = append(errs, saveFirst(tx, s, v, masked.NewSecret(secrets[name])))
+				}
 			}
-		}
-		saves = append(saves, save)
+			return errors.Join(errs...)
+		})
+	}, nil
+}
+
+// saveFirst saves v with key unless somebody has saved the section.
+func saveFirst(tx *store.Tx, s *libsettings.Section[settings.ArrConnection], v settings.ArrConnection, key masked.Secret) error {
+	ctx, sq := tx.Read().SQL()
+	old, err := s.Get(ctx, sq)
+	if err != nil || !old.At.IsZero() {
+		return err
 	}
-	if len(secrets) > 0 {
-		return nil, fmt.Errorf("%s names a secret of no part the environment gives", testSecretsEnv)
-	}
-	return saves, nil
+	_, err = s.Set(ctx, sq, "test", libsettings.Input[settings.ArrConnection]{
+		Tag: old.Tag, Value: v, Secrets: map[string]libsettings.SecretChange{"api_key": libsettings.Replace(key)},
+	})
+	return err
 }
 
 // decodeEnv decodes env's JSON into v, which stays as it is when env is
@@ -141,37 +150,6 @@ func decodeEnv(env string, v any) error {
 		return fmt.Errorf("%s: %w", env, err)
 	}
 	return nil
-}
-
-// seedSaves saves each of saves as its part's first version, and leaves a
-// part the store holds; it is nil when saves is empty.
-func seedSaves(t *settings.Tables, clock passes.Clock, saves []*settings.Save) func(context.Context, *store.Store) error {
-	if len(saves) == 0 {
-		return nil
-	}
-	return func(ctx context.Context, st *store.Store) error {
-		// A new store holds no copy to judge again; the daemon binds its own
-		// hooks once it is composed.
-		t.Bind(settings.Hooks{Rejudge: func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil }})
-		return st.Write(ctx, settings.OpSave, func(tx *store.Tx) error {
-			for _, save := range saves {
-				if err := saveFirst(tx, t, save, clock.Now()); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-	}
-}
-
-// saveFirst saves s unless the store holds its part.
-func saveFirst(tx *store.Tx, t *settings.Tables, s *settings.Save, now time.Time) error {
-	m, err := t.Meta(tx.Read(), s.Part.PartName())
-	if err != nil || m.Version != 0 {
-		return err
-	}
-	_, err = t.ApplySave(tx, s, now)
-	return err
 }
 
 // animapTransport trusts the PEM certificate in the file ca, or is nil when

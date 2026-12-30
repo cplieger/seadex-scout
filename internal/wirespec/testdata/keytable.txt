@@ -1,9 +1,8 @@
 # Every row of the product table: name, method, path, who may call it, and the
 # right it asks for. "public" asks for no sign-in, "both" takes the owner or an
 # API key and "person" the owner alone; with "+fresh" the owner signed in or
-# confirmed it a moment ago. A row of settings.get and settings.save asks for
-# view here, and inside for the right of the part it names. The rows under
-# "not mounted" are access's, which the app does not offer.
+# confirmed it a moment ago. The calls over all settings ask inside for the right to
+# the connections too. The rows under "not mounted" are access's, which the app does not offer.
 
 # The app's own rows.
 bootstrap.get            GET    /api/bootstrap                      both view
@@ -27,8 +26,34 @@ last_seen.undo           POST   /api/me/last-seen/undo              both view
 overrides.all            GET    /api/overrides/all                  both view
 overrides.export         GET    /api/overrides/export               both view
 overrides.preview        POST   /api/overrides/{al_id}/preview      both view
-settings.get             GET    /api/settings/{part}                both view
-settings.save            PUT    /api/settings/{part}                both view
+settings.sonarr.get             GET    /api/settings/sonarr                   both connections
+settings.sonarr.save            PUT    /api/settings/sonarr                   both connections
+settings.sonarr.save.check      POST   /api/settings/sonarr/check             both connections
+settings.radarr.get             GET    /api/settings/radarr                   both connections
+settings.radarr.save            PUT    /api/settings/radarr                   both connections
+settings.radarr.save.check      POST   /api/settings/radarr/check             both connections
+settings.indexer.get            GET    /api/settings/indexer                  both connections
+settings.indexer.save           PUT    /api/settings/indexer                  both connections
+settings.indexer.save.check     POST   /api/settings/indexer/check            both connections
+settings.checks.get             GET    /api/settings/checks                   both settings
+settings.checks.save            PUT    /api/settings/checks                   both settings
+settings.checks.save.check      POST   /api/settings/checks/check             both settings
+settings.filters.get            GET    /api/settings/filters                  both settings
+settings.filters.save           PUT    /api/settings/filters                  both settings
+settings.filters.save.check     POST   /api/settings/filters/check            both settings
+settings.display.get            GET    /api/settings/display                  both settings
+settings.display.save           PUT    /api/settings/display                  both settings
+settings.display.save.check     POST   /api/settings/display/check            both settings
+settings.log.get                GET    /api/settings/log                      both settings
+settings.log.save               PUT    /api/settings/log                      both settings
+settings.log.save.check         POST   /api/settings/log/check                both settings
+settings.sections               GET    /api/settings/sections                 both settings
+settings.changes                GET    /api/settings/changes                  both settings
+settings.export                 GET    /api/settings/export                   both settings
+settings.import                 POST   /api/settings/import                   both settings
+sonarr.test                     POST   /api/settings/sonarr/test              both connections
+radarr.test                     POST   /api/settings/radarr/test              both connections
+indexer.test                    POST   /api/settings/indexer/test             both connections
 passes.start             POST   /api/passes                         both triage
 passes.cancel            POST   /api/passes/{id}/cancel             both triage
 entries.recheck          POST   /api/entries/{al_id}/recheck        both triage
@@ -42,10 +67,7 @@ copies.restore_many      POST   /api/copies/restore-many            both triage
 overrides.save           PUT    /api/overrides/{al_id}              both triage
 overrides.delete         DELETE /api/overrides/{al_id}              both triage
 overrides.import         POST   /api/overrides/import               both triage
-display.save             PUT    /api/me/display                     both settings
-log_level.set            POST   /api/log-level/set                  both settings
 store.verify             POST   /api/store/verify                   both settings
-connections.test         POST   /api/connections/{arr}/test         both connections
 feed_keys.all            GET    /api/feed/keys/all                  both connections
 feed_keys.create         POST   /api/feed/keys                      both connections
 feed_keys.rename         POST   /api/feed/keys/{id}/rename          both connections

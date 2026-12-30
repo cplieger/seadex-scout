@@ -1197,13 +1197,13 @@ func TestPassesAgainstModel(t *testing.T) {
 				}
 			case "filters":
 				dual := rapid.Bool().Draw(rt, label+" require dual audio")
-				saved := p.saveSettings(rt, &settings.Filters{RequireDualAudio: dual, ExcludeTags: map[string][]string{"broken": {"feed"}}})
+				saved := p.saveSettings(rt, &settings.Filters{RequireDualAudio: dual, ExcludeTags: map[settings.Tag][]settings.Surface{"broken": {"feed"}}})
 				if dual != m.dualAudio {
 					m.dualAudio = dual
 					changed, began = m.publish(now, m.stale, len(m.copies) == 0, nil, func(view.Key) bool { return true })
 				}
-				if saved.Rejudged.Changed != len(began) {
-					rt.Errorf("%s: the filter save changed %d copies, want %d", label, saved.Rejudged.Changed, len(began))
+				if saved.copies != len(began) {
+					rt.Errorf("%s: the filter save changed %d copies, want %d", label, saved.copies, len(began))
 				}
 			case "overtaken":
 				if !m.ready {
@@ -1227,7 +1227,7 @@ func TestPassesAgainstModel(t *testing.T) {
 				up.setLibraryWith(f.copies, true)
 				listed = f.copies
 				dual := rapid.Bool().Draw(rt, label+" require dual audio")
-				full, saved, calls := p.saveDuringModelCheck(rt, &settings.Filters{RequireDualAudio: dual, ExcludeTags: map[string][]string{"broken": {"feed"}}})
+				full, saved, calls := p.saveDuringModelCheck(rt, &settings.Filters{RequireDualAudio: dual, ExcludeTags: map[settings.Tag][]settings.Surface{"broken": {"feed"}}})
 				if full.Result != passes.ResultSkipped || !slices.Equal(full.Reasons, []string{passes.ReasonSettingsChanged}) {
 					rt.Fatalf("%s: the overtaken full check finished %s %v, want skipped [%s]", label, full.Result, full.Reasons, passes.ReasonSettingsChanged)
 				}
@@ -1245,8 +1245,8 @@ func TestPassesAgainstModel(t *testing.T) {
 				} else {
 					changed, began = map[view.Key]bool{}, map[view.Key]bool{}
 				}
-				if saved.Rejudged.Changed != len(began) {
-					rt.Errorf("%s: the filter save changed %d copies, want %d", label, saved.Rejudged.Changed, len(began))
+				if saved.copies != len(began) {
+					rt.Errorf("%s: the filter save changed %d copies, want %d", label, saved.copies, len(began))
 				}
 				reChanged, reBegan := m.publish(now, m.stale, len(m.copies) == 0, nil, func(view.Key) bool { return true })
 				maps.Copy(changed, reChanged)
@@ -1440,7 +1440,7 @@ func TestPassesAgainstModel(t *testing.T) {
 // saves part while the check's request to Sonarr is parked, and returns the
 // check's run row once it answered, with the save and the upstream calls
 // counted then.
-func (p *passHarness) saveDuringModelCheck(t *rapid.T, part settings.Part) (full passes.Record, saved settings.Saved, calls int) {
+func (p *passHarness) saveDuringModelCheck(t *rapid.T, part any) (full passes.Record, saved savedSettings, calls int) {
 	reached, release := p.up.hold(fakeSonarr)
 	defer release()
 	ticket, err := p.c.ex.Submit(passes.Request{Kind: passes.KindFull, Source: passes.SourceUI})

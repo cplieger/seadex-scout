@@ -29,13 +29,13 @@ func TestArrTextStaysOutOfTheLog(t *testing.T) {
 		{
 			name: "sonarr", routes: sonarr4Routes, path: "/api/v3/series",
 			conn: func(url string) *settings.Connections {
-				return &settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: url}}
+				return &settings.Connections{Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(url)}}
 			},
 		},
 		{
 			name: "radarr", routes: radarrRoutes, path: "/api/v3/movie",
 			conn: func(url string) *settings.Connections {
-				return &settings.Connections{Radarr: settings.Arr{Enabled: true, URL: url}}
+				return &settings.Connections{Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(url)}}
 			},
 		},
 	} {

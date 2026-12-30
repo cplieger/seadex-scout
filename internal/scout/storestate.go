@@ -52,7 +52,7 @@ type StoreTables struct {
 	Health    *healthstate.Tables
 	Runs      *passes.Tables
 	Triage    *triage.Tables
-	Settings  *settings.Tables
+	Settings  *settings.Sections
 	Overrides *overrides.Tables
 	// Alerts is the alert ledger every copy write ends with; its zero value
 	// keeps no ledger.
@@ -347,10 +347,10 @@ func (s *StoreState) dropGone(tx *store.Tx, cw copyWriter, gone []arrwalk.ItemRe
 	return nil
 }
 
-// arrsOn are the arrs the Connections part r holds enables, and off the others, whose
+// arrsOn are the arrs that are turned on in r, and off the others, whose
 // stored rows judge no copy.
 func (s *StoreState) arrsOn(r *store.ReadTx) (on, off []string, err error) {
-	conn, err := s.t.Settings.Connections(r)
+	conn, err := s.t.Settings.Connections(r.SQL())
 	if err != nil {
 		return nil, nil, err
 	}

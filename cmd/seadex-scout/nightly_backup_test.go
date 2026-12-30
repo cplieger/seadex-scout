@@ -50,7 +50,7 @@ func (p *passHarness) backups(t harnessT) backup.Folder {
 func TestNightlyBackup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		capture.Default(t)
-		p := openPassHarness(t, t.TempDir(), newMemoryFakes(t), harnessOptions{inBubble: true, seed: []settings.Part{&settings.Connections{}}})
+		p := openPassHarness(t, t.TempDir(), newMemoryFakes(t), harnessOptions{inBubble: true, seed: []any{&settings.Connections{}}})
 		ctx, cancel := context.WithCancel(t.Context())
 		var loop sync.WaitGroup
 		defer func() { cancel(); loop.Wait() }()
@@ -112,6 +112,6 @@ func TestBackupFaultReachesAnOpenPage(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	var loop sync.WaitGroup
 	defer func() { cancel(); loop.Wait() }()
-	loop.Go(func() { runFeedWatch(ctx, &p.c) })
+	loop.Go(func() { runFeedWatch(ctx, p.c) })
 	s.wantStoreHealth(t, "a failed backup")
 }

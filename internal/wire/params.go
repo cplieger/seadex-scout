@@ -11,13 +11,6 @@ type ALID int64
 // Range bounds an ALID for the generated decoder and the server's binder.
 func (ALID) Range() (lo, hi int64) { return 1, 2147483647 }
 
-// SettingsPart is a settings part's name in a path. It bounds only the
-// text; which names are parts is internal/settings' decision.
-type SettingsPart string
-
-// Bytes bounds a SettingsPart for the generated decoder and the binder.
-func (SettingsPart) Bytes() (lo, hi int) { return 1, 16 }
-
 // ComponentID is a health component's id in a path, as GET /api/health
 // answers it; which ids exist is the configuration's.
 type ComponentID string
@@ -33,11 +26,6 @@ type EntryParams struct {
 // ComponentParams is GET /api/health/{component}'s path.
 type ComponentParams struct {
 	Component ComponentID `json:"component"`
-}
-
-// SettingsParams is GET /api/settings/{part}'s path.
-type SettingsParams struct {
-	Part SettingsPart `json:"part"`
 }
 
 // ActivityKinds is GET /api/activity's kind filter, one kind= per kind.

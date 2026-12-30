@@ -6,7 +6,6 @@ import { type ActivityStore, createActivityStore } from "./activity.js";
 import { createFeedStore, createReleasesStore } from "./feed.js";
 import { createHealthStore } from "./health.js";
 import { createLibraryStore } from "./library.js";
-import { createSettingsStore } from "./settings.js";
 
 const server = useFake();
 
@@ -258,21 +257,6 @@ describe("each store loads its endpoint's wire golden", () => {
     expect(s.page.value).toEqual({ next_cursor: "c2VhbGVkLWhlYWQ", total: 186, offset: 0 });
     expect((await s.refetch()).ok).toBe(true);
     expect(queriesOf(server(), "releases.list").at(-1)).toBe("?tracker=nyaa");
-  });
-
-  it("settings: one part by name", async () => {
-    server().answer(
-      ENDPOINTS["settings.get"],
-      golden(ENDPOINTS["settings.get"], "settings_connections"),
-    );
-    const s = createSettingsStore("connections");
-    expect((await s.load()).ok).toBe(true);
-    expect(server().calls.map((c) => new URL(c.url).pathname)).toEqual([
-      "/api/settings/connections",
-    ]);
-    expect(s.value.value?.version).toBe(2);
-    expect(s.value.value?.tag).toBe("9f86d081884c7d65.2");
-    expect(s.at.value).toEqual(at);
   });
 
   it("a failed load answers the error and keeps what the store held", async () => {

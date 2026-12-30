@@ -20,8 +20,10 @@ import (
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
 	"github.com/cplieger/seadex-scout/internal/indexer"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/signin"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -45,6 +47,9 @@ type Config struct {
 	// Keys is the key file's sealer, which makes the lists' cursors and the
 	// marks of a save sent again.
 	Keys *sealed.Sealer
+	// Sections are the settings, and File gives their open file.
+	Sections *settings.Sections
+	File     func() (*sqlitestore.DB, error)
 	// Certs are the HTTPS port's certificates, and Trusted the proxies whose
 	// word on a client is taken.
 	Certs   *httpserver.Certs

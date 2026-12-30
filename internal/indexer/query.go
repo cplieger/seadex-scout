@@ -370,9 +370,9 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 	}
 }
 
-// The search functions with more than one accepted spelling, as tFunction
-// folds them.
+// The functions that are named in more than one place, as tFunction folds them.
 const (
+	fnCaps     = "caps"
 	fnTVSearch = "tvsearch"
 	fnMovie    = "movie"
 )
@@ -391,7 +391,7 @@ func tFunction(q url.Values) string {
 }
 
 // servedFunctions are the functions the feed answers: caps and the searches.
-var servedFunctions = map[string]bool{"caps": true, "search": true, fnTVSearch: true, fnMovie: true}
+var servedFunctions = map[string]bool{fnCaps: true, "search": true, fnTVSearch: true, fnMovie: true}
 
 // unofferedFunctions are the functions the Newznab specification defines that the
 // caps do not offer (https://torznab.github.io/spec-1.3-draft/external/newznab/api.html).

@@ -90,7 +90,7 @@ seadex-scout cannot see your alert pipeline, which leaves these limits:
 
 ## Logs
 
-seadex-scout writes its log to standard output, as JSON by default or as text with `LOG_FORMAT=text`, at the level `LOG_LEVEL` sets, `info` by default. A line names an error by its kind in `error_kind`, such as `canceled`, `upstream_refused` or `open: permission denied`, and never by its text, because that text can hold an address, a key or a stored value. A path or an address that you need to find the cause has a field of its own, such as `path` for the key file or `leads_to` for the server that a refused redirect points at. No alert rule reads the log. Every line is for diagnosis and may change in any release. These lines help when something is wrong:
+seadex-scout writes its log to standard output, as JSON by default or as text with `LOG_FORMAT=text`, at the level that Settings, Log sets, `info` by default. A line names an error by its kind in `error_kind`, such as `canceled`, `upstream_refused` or `open: permission denied`, and never by its text, because that text can hold an address, a key or a stored value. A path or an address that you need to find the cause has a field of its own, such as `path` for the key file or `leads_to` for the server that a refused redirect points at. No alert rule reads the log. Every line is for diagnosis and may change in any release. These lines help when something is wrong:
 
 - `sonarr reachable` at start, or `sonarr ping failed at startup` when the address is wrong or Sonarr is down. Radarr's lines start with `radarr`.
 - `sonarr API unsupported`, at `warn`, when Sonarr answers but seadex-scout cannot read its API. Every full check then fails its library read until you fix it. `reason` names the cause:

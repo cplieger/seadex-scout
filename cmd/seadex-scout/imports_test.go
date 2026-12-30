@@ -65,16 +65,17 @@ func importRules() []importrules.Rule {
 			Because("the root builds the one Redactor and hands its Text to the tables as an arrwalk.Redact; the server applies Text on the way out"),
 		importrules.OnlyFrom("./internal/webui", "./cmd/seadex-scout", "./internal/webui/bundle").Production().
 			Because("the API packages know nothing of the UI"),
-		importrules.NotFrom("github.com/cplieger/go/sqlitestore/...", "./internal/server").Production(),
+		importrules.NotFrom("github.com/cplieger/go/sqlitestore/backup", "./internal/server").Production(),
 
-		importrules.OnlyImports("./internal/store", "./internal/signin", "github.com/cplieger/access/accessdb", "github.com/cplieger/go/sqlitestore", "github.com/cplieger/go/sqlitestore/backup",
+		importrules.OnlyImports("./internal/store", "./internal/settings", "./internal/signin", "github.com/cplieger/access/accessdb", "github.com/cplieger/go/sqlitestore", "github.com/cplieger/go/sqlitestore/backup",
 			"github.com/cplieger/go/core/slogx").Production(),
 		importrules.OnlyImports("./internal/healthmark", "github.com/cplieger/go/health/v2").Production(),
 		importrules.OnlyImports("./internal/arrtext", "github.com/cplieger/go/core/textsafe").Production(),
 		// A List row's query embeds httpwire.Page and its answer httpwire.List;
 		// jsonx holds the safe-integer ceiling of every 64-bit Range.
 		// The access component answers health's own conditions.
-		importrules.OnlyImports("./internal/wire", "github.com/cplieger/go/core/errcode", "github.com/cplieger/go/httpwire", "github.com/cplieger/go/health/v2",
+		// The settings are answered as they are stored, by the library's own calls.
+		importrules.OnlyImports("./internal/wire", "./internal/settings", "github.com/cplieger/go/storewire/settingsapi", "github.com/cplieger/go/core/errcode", "github.com/cplieger/go/httpwire", "github.com/cplieger/go/health/v2",
 			"github.com/cplieger/go/core/jsonx").Production(),
 		importrules.OnlyImports("./internal/webui", "github.com/cplieger/go/httpserver/v3").Production(),
 		importrules.OnlyImports("./internal/webui/bundle", "github.com/cplieger/go/webbundle", "./internal/webui").Production(),

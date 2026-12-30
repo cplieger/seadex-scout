@@ -43,15 +43,11 @@ func TestUnknownWriteExits(t *testing.T) {
 			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 			finding, _, _, keys := triageFixture(t, p)
 			owner := p.ownerSession(t, time.Now())
-			filters := p.getPart(t, owner, settings.PartFilters)
+			tag := section[settings.Filters](t, p, owner, settings.SectionFilters).Tag
 			sqltest.LoseTrack(t, p.armed.db, stored)
 
-			save := p.request(t, owner, http.MethodPut, "/api/settings/filters", []byte(partBody(t, settings.PartFilters, func() wire.FiltersSettings {
-				f := *filters.Filters
-				f.RequireDualAudio = true
-				return f
-			}())))
-			save.Header.Set("If-Match", strconv.Quote(filters.Tag))
+			save := p.request(t, owner, http.MethodPut, "/api/settings/filters", sectionBody(t, wholeFilters(&settings.Filters{RequireDualAudio: true})))
+			save.Header.Set("If-Match", strconv.Quote(tag))
 
 			w := p.dismiss(t, owner, finding, keys[finding])
 			wantRouteError(t, "the dismissal whose end nobody knows", w, http.StatusBadGateway, wire.CodeOutcomeUnknown)
@@ -63,7 +59,7 @@ func TestUnknownWriteExits(t *testing.T) {
 			wantRouteError(t, "a save after it", p.serveDaemon(t, save),
 				http.StatusServiceUnavailable, wire.CodeStoreUnavailable)
 			ran := false
-			if err := p.c.db.db.Write(t.Context(), settings.OpSave, func(*store.Tx) error { ran = true; return nil }); !errors.Is(err, store.ErrStopping) || ran {
+			if err := p.c.db.db.Write(t.Context(), store.OpSettings, func(*store.Tx) error { ran = true; return nil }); !errors.Is(err, store.ErrStopping) || ran {
 				t.Errorf("a write after it = %v (ran %t), want ErrStopping and its body never run", err, ran)
 			}
 			if n := p.armed.unknown.Load(); n != 1 {
@@ -225,7 +221,7 @@ func TestPublishFaultStoresNothing(t *testing.T) {
 // ends.
 func (p *passHarness) liveExecutor(t *testing.T) *passes.Executor {
 	t.Helper()
-	ex := newPassExecutor(&p.c, passes.NewCadenceSource(passes.Scheduled(time.Hour), time.Time{}), nil)
+	ex := newPassExecutor(p.c, passes.NewCadenceSource(passes.Scheduled(time.Hour), time.Time{}), nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {

@@ -14,42 +14,39 @@ import (
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
-// Policy is what a judgement reads of the owner's settings: the Filters
-// part and the override records, with the versions they were stored at,
-// and the version of the Connections part the same read saw; a pass's
+// Policy is what a judgement reads of the settings: the filters and the
+// override records, with the tag and the version they were stored at,
+// and the tag of the connections the same read saw; a pass's
 // State holds the one its arr walk was built from instead (Scout.load).
-// Switches are the stored Indexer part's: they decide only the feed, which a
+// Switches are the stored indexer section's: they decide only the feed, which a
 // publish builds again under the ones it holds, so they overtake no pass.
 type Policy struct {
-	Overrides          []mapping.Record
-	Filters            settings.Filters
-	FiltersVersion     uint64
-	OverridesVersion   uint64
-	ConnectionsVersion uint64
-	Switches           indexer.Switches
+	Overrides        []mapping.Record
+	Filters          settings.Filters
+	FiltersTag       string
+	OverridesVersion uint64
+	ConnectionsTag   string
+	Switches         indexer.Switches
 }
 
-// sameVersions reports whether p and q were read at one version of each
-// part: a save that committed between the two reads raised one.
+// sameVersions reports whether p and q were read from the same saves: each
+// save that commits between the two reads gives one of them another tag.
 func (p *Policy) sameVersions(q *Policy) bool {
-	return p.FiltersVersion == q.FiltersVersion && p.OverridesVersion == q.OverridesVersion &&
-		p.ConnectionsVersion == q.ConnectionsVersion
+	return p.FiltersTag == q.FiltersTag && p.OverridesVersion == q.OverridesVersion &&
+		p.ConnectionsTag == q.ConnectionsTag
 }
 
 // policy reads the policy r holds.
 func (s *StoreState) policy(r *store.ReadTx) (p Policy, err error) {
-	if p.Filters, err = s.t.Settings.Filters(r); err != nil {
+	filters, err := s.t.Settings.Filters.Get(r.SQL())
+	if p.Filters, err = settings.Valid(filters, err); err != nil {
 		return p, err
 	}
-	filters, err := s.t.Settings.Meta(r, settings.PartFilters)
+	connections, err := s.t.Settings.Connections(r.SQL())
 	if err != nil {
 		return p, err
 	}
-	connections, err := s.t.Settings.Meta(r, settings.PartConnections)
-	if err != nil {
-		return p, err
-	}
-	p.FiltersVersion, p.ConnectionsVersion = filters.Version, connections.Version
+	p.FiltersTag, p.ConnectionsTag = filters.Tag, connections.Tag()
 	if p.Switches, err = s.switches(r); err != nil {
 		return p, err
 	}
@@ -60,28 +57,28 @@ func (s *StoreState) policy(r *store.ReadTx) (p Policy, err error) {
 	return p, err
 }
 
-// switches are the Indexer part's and passkey's r holds.
+// switches are the indexer section's and its passkey's r holds.
 func (s *StoreState) switches(r *store.ReadTx) (indexer.Switches, error) {
-	ix, err := s.t.Settings.Indexer(r)
+	ix, err := settings.Valid(s.t.Settings.Indexer.Get(r.SQL()))
 	if err != nil {
 		return indexer.Switches{}, err
 	}
-	secrets, err := s.t.Settings.Secrets(r)
+	secrets, err := s.t.Settings.Secrets(r.SQL())
 	if err != nil {
 		return indexer.Switches{}, err
 	}
 	cfg := indexer.UpstreamConfig{
-		NyaaTorznabURL: ix.NyaaTorznabURL, ABTorznabURL: ix.ABTorznabURL,
+		NyaaTorznabURL: string(ix.NyaaTorznabURL), ABTorznabURL: string(ix.ABTorznabURL),
 		ABPasskey: secrets[settings.SecretABPasskey].Value.Reveal(),
 	}
 	return cfg.Switches(), nil
 }
 
-// IgnoreSet is the ignore set of the Filters part tx holds. A write that
+// IgnoreSet is the ignore set of the filters tx holds. A write that
 // judges no copy (a dismissal) hands it to the alert ledger, so the ledger's
 // firing set never meets an ignore list the passes do not.
 func (s *StoreState) IgnoreSet(tx *store.Tx) (map[int]struct{}, error) {
-	f, err := s.t.Settings.Filters(tx.Read())
+	f, err := settings.Valid(s.t.Settings.Filters.Get(tx.Read().SQL()))
 	return f.IgnoreSet(), err
 }
 

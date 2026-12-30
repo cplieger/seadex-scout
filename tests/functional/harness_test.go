@@ -472,7 +472,6 @@ func run(t *testing.T, bin string, env []string, cred *syscall.Credential, args 
 // storeState mirrors the tagged binary's test-state answer: what the
 // store holds of the settings, the overrides and the runs.
 type storeState struct {
-	Versions    map[settings.PartName]uint64
 	Connections settings.Connections
 	Checks      settings.Checks
 	Filters     settings.Filters

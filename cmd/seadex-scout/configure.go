@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"reflect"
@@ -20,6 +21,8 @@ import (
 	"github.com/cplieger/go/core/envx"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/go/sqlitestore"
+	libsettings "github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
@@ -27,7 +30,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/gates"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
-	"github.com/cplieger/seadex-scout/internal/inputs"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -102,71 +104,105 @@ func readListenEnv() listenEnv {
 	}
 }
 
-// fetchParts are the settings parts a pass's fetch half, the feed's
-// upstreams are built from, as the start read gives them.
+// stored is what the app takes from the settings, as one moment of the store has it.
+type stored struct {
+	secrets map[settings.SecretName]settings.Secret
+	// unread are the sections that cannot be read, and why. Their values are those from
+	// before: the ones in force, or the defaults at a start.
+	unread map[string]error
+	fetchParts
+	log settings.Log
+}
+
+// fetchParts are the settings a pass's fetch half and the feed's upstreams are built from.
 type fetchParts struct {
-	// connectionsAt is when connections was saved.
-	connectionsAt time.Time
-	connections   settings.Connections
-	indexer       settings.Indexer
-	filters       settings.Filters
-	checks        settings.Checks
-	// connectionsVersion and filtersVersion are the parts' stored versions.
-	connectionsVersion, filtersVersion uint64
+	// connectionsAt is when the connections were saved, and cadenceAt when a save
+	// last gave the quick checks other times.
+	connectionsAt, cadenceAt time.Time
+	filtersTag               string
+	connections              settings.Connections
+	indexer                  settings.Indexer
+	filters                  settings.Filters
+	checks                   settings.Checks
 }
 
-// unreadEffect is what the daemon does while a part cannot be read.
-var unreadEffect = map[settings.PartName]string{
-	settings.PartConnections: "every check fails",
-	settings.PartFilters:     "every check fails",
-	settings.PartChecks:      "the default schedule applies",
-	settings.PartIndexer:     "every check fails and the Torznab feed is not served",
+const checksFail = "every check fails"
+
+// unreadEffect is what the daemon does while a section cannot be read.
+var unreadEffect = map[string]string{
+	settings.SectionSonarr:  checksFail,
+	settings.SectionRadarr:  checksFail,
+	settings.SectionFilters: checksFail,
+	settings.SectionChecks:  "the default schedule applies and no finished check is deleted",
+	settings.SectionIndexer: checksFail + " and the Torznab feed is not served",
+	settings.SectionLog:     "the log says as much as before",
 }
 
-// readFetchParts reads the parts in one read; a part with no row is its
-// default. A part that cannot be read is logged and holds its default: the
-// start goes on, and a check reads the part again and fails.
-func readFetchParts(ctx context.Context, db *store.Store, t *settings.Tables) fetchParts {
-	var f fetchParts
-	err := db.View(ctx, func(r *store.ReadTx) error {
-		f = fetchParts{}
-		readPart(settings.PartConnections, &f.connections, t.Connections, r)
-		if m, err := t.Meta(r, settings.PartConnections); err == nil {
-			f.connectionsVersion, f.connectionsAt = m.Version, m.SavedAt
+// readStored reads the settings over from, whose values stay for what cannot be read.
+func readStored(ctx context.Context, db *store.Store, t *settings.Sections, from stored) (stored, error) { //nolint:gocritic // hugeParam: it is changed and answered
+	var s stored
+	err := db.View(ctx, func(r *store.ReadTx) (err error) {
+		s = from
+		s.unread = map[string]error{}
+		for _, a := range []struct {
+			section *libsettings.Section[settings.ArrConnection]
+			is      *settings.ArrConnection
+			tag     *string
+		}{{t.Sonarr, &s.connections.Sonarr, &s.connections.SonarrTag}, {t.Radarr, &s.connections.Radarr, &s.connections.RadarrTag}} {
+			st, serr := a.section.Get(r.SQL())
+			if take(&s, a.section.Name, a.is, st, serr) {
+				*a.tag = st.Tag
+			}
+			if st.At.After(s.connectionsAt) {
+				s.connectionsAt = st.At
+			}
 		}
-		if m, err := t.Meta(r, settings.PartFilters); err == nil {
-			f.filtersVersion = m.Version
+		indexer, err := t.Indexer.Get(r.SQL())
+		take(&s, settings.SectionIndexer, &s.indexer, indexer, err)
+		filters, err := t.Filters.Get(r.SQL())
+		if take(&s, settings.SectionFilters, &s.filters, filters, err) {
+			s.filtersTag = filters.Tag
 		}
-		readPart(settings.PartChecks, &f.checks, t.Checks, r)
-		readPart(settings.PartFilters, &f.filters, t.Filters, r)
-		readPart(settings.PartIndexer, &f.indexer, t.Indexer, r)
-		return nil
+		checks, err := t.Checks.Get(r.SQL())
+		take(&s, settings.SectionChecks, &s.checks, checks, err)
+		log, err := t.Log.Get(r.SQL())
+		take(&s, settings.SectionLog, &s.log, log, err)
+		if s.cadenceAt, err = passes.CadenceAt(r); err != nil {
+			return err
+		}
+		s.secrets, err = t.Secrets(r.SQL())
+		return err
 	})
 	if err != nil {
-		f = fetchParts{}
-		for _, name := range []settings.PartName{settings.PartConnections, settings.PartChecks, settings.PartFilters, settings.PartIndexer} {
-			unreadPart(name, err)
-		}
+		return from, err
 	}
-	return f
+	for _, name := range slices.Sorted(maps.Keys(s.unread)) {
+		slog.Error("settings unreadable; "+unreadEffect[name]+" until they are saved again", "section", name, "error", s.unread[name])
+	}
+	return s, nil
 }
 
-func readPart[P any, PP interface {
-	*P
-	settings.Part
-}](name settings.PartName, dst *P, read func(*store.ReadTx) (P, error), r *store.ReadTx) {
-	p, err := read(r)
+// take puts the value of a section into dst, or notes that it cannot be read.
+func take[T any](s *stored, name string, dst *T, st libsettings.Stored[T], err error) (read bool) { //nolint:gocritic // the store gives it by value
+	v, err := settings.Valid(st, err)
 	if err != nil {
-		*dst = settings.DefaultOf[P, PP]()
-		unreadPart(name, err)
-		return
+		s.unread[name] = err
+		return false
 	}
-	*dst = p
+	*dst = v
+	return true
 }
 
-func unreadPart(name settings.PartName, err error) {
-	slog.Error("settings part unreadable; "+unreadEffect[name]+" until it is restored",
-		"table", "settings", "part", string(name), "error", err)
+// atStart are the settings the daemon starts with. A store that cannot be read gives the
+// defaults and no secret: a check reads again, and fails.
+func atStart(ctx context.Context, db *store.Store, t *settings.Sections) stored {
+	d := stored{log: settings.Log{Level: "info"}}
+	d.checks, d.filters = t.Checks.Default(), t.Filters.Default()
+	s, err := readStored(ctx, db, t, d)
+	if err != nil {
+		slog.Error("the settings could not be read; seadex-scout runs with the defaults and no key until a restart", "error", err)
+	}
+	return s
 }
 
 // cadenceOf is the timer's cadence under c.
@@ -190,7 +226,7 @@ type arrTags struct {
 }
 
 func arrTagsOf(f *settings.Filters) arrTags {
-	return arrTags{include: f.ArrTagsInclude, exclude: f.ArrTagsExclude}
+	return arrTags{include: settings.Strings(f.ArrTagsInclude), exclude: settings.Strings(f.ArrTagsExclude)}
 }
 
 // arrSet is one configuration of the arr clients and the walk over them.
@@ -213,17 +249,15 @@ type outboundKeys struct {
 	sonarr, radarr, prowlarr, passkey masked.Secret
 }
 
-// heldKeys are the outbound keys held now.
-func heldKeys(held *heldSecrets) (k outboundKeys) {
-	for _, name := range settings.SecretNames() {
-		if key := k.of(name); key != nil {
-			*key = held.get(name)
-		}
+// keysOf are the outbound keys among secrets.
+func keysOf(secrets map[settings.SecretName]settings.Secret) (k outboundKeys) {
+	for name, secret := range secrets {
+		*k.of(name) = secret.Value
 	}
 	return k
 }
 
-// of is name's key in k, nil for a secret that is no outbound key.
+// of is name's key in k.
 func (k *outboundKeys) of(name settings.SecretName) *masked.Secret {
 	switch name {
 	case settings.SecretSonarrAPIKey:
@@ -232,10 +266,8 @@ func (k *outboundKeys) of(name settings.SecretName) *masked.Secret {
 		return &k.radarr
 	case settings.SecretProwlarrKey:
 		return &k.prowlarr
-	case settings.SecretABPasskey:
-		return &k.passkey
 	default:
-		return nil
+		return &k.passkey
 	}
 }
 
@@ -247,7 +279,7 @@ func newArrSet(ctx context.Context, conn *settings.Connections, tags arrTags, ke
 	a := arrSet{conn: *conn, tags: tags, keys: keys}
 	if key, ok := arrKey(library.ArrSonarr, &conn.Sonarr, keys.sonarr); ok {
 		g := gs.Gate(gates.Sonarr)
-		c, err := sonarr.New(conn.Sonarr.URL, key,
+		c, err := sonarr.New(string(conn.Sonarr.URL), key,
 			sonarr.WithMaxAttempts(1), sonarr.WithHTTPClient(arrHTTP(g)))
 		if err != nil {
 			slog.Error("sonarr client refused its URL or API key; sonarr is not walked")
@@ -257,7 +289,7 @@ func newArrSet(ctx context.Context, conn *settings.Connections, tags arrTags, ke
 	}
 	if key, ok := arrKey(library.ArrRadarr, &conn.Radarr, keys.radarr); ok {
 		g := gs.Gate(gates.Radarr)
-		c, err := radarr.New(conn.Radarr.URL, key,
+		c, err := radarr.New(string(conn.Radarr.URL), key,
 			radarr.WithMaxAttempts(1), radarr.WithHTTPClient(arrHTTP(g)))
 		if err != nil {
 			slog.Error("radarr client refused its URL or API key; radarr is not walked")
@@ -301,24 +333,19 @@ func arrHTTP(g *callgate.Gate) *http.Client {
 
 // arrKey is arr's API key when the arr is enabled with a URL and its key is
 // set.
-func arrKey(arr string, a *settings.Arr, key masked.Secret) (masked.Secret, bool) {
+func arrKey(arr string, a *settings.ArrConnection, key masked.Secret) (masked.Secret, bool) {
 	if !a.Enabled || a.URL == "" {
 		return masked.Secret{}, false
 	}
 	if key.IsZero() {
-		slog.Error(arr+" is enabled but its API key is not set; "+arr+" is not walked until one is saved in Settings, Connections", "secret", arr+".api_key")
+		slog.Error(arr+" is enabled but its API key is not set; "+arr+" is not walked until one is saved in Settings", "secret", arr+".api_key")
 		return masked.Secret{}, false
 	}
 	return key, true
 }
 
 // webBase is the arr's browser URL for deep links.
-func webBase(a *settings.Arr) string {
-	if a.PublicURL != "" {
-		return a.PublicURL
-	}
-	return a.URL
-}
+func webBase(a *settings.ArrConnection) string { return string(cmp.Or(a.PublicURL, a.URL)) }
 
 // same reports whether conn, tags and keys configure the arrs as a does.
 func (a *arrSet) same(conn *settings.Connections, tags arrTags, keys *outboundKeys) bool {
@@ -336,7 +363,7 @@ func (a *arrSet) close() {
 	}
 }
 
-// configured is what a fetch configuration is built from: the parts as saved
+// configured is what a fetch configuration is built from: the settings as saved
 // and the keys they send.
 type configured struct {
 	keys outboundKeys
@@ -354,9 +381,8 @@ func (c *configured) address(gate string) string {
 }
 
 // fetchConfig owns the scout's fetch configuration, the timer's cadence and
-// the live Indexer configuration: it builds them from the parts read at
-// start and then from each committed save's part, so it never reads the
-// store and a failed read never reconfigures anything.
+// the live Indexer configuration. It builds them from the settings read at the
+// start, and again from those read after each save.
 type fetchConfig struct {
 	scout   *scout.Scout
 	cadence *passes.CadenceSource
@@ -374,23 +400,21 @@ type fetchConfig struct {
 	live atomic.Pointer[indexer.UpstreamConfig]
 	// arrs are the arr clients of applied.
 	arrs arrSet
-	// saved is what the saves so far committed, applied what is in force.
-	saved, applied configured
-	// mu guards saved, applied and arrs. Nothing waits while it is held.
+	// applied is what is in force.
+	applied configured
+	// mu guards applied and arrs. Nothing waits while it is held.
 	mu sync.Mutex
-	// applying is held for a whole apply.
-	applying sync.Mutex
 }
 
-// newFetchConfig is the fetch configuration of the parts p and the outbound
-// keys read at start, whose arr walks stamp their snapshots with now, whose
+// newFetchConfig is the fetch configuration of p and the outbound keys read
+// at start, whose arr walks stamp their snapshots with now, whose
 // keys are bound under ctx and whose Prowlarr calls dial through prowlarr and
 // are recorded in calls; bind hands it to the scout.
 func newFetchConfig(ctx context.Context, p *fetchParts, keys outboundKeys, now func() time.Time, gs *gates.Gates, prowlarr *http.Client, calls *indexer.ScopeCalls) *fetchConfig {
 	c := configured{fetchParts: *p, keys: keys}
 	f := &fetchConfig{
-		cadence: passes.NewCadenceSource(cadenceOf(&p.checks), p.checks.ChangedAt()),
-		now:     now, root: ctx, gates: gs, prowlarr: prowlarr, calls: calls, saved: c, applied: c,
+		cadence: passes.NewCadenceSource(cadenceOf(&p.checks), p.cadenceAt),
+		now:     now, root: ctx, gates: gs, prowlarr: prowlarr, calls: calls, applied: c,
 		arrs: newArrSet(ctx, &p.connections, arrTagsOf(&p.filters), keys, gs, now),
 	}
 	live := c.upstream()
@@ -408,48 +432,21 @@ func (f *fetchConfig) bind(sc *scout.Scout) {
 func (f *fetchConfig) reconfigureScout() {
 	f.scout.Reconfigure(scout.Fetch{
 		Library: f.arrs.walker, PollInterval: pollInterval(&f.applied.checks),
-		ConnectionsVersion: f.applied.connectionsVersion, FiltersVersion: f.applied.filtersVersion,
+		ConnectionsTag: f.applied.connections.Tag(), FiltersTag: f.applied.filtersTag,
 	})
 }
 
-// committed notes part p, committed at version with secrets, for the apply
-// its save makes. A save's after-commit calls it, so in the order of the
-// saves, and it does no more: the store runs no other write meanwhile.
-func (f *fetchConfig) committed(p settings.Part, version uint64, secrets []settings.SecretOutcome) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	switch v := p.(type) {
-	case *settings.Connections:
-		if version != f.saved.connectionsVersion { // a save sent again changed nothing
-			f.saved.connectionsAt = f.now()
-		}
-		f.saved.connections, f.saved.connectionsVersion = *v, version
-	case *settings.Indexer:
-		f.saved.indexer = *v
-	case *settings.Filters:
-		f.saved.filters, f.saved.filtersVersion = *v, version
-	case *settings.Checks:
-		f.saved.checks = *v
-	}
-	for _, o := range secrets {
-		if key := f.saved.keys.of(o.Name); key != nil {
-			*key = o.Secret.Value
-		}
-	}
-}
-
-// apply puts in force what the saves so far committed. Each save calls it
-// once its write has returned and before it answers, so a save's own part is
-// in force by then, and every earlier one's. It binds and forgets keys, which
+// apply puts next in force and reports whether what the feed offers changed, and
+// whether the quick checks come at other times. It binds and forgets keys, which
 // takes a gate's records lock, and that lock's holder may be waiting for the
-// store: never call it from inside a write. It reports whether what the feed
-// offers changed.
-func (f *fetchConfig) apply() (offers bool) {
-	f.applying.Lock()
-	defer f.applying.Unlock()
+// store: never call it from inside a write, nor twice at once.
+func (f *fetchConfig) apply(next configured) (offers, cadence bool) { //nolint:gocritic // hugeParam: it is kept
 	f.mu.Lock()
-	next, old, arrs := f.saved, f.applied, f.arrs
+	old, arrs := f.applied, f.arrs
 	f.mu.Unlock()
+	if next.connections.Tag() != old.connections.Tag() {
+		next.connectionsAt = f.now()
+	}
 
 	if next.urls() != old.urls() {
 		// It fails only on a gate configuration the code built wrong, so the
@@ -473,18 +470,18 @@ func (f *fetchConfig) apply() (offers bool) {
 	f.applied, f.arrs = next, arrs
 	f.mu.Unlock()
 	f.live.Store(fresh)
-	f.cadence.Store(cadenceOf(&next.checks), next.checks.ChangedAt())
+	f.cadence.Store(cadenceOf(&next.checks), next.cadenceAt)
 	f.reconfigureScout()
 	f.forget(&old, &next)
-	return fresh.Switches() != live.Switches()
+	return fresh.Switches() != live.Switches(), cadenceOf(&next.checks) != cadenceOf(&old.checks)
 }
 
 // gateURLs are the entered URLs of conn and ix the gates' destinations
 // follow, an arr's whether or not it is enabled.
 func gateURLs(conn *settings.Connections, ix *settings.Indexer) gates.URLs {
 	return gates.URLs{
-		Sonarr: conn.Sonarr.URL, Radarr: conn.Radarr.URL,
-		NyaaTorznab: ix.NyaaTorznabURL, ABTorznab: ix.ABTorznabURL,
+		Sonarr: string(conn.Sonarr.URL), Radarr: string(conn.Radarr.URL),
+		NyaaTorznab: string(ix.NyaaTorznabURL), ABTorznab: string(ix.ABTorznabURL),
 	}
 }
 
@@ -515,7 +512,7 @@ func (f *fetchConfig) bindProwlarr(next, live *indexer.UpstreamConfig) (replaced
 // (bindProwlarr).
 func (c *configured) upstream() *indexer.UpstreamConfig {
 	return &indexer.UpstreamConfig{
-		NyaaTorznabURL: c.indexer.NyaaTorznabURL, ABTorznabURL: c.indexer.ABTorznabURL,
+		NyaaTorznabURL: string(c.indexer.NyaaTorznabURL), ABTorznabURL: string(c.indexer.ABTorznabURL),
 		ProwlarrAPIKey: c.keys.prowlarr.Reveal(), ABPasskey: c.keys.passkey.Reveal(),
 	}
 }
@@ -565,15 +562,11 @@ func (f *fetchConfig) fullCheckOwed(lastFull time.Time) bool {
 	return f.applied.connectionsAt.After(lastFull)
 }
 
-// key is the key name's connection sends now, zero for a secret that is no
-// outbound key.
+// key is the key name's connection sends now.
 func (f *fetchConfig) key(name settings.SecretName) masked.Secret {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if key := f.applied.keys.of(name); key != nil {
-		return *key
-	}
-	return masked.Secret{}
+	return *f.applied.keys.of(name)
 }
 
 // idle reports whether name is the key of an arr that is turned off, so nothing
@@ -591,35 +584,42 @@ func (f *fetchConfig) close() {
 	f.arrs.close()
 }
 
-// Saved is arr's saved URL, the one its gate sends to, with arr's key, read
-// together.
-func (f *fetchConfig) Saved(arr string) server.ArrTarget {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if arr == library.ArrRadarr {
-		return server.ArrTarget{Arr: arr, URL: f.applied.connections.Radarr.URL, Key: f.applied.keys.radarr}
+// TestArr checks t's arr at t's address with t's key. While these are what the
+// app sends to, the check is a Probe on the arr's gate, so a pass turns a
+// refused key back on. Any other check runs on a gate of the address alone,
+// which keeps every attempt and redirect hop inside it and keeps nothing it
+// learns.
+func (f *fetchConfig) TestArr(ctx context.Context, t server.ArrTarget, budget time.Duration) (arrwalk.Connection, error) {
+	name, check, secret := gates.Sonarr, arrwalk.CheckSonarr, settings.SecretSonarrAPIKey
+	if t.Arr == library.ArrRadarr {
+		name, check, secret = gates.Radarr, arrwalk.CheckRadarr, settings.SecretRadarrAPIKey
 	}
-	return server.ArrTarget{Arr: arr, URL: f.applied.connections.Sonarr.URL, Key: f.applied.keys.sonarr}
+	f.mu.Lock()
+	inForce := t.URL == f.applied.address(name) && t.Key.Equal(*f.applied.keys.of(secret))
+	f.mu.Unlock()
+	g, err := f.gateFor(name, t.URL, inForce)
+	if err != nil {
+		return arrwalk.Connection{}, err
+	}
+	return check(ctx, g, t.URL, t.Key, arrHTTP(g), budget)
 }
 
-// TestConnection checks saved's arr at url with saved's key. While saved is
-// still the arr's saved URL and key, a check of that URL is a Probe on the
-// arr's gate, so a pass turns a refused key back on. Any other check runs on
-// a gate of url alone, which keeps every attempt and redirect hop inside it
-// and keeps nothing it learns.
-func (f *fetchConfig) TestConnection(ctx context.Context, saved server.ArrTarget, url string, budget time.Duration) (arrwalk.Connection, error) {
-	name, check := gates.Sonarr, arrwalk.CheckSonarr
-	if saved.Arr == library.ArrRadarr {
-		name, check = gates.Radarr, arrwalk.CheckRadarr
+// TestProwlarr asks Prowlarr for what the indexer of scope at address can do, with
+// key, as TestArr does. It asks no tracker.
+func (f *fetchConfig) TestProwlarr(ctx context.Context, scope, address string, key masked.Secret) (indexer.Checked, error) {
+	tried := &indexer.UpstreamConfig{NyaaTorznabURL: address, ABTorznabURL: address, ProwlarrAPIKey: key.Reveal()}
+	g, err := f.gateFor(gates.Prowlarr(scope), address, tried.SameTarget(f.upstream(), scope))
+	if err != nil {
+		return indexer.Checked{}, err
 	}
-	g := f.gates.Gate(name)
-	if now := f.Saved(saved.Arr); url != now.URL || !saved.Key.Equal(now.Key) {
-		var err error
-		if g, err = f.gates.Candidate(name, url); err != nil {
-			return arrwalk.Connection{}, err
-		}
+	return indexer.Check(ctx, g, f.prowlarr, scope, address, key)
+}
+
+func (f *fetchConfig) gateFor(name, address string, inForce bool) (*callgate.Gate, error) {
+	if inForce {
+		return f.gates.Gate(name), nil
 	}
-	return check(ctx, g, url, saved.Key, arrHTTP(g), budget)
+	return f.gates.Candidate(name, address)
 }
 
 var _ server.ConnectionTester = (*fetchConfig)(nil)
@@ -630,136 +630,117 @@ func (f *fetchConfig) watched() []arrwatch.Target {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []arrwatch.Target
-	version := f.applied.connectionsVersion
 	if f.arrs.sonarr != nil {
-		out = append(out, arrwatch.Target{Name: library.ArrSonarr, Arr: arrwatch.Sonarr(f.arrs.sonarr, f.arrs.sonarrBind), Version: version})
+		out = append(out, arrwatch.Target{Name: library.ArrSonarr, Arr: arrwatch.Sonarr(f.arrs.sonarr, f.arrs.sonarrBind), Tag: f.applied.connections.SonarrTag})
 	}
 	if f.arrs.radarr != nil {
-		out = append(out, arrwatch.Target{Name: library.ArrRadarr, Arr: arrwatch.Radarr(f.arrs.radarr, f.arrs.radarrBind), Version: version})
+		out = append(out, arrwatch.Target{Name: library.ArrRadarr, Arr: arrwatch.Radarr(f.arrs.radarr, f.arrs.radarrBind), Tag: f.applied.connections.RadarrTag})
 	}
 	return out
 }
 
-// unconfigure is the settings hook that removes what a save took out of the
-// configuration from health (removedComponents), and forgets what was read of
-// an arr at its old address.
-func unconfigure(h *healthstate.Tables, in *inputs.Tables) func(*store.Tx, settings.Removed, time.Time) error {
-	return func(tx *store.Tx, r settings.Removed, now time.Time) error {
-		for _, arr := range r.Moved {
-			if err := in.ForgetReads(tx, arr); err != nil {
-				return err
-			}
-		}
-		return h.Unconfigure(tx, removedComponents(&r), now)
+// goneComponents are the components that f, what follows from a save, takes out of the
+// configuration: an arr that was turned off, with its watch, the watch of one whose
+// address changed, each tracker whose address went, and the feed once the last one went.
+func goneComponents(f *settings.Follows) (ids []string) {
+	if f.Off != "" {
+		ids = append(ids, healthstate.ComponentID(healthstate.KindArr, f.Off))
 	}
-}
-
-// removedComponents are the components r takes out of the configuration:
-// each disabled arr's walk and watch, the watch of each arr whose address
-// changed, each tracker whose URL went, and the indexer listener once the last
-// one went.
-func removedComponents(r *settings.Removed) []string {
-	ids := make([]string, 0, 2*len(r.Arrs)+len(r.Moved)+len(r.Trackers)+1)
-	for _, arr := range r.Moved {
+	if arr := cmp.Or(f.Off, f.Moved); arr != "" {
 		ids = append(ids, healthstate.ComponentID(healthstate.KindArrWatch, arr))
 	}
-	for _, arr := range r.Arrs {
-		ids = append(ids, healthstate.ComponentID(healthstate.KindArr, arr), healthstate.ComponentID(healthstate.KindArrWatch, arr))
-	}
-	for _, tracker := range r.Trackers {
+	for _, tracker := range f.Trackers {
 		ids = append(ids, healthstate.ComponentID(healthstate.KindProwlarr, tracker))
 	}
-	if r.Indexer {
+	if f.NoFeed {
 		ids = append(ids, healthstate.ComponentID(healthstate.KindIndexer, ""))
 	}
 	return ids
 }
 
-// bindSaves binds the settings and overrides saves' hooks to sc's re-judge
-// over st and to h.
-func bindSaves(s *storeSchema, sc *scout.Scout, st *scout.StoreState, h *healthstate.Tables, held *heldSecrets) {
-	s.settings.Bind(settings.Hooks{
-		Holds: held.holds,
-		Rejudge: func(tx *store.Tx) (settings.Rejudged, error) {
-			rj, err := sc.Rejudge(tx, st)
-			return settings.Rejudged(rj), err
-		},
-		Unconfigure: unconfigure(h, s.inputs),
-	})
-	s.overrides.Bind(overrides.Hooks{
-		Rejudge: func(tx *store.Tx) (overrides.Rejudged, error) {
-			rj, err := sc.Rejudge(tx, st)
-			return overrides.Rejudged(rj), err
-		},
-	})
+// follow saves in tx what follows from a save of section, and answers how many copies
+// have another state now.
+func (c *composed) follow(tx *store.Tx, section string, changed []string, f *settings.Follows) (copies int, err error) {
+	tx.Line(slog.LevelInfo, "settings saved", "section", section, "changed", changed)
+	now := c.clock.Now()
+	if f.Moved != "" {
+		err = c.schema.inputs.ForgetReads(tx, f.Moved)
+	}
+	if ids := goneComponents(f); err == nil && len(ids) > 0 {
+		err = c.schema.health.Unconfigure(tx, ids, now)
+	}
+	if err == nil && f.Cadence {
+		err = passes.NoteCadence(tx, now)
+	}
+	if err != nil || !f.Rejudge {
+		return 0, err
+	}
+	rj, err := c.scout.Rejudge(tx, c.db.state)
+	return rj.Changed, err
 }
 
-// SaveSettings commits s as settings.Tables.ApplySave does; the committed part
-// is in force once it returns.
-func (c *composed) SaveSettings(ctx context.Context, s *settings.Save) (settings.Saved, error) {
-	var saved settings.Saved
-	err := c.db.db.Write(ctx, settings.OpSave, func(tx *store.Tx) (err error) {
-		saved, err = c.applySave(tx, s)
+// SettingsSaved is follow in a save that a settings call makes.
+func (c *composed) SettingsSaved(ctx context.Context, sq *sqlitestore.Tx, section string, changed []string, f *settings.Follows) error {
+	return c.db.db.Join(ctx, sq, store.OpSettings, func(tx *store.Tx) error {
+		_, err := c.follow(tx, section, changed, f)
 		return err
 	})
-	if err != nil {
-		return settings.Saved{}, err
-	}
-	c.applySaved()
-	if _, ok := saved.Part.(*settings.Checks); ok {
-		c.observeSchedule()
-	}
-	c.tellInForce()
-	return saved, nil
 }
 
-// tellInForce tells the open pages of the settings once more: the write told
-// them before the save was in force, and the reads show that too.
-func (c *composed) tellInForce() { c.open.moved(store.TopicSettings, nil) }
-
-var _ server.SettingsWriter = (*composed)(nil)
-
-// applySaved puts the saves so far committed in force. A pass writes what the
-// feed offers each copy, so it queues a re-evaluate when that changed; where
-// the queue has no room, the next full check brings it.
-func (c *composed) applySaved() {
-	if c.fetch.apply() {
+// TakeOver puts in force what is stored now, and then tells the open pages.
+func (c *composed) TakeOver(ctx context.Context) error {
+	c.taking.Lock()
+	defer c.taking.Unlock()
+	defer c.open.moved(store.TopicSettings, nil)
+	if err := c.db.db.Settle(ctx); err != nil {
+		return err
+	}
+	s, err := readStored(ctx, c.db.db, c.schema.settings, c.inForce)
+	if err != nil {
+		return err
+	}
+	c.inForce = s
+	// The held secrets first: their Redactor has a new key before anything sends it.
+	c.secrets.take(s.secrets)
+	c.level.Set(s.log.Slog())
+	offers, cadence := c.fetch.apply(configured{fetchParts: s.fetchParts, keys: keysOf(s.secrets)})
+	if offers {
+		// A pass writes what the feed offers each copy. Where the queue has no room,
+		// the next full check brings it.
 		c.ex.QueueReevaluate(passes.SourceUI)
 	}
+	if cadence {
+		c.observeSchedule()
+	}
+	return nil
 }
 
-// SetIgnored adds aniListID to the Filters part's ignore list, or removes
-// it, as a save against the version it reads in the same transaction, so it
-// never refuses as stale; a list that already says so commits nothing new
-// and answers the stored version.
-func (c *composed) SetIgnored(ctx context.Context, aniListID int, ignored bool) (settings.Saved, error) {
-	var saved settings.Saved
-	err := c.db.db.Write(ctx, settings.OpSave, func(tx *store.Tx) error {
-		f, err := c.schema.settings.Filters(tx.Read())
-		if err != nil {
-			return err
-		}
-		meta, err := c.schema.settings.Meta(tx.Read(), settings.PartFilters)
-		if err != nil {
-			return err
-		}
-		if slices.Contains(f.Ignore, aniListID) == ignored {
-			saved = settings.Saved{Part: &f, Meta: meta}
+var _ server.SettingsBehind = (*composed)(nil)
+
+// SetIgnored puts aniListID into the filters' ignore list, or takes it out, and answers
+// how many copies have another state now. One that is there already changes nothing.
+func (c *composed) SetIgnored(ctx context.Context, who string, aniListID int, ignored bool) (copies int, err error) {
+	err = c.db.db.Write(ctx, store.OpSettings, func(tx *store.Tx) error {
+		wctx, sq := tx.Read().SQL()
+		st, cerr := c.schema.settings.Filters.Change(wctx, sq, who, func(f *settings.Filters) error {
+			f.SetIgnored(aniListID, ignored)
 			return nil
+		})
+		if cerr != nil || len(st.Changed) == 0 {
+			return cerr
 		}
-		if ignored {
-			f.Ignore = append(f.Ignore, aniListID)
-		} else {
-			f.Ignore = slices.DeleteFunc(f.Ignore, func(id int) bool { return id == aniListID })
-		}
-		saved, err = c.applySave(tx, &settings.Save{Part: &f, Against: store.Against{Tag: meta.Stamp.Tag}})
-		return err
+		f := st.Value.Follows(st.Changed)
+		copies, cerr = c.follow(tx, settings.SectionFilters, st.Changed, &f)
+		return cerr
 	})
-	if err == nil {
-		c.applySaved()
-		c.tellInForce()
+	if err != nil {
+		return 0, err
 	}
-	return saved, err
+	if err := c.TakeOver(context.WithoutCancel(ctx)); err != nil {
+		// Not wrapped: the store's errors are answered as if nothing was saved.
+		return copies, fmt.Errorf("the ignore list is saved, but not in force: %v", err) //nolint:errorlint // see above
+	}
+	return copies, nil
 }
 
 var _ server.Ignores = (*composed)(nil)
@@ -796,21 +777,6 @@ func (c *composed) RevokeFeedKey(ctx context.Context, id uint64, read server.Fee
 }
 
 var _ server.FeedKeyWriter = (*composed)(nil)
-
-// applySave writes s in tx and registers what follows its commit.
-func (c *composed) applySave(tx *store.Tx, s *settings.Save) (settings.Saved, error) {
-	saved, err := c.schema.settings.ApplySave(tx, s, c.clock.Now())
-	if err != nil {
-		return settings.Saved{}, err
-	}
-	tx.AfterCommit(func() {
-		// The held copy first, so its Redactor holds a new key before the
-		// fetch configuration can send it.
-		c.secrets.commit(saved.Secrets)
-		c.fetch.committed(saved.Part, saved.Version, saved.Secrets)
-	})
-	return saved, nil
-}
 
 // SaveOverride commits s as its entry's override, under the entry's lock.
 func (c *composed) SaveOverride(ctx context.Context, s *overrides.Save) (overrides.Saved, error) {

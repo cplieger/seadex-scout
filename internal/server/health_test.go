@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
+	libsettings "github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -39,10 +40,8 @@ func seedHealth(t *testing.T, f *readsFixture) {
 			Unread: []healthstate.SeriesFailure{{ArrID: 501, Failure: *leakyFailure()}},
 		}, leakyFailure(), readsT0)
 	})
+	f.indexer(t, "http://prowlarr:9696/1/api", "")
 	f.write(t, func(tx *store.Tx) error {
-		if _, err := f.rd.Settings.Apply(tx, &settings.Indexer{NyaaTorznabURL: "http://prowlarr:9696/1/api"}, 0, readsT0); err != nil {
-			return err
-		}
 		return f.rd.Health.ObserveIndexer(tx, healthstate.IndexerFacts{}, readsT0)
 	})
 }
@@ -158,13 +157,8 @@ func assertHealthNotFound(t *testing.T, f *readsFixture, id string) {
 func TestHealthDetailUnobserved(t *testing.T) {
 	t.Run("a configured component answers unknown", func(t *testing.T) {
 		f := newReadsFixture(t)
-		f.write(t, func(tx *store.Tx) error {
-			if _, err := f.rd.Settings.Apply(tx, &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989", Enabled: true}}, 0, readsT0); err != nil {
-				return err
-			}
-			_, err := f.rd.Settings.Apply(tx, &settings.Indexer{NyaaTorznabURL: "http://prowlarr:9696/1/api"}, 0, readsT0)
-			return err
-		})
+		f.arrs(t, "http://sonarr:8989", "")
+		f.indexer(t, "http://prowlarr:9696/1/api", "")
 		for _, tc := range []struct {
 			id   string
 			kind wire.ComponentKind
@@ -188,10 +182,7 @@ func TestHealthDetailUnobserved(t *testing.T) {
 	})
 	t.Run("with Nyaa unset, its Prowlarr component is not found", func(t *testing.T) {
 		f := newReadsFixture(t)
-		f.write(t, func(tx *store.Tx) error {
-			_, err := f.rd.Settings.Apply(tx, &settings.Indexer{ABTorznabURL: "http://prowlarr:9696/2/api"}, 0, readsT0)
-			return err
-		})
+		f.indexer(t, "", "http://prowlarr:9696/2/api")
 		assertHealthNotFound(t, f, "prowlarr:nyaa")
 		if d := f.detail(t, "prowlarr:ab"); d.Component.State != wire.HealthUnknown {
 			t.Errorf("prowlarr:ab = %+v", d.Component)
@@ -205,12 +196,12 @@ func gateReads(g *healthstate.GateReads) func(context.Context) *healthstate.Gate
 }
 
 // TestHealthDetailCredentials: the credentials detail lists each outbound
-// secret by the part and path that set it, set or not, with the verdict of
+// secret by its section and its name there, set or not, with the verdict of
 // the key its gates send, and the inbound signals.
 func TestHealthDetailCredentials(t *testing.T) {
 	sonarr, prowlarr := string(settings.SecretSonarrAPIKey), string(settings.SecretProwlarrKey)
 	offAt, waitUntil := readsT0.Add(-2*time.Hour), readsT0.Add(5*time.Minute)
-	set := settings.Secret{Value: masked.NewSecret(keySentinel), State: settings.SecretSet}
+	set := settings.Secret{Value: masked.NewSecret(keySentinel), State: libsettings.Usable}
 	t.Run("each outbound secret's state and verdict", func(t *testing.T) {
 		f := newReadsFixture(t)
 		f.rd.Held = heldOf(map[settings.SecretName]settings.Secret{settings.SecretSonarrAPIKey: set, settings.SecretProwlarrKey: set})
@@ -232,30 +223,30 @@ func TestHealthDetailCredentials(t *testing.T) {
 		}
 		var paths []string
 		for i := range c.Secrets {
-			paths = append(paths, c.Secrets[i].Part+"."+c.Secrets[i].Path)
+			paths = append(paths, c.Secrets[i].Section+"."+c.Secrets[i].Secret)
 		}
-		if want := []string{"connections.sonarr.api_key", "connections.radarr.api_key", "indexer.prowlarr_key", "indexer.ab_passkey"}; !slices.Equal(paths, want) {
+		if want := []string{"sonarr.api_key", "radarr.api_key", "indexer.prowlarr_key", "indexer.ab_passkey"}; !slices.Equal(paths, want) {
 			t.Fatalf("secrets = %v, want the outbound secrets %v", paths, want)
 		}
 		son, rad, pro, ab := c.Secrets[0], c.Secrets[1], c.Secrets[2], c.Secrets[3]
-		if son.State != wire.SecretSet || son.DisabledAt != nil || son.Upstream != "arr:sonarr" ||
+		if son.State != "usable" || son.DisabledAt != nil || son.Upstream != "arr:sonarr" ||
 			son.Verdict != wire.KeyCredentialWait || son.Until == nil || !son.Until.Equal(waitUntil) {
 			t.Errorf("sonarr = %+v, want set, waiting until %v", son, waitUntil)
 		}
-		if pro.State != wire.SecretSet || pro.Upstream != "prowlarr:nyaa" ||
+		if pro.State != "usable" || pro.Upstream != "prowlarr:nyaa" ||
 			pro.Verdict != wire.KeyCredentialDisabled || pro.DisabledAt == nil || !pro.DisabledAt.Equal(offAt) || pro.Until != nil {
 			t.Errorf("prowlarr key = %+v, want set and turned off at %v by prowlarr:nyaa's gate", pro, offAt)
 		}
 		for _, s := range []wire.CredentialSecret{rad, ab} {
-			if s.State != wire.SecretNotSet || s.Verdict != "" || s.DisabledAt != nil || s.Upstream != "" {
-				t.Errorf("%s = %+v, want not set and nothing more: no gate sends it", s.Path, s)
+			if s.State != "not_set" || s.Verdict != "" || s.DisabledAt != nil || s.Upstream != "" {
+				t.Errorf("%s = %+v, want not set and nothing more: no gate sends it", s.Secret, s)
 			}
 		}
 	})
 	t.Run("an accepted key, a key no gate binds and an unreadable key", func(t *testing.T) {
 		f := newReadsFixture(t)
 		f.rd.Held = heldOf(map[settings.SecretName]settings.Secret{
-			settings.SecretRadarrAPIKey: set, settings.SecretABPasskey: set, settings.SecretSonarrAPIKey: {State: settings.SecretUnreadable},
+			settings.SecretRadarrAPIKey: set, settings.SecretABPasskey: set, settings.SecretSonarrAPIKey: {State: libsettings.Again},
 		})
 		f.rd.Gates = gateReads(&healthstate.GateReads{Keys: map[string]healthstate.KeyRead{
 			string(settings.SecretRadarrAPIKey): {Upstream: "arr:radarr"},
@@ -264,19 +255,19 @@ func TestHealthDetailCredentials(t *testing.T) {
 		if d.Credentials == nil || len(d.Credentials.Secrets) != 4 {
 			t.Fatalf("detail = %+v", d)
 		}
-		if son := d.Credentials.Secrets[0]; son.State != wire.SecretUnreadable || son.Verdict != "" {
+		if son := d.Credentials.Secrets[0]; son.State != "again" || son.Verdict != "" {
 			t.Errorf("sonarr = %+v, want unreadable with no verdict: no key of it is sent", son)
 		}
-		if rad := d.Credentials.Secrets[1]; rad.State != wire.SecretSet || rad.Verdict != wire.KeyAccepted || rad.Upstream != "arr:radarr" {
+		if rad := d.Credentials.Secrets[1]; rad.State != "usable" || rad.Verdict != wire.KeyAccepted || rad.Upstream != "arr:radarr" {
 			t.Errorf("radarr = %+v, want set and accepted at arr:radarr's gate", rad)
 		}
-		if ab := d.Credentials.Secrets[3]; ab.State != wire.SecretSet || ab.Verdict != "" || ab.Upstream != "" {
+		if ab := d.Credentials.Secrets[3]; ab.State != "usable" || ab.Verdict != "" || ab.Upstream != "" {
 			t.Errorf("passkey = %+v, want set with no verdict: no gate sends it", ab)
 		}
 	})
 	t.Run("a key cleared in Settings that its gates still send keeps its verdict", func(t *testing.T) {
 		f := newReadsFixture(t)
-		f.rd.Held = heldOf(map[settings.SecretName]settings.Secret{settings.SecretProwlarrKey: {State: settings.SecretNotSet}})
+		f.rd.Held = heldOf(map[settings.SecretName]settings.Secret{settings.SecretProwlarrKey: {State: libsettings.NotSet}})
 		f.rd.Gates = gateReads(&healthstate.GateReads{Keys: map[string]healthstate.KeyRead{
 			prowlarr: {Code: callgate.StateCredentialDisabled, At: offAt, Upstream: "prowlarr:nyaa"},
 		}})
@@ -284,7 +275,7 @@ func TestHealthDetailCredentials(t *testing.T) {
 		if d.Credentials == nil || len(d.Credentials.Secrets) != 4 {
 			t.Fatalf("detail = %+v", d)
 		}
-		if pro := d.Credentials.Secrets[2]; pro.State != wire.SecretNotSet || pro.Verdict != wire.KeyCredentialDisabled || pro.DisabledAt == nil || !pro.DisabledAt.Equal(offAt) {
+		if pro := d.Credentials.Secrets[2]; pro.State != "not_set" || pro.Verdict != wire.KeyCredentialDisabled || pro.DisabledAt == nil || !pro.DisabledAt.Equal(offAt) {
 			t.Errorf("prowlarr key = %+v, want not set and turned off at %v: the key bound at start is still sent", pro, offAt)
 		}
 	})
@@ -292,7 +283,7 @@ func TestHealthDetailCredentials(t *testing.T) {
 		f := newReadsFixture(t)
 		f.rd.Held = heldOf(map[settings.SecretName]settings.Secret{settings.SecretRadarrAPIKey: set})
 		d := f.detail(t, "credentials")
-		if rad := d.Credentials.Secrets[1]; rad.State != wire.SecretSet || rad.Verdict != "" {
+		if rad := d.Credentials.Secrets[1]; rad.State != "usable" || rad.Verdict != "" {
 			t.Errorf("radarr = %+v, want set with no verdict", rad)
 		}
 	})
@@ -368,7 +359,7 @@ func TestHealthGates(t *testing.T) {
 	})
 	t.Run("a component nothing stored is listed once its gate judges it", func(t *testing.T) {
 		g := newReadsFixture(t)
-		g.rd.Held = heldOf(map[settings.SecretName]settings.Secret{settings.SecretSonarrAPIKey: {Value: masked.NewSecret(keySentinel), State: settings.SecretSet}})
+		g.rd.Held = heldOf(map[settings.SecretName]settings.Secret{settings.SecretSonarrAPIKey: {Value: masked.NewSecret(keySentinel), State: libsettings.Usable}})
 		g.rd.Gates = gateReads(&healthstate.GateReads{
 			Gates: map[string]callgate.State{"seadex": {Health: callgate.HealthOK}, "anilist": held},
 			Keys:  map[string]healthstate.KeyRead{string(settings.SecretSonarrAPIKey): {Code: callgate.StateCredentialDisabled, Upstream: "arr:sonarr"}},
@@ -400,10 +391,7 @@ func TestHealthGates(t *testing.T) {
 // call facts.
 func TestHealthDetailProwlarr(t *testing.T) {
 	f := newReadsFixture(t)
-	f.write(t, func(tx *store.Tx) error {
-		_, err := f.rd.Settings.Apply(tx, &settings.Indexer{NyaaTorznabURL: "http://prowlarr:9696/1/api", ABTorznabURL: "http://prowlarr:9696/2/api"}, 0, readsT0)
-		return err
-	})
+	f.indexer(t, "http://prowlarr:9696/1/api", "http://prowlarr:9696/2/api")
 	last := readsT0.Add(-30 * time.Minute)
 	f.write(t, func(tx *store.Tx) error {
 		if err := f.rd.Health.ObserveProwlarr(tx, "nyaa", &healthstate.ProwlarrFacts{
@@ -527,14 +515,11 @@ func TestKeyTurnedOffSaysWhichAnswer(t *testing.T) {
 			Code: callgate.StateCredentialDisabled, At: readsT0, Upstream: "arr:sonarr", Disable: callgate.DisableRefused, Status: 401,
 		}},
 	})
-	f.write(t, func(tx *store.Tx) error {
-		_, err := f.rd.Settings.Apply(tx, &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989", Enabled: true}}, 0, readsT0)
-		return err
-	})
+	f.arrs(t, "http://sonarr:8989", "")
 	if g := f.detail(t, "arr:sonarr").Component.Gate; g == nil || g.Disable != wire.DisableRepeated || g.Status != 403 {
 		t.Errorf("arr:sonarr's gate = %+v, want repeated refusals with 403", g)
 	}
-	i := slices.IndexFunc(f.detail(t, "credentials").Credentials.Secrets, func(s wire.CredentialSecret) bool { return s.Path == "sonarr.api_key" })
+	i := slices.IndexFunc(f.detail(t, "credentials").Credentials.Secrets, func(s wire.CredentialSecret) bool { return s.Section == "sonarr" })
 	if s := f.detail(t, "credentials").Credentials.Secrets[i]; s.Disable != wire.DisableRefused || s.Status != 401 || s.DisabledAt == nil || !s.DisabledAt.Equal(readsT0) {
 		t.Errorf("sonarr's key = %+v, want refused with 401 since %v", s, readsT0)
 	}

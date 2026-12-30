@@ -35,8 +35,8 @@ func TestTurningAnArrOffAndOnKeepsItsKeyOff(t *testing.T) {
 		p.watchRound(t)
 	}
 	conn := settings.Connections{
-		Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL},
-		Radarr: settings.Arr{Enabled: true, URL: up.radarr.URL},
+		Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL)},
+		Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.radarr.URL)},
 	}
 	up.rotateSonarrKey("test-key-2")
 	tick(t)

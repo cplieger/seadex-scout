@@ -17,6 +17,7 @@ import (
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
@@ -911,42 +912,48 @@ func newStoreState(t *testing.T, with ...func(*store.Options)) *StoreState {
 	text := func(s string) string { return s }
 	v := &view.Tables{}
 	st := NewStoreState(storetest.Open(t, with...), StoreTables{
-		Inputs: &inputs.Tables{}, View: v, Triage: triage.New(v), Settings: &settings.Tables{}, Overrides: &overrides.Tables{},
+		Inputs: &inputs.Tables{}, View: v, Triage: triage.New(v), Settings: settings.New(sealed.NewEphemeral()), Overrides: &overrides.Tables{},
 		Health: healthstate.New(text), Runs: passes.New(time.Now, text),
 	})
 	enableBothArrs(t, st)
 	return st
 }
 
-// enableBothArrs stores a Connections part with both arrs on, as the
-// fixtures' walkers walk both: a publish takes out every arr the stored
-// part has off. A part already stored is left as it is.
+// enableBothArrs turns both arrs on, as the fixtures' walkers walk both: a publish
+// takes out every arr that is off in the settings.
 func enableBothArrs(t *testing.T, st *StoreState) {
 	t.Helper()
-	bindNoHooks(st)
-	storetest.Write(t, st.db, func(tx *store.Tx) error {
-		m, err := st.t.Settings.Meta(tx.Read(), settings.PartConnections)
-		if err != nil || m.Version > 0 {
-			return err
-		}
-		_, err = st.t.Settings.Apply(tx, &settings.Connections{
-			Sonarr: settings.Arr{Enabled: true, URL: "http://sonarr.example.com"},
-			Radarr: settings.Arr{Enabled: true, URL: "http://radarr.example.com"},
-		}, 0, time.Now())
-		return err
-	})
+	saveConnections(t, st, "http://sonarr.example.com", "http://radarr.example.com")
 }
 
-// storedConnections is the version of the Connections part st holds: the
-// part a fixture's arr walk is built from.
-func storedConnections(t *testing.T, st *StoreState) uint64 {
+// saveConnections turns on each arr that has an address, and the other off.
+func saveConnections(t *testing.T, st *StoreState, sonarr, radarr settings.Address) {
 	t.Helper()
-	var m settings.Meta
+	storetest.Save(t, st.db, st.t.Settings.Sonarr, settings.ArrConnection{Enabled: sonarr != "", URL: sonarr})
+	storetest.Save(t, st.db, st.t.Settings.Radarr, settings.ArrConnection{Enabled: radarr != "", URL: radarr})
+}
+
+// storedConnections is the tag of the connections st holds, which a fixture's arr walk
+// is built from.
+func storedConnections(t *testing.T, st *StoreState) string {
+	t.Helper()
+	var c settings.Connections
 	storetest.Read(t, st.db, func(r *store.ReadTx) (err error) {
-		m, err = st.t.Settings.Meta(r, settings.PartConnections)
+		c, err = st.t.Settings.Connections(r.SQL())
 		return err
 	})
-	return m.Version
+	return c.Tag()
+}
+
+// storedFilters is the tag of the filters st holds.
+func storedFilters(t *testing.T, st *StoreState) (tag string) {
+	t.Helper()
+	storetest.Read(t, st.db, func(r *store.ReadTx) error {
+		f, err := st.t.Settings.Filters.Get(r.SQL())
+		tag = f.Tag
+		return err
+	})
+	return tag
 }
 
 // asLoaded is st with the policy s holds, as a pass whose Load read it
@@ -961,33 +968,15 @@ func asLoaded(t *testing.T, s *StoreState, st *State) *State {
 	return st
 }
 
-func bindNoHooks(st *StoreState) {
-	st.t.Settings.Bind(settings.Hooks{
-		Rejudge:     func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil },
-		Unconfigure: func(*store.Tx, settings.Removed, time.Time) error { return nil },
-	})
-}
-
 // cacheIndex is c's index with no overrides.
 func cacheIndex(c *mapping.Cache) *mapping.Index {
 	return mapping.NewIndex(mapping.Source{Records: c.Records, Mappings: c.Mappings, AniListMappings: c.AniListMappings})
 }
 
-// saveFilters stores f as st's Filters part, with no save re-judge.
-func saveFilters(t *testing.T, st *StoreState, f *settings.Filters) {
+// saveFilters saves f, with nothing that follows from it.
+func saveFilters(t *testing.T, st *StoreState, f settings.Filters) {
 	t.Helper()
-	bindNoHooks(st)
-	err := st.db.Write(t.Context(), settings.OpSave, func(tx *store.Tx) error {
-		m, err := st.t.Settings.Meta(tx.Read(), settings.PartFilters)
-		if err != nil {
-			return err
-		}
-		_, err = st.t.Settings.Apply(tx, f, m.Version, time.Now())
-		return err
-	})
-	if err != nil {
-		t.Fatalf("saving the filters: %v", err)
-	}
+	storetest.Save(t, st.db, st.t.Settings.Filters, f)
 }
 
 // judgedFindings is every copy j judged with a release finding's action.

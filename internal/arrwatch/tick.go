@@ -27,7 +27,7 @@ const Interval = 60 * time.Second
 const FailedTicks = 8
 
 // Sources are what a tick reads and writes through. Current reports whether
-// the settings still have arr turned on, at version of the connections. FeedItem is the feed's
+// the settings still have arr turned on, at tag. FeedItem is the feed's
 // key of the release a download of arr is when the arr took it from the
 // scout's own feed, "" otherwise. Changed is called after a tick that heard
 // something new; nil is no one to tell. Recheck asks for an entry check of
@@ -37,7 +37,7 @@ type Sources struct {
 	Grabs    *grablog.Log
 	Copies   *view.Tables
 	Health   *healthstate.Tables
-	Current  func(r *store.ReadTx, arr string, version uint64) (bool, error)
+	Current  func(r *store.ReadTx, arr, tag string) (bool, error)
 	FeedItem func(r *store.ReadTx, arr string, d *grablog.Download) (string, error)
 	Changed  func()
 	Recheck  func(aniListIDs []int) bool
@@ -51,13 +51,13 @@ type Watch struct {
 	now func() time.Time
 	// episodes is each arr's episode ids as readEpisodes learned them, queues
 	// the queue of each arr that answered its last tick, unknownTold the arrs
-	// warnUnknown told of, asked each arr's checks asked for, by item, and versions that
-	// of the connections these were learned under; mu guards them.
+	// warnUnknown told of, asked each arr's checks asked for, by item, and tags those
+	// of the settings these were learned under; mu guards them.
 	episodes    map[string]map[int]view.Episode
 	queues      map[string]heardQueue
 	unknownTold map[string]bool
 	asked       map[string]map[int]ask
-	versions    map[string]uint64
+	tags        map[string]string
 	src         Sources
 	// lapsed is when tellLapsed last looked; only Run's rounds use it.
 	lapsed time.Time
@@ -66,7 +66,7 @@ type Watch struct {
 
 // New is the watch over st; now is the clock each tick's start is read from.
 func New(st *store.Store, src Sources, now func() time.Time) *Watch {
-	return &Watch{st: st, src: src, now: now, episodes: map[string]map[int]view.Episode{}, queues: map[string]heardQueue{}, unknownTold: map[string]bool{}, asked: map[string]map[int]ask{}, versions: map[string]uint64{}}
+	return &Watch{st: st, src: src, now: now, episodes: map[string]map[int]view.Episode{}, queues: map[string]heardQueue{}, unknownTold: map[string]bool{}, asked: map[string]map[int]ask{}, tags: map[string]string{}}
 }
 
 // Tick reads tg, the queue, then the week's history, calling beat
@@ -121,16 +121,16 @@ func (w *Watch) Tick(ctx context.Context, start time.Time, tg Target, beat func(
 func (w *Watch) meet(tg Target) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.versions[tg.Name] != tg.Version {
+	if w.tags[tg.Name] != tg.Tag {
 		delete(w.episodes, tg.Name)
 		delete(w.asked, tg.Name)
-		w.versions[tg.Name] = tg.Version
+		w.tags[tg.Name] = tg.Tag
 	}
 }
 
 func (w *Watch) current(ctx context.Context, tg Target) (on bool, err error) {
 	err = w.st.View(ctx, func(r *store.ReadTx) (err error) {
-		on, err = w.src.Current(r, tg.Name, tg.Version)
+		on, err = w.src.Current(r, tg.Name, tg.Tag)
 		return err
 	})
 	return on, err
@@ -217,7 +217,7 @@ func (w *Watch) observe(ctx context.Context, tg Target, start time.Time, err err
 	}
 	return w.st.Write(ctx, OpTick, func(tx *store.Tx) error {
 		// A save since then deleted the health of an arr it turned off or moved.
-		if on, err := w.src.Current(tx.Read(), arr, tg.Version); err != nil || !on {
+		if on, err := w.src.Current(tx.Read(), arr, tg.Tag); err != nil || !on {
 			return err
 		}
 		if line != nil {

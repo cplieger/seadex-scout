@@ -2,15 +2,19 @@ package wire
 
 import "reflect"
 
-// ConnectionParams is POST /api/settings/connections/{arr}/test's path.
-type ConnectionParams struct {
-	Arr Arr `json:"arr"`
+// IndexerCheck answers a test of the indexer's settings: a check of each address
+// that was sent.
+type IndexerCheck struct {
+	Checks []TrackerCheck `json:"checks"`
 }
 
-// ConnectionTest is a connection test's body: URL is an address to test in
-// place of the arr's saved URL, absent to test the saved one.
-type ConnectionTest struct {
-	URL string `json:"url,omitzero"`
+// TrackerCheck is one of them: Class says why it failed, and Status is the HTTP
+// status Prowlarr answered, where there was one.
+type TrackerCheck struct {
+	Tracker TrackerFilter     `json:"tracker"`
+	Outcome ConnectionOutcome `json:"outcome"`
+	Class   ProwlarrClass     `json:"class,omitzero"`
+	Status  SafeInt           `json:"status,omitzero"`
 }
 
 // ConnectionCheck is one arr's connection test, a union on Outcome. A

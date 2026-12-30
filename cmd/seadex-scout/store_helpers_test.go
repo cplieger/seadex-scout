@@ -19,7 +19,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/passes"
-	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/view"
@@ -108,13 +107,13 @@ func (p *passHarness) component(t harnessT, id string) (c healthstate.Condition,
 	return c, found
 }
 
-// breakPart makes a saved settings part unreadable.
-func (p *passHarness) breakPart(t harnessT, part settings.PartName) {
+// breakSection makes a saved section of the settings unreadable.
+func (p *passHarness) breakSection(t harnessT, name string) {
 	t.Helper()
 	p.write(t, func(tx *store.Tx) error {
-		n, err := tx.Exec("update settings set body = '[1]' where part = ?", string(part))
+		n, err := tx.Exec("update settings_sections set body = '[1]' where name = ?", name)
 		if err == nil && n != 1 {
-			t.Fatalf("no %s part is saved", part)
+			t.Fatalf("no section %s is saved", name)
 		}
 		return err
 	})
