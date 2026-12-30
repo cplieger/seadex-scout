@@ -393,6 +393,7 @@ func TestCountWindowRejectsNoCount(t *testing.T) {
 		"arbitrary negative":  {`{"totalItems":-500,"items":[]}`, "negative total"},
 		"undecodable body":    {`{"totalItems":`, "decode window count"},
 		"an empty object":     {`{}`, "carried no totalItems"},
+		"a zero of no list":   {`{"totalItems":0}`, "carried no items"},
 		"a null total":        {`{"totalItems":null,"items":[]}`, "carried no totalItems"},
 		"another key's case":  {`{"TOTALITEMS":5,"items":[]}`, "carried no totalItems"},
 	}

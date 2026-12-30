@@ -519,6 +519,9 @@ func (c *Client) CountWindow(ctx context.Context, since time.Time) (int, error) 
 	if list.TotalItems == nil {
 		return 0, fmt.Errorf("seadex: window count: %w", errNoTotal)
 	}
+	if list.Items == nil {
+		return 0, fmt.Errorf("seadex: window count: %w", errNoItems)
+	}
 	if *list.TotalItems < 0 {
 		return 0, fmt.Errorf("seadex: window count reported a negative total (%d); "+
 			"upstream refused to count", *list.TotalItems)
