@@ -511,8 +511,12 @@ func TestTheAppHasOneOwner(t *testing.T) {
 	owner := p.atHomeBrowser()
 	owner.setUp(t, "")
 	for _, call := range [][2]string{
-		{http.MethodGet, "/api/auth/users"}, {http.MethodPost, "/api/auth/users"}, {http.MethodPost, "/api/auth/invites"},
-		{http.MethodPost, "/api/auth/invite/password"}, {http.MethodGet, "/api/auth/tokens"}, {http.MethodGet, "/api/auth/admin/apikeys"},
+		{http.MethodGet, "/api/auth/users"},
+		{http.MethodPost, "/api/auth/users"},
+		{http.MethodPost, "/api/auth/invites"},
+		{http.MethodPost, "/api/auth/invite/password"},
+		{http.MethodGet, "/api/auth/tokens"},
+		{http.MethodGet, "/api/auth/admin/apikeys"},
 	} {
 		if w := owner.ask(t, call[0], call[1], "{}"); w.Code != http.StatusNotFound {
 			t.Errorf("%s %s = %d %s, want 404", call[0], call[1], w.Code, w.Body)

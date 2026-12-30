@@ -25,7 +25,6 @@ import (
 	"github.com/cplieger/access/accesshttp"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/totp"
-	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -314,7 +313,7 @@ func TestAuthFlows(t *testing.T) {
 	owner := site.setUp(t)
 	t.Run("a second setup is refused", func(t *testing.T) {
 		resp, body := site.browser(t).send(t, http.MethodPost, "/api/auth/setup/password", credentials(t, "bob@example.com", ownerPassword), nil)
-		if env := decodeAs[httpwire.Envelope](t, "second setup", body); env.Code != errcode.Code(access.CodeSetupComplete) {
+		if env := decodeAs[httpwire.Envelope](t, "second setup", body); env.Code != access.CodeSetupComplete {
 			t.Errorf("a second setup = %d %s, want auth_setup_complete", resp.StatusCode, body)
 		}
 	})

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -38,7 +39,7 @@ const (
 	// start whose store holds none of the part: until a first account
 	// exists, no route can save them.
 	testConnectionsEnv = "SEADEX_SCOUT_TEST_CONNECTIONS"
-	testSecretsEnv     = "SEADEX_SCOUT_TEST_SECRETS"
+	testSecretsEnv     = "SEADEX_SCOUT_TEST_SECRETS" //nolint:gosec // G101: a variable's name, not a credential
 )
 
 // applyTestHooks points the daemon's paths and upstreams at what
@@ -154,20 +155,23 @@ func seedSaves(t *settings.Tables, clock passes.Clock, saves []*settings.Save) f
 		t.Bind(settings.Hooks{Rejudge: func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil }})
 		return st.Write(ctx, settings.OpSave, func(tx *store.Tx) error {
 			for _, save := range saves {
-				m, err := t.Meta(tx.Read(), save.Part.PartName())
-				if err != nil {
-					return err
-				}
-				if m.Version != 0 {
-					continue
-				}
-				if _, err := t.ApplySave(tx, save, clock.Now()); err != nil {
+				if err := saveFirst(tx, t, save, clock.Now()); err != nil {
 					return err
 				}
 			}
 			return nil
 		})
 	}
+}
+
+// saveFirst saves s unless the store holds its part.
+func saveFirst(tx *store.Tx, t *settings.Tables, s *settings.Save, now time.Time) error {
+	m, err := t.Meta(tx.Read(), s.Part.PartName())
+	if err != nil || m.Version != 0 {
+		return err
+	}
+	_, err = t.ApplySave(tx, s, now)
+	return err
 }
 
 // animapTransport trusts the PEM certificate in the file ca, or is nil when
