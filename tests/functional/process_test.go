@@ -20,7 +20,7 @@ import (
 
 func storeFile(dir string) string { return filepath.Join(dir, "sqlite-live", "seadex-scout.db") }
 
-func socketPath(dir string) string { return filepath.Join(dir, "run", "trigger.sock") }
+func socketPath(dir string) string { return filepath.Join(dir, "admin", "poll.sock") }
 
 // errorLines counts the ERROR lines of out whose message starts with prefix.
 func errorLines(out, prefix string) int {

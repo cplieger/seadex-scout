@@ -83,7 +83,7 @@ func main() {
 	// it cannot become a second writer.
 	if len(args) > 0 && args[0] == modePoll {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		code := runPollClient(ctx, args[1:], defaultTriggerSocketPath)
+		code := runPollClient(ctx, args[1:], pollSocketPath())
 		stop()
 		os.Exit(code)
 	}
@@ -189,10 +189,10 @@ func runPollClient(ctx context.Context, flags []string, socket string) int {
 	// Submit wraps the dial error, and an owner-only socket refuses another
 	// uid with EACCES under the same ErrUnreachable a missing daemon gives.
 	case errors.Is(err, syscall.EACCES):
-		slog.Error("the trigger socket "+socket+" refused this user: run `docker exec --user <PUID>:<PGID> <container> /seadex-scout poll`; with Ofelia, set the job's `user` (`ofelia.job-exec.<job>.user`)", //nolint:gosec,nolintlint // G706: socket is the fixed trigger path or a test's temp path
+		slog.Error("the trigger socket "+socket+" refused this user: run `docker exec --user <PUID>:<PGID> <container> /seadex-scout poll`; with Ofelia, set the job's `user` (`ofelia.job-exec.<job>.user`)", //nolint:gosec,nolintlint // G706: socket is the operator's own setting
 			"error", err)
 	case errors.Is(err, trigger.ErrUnreachable):
-		slog.Error("no seadex-scout daemon is listening on "+socket+": start the container, then run `docker exec <container> /seadex-scout poll`", //nolint:gosec,nolintlint // G706: socket is the fixed trigger path or a test's temp path
+		slog.Error("no seadex-scout daemon is listening on "+socket+": start the container, then run `docker exec <container> /seadex-scout poll`", //nolint:gosec,nolintlint // G706: socket is the operator's own setting
 			"error", err)
 	case errors.Is(err, trigger.ErrConnectionLost):
 		slog.Error("lost the connection to the seadex-scout daemon before the pass finished; the daemon's log says how it ended",
@@ -355,9 +355,10 @@ type daemonSockets struct {
 func listenSockets() daemonSockets {
 	var s daemonSockets
 	var err error
-	if s.trigger, err = passes.ListenTrigger(defaultTriggerSocketPath); err != nil {
+	path := pollSocketPath()
+	if s.trigger, err = passes.ListenTrigger(path); err != nil {
 		slog.Error("the trigger socket is unavailable, so poll cannot reach this daemon; passes still run on the timer",
-			"path", defaultTriggerSocketPath, "error", err)
+			"path", path, "error", err)
 	}
 	s.admin = listenAdmin(adminSocketPath())
 	return s

@@ -17,7 +17,7 @@ import (
 // TestTestHooks pins the tagged binary's environment: one config directory
 // moves every daemon path, and the upstream origins point compose at the fakes.
 func TestTestHooks(t *testing.T) {
-	saved := []*string{&defaultDataDir, &defaultTriggerSocketPath, &defaultAdminSocketPath, &defaultKeyPath}
+	saved := []*string{&defaultDataDir, &defaultAdminSocketPath, &defaultKeyPath}
 	before := make([]string, len(saved))
 	for i, p := range saved {
 		before[i] = *p
@@ -45,8 +45,8 @@ func TestTestHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, got := range map[string]string{
-		dir: defaultDataDir,
-		filepath.Join(dir, "run", "trigger.sock"):      defaultTriggerSocketPath,
+		dir:                                      defaultDataDir,
+		filepath.Join(dir, "admin", "poll.sock"): pollSocketPath(),
 		filepath.Join(dir, "admin", "admin.sock"):      defaultAdminSocketPath,
 		filepath.Join(dir, "keys", "seadex-scout.key"): defaultKeyPath,
 	} {
