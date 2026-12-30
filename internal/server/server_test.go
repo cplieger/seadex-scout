@@ -12,8 +12,10 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -480,6 +482,30 @@ func TestPeopleUnreadable(t *testing.T) {
 
 // TestPlainPort: a direct caller from the home network reaches the feed's two
 // paths with the feed's own key alone, and nothing else but the way to HTTPS.
+// gatewayPeer is a caller with the address of this machine's default gateway,
+// which is what a container sees of whoever comes through a published port.
+func gatewayPeer(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("/proc/net/route")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(b)) {
+		f := strings.Fields(line)
+		if len(f) < 3 || f[1] != "00000000" || f[2] == "00000000" {
+			continue
+		}
+		raw, err := hex.DecodeString(f[2])
+		if err != nil || len(raw) != 4 {
+			t.Fatalf("the default route %q", line)
+		}
+		slices.Reverse(raw)
+		return net.JoinHostPort(net.IP(raw).String(), "40000")
+	}
+	t.Skip("this machine has no default route")
+	return ""
+}
+
 func TestPlainPort(t *testing.T) {
 	s, _ := testServer(t, &Config{Hosts: []string{"seadex-scout", "nyaa.lan"}})
 	const lan, abroad = "192.168.1.20:40000", "198.51.100.7:40000"
@@ -511,6 +537,12 @@ func TestPlainPort(t *testing.T) {
 			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `<error code="900"`) || w.Header().Get("Location") != "" || w.Header().Get(treeHeader) != "" {
 				t.Errorf("%s = %d %q to %q, want 200 with the feed's error", name, w.Code, w.Body, w.Header().Get("Location"))
 			}
+		}
+	})
+	t.Run("a caller behind the container's gateway can be anybody", func(t *testing.T) {
+		w := ask(http.MethodGet, gatewayPeer(t), "192.168.1.5:9118", "/nyaa?t=caps&apikey=k", nil)
+		if !strings.Contains(w.Body.String(), `<error code="900"`) || !strings.Contains(w.Body.String(), "on the same server") {
+			t.Errorf("the feed = %d %q, want it refused with the way for a program on the same server", w.Code, w.Body)
 		}
 	})
 	t.Run("everything else leads to HTTPS", func(t *testing.T) {

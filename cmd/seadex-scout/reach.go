@@ -121,7 +121,7 @@ func (r *reach) sayHowToSetUp(ctx context.Context) {
 		return
 	}
 	slog.Info("nobody has an account yet: open the web UI at its address in numbers from your home network and set one up. " +
-		"From anywhere else, or by a name, the setup asks for the code that `docker exec <container> seadex-scout admin setup-token` prints")
+		"From anywhere else, or by a name, the setup asks for the code that `docker exec <container> /seadex-scout admin setup-token` prints")
 }
 
 // close ends what openReach opened. Call it once the ports have stopped.

@@ -17,7 +17,7 @@ import (
 )
 
 // testControlListenEnv is the loopback address of the e2e binary's control
-// routes, kept off :9118 so no unauthenticated pass trigger sits on the UI
+// routes, kept off the web UI's port so no unauthenticated pass trigger sits on the UI
 // tree; unset starts no control listener.
 const testControlListenEnv = "SEADEX_SCOUT_TEST_CONTROL_LISTEN"
 

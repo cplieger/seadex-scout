@@ -230,7 +230,7 @@ func feedRefusal(code errcode.Code) string {
 	case wire.CodeHostNotAllowed:
 		return "seadex-scout does not answer on this address. Use its IP address in the feed URL, or add this host name to " + wire.AllowedHostsVar + " and restart."
 	case wire.CodeAuthHTTPSRequired:
-		return "seadex-scout answers the feed over plain HTTP only to a caller from the home network itself. Use https:// and its other port, or call it from the home network."
+		return "seadex-scout answers the feed over plain HTTP only to another machine of the home network. A program on the same server takes the container's name in one Docker network, or https:// and the port of the web UI."
 	}
 	return "seadex-scout refuses this feed address: " + string(code)
 }
