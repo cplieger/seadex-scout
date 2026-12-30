@@ -1547,8 +1547,8 @@ func TestSearchCredentialRejectionIsAFailedSearch(t *testing.T) {
 // the Prowlarr key, the passkey, the refused download URL or a blanked value.
 func TestSearchLogsNoSecretOrRejectedValue(t *testing.T) {
 	const (
-		apiKey   = "prowlarr-key-4d9e"
-		passkey  = "ab-passkey-81c7"
+		apiKey   = "prowlarr-sentinel-4d9e"
+		passkey  = "ab-sentinel-81c7"
 		foreign  = "http://evil.internal/refused-download-2f6a"
 		display  = "https://evil.example/blanked-display-5c1b"
 		scripted = "javascript:blanked-guid-9e03"
