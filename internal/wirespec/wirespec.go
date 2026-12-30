@@ -5,7 +5,7 @@
 // document and the TS client from it.
 package wirespec
 
-//go:generate go run ./gen
+//go:generate go -C ../.. run ./internal/wirespec/gen
 
 import (
 	_ "embed"

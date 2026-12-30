@@ -1,6 +1,6 @@
 // Command gen renders the product table's OpenAPI document and TypeScript
-// client, the access reasons list and the label tables. go generate
-// runs it from internal/wirespec.
+// client, the access reasons list and the label tables. Run it from the module
+// root, as go generate does.
 package main
 
 import (
@@ -19,18 +19,18 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
-// The generated paths, relative to internal/wirespec.
+// The generated paths, relative to the module root.
 var (
-	tsDir        = filepath.Join("..", "..", "web", "src", "api")
-	productFiles = []string{"openapi.gen.json", filepath.Join("..", "..", "docs", "openapi.json")}
+	tsDir        = filepath.Join("web", "src", "api")
+	productFiles = []string{filepath.Join("internal", "wirespec", "openapi.gen.json"), filepath.Join("docs", "openapi.json")}
 	// wiregen refuses a TS directory holding a .gen.ts it did not write, so
 	// the reasons list sits one level up.
-	reasonsFile = filepath.Join("..", "..", "web", "src", "reasons.gen.ts")
-	labelsFile  = filepath.Join("..", "..", "web", "src", "labels.gen.ts")
+	reasonsFile = filepath.Join("web", "src", "reasons.gen.ts")
+	labelsFile  = filepath.Join("web", "src", "labels.gen.ts")
 	// The served copy: an embed pattern cannot climb to docs.
-	refServed   = "reference.gen.html"
-	refHTML     = filepath.Join("..", "..", "docs", "api-reference.html")
-	refMarkdown = filepath.Join("..", "..", "docs", "api-reference.md")
+	refServed   = filepath.Join("internal", "wirespec", "reference.gen.html")
+	refHTML     = filepath.Join("docs", "api-reference.html")
+	refMarkdown = filepath.Join("docs", "api-reference.md")
 )
 
 func main() {
