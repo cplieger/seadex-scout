@@ -234,7 +234,7 @@ seadex-scout serves its own title, in RSS and in a search. Only the quality can 
 
 The tracker's season and episode are not used, because uploaders number them in many ways. Sonarr reads `Mob Psycho 100 III` as episode 100 of Mob Psycho.
 
-A series release whose own title names no season or episode is the one exception. It is served under the tracker's title as the tracker wrote it, and Sonarr decides. A film keeps its own title.
+A series release whose own title names no season or episode is the one exception. It is served under the tracker's title as the tracker wrote it, and Sonarr decides. In RSS, seadex-scout adds a revision its files show, such as `v2`, when the title names a whole season as `S01` and has a bracket behind it: `Show S01 [Blu-ray]` becomes `Show S01 [v2] [Blu-ray]`. A search result stays as the tracker wrote it. A film keeps its own title.
 
 For RSS, seadex-scout looks up a tracker's title on Nyaa and AnimeBytes in the daily full pass, and only when its own title lacks a quality, or a series' season or episode.
 

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -419,7 +420,7 @@ func TestTakeTracker(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := tc.row
-			got.takeTracker(raw)
+			got.takeTracker(raw, release.Revision{})
 			if got.Title != tc.want.Title || got.SonarrTitle != tc.want.SonarrTitle || got.SonarrGUID != tc.want.SonarrGUID {
 				t.Errorf("row = (%q, %q, %q), want (%q, %q, %q)", got.Title, got.SonarrTitle, got.SonarrGUID, tc.want.Title, tc.want.SonarrTitle, tc.want.SonarrGUID)
 			}
