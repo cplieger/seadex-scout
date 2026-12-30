@@ -78,6 +78,12 @@ Treat the endpoint as sensitive and keep it on your local network. An internal r
 
 The indexer also holds two secrets of its own. A feed key opens the feed, and never the web UI or the API of seadex-scout. The feed reads no browser cookie, and takes no API key. A key made in Settings, Indexer works until you revoke it there, and the store keeps only its hash. The AnimeBytes passkey goes only into the direct AnimeBytes links the feed serves to the arrs. The store keeps it sealed under the key file, and you replace it in Settings, Indexer with a new one from AnimeBytes. Neither appears in a log line, and an arr message that quotes the passkey shows it as `[redacted]`.
 
+### Wrong feed keys
+
+After ten wrong keys from one address within 15 minutes, every feed request with a key from that address gets `429` until the oldest of them is 15 minutes old. The right key is refused too, so that an answer never tells a guesser which key is right. Requests without a key do not count. They share a limit of their own, get `429` above it, and also appear as `bad apikey` in the log.
+
+Several apps can share one address: in the same public IPv6 `/64` network, where Docker forwards the connection, or behind a reverse proxy that `TRUSTED_PROXIES` does not name. The `client_ip` in the log lines with `bad apikey` shows the address. After you correct a wrong key in Sonarr or Radarr, restart seadex-scout to end the wait at once.
+
 ## Your account
 
 seadex-scout has one account, that of its owner, with a mail address as the user name, such as `anna@example.com`. seadex-scout sends no mail today. You sign in with a password and a second factor: a code from an authenticator app, or the recovery code, which is shown once when the app is set up. Keep that code apart from the password. Single sign-on, passkeys and a sign-in without a second factor are not part of this version.

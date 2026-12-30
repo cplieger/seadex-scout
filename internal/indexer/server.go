@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -38,7 +39,7 @@ const notSetUp = "the Torznab feed is not set up; set a Prowlarr Torznab URL in 
 // passkey of any other form.
 func unusableABPasskey(passkey string) bool { return passkey == "" }
 
-// limitReached is the limiter's description, the one the arrs' Newznab parsers
+// limitReached is the limiters' description, the one the arrs' Newznab parsers
 // read as a request limit.
 const limitReached = "Request limit reached"
 
@@ -63,8 +64,8 @@ func (ix *Indexer) mux() http.Handler {
 // host check and the one header wrapper every Torznab answer carries. The
 // Recoverer is outermost, so a panic anywhere, the key's verification
 // included, is answered in Torznab's own error; admit then captures the
-// request's configuration and verifies its key once, which the limiter and
-// authorizeRequest both read.
+// request's configuration and verifies its key once, which the limiters and
+// authorizeRequest read.
 func (ix *Indexer) Handler() http.Handler {
 	return httpserver.Chain(ix.mux(),
 		httpserver.Recoverer(
@@ -74,6 +75,7 @@ func (ix *Indexer) Handler() http.Handler {
 			}),
 		),
 		ix.admit,
+		ix.missingKeyLimiter(),
 		ix.authFailureLimiter(),
 		httpserver.Logging(httpserver.WithLogger(ix.log), httpserver.WithClientIPFunc(ix.clientIP),
 			// The path is the caller's text: a key pasted into it stands there.
@@ -116,22 +118,39 @@ func admissionOf(r *http.Request) *admission {
 	return a
 }
 
-// The requests with a wrong key that all callers together may make: ten at once,
-// and one more every six seconds.
-const (
-	badKeyBurst = 10
-	badKeyEvery = 6 * time.Second
-)
-
-// authFailureLimiter answers the requests with a wrong key past their rate with 429
-// and Retry-After, as a Torznab refusal. A good key never waits: Sonarr can share its
-// address with whoever guesses.
+// authFailureLimiter answers an address that sent ten wrong keys within 15 minutes with
+// 429 until the oldest is that old, and with the right key too: an answer that let that
+// one through would tell a guesser which key it is.
 func (ix *Indexer) authFailureLimiter() httpserver.Middleware {
-	return httpserver.RateLimiter(badKeyBurst, badKeyEvery,
-		httpserver.WithRateLimitWhen(func(r *http.Request) bool { return errors.Is(admissionOf(r).err, feedkeys.ErrRefused) }),
-		httpserver.WithRateLimitResponder(func(w http.ResponseWriter, _ *http.Request, status int, _ errcode.Code, _ string) {
-			WriteRefusal(w, status, codeUnknown, limitReached)
-		}))
+	limiter, err := httpserver.NewFailureLimiter(httpserver.FailureLimits{
+		PerKey: 10, PerKeyWindow: 15 * time.Minute, MaxKeys: 4096,
+	})
+	if err != nil {
+		panic("indexer: the limits of the wrong feed keys: " + err.Error())
+	}
+	return limiter.Middleware(
+		func(r *http.Request) netip.Addr { return httpserver.ResolveClient(r, ix.proxies()...).IP },
+		func(r *http.Request) (presented, valid bool) {
+			return r.URL.Query().Get(KeyParam) != "", !errors.Is(admissionOf(r).err, feedkeys.ErrRefused)
+		},
+		refuseLimit,
+	)
+}
+
+// missingKeyLimiter bounds the log lines of the requests without a key, of all callers
+// together: ten at once, and one more every six seconds. They guess nothing, so they
+// count against no address.
+func (ix *Indexer) missingKeyLimiter() httpserver.Middleware {
+	return httpserver.RateLimiter(10, 6*time.Second,
+		httpserver.WithRateLimitWhen(func(r *http.Request) bool {
+			return r.URL.Query().Get(KeyParam) == "" && errors.Is(admissionOf(r).err, feedkeys.ErrRefused)
+		}),
+		httpserver.WithRateLimitResponder(refuseLimit))
+}
+
+// refuseLimit is both limiters' Torznab refusal.
+func refuseLimit(w http.ResponseWriter, _ *http.Request, status int, _ errcode.Code, _ string) {
+	WriteRefusal(w, status, codeUnknown, limitReached)
 }
 
 // verifyKey is the id of the presented key from ix.keys, or ErrNoneSet with
@@ -146,10 +165,15 @@ func (ix *Indexer) verifyKey(ctx context.Context, presented string) (uint64, err
 // clientIP is r's caller resolved over the trusted proxies, the one answer
 // the request log and the refusal lines carry.
 func (ix *Indexer) clientIP(r *http.Request) string {
+	return httpserver.ClientIP(r, ix.proxies()...)
+}
+
+// proxies are the listener's trusted reverse proxies.
+func (ix *Indexer) proxies() []netip.Prefix {
 	if ix.trusted == nil {
-		return httpserver.ClientIP(r)
+		return nil
 	}
-	return httpserver.ClientIP(r, ix.trusted()...)
+	return ix.trusted()
 }
 
 // serve handles the Torznab endpoint, applying its policies in order.
@@ -183,8 +207,8 @@ func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, a *a
 		WriteDisabled(w, feedKeyNotSet)
 		return false
 	case errors.Is(err, feedkeys.ErrRefused):
-		// Volume is bounded upstream: authFailureLimiter 429s over-budget bad-key
-		// requests before the access logger, so this line is capped at its rate.
+		// The two limiters answer before this line and the access logger, so it is
+		// capped for each address and for the requests without a key.
 		ix.log.Info("indexer request rejected", "reason", "bad apikey", "scope", feedscope.For(r.Host, r.URL.Path), "client_ip", ix.clientIP(r))
 		WriteRefusal(w, http.StatusOK, codeBadCredentials, badCredentials)
 		ix.facts.refuse(ix.now())

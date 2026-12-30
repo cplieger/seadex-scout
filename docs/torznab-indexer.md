@@ -64,7 +64,8 @@ The feed runs its checks in the order of this table, and the first check that fa
 | Path | A path with a doubled slash or a `.` or `..` segment, such as `/nyaa//api` | `900` | `request path is not canonical` | `200` |
 | Store | Any request while the store cannot be opened | none: plain text, not a Torznab answer | names the fault | `503` |
 | Setup | Any request while no Prowlarr Torznab URL is set | `910` | `API Disabled:` and the step to take | `200` |
-| Key | A wrong key past the first 10 in a burst | `900` | `Request limit reached` | `429`, with `Retry-After` |
+| Key | A request without a key past the first 10 in a burst | `900` | `Request limit reached` | `429`, with `Retry-After` |
+| Key | Any request with a key, the right one too, from an address that sent [ten wrong keys](hardening.md#wrong-feed-keys) within 15 minutes | `900` | `Request limit reached` | `429`, with `Retry-After` |
 | Key | Any request while no feed key exists | `910` | `API Disabled:` and the step to take | `200` |
 | Key | No `apikey`, a wrong or revoked one, or a web UI API key | `100` | `Incorrect user credentials` | `200` |
 | Key | Any request while the feed keys cannot be read | `900` | `the feed keys could not be read` | `503`, with `Retry-After: 5` |
