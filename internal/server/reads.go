@@ -31,7 +31,7 @@ import (
 // copy of it. It has no write, which only the owner packages make.
 type Store interface {
 	View(ctx context.Context, fn func(*store.ReadTx) error) error
-	Epoch() string
+	Opening() string
 	Damaged() bool
 	BackupFault() string
 	Restored() store.Restore
@@ -120,18 +120,14 @@ func (rd *Reads) now() time.Time {
 }
 
 // read runs fn in one read transaction and fills env from it, so an
-// answer's data and its position are one committed state.
+// answer's data and its seq are one committed state.
 func (rd *Reads) read(ctx context.Context, env *wire.Envelope, fn func(r *store.ReadTx) error) error {
 	return rd.Store.View(ctx, func(r *store.ReadTx) error {
-		rev, err := r.Rev()
-		if err != nil {
-			return err
-		}
 		seq, err := r.SeqHead()
 		if err != nil {
 			return err
 		}
-		*env = wire.NewEnvelope(wire.Position{Epoch: rd.Store.Epoch(), Rev: rev, Seq: seq}, rd.Build)
+		*env = wire.NewEnvelope(seq, rd.Build)
 		return fn(r)
 	})
 }

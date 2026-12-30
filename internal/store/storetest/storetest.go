@@ -2,6 +2,8 @@
 package storetest
 
 import (
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/cplieger/go/sqlitestore"
@@ -13,7 +15,8 @@ import (
 // options it opens under.
 func Open(t testing.TB, with ...func(*store.Options)) *store.Store {
 	t.Helper()
-	o := store.Options{Build: "test"}
+	n := &atomic.Uint64{}
+	o := store.Options{Build: "test", Told: func() { n.Add(1) }}
 	for _, fn := range with {
 		fn(&o)
 	}
@@ -21,7 +24,9 @@ func Open(t testing.TB, with ...func(*store.Options)) *store.Store {
 	if err != nil {
 		t.Fatalf("open the store: %v", err)
 	}
+	told.Store(st, n)
 	t.Cleanup(func() {
+		told.Delete(st)
 		if err := st.Close(); err != nil {
 			t.Errorf("close the store: %v", err)
 		}
@@ -66,15 +71,18 @@ func Read(t testing.TB, st *store.Store, fn func(r *store.ReadTx) error) {
 	}
 }
 
-// Rev is st's revision, which grows with every write that changed something
-// a page shows.
-func Rev(t testing.TB, st *store.Store) (rev uint64) {
+// told counts, by store that Open gave, the writes that changed a topic.
+var told sync.Map
+
+// Rev is how many writes of st, which Open gave, changed something a page
+// shows.
+func Rev(t testing.TB, st *store.Store) uint64 {
 	t.Helper()
-	Read(t, st, func(r *store.ReadTx) (err error) {
-		rev, err = r.Rev()
-		return err
-	})
-	return rev
+	n, ok := told.Load(st)
+	if !ok {
+		t.Fatal("storetest did not open this store")
+	}
+	return n.(*atomic.Uint64).Load() //nolint:errcheck // Open stores nothing else
 }
 
 // Count is how many rows of table meet where, all of them for "".

@@ -148,9 +148,7 @@ func (p *passHarness) readPublish(t *testing.T) publishRead {
 	out := publishRead{copies: map[view.Key]view.Copy{}, libraries: map[string][]int{}}
 	err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) error {
 		var err error
-		if out.rev, err = r.Rev(); err != nil {
-			return err
-		}
+		out.rev = p.rev(t)
 		if out.head, err = r.SeqHead(); err != nil {
 			return err
 		}

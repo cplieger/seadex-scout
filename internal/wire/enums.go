@@ -378,61 +378,6 @@ func (PassPhase) Values() []string {
 	}
 }
 
-// ChangeKind names what a changed frame covers: the views that hold it
-// read again.
-type ChangeKind string
-
-// ChangeKind values.
-const (
-	KindCopy        ChangeKind = "copy"
-	KindEntry       ChangeKind = "entry"
-	KindDismissal   ChangeKind = "dismissal"
-	KindGrabs       ChangeKind = "grabs"
-	KindGrabBatch   ChangeKind = "grab_batch"
-	KindRuns        ChangeKind = "runs"
-	KindHealth      ChangeKind = "health"
-	KindLastSeen    ChangeKind = "last_seen"
-	KindSettings    ChangeKind = "settings"
-	KindOverrides   ChangeKind = "overrides"
-	KindFeedKeys    ChangeKind = "feed_keys"
-	KindSecurityLog ChangeKind = "security_log"
-	KindFeed        ChangeKind = "feed"
-	KindUpstream    ChangeKind = "upstream"
-	KindArrTags     ChangeKind = "arr_tags"
-	// KindStoreHealth, KindRunProgress and KindGateState are the in-memory
-	// kinds, sent with no rev: they follow the store's in-memory health, the
-	// executor's queue and running pass, and the upstream gates' states, not
-	// a commit. KindGrabs is sent both ways, for the attempts and for what
-	// the arrs last said.
-	KindStoreHealth ChangeKind = "store_health"
-	KindRunProgress ChangeKind = "run_progress"
-	KindGateState   ChangeKind = "gate_state"
-)
-
-// Values lists the ChangeKind members in wire order.
-func (ChangeKind) Values() []string {
-	return []string{
-		string(KindCopy),
-		string(KindEntry),
-		string(KindDismissal),
-		string(KindGrabs),
-		string(KindGrabBatch),
-		string(KindRuns),
-		string(KindHealth),
-		string(KindLastSeen),
-		string(KindSettings),
-		string(KindOverrides),
-		string(KindFeedKeys),
-		string(KindSecurityLog),
-		string(KindFeed),
-		string(KindUpstream),
-		string(KindArrTags),
-		string(KindStoreHealth),
-		string(KindRunProgress),
-		string(KindGateState),
-	}
-}
-
 // GrabSource is where a grab came from.
 type GrabSource string
 

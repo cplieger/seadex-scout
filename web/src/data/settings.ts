@@ -1,11 +1,11 @@
 import { batch, signal, type ReadonlySignal } from "@cplieger/reactive/signal";
 
 import { settingsGet } from "../api/client.gen.js";
-import type { ChangeKind, Settings } from "../api/types.gen.js";
-import { atOf, coalesced, latest, type At, type SyncedStore } from "./synced.js";
+import type { Settings } from "../api/types.gen.js";
+import { atOf, coalesced, latest, type At, type ReadStore } from "./synced.js";
 
 /** One settings part as `GET /api/settings/{part}` answers it. */
-export interface SettingsStore extends SyncedStore {
+export interface SettingsStore extends ReadStore {
   readonly part: string;
   readonly value: ReadonlySignal<Settings | null>;
   readonly at: ReadonlySignal<At | null>;
@@ -17,7 +17,6 @@ export interface SettingsStore extends SyncedStore {
 export function createSettingsStore(part: string): SettingsStore {
   const value = signal<Settings | null>(null);
   const at = signal<At | null>(null);
-  const kinds: readonly ChangeKind[] = ["settings"];
   const load = latest(
     () => settingsGet({ part }),
     (r) => {
@@ -29,5 +28,5 @@ export function createSettingsStore(part: string): SettingsStore {
       }
     },
   );
-  return { part, value, at, kinds, load, refetch: coalesced(load) };
+  return { part, value, at, load, refetch: coalesced(load) };
 }

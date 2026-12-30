@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/go/core/slogx/capture"
@@ -49,7 +50,7 @@ func TestOpen(t *testing.T) {
 	t.Run("a new folder gets a store that keeps what it is given", func(t *testing.T) {
 		dir := t.TempDir()
 		st := open(t, dir, store.Options{})
-		first := st.Epoch()
+		first := st.Opening()
 		storetest.Write(t, st, saveKey("one"))
 		if err := st.Close(); err != nil {
 			t.Fatal(err)
@@ -59,8 +60,8 @@ func TestOpen(t *testing.T) {
 		if n := storetest.Count(t, st, "feed_keys", ""); n != 1 {
 			t.Errorf("%d keys after a restart, want 1", n)
 		}
-		if st.Epoch() == first {
-			t.Error("two openings have one epoch")
+		if st.Opening() == first {
+			t.Error("two openings have one word")
 		}
 	})
 	t.Run("a store that is gone beside its backups is no first start", func(t *testing.T) {
@@ -139,7 +140,7 @@ func TestOpen(t *testing.T) {
 func TestWrite(t *testing.T) {
 	t.Run("an error takes everything back and tells nobody", func(t *testing.T) {
 		rec := capture.Default(t)
-		st := storetest.Open(t, func(o *store.Options) { o.OnSaved = func(c store.Change) { t.Errorf("heard %+v", c) } })
+		st := storetest.Open(t, func(o *store.Options) { o.OnSaved = func(topic string, _ []string) { t.Errorf("heard %s", topic) } })
 		mine, after := errors.New("mine"), false
 		err := st.Write(t.Context(), opTest, func(tx *store.Tx) error {
 			tx.Line(slog.LevelInfo, "saved")
@@ -153,25 +154,28 @@ func TestWrite(t *testing.T) {
 			t.Errorf("%d keys, want none", n)
 		}
 	})
-	t.Run("a page hears the topics of a write under its number", func(t *testing.T) {
-		heard := make(chan store.Change, 9)
-		st := storetest.Open(t, func(o *store.Options) { o.OnSaved = func(c store.Change) { heard <- c } })
+	t.Run("a page hears each topic of a write once, and whose it is", func(t *testing.T) {
+		heard := make(chan string, 9)
+		st := storetest.Open(t, func(o *store.Options) {
+			o.OnSaved = func(topic string, persons []string) { heard <- strings.Join(append([]string{topic}, persons...), " ") }
+		})
 		storetest.Write(t, st, func(tx *store.Tx) error {
 			tx.Changed(store.TopicRuns, store.TopicRuns)
+			tx.ChangedOf(store.TopicLastSeen, "anna")
 			return saveKey("one")(tx)
 		})
-		first, rev := <-heard, storetest.Rev(t, st)
-		if first.Rev != rev || rev == 0 || first.Epoch != st.Epoch() ||
-			!slices.Equal(slices.Sorted(slices.Values(first.Topics)), []string{store.TopicFeedKeys, store.TopicRuns}) {
-			t.Errorf("heard %+v at rev %d", first, rev)
-		}
 		storetest.Write(t, st, func(tx *store.Tx) error {
 			_, err := tx.ExecFor([]string{store.TopicFeedKeys}, "update feed_keys set name = 'x' where id = 99")
 			return err
 		})
-		storetest.Write(t, st, func(tx *store.Tx) error { tx.Changed(store.TopicRuns); return nil })
-		if next := <-heard; next.Rev != rev+1 || !slices.Equal(next.Topics, []string{store.TopicRuns}) {
-			t.Errorf("heard %+v, want only the write that changed something, at %d", next, rev+1)
+		storetest.Write(t, st, func(tx *store.Tx) error { tx.Changed(store.TopicCopy); return nil })
+		for _, want := range []string{store.TopicFeedKeys, store.TopicLastSeen + " anna", store.TopicRuns, store.TopicCopy} {
+			if got := <-heard; got != want {
+				t.Errorf("heard %q, want %q", got, want)
+			}
+		}
+		if n := storetest.Rev(t, st); n != 2 {
+			t.Errorf("%d writes changed something, want 2", n)
 		}
 	})
 	t.Run("a write knows its op, and its lines come after it, with who it was for", func(t *testing.T) {

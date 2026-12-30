@@ -303,11 +303,8 @@ func (p *passHarness) catalogueKeys(t harnessT) map[string]bool {
 	return out
 }
 
-// rev is the store's revision, which grows with every write that changed
-// something a page shows.
+// rev counts the writes that changed something a page shows.
 func (p *passHarness) rev(t harnessT) uint64 {
 	t.Helper()
-	var rev uint64
-	p.read(t, func(r *store.ReadTx) (err error) { rev, err = r.Rev(); return err })
-	return rev
+	return p.armed.told.Load()
 }

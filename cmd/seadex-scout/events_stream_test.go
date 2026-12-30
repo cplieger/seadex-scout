@@ -1,77 +1,35 @@
 package main
 
 import (
-	"encoding/json"
-	"maps"
 	"net/http"
-	"os"
-	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/seadex-scout/internal/passes"
-	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // closeWithin is how soon an ended credential's stream must end.
 const closeWithin = time.Second
 
-func TestEventsStreamBelowTheGate(t *testing.T) {
+// TestAPassMovesWhatItChanged: a session's open line and a key's both hear of
+// what a check changed.
+func TestAPassMovesWhatItChanged(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true})
 	f := libraryFixture{entries: map[int]int64{1: gib}, copies: []fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}}}
 	f.serve(t, p.up, p.clock.now())
-	session := p.openStream(t, p.ownerSession(t, time.Now()))
-	key := p.openStream(t, p.ownerKey(t, reading...))
-
-	if got := session.resp.Header.Get("Content-Type"); got != "text/event-stream" {
-		t.Errorf("Content-Type %q, want text/event-stream", got)
+	lines := map[string]*harnessStream{
+		"session": p.openStream(t, p.ownerSession(t, time.Now()), "library"), "read key": p.openStream(t, p.ownerKey(t, reading...), "library"),
 	}
-	rec := p.runExecuted(t, passes.KindFull)
-	golden := goldenKeys(t)
-	for name, s := range map[string]*harnessStream{"session": session, "read key": key} {
-		t.Run(name, func(t *testing.T) {
-			c, raw := s.nextChanged(t, 5*time.Second)
-			for slices.Contains(c.Kinds, wire.KindSecurityLog) {
-				c, raw = s.nextChanged(t, 5*time.Second)
-			}
-			if c.StoreEpoch != p.c.db.db.Epoch() {
-				t.Errorf("store_epoch %q, want the open store's", c.StoreEpoch)
-			}
-			if c.Rev == 0 || len(c.Kinds) == 0 {
-				t.Errorf("frame %s, want a rev and its kinds", raw)
-			}
-			if !slices.IsSorted(c.Kinds) || len(slices.Compact(slices.Clone(c.Kinds))) != len(c.Kinds) {
-				t.Errorf("kinds %v, want sorted and distinct", c.Kinds)
-			}
-			var fields map[string]json.RawMessage
-			if err := json.Unmarshal(raw, &fields); err != nil {
-				t.Fatal(err)
-			}
-			if got := slices.Sorted(maps.Keys(fields)); !slices.Equal(got, golden) {
-				t.Errorf("frame fields %v, want the changed golden's %v", got, golden)
-			}
-		})
+	p.runExecuted(t, passes.KindFull)
+	for name, s := range lines {
+		if got := s.resp.Header.Get("Content-Type"); got != "text/event-stream" {
+			t.Errorf("%s: Content-Type %q, want text/event-stream", name, got)
+		}
+		if !s.moves("library", 5*time.Second) {
+			t.Errorf("the %s's line did not hear of the check", name)
+		}
 	}
-	if rec.ID == 0 {
-		t.Error("the pass stored no run")
-	}
-}
-
-// goldenKeys are the fields of the changed frame's wire golden, which the
-// client's events.gen.ts decoder test decodes.
-func goldenKeys(t *testing.T) []string {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repoRoot, "internal", "wire", "testdata", "changed.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		t.Fatal(err)
-	}
-	return slices.Sorted(maps.Keys(fields))
 }
 
 func TestStreamsEndWithTheirSession(t *testing.T) {

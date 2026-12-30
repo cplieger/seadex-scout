@@ -23,9 +23,7 @@
   "part": "connections",
   "tag": "9f86d081884c7d65.2",
   "version": 2,
-  "store_epoch": "0123456789abcdeffedcba9876543210",
   "build": "v3.0.0-dev.3",
-  "rev": 4812,
   "seq": 90311,
   "wire": 1
 }

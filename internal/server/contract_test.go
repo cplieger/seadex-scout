@@ -270,6 +270,8 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 	get("health.component.get", wire.CodeNotFound, owner, "/api/health/arr:nope")
 	get("settings.get", "", owner, "/api/settings/checks")
 	get("settings.get", wire.CodeNotFound, owner, "/api/settings/nope")
+	get("lists.now", "", readKey, "/api/lists/now?kind=library")
+	get("lists.now", wire.CodeAuthRequired, nil, "/api/lists/now?kind=library")
 	get("feed_keys.all", "", allKey, "/api/feed/keys/all")
 	get("feed_keys.all", wire.CodeAuthRightRequired, readKey, "/api/feed/keys/all")
 

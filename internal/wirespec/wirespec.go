@@ -9,11 +9,7 @@ package wirespec
 
 import (
 	_ "embed"
-	"reflect"
 	"slices"
-
-	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // productDocument is the committed document ./gen renders, the product
@@ -33,12 +29,3 @@ var referencePage []byte
 
 // ReferencePage is the product table's committed reference page.
 func ReferencePage() []byte { return slices.Clone(referencePage) }
-
-// EventChanged is the stream's one event.
-const EventChanged = "changed"
-
-// events are the events.stream row's. The sse library's hello and keepalive
-// are protocol, not events.
-func events() []httpwire.Event {
-	return []httpwire.Event{{Name: EventChanged, Data: reflect.TypeFor[wire.Changed]()}}
-}

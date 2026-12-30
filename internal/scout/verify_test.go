@@ -174,8 +174,8 @@ var (
 
 // verifyOptions shape a verifyFixture.
 type verifyOptions struct {
-	// onSaved receives each write's topics, in a goroutine of its own.
-	onSaved func(store.Change)
+	// onSaved receives each topic a write changed, in a goroutine of its own.
+	onSaved func(topic string, persons []string)
 	// feed serves a Nyaa feed whose journal holds frierenAlt and otherShow's
 	// release (and frierenS2Alt with sibling).
 	feed bool

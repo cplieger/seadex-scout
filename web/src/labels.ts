@@ -18,7 +18,6 @@ import type {
   MatchedBy,
   Numbering,
   OfferVerdict,
-  OIDCHeld,
   OpenCheck,
   PassKind,
   PassPhase,
@@ -29,7 +28,6 @@ import type {
   SearchNote,
   SecretChange,
   SecretState,
-  SecurityLogKind,
   TagState,
   UnreachableCause,
   Verdict,
@@ -70,6 +68,7 @@ const COMPONENT: Labels<Exclude<ComponentKind, "arr" | "arr_watch">> = {
   prowlarr: "Prowlarr indexers",
   store: "Store",
   credentials: "Credentials",
+  access: "Access",
 };
 /** `arr` names the arr for the two per-arr kinds and is ignored for the rest. */
 export function componentLabel(kind: ComponentKind, arr: Arr): string {
@@ -90,6 +89,7 @@ const ERROR_CODE: Labels<ErrorCode> = {
     "It may have been saved. seadex-scout is restarting: check the result once it is back before you send it again.",
   store_unavailable: "seadex-scout is restarting. Try again once it is back.",
   store_damaged: "seadex-scout's store is damaged",
+  store_full: "The disk is full, so nothing was saved. Free some space, then try again.",
   stale_version: "This changed since you loaded it. Reload to see the current version.",
   if_match_required: "This save did not say which version it changes. Reload and save again.",
   if_match_invalid: "This save named a version seadex-scout cannot read. Reload and save again.",
@@ -112,25 +112,25 @@ const ERROR_CODE: Labels<ErrorCode> = {
   internal_error: "Something went wrong in seadex-scout",
   internal_not_run: "Something went wrong in seadex-scout before it ran this, so nothing changed",
   host_not_allowed: "seadex-scout does not answer on this address",
+  loopback_only: "This works only on the server itself",
+  non_canonical_path: "The address is not written the way seadex-scout takes it",
+  forwarded_proto_required:
+    "The reverse proxy does not say that it was asked over HTTPS. Set it to send X-Forwarded-Proto.",
   cross_origin_refused: "This request came from another site and was refused",
   auth_required: "Sign in to continue",
   auth_session_expired: "Your session ended. Sign in again.",
   auth_invalid_credentials: "Those sign-in details were not accepted",
-  auth_bad_request: "This request was signed in two ways at once. Use one.",
+  auth_mixed_credentials: "This request was signed in two ways at once. Use one.",
   auth_key_invalid: "This API key is unknown, revoked or expired",
+  auth_right_required: "This needs a right that your account or this API key does not have",
+  auth_forbidden: "This is not allowed",
+  accounts_unavailable: "Nobody can sign in right now. The log says why.",
   person_required: "This needs a signed-in browser session",
-  auth_scope_required: "This API key's scope does not allow this",
-  auth_unavailable: "Sign-in is unavailable right now. Try again shortly.",
-  auth_second_factor_required: "This needs a second factor. Set one up in Settings → Account.",
-  auth_last_method: "This would leave you without a way to sign in",
   auth_recent_auth_required: "Sign in again to make this change",
   auth_https_required: "This works only at the HTTPS address",
-  settings_invalid: "Some settings are not valid",
   queue_full: "Too many checks are waiting. Try again when one finishes.",
   cooldown_active: "This ran moments ago. Wait a few seconds and try again.",
   job_running: "That check is already running or waiting.",
-  last_method: "This is your last way to sign in, so it cannot be removed",
-  rp_id_moves: "This change stops your passkeys from working at this address",
   pass_not_found: "That check has already finished",
   pass_publishing: "That check is saving its results and cannot be cancelled",
   duplicate_item: "The same copy is listed twice",
@@ -139,6 +139,7 @@ const ERROR_CODE: Labels<ErrorCode> = {
   feed_key_name_taken: "Another feed key already has this name",
   overrides_invalid: "That overrides file is not valid",
   overrides_too_large: "That overrides file is too large",
+  override_not_found: "This entry has no correction any more",
   nothing_to_dismiss: "This copy has nothing to dismiss",
   finding_changed: "SeaDex's proposal for this copy changed since you loaded it",
 };
@@ -224,11 +225,6 @@ export const matchedByLabel = (v: MatchedBy): string => MATCHED_BY[v];
 
 const NUMBERING: Labels<Numbering> = { same: "Same numbering", differs: "Different numbering" };
 export const numberingLabel = (v: Numbering): string => NUMBERING[v];
-
-const OIDC_HELD: Labels<OIDCHeld> = {
-  oidc_multi_factor_unset: "Single sign-on is held off until the multi-factor claim is set.",
-};
-export const oidcHeldLabel = (v: OIDCHeld): string => OIDC_HELD[v];
 
 const OFFER_VERDICT: Labels<OfferVerdict> = {
   approved: "Approved",
@@ -337,14 +333,6 @@ const LOG_LEVEL: Labels<LogLevel> = {
   error: "Error",
 };
 export const logLevelLabel = (v: LogLevel): string => LOG_LEVEL[v];
-
-const SECURITY_LOG_KIND: Labels<SecurityLogKind> = {
-  public_url_changed: "Public URL changed",
-  oidc_provider_changed: "Single sign-on provider changed",
-  second_factor_changed: "Second factor switched",
-  session_limits_changed: "Session limits changed",
-};
-export const securityLogKindLabel = (v: SecurityLogKind): string => SECURITY_LOG_KIND[v];
 
 const TAG_STATE: Labels<TagState> = {
   in_use: "in use",

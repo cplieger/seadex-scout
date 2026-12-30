@@ -82,10 +82,6 @@ var ErrFull = sqlitestore.ErrFull
 // ErrStopping is every Write's and View's answer after an ErrUnknown.
 var ErrStopping = errors.New("store: stopping after a write whose end nobody knows")
 
-// revKind is the kind whose number grows with every write that changed a
-// topic, so an answer and a change can be put in order.
-const revKind = "rev"
-
 // Write runs fn in one transaction for op and returns nil once it is on the
 // disk. An error of fn is returned unchanged and nothing is saved. The first
 // write whose end nobody knows (ErrUnknown) logs one ERROR and calls
@@ -128,10 +124,13 @@ func (st *Store) save(ctx context.Context, op Op, fn func(*Tx) error) (*Tx, erro
 				return err
 			}
 		}
-		return tx.number(ctx)
+		return tx.tell(ctx)
 	})
 	if err != nil {
 		return nil, err
+	}
+	if st.opts.Told != nil && len(tx.topics) > 0 {
+		st.opts.Told()
 	}
 	for _, fn := range tx.after {
 		fn()
@@ -139,14 +138,10 @@ func (st *Store) save(ctx context.Context, op Op, fn func(*Tx) error) (*Tx, erro
 	return tx, nil
 }
 
-// number raises the number of each topic the write changed, and Rev with
-// them.
-func (tx *Tx) number(ctx context.Context) error {
-	if len(tx.topics) == 0 {
-		return nil
-	}
-	for _, t := range append(slices.Sorted(maps.Keys(tx.topics)), revKind) {
-		if _, err := tx.r.tx.Changed(ctx, t); err != nil {
+// tell says to who listens which topics the write changed.
+func (tx *Tx) tell(ctx context.Context) error {
+	for _, t := range slices.Sorted(maps.Keys(tx.topics)) {
+		if _, err := tx.r.tx.Changed(ctx, t, tx.topics[t]...); err != nil {
 			return err
 		}
 	}

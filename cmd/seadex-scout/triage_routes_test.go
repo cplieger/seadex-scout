@@ -229,8 +229,7 @@ func TestDismissalBulkRoutes(t *testing.T) {
 		}
 	})
 	t.Run("a mixed body answers each item's outcome from one transaction", func(t *testing.T) {
-		var before uint64
-		p.readRev(t, &before)
+		before := p.rev(t)
 		res := decodeAnswer[wire.DismissalBulkResult](t, "bulk", p.call(t, owner, http.MethodPost, "/api/copies/dismiss-many", body(
 			item(finding, keys[finding]),
 			item(movie, strings.Repeat("0", 32)),
@@ -246,8 +245,7 @@ func TestDismissalBulkRoutes(t *testing.T) {
 		if res.Skipped != want.Skipped || !slices.Equal(res.Items, want.Items) {
 			t.Errorf("bulk answer = %+v, want %+v", res, want)
 		}
-		var after uint64
-		p.readRev(t, &after)
+		after := p.rev(t)
 		if after != before+1 {
 			t.Errorf("the bulk write moved rev %d to %d, want one commit", before, after)
 		}
@@ -305,18 +303,6 @@ func TestDismissalBulkRoutes(t *testing.T) {
 			t.Errorf("a repeat of both logged %v, want no line", messagesOf(got))
 		}
 	})
-}
-
-// readRev is the store's revision.
-func (p *passHarness) readRev(t harnessT, out *uint64) {
-	t.Helper()
-	err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) (err error) {
-		*out, err = r.Rev()
-		return err
-	})
-	if err != nil {
-		t.Fatalf("reading rev: %v", err)
-	}
 }
 
 func (p *passHarness) seqHead(t harnessT) uint64 {

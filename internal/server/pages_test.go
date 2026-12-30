@@ -7,11 +7,10 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-// otherOpen is a store under another open's epoch, as after a restart or a
-// restore.
+// otherOpen is a store of another opening, as after a restart or a restore.
 type otherOpen struct{ Store }
 
-func (otherOpen) Epoch() string { return "another open" }
+func (otherOpen) Opening() string { return "another open" }
 
 // TestCursorOfAnotherOpen: a cursor opens only under the store's open it was
 // made in, since a restored store counts its changes from the start again.

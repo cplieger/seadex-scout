@@ -7,7 +7,7 @@ import "github.com/cplieger/go/httpwire"
 // starts again from a restored file, so a place read under another open names
 // other rows.
 func openPlace[P, Q, B, H any](rd *Reads, c *httpwire.Call[P, Q, B, H]) (place []byte, backward bool, err error) {
-	return c.OpenCursor([]byte(rd.Store.Epoch()))
+	return c.OpenCursor([]byte(rd.Store.Opening()))
 }
 
 // sealPlace is the cursor seal answers for place, empty for a nil place.

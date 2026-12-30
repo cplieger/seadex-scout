@@ -4,8 +4,8 @@ import { clientRequest } from "@cplieger/reactive/fetch";
 import type { ClientFailure, ClientResult, EndpointSpec } from "@cplieger/reactive/fetch";
 import { ifMatchHeader } from "@cplieger/httpwire";
 import { checkCount, checkUnique } from "./validators.gen.js";
-import { decodeActivity, decodeArrTags, decodeBootstrap, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeEntryGrabs, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeFinding, decodeHealth, decodeHealthDetail, decodeIgnoreSaved, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeOverridePreview, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeSettings, decodeSettingsSaved, decodeStoreVerify, decodeTags, decodeVersionAnswer } from "./decoders.gen.js";
-import type { Action, Activity, ActivityFilter, Arr, ArrTags, Bootstrap, ConnectionCheck, ConnectionTest, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, DisplaySettingsInput, Entry, EntryChecked, EntryGrabs, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Finding, Flag, Health, HealthDetail, IgnoreSaved, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, LogLevelSet, NeedFilter, Only, OverrideBody, OverridePreview, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, SeaDexFilter, SeenFilter, Settings, SettingsSave, SettingsSaved, SinceMark, StoreVerify, Tags, TrackerFilter, Verdict, VersionAnswer } from "./types.gen.js";
+import { decodeActivity, decodeArrTags, decodeBootstrap, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeEntryGrabs, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeFinding, decodeHealth, decodeHealthDetail, decodeIgnoreSaved, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeListsWord, decodeOverridePreview, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeSettings, decodeSettingsSaved, decodeStoreVerify, decodeTags, decodeVersionAnswer } from "./decoders.gen.js";
+import type { Action, Activity, ActivityFilter, Arr, ArrTags, Bootstrap, ConnectionCheck, ConnectionTest, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, DisplaySettingsInput, Entry, EntryChecked, EntryGrabs, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Finding, Flag, Health, HealthDetail, IgnoreSaved, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, ListsWord, LogLevelSet, NeedFilter, Only, OverrideBody, OverridePreview, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, SeaDexFilter, SeenFilter, Settings, SettingsSave, SettingsSaved, SinceMark, StoreVerify, Tags, TrackerFilter, Verdict, VersionAnswer } from "./types.gen.js";
 
 /** Options of every generated client function, which it hands the transport unchanged: expect is the Account-Expect value. */
 export interface ClientOpts {
@@ -1070,44 +1070,6 @@ export function entriesVerify(args: EntriesVerifyArgs, opts?: ClientOpts): globa
   return clientRequest<EntryChecked, EntriesVerifyError, 200>(buildSpec(() => entriesVerifyEndpoint.request(args)), entriesVerifyEndpoint.decode, opts);
 }
 
-const eventsStreamCodes = ["idempotency_key_unsupported", "rate_limited", "held_limit", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
-
-export type EventsStreamError = (typeof eventsStreamCodes)[number];
-
-export type EventsStreamFieldCode = EventsStreamError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
-
-/**
- * Live change events
- *
- * A text/event-stream sending one changed frame per commit that changes a kind, {store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when the store's own health changes, run_progress when the pass queue or the running pass's phase or step changes, gate_state when an upstream's gate changes, after each of which GET /api/health is read again, and grabs when what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with rev <= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key, at a sign-out, revoke or expiry, and when the caller's rights change.
- */
-export const eventsStreamEndpoint = {
-  name: "events.stream",
-  method: "GET",
-  path: "/api/events",
-  codes: eventsStreamCodes,
-  statuses: [200],
-  request(): EndpointSpec<200, "GET"> {
-    return {
-      method: "GET",
-      path: "/api/events",
-      operation: "events.stream",
-      route: "GET /api/events",
-      wire: WIRE_VERSION,
-      answers: { 200: { body: "bytes", types: ["text/event-stream"] } },
-      codes: eventsStreamCodes,
-      noEffect: ["idempotency_key_unsupported", "rate_limited", "held_limit", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
-      preLookup: ["idempotency_key_unsupported", "rate_limited", "held_limit", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
-    };
-  },
-  decode: (_v: unknown, status: number): undefined => {
-    if (status !== 200) {
-      throw new globalThis.TypeError("$: expected status 200");
-    }
-    return undefined;
-  },
-} as const;
-
 const feedGetCodes = ["outcome_unknown", "store_full", "store_unavailable", "store_damaged", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
 export type FeedGetError = (typeof feedGetCodes)[number];
@@ -1981,6 +1943,119 @@ export function libraryList(args: LibraryListArgs = {}, opts?: ClientOpts): glob
   return clientRequest<Library, LibraryListError, 200>(buildSpec(() => libraryListEndpoint.request(args)), libraryListEndpoint.decode, opts);
 }
 
+export interface ListsLiveArgs {
+  /** Kind is the kinds to tell of, as x-changes and List-Version name them. */
+  readonly kind: readonly string[];
+}
+
+const listsLiveCodes = ["bad_query", "idempotency_key_unsupported", "rate_limited", "held_limit", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type ListsLiveError = (typeof listsLiveCodes)[number];
+
+export type ListsLiveFieldCode = ListsLiveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Hear when a list changes
+ *
+ * Says at which version each of the lists is: when the stream opens, after each change, and at least every 15 seconds. A list shown at another version than the one said is read again. A list that is missing may not be read by the caller.
+ */
+export const listsLiveEndpoint = {
+  name: "lists.live",
+  method: "GET",
+  path: "/api/lists/live",
+  codes: listsLiveCodes,
+  statuses: [200],
+  request(args: ListsLiveArgs): EndpointSpec<200, "GET"> | undefined {
+    const qry0 = args.kind;
+    let qryList0: readonly string[] | undefined;
+    if (unsendable(() => {
+      const qryCopy0 = sentList(qry0, true);
+      checkCount(qryCopy0, 1, 64, "$");
+      qryList0 = qryCopy0;
+    })) {
+      return undefined;
+    }
+    return {
+      method: "GET",
+      path: "/api/lists/live" + qs([["kind", qryList0]]),
+      operation: "lists.live",
+      route: "GET /api/lists/live",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "bytes", types: ["text/event-stream"] } },
+      codes: listsLiveCodes,
+      noEffect: ["bad_query", "idempotency_key_unsupported", "rate_limited", "held_limit", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "held_limit", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (_v: unknown, status: number): undefined => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return undefined;
+  },
+} as const;
+
+export interface ListsNowArgs {
+  /** Kind is the kinds to tell of, as x-changes and List-Version name them. */
+  readonly kind: readonly string[];
+}
+
+const listsNowCodes = ["bad_query", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type ListsNowError = (typeof listsNowCodes)[number];
+
+export type ListsNowFieldCode = ListsNowError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Ask at which version lists are
+ *
+ * Answers once what lists.live says, for a client that cannot hold a stream open.
+ */
+export const listsNowEndpoint = {
+  name: "lists.now",
+  method: "GET",
+  path: "/api/lists/now",
+  codes: listsNowCodes,
+  statuses: [200],
+  request(args: ListsNowArgs): EndpointSpec<200, "GET"> | undefined {
+    const qry0 = args.kind;
+    let qryList0: readonly string[] | undefined;
+    if (unsendable(() => {
+      const qryCopy0 = sentList(qry0, true);
+      checkCount(qryCopy0, 1, 64, "$");
+      qryList0 = qryCopy0;
+    })) {
+      return undefined;
+    }
+    return {
+      method: "GET",
+      path: "/api/lists/now" + qs([["kind", qryList0]]),
+      operation: "lists.now",
+      route: "GET /api/lists/now",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: listsNowCodes,
+      noEffect: ["bad_query", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): ListsWord => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeListsWord(v);
+  },
+} as const;
+
+/**
+ * Ask at which version lists are
+ *
+ * Answers once what lists.live says, for a client that cannot hold a stream open.
+ */
+export function listsNow(args: ListsNowArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<ListsWord, ListsNowError, 200>> {
+  return clientRequest<ListsWord, ListsNowError, 200>(buildSpec(() => listsNowEndpoint.request(args)), listsNowEndpoint.decode, opts);
+}
+
 export interface LogLevelSetArgs {
   readonly body: LogLevelSet;
 }
@@ -2816,7 +2891,6 @@ export const ENDPOINTS = {
   "entries.recheck": entriesRecheckEndpoint,
   "entries.unignore": entriesUnignoreEndpoint,
   "entries.verify": entriesVerifyEndpoint,
-  "events.stream": eventsStreamEndpoint,
   "feed.get": feedGetEndpoint,
   "feed_keys.all": feedKeysAllEndpoint,
   "feed_keys.create": feedKeysCreateEndpoint,
@@ -2830,6 +2904,8 @@ export const ENDPOINTS = {
   "library.counts": libraryCountsEndpoint,
   "library.export": libraryExportEndpoint,
   "library.list": libraryListEndpoint,
+  "lists.live": listsLiveEndpoint,
+  "lists.now": listsNowEndpoint,
   "log_level.set": logLevelSetEndpoint,
   "overrides.all": overridesAllEndpoint,
   "overrides.delete": overridesDeleteEndpoint,
@@ -2896,24 +2972,15 @@ export const ERROR_CODES = {
   "job_running": { status: 409, remediation: "Retry once the conflicting job finishes.", noEffect: true, preLookup: false },
   "pass_not_found": { status: 404, remediation: "The pass has ended or never existed; read GET /api/activity.", noEffect: true, preLookup: false },
   "pass_publishing": { status: 409, remediation: "The pass is publishing, which a cancel does not stop; read GET /api/activity for its result.", noEffect: true, preLookup: false },
-  "held_limit": { status: 429, remediation: "Wait for an open request or stream to end, then retry.", noEffect: true, preLookup: true },
   "feed_key_invalid": { status: 400, remediation: "Name the key with 1 to 64 bytes once trimmed.", noEffect: true, preLookup: false },
   "feed_key_name_taken": { status: 409, remediation: "Pick a name no other usable feed key has, ignoring case.", noEffect: true, preLookup: false },
+  "held_limit": { status: 429, remediation: "Wait for an open request or stream to end, then retry.", noEffect: true, preLookup: true },
   "overrides_too_large": { status: 413, remediation: "Send an overrides.json file of at most 4 MiB.", noEffect: true, preLookup: false },
   "overrides_invalid": { status: 400, remediation: "Fix the records listed in fields and resend.", noEffect: true, preLookup: false },
   "override_not_found": { status: 404, remediation: "Read the overrides again: this entry has none.", noEffect: true, preLookup: false },
   "auth_recent_auth_required": { status: 403, remediation: "Confirm it is you to continue.", noEffect: true, preLookup: true },
   "person_required": { status: 403, remediation: "This needs a person's signed-in session.", noEffect: true, preLookup: true },
 } as const;
-
-/** Each change kind's feed source. */
-export const KINDS = {} as const;
-
-/** The feed sources a store log stands behind, so a reader can catch up. */
-export const LOGGED_SOURCES = [] as const;
-
-/** The change kinds each read row serves, by row name. */
-export const CHANGES = {} as const;
 
 /** The version of the API this client was built for, which the transport compares with each answer's Wire-Version. */
 export const WIRE_VERSION = "1.0";

@@ -57,12 +57,7 @@ var wantEnums = map[string][]string{
 	"CancelState":      {"dropped", "stopping"},
 	"DismissalOutcome": {"dismissed", "restored", "changed", "nothing_to_dismiss", "not_found"},
 	"RunOutcome":       {"ok", "degraded", "failed", "cancelled", "skipped", "interrupted"},
-	"ChangeKind": {
-		"copy", "entry", "dismissal", "grabs", "grab_batch", "runs", "health",
-		"last_seen", "settings", "overrides", "feed_keys", "security_log", "feed", "upstream",
-		"arr_tags", "store_health", "run_progress", "gate_state",
-	},
-	"GrabSource": {"ui", "feed", "arr"},
+	"GrabSource":       {"ui", "feed", "arr"},
 	"GrabState": {
 		"sending", "unconfirmed", "grabbed", "downloading", "downloaded", "import_blocked",
 		"download_failed", "not_in_queue", "imported", "failed", "ignored", "refused", "not_seen",

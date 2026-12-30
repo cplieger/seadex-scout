@@ -25,7 +25,7 @@ RUN mkdir -p web/node_modules/@cplieger/ui && \
     rm /tmp/cplieger-ui.tgz
 # This pin and web/package.json's track the same exact version.
 # renovate: datasource=npm depName=@cplieger/reactive
-ARG CPLIEGER_REACTIVE_VERSION=3.0.0-dev.4
+ARG CPLIEGER_REACTIVE_VERSION=3.0.0-dev.21
 RUN mkdir -p web/node_modules/@cplieger/reactive && \
     wget -q -O /tmp/cplieger-reactive.tgz \
       "https://registry.npmjs.org/@cplieger/reactive/-/reactive-${CPLIEGER_REACTIVE_VERSION}.tgz" && \
@@ -34,7 +34,7 @@ RUN mkdir -p web/node_modules/@cplieger/reactive && \
     rm /tmp/cplieger-reactive.tgz
 # This pin and web/package.json's track the same exact version.
 # renovate: datasource=npm depName=@cplieger/httpwire
-ARG CPLIEGER_HTTPWIRE_VERSION=1.0.0-dev.47
+ARG CPLIEGER_HTTPWIRE_VERSION=1.0.0-dev.123
 RUN mkdir -p web/node_modules/@cplieger/httpwire && \
     wget -q -O /tmp/cplieger-httpwire.tgz \
       "https://registry.npmjs.org/@cplieger/httpwire/-/httpwire-${CPLIEGER_HTTPWIRE_VERSION}.tgz" && \

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +17,8 @@ var opTestPublish = store.Op{Name: "test.publish"}
 
 // feedStore is a store with a feed served from it.
 type feedStore struct {
+	// told counts the writes that changed what a page shows.
+	told   *atomic.Uint64
 	st     *store.Store
 	tables *Tables
 	feed   *Feed
@@ -28,12 +31,13 @@ func newFeedStore(t testing.TB) *feedStore {
 
 func openFeedStore(t testing.TB, dir string) *feedStore {
 	t.Helper()
-	st, err := store.Open(t.Context(), dir, store.Options{Build: "test"})
+	told := &atomic.Uint64{}
+	st, err := store.Open(t.Context(), dir, store.Options{Build: "test", Told: func() { told.Add(1) }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	return &feedStore{st: st, tables: &Tables{}, feed: &Feed{}}
+	return &feedStore{told: told, st: st, tables: &Tables{}, feed: &Feed{}}
 }
 
 // writer is a Nyaa-and-AB feed writer over fs with the clock pinned to now.
@@ -176,23 +180,23 @@ func TestPublishSwapsAfterCommit(t *testing.T) {
 }
 
 // TestAnUnchangedPassKeepsTheFeedNumber: the served feed's number and the
-// change feed move only with the items and the owners.
+// open pages' lists move only with the items and the owners.
 func TestAnUnchangedPassKeepsTheFeedNumber(t *testing.T) {
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	fs := newFeedStore(t)
 	fs.seedLedger(t, "nyaa:seed")
 	entries := []seadex.Entry{curatedNyaa(1, "https://nyaa.si/view/1", "")}
 	fs.publish(t, fs.writer(nyaaOnly, now), entries, FeedInfo{}, nil)
-	gen, rev := fs.feed.Current().Generation(), storetest.Rev(t, fs.st)
+	gen, rev := fs.feed.Current().Generation(), fs.told.Load()
 	if gen == 0 || rev == 0 {
 		t.Fatalf("the first publish is feed %d at rev %d, want both above 0", gen, rev)
 	}
 	fs.publish(t, fs.writer(nyaaOnly, now.Add(time.Hour)), entries, FeedInfo{}, nil)
-	if got, at := fs.feed.Current().Generation(), storetest.Rev(t, fs.st); got != gen || at != rev {
+	if got, at := fs.feed.Current().Generation(), fs.told.Load(); got != gen || at != rev {
 		t.Errorf("after the same pass again: feed %d at rev %d, want still %d at %d", got, at, gen, rev)
 	}
 	fs.publish(t, fs.writer(nyaaOnly, now.Add(2*time.Hour)), nil, FeedInfo{}, nil)
-	if got, at := fs.feed.Current().Generation(), storetest.Rev(t, fs.st); got != gen+1 || at <= rev {
+	if got, at := fs.feed.Current().Generation(), fs.told.Load(); got != gen+1 || at <= rev {
 		t.Errorf("after an entry left: feed %d at rev %d, want %d above rev %d", got, at, gen+1, rev)
 	}
 }

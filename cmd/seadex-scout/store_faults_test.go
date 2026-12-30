@@ -367,7 +367,7 @@ func TestDamagedStoreWhileServing(t *testing.T) {
 			t.Errorf("a %s pass over a damaged file = %+v, run %s %q %v; want failed store-corrupt", kind, out, run.Kind, run.Result, run.Reasons)
 		}
 		if i == 0 {
-			p.wantStoreHealth(t, s, "the first pass over the damaged file")
+			s.wantStoreHealth(t, "the first pass over the damaged file")
 		} else {
 			s.noStoreHealth(t, "a second pass over it")
 		}

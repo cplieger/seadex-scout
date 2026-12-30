@@ -8,7 +8,6 @@ import (
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/seadex-scout/internal/live"
 	"github.com/cplieger/seadex-scout/internal/triage"
 )
 
@@ -22,9 +21,6 @@ type Deps struct {
 	// Reads is the read endpoints' sources; nil only where no read is
 	// admitted.
 	Reads *Reads
-	// Live is the change feed events.stream serves; nil only where that row is
-	// not admitted.
-	Live *live.Live
 	// Passes is the executor the pass routes call; nil only where no pass
 	// route is admitted.
 	Passes Passes
@@ -120,6 +116,5 @@ func bindings(d *Deps, b *binder, log *slog.Logger) []httpwire.Binding {
 		bindJSON(b, "overrides.import", or.importFile),
 		bindJSON(b, "store.verify", dr.verify),
 		bindRaw(b, "store.backup", dr.backup),
-		bindStream(b, "events.stream", d.Live),
 	}
 }

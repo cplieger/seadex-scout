@@ -3,9 +3,11 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const port = process.env["SEADEX_SCOUT_E2E_PORT"] ?? "39118";
-const origin = `http://127.0.0.1:${port}`;
+const origin = `https://127.0.0.1:${port}`;
 // The binary's control routes (start a pass, advance its clock) listen apart from the UI port.
 const controlPort = process.env["SEADEX_SCOUT_E2E_CONTROL_PORT"] ?? "39119";
+// The feed's plain port, which no spec reads either.
+const plainPort = process.env["SEADEX_SCOUT_E2E_PLAIN_PORT"] ?? "39120";
 // /healthz and /metrics listen on a port of their own, which no spec reads.
 const opsPort = process.env["SEADEX_SCOUT_E2E_OPS_PORT"] ?? "38119";
 
@@ -18,7 +20,7 @@ export default defineConfig({
   retries: 0,
   reporter: "list",
   outputDir: "test-results",
-  use: { baseURL: origin, trace: "retain-on-failure" },
+  use: { baseURL: origin, ignoreHTTPSErrors: true, trace: "retain-on-failure" },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"], channel: "chromium" } },
     { name: "firefox", use: { ...devices["Desktop Firefox"] } },
@@ -27,11 +29,13 @@ export default defineConfig({
   webServer: {
     command: "node e2e/serve.ts",
     env: {
-      SEADEX_SCOUT_TEST_LISTEN: `127.0.0.1:${port}`,
+      LISTEN_ADDR: `127.0.0.1:${port}`,
+      PLAIN_LISTEN_ADDR: `127.0.0.1:${plainPort}`,
       SEADEX_SCOUT_TEST_CONTROL_LISTEN: `127.0.0.1:${controlPort}`,
       OPS_LISTEN_ADDR: `127.0.0.1:${opsPort}`,
     },
     url: `${origin}/e2e/empty`,
+    ignoreHTTPSErrors: true,
     reuseExistingServer: false,
     // A cold go build of the binary.
     timeout: 240_000,

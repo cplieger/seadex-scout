@@ -113,18 +113,10 @@
           "prev_cursor": {
             "type": "string"
           },
-          "rev": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "seq": {
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "store_epoch": {
-            "type": "string"
           },
           "total": {
             "maximum": 999999999999999,
@@ -144,9 +136,7 @@
           "items",
           "offset",
           "total",
-          "store_epoch",
           "build",
-          "rev",
           "seq",
           "wire"
         ],
@@ -603,18 +593,10 @@
           "build": {
             "type": "string"
           },
-          "rev": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "seq": {
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "store_epoch": {
-            "type": "string"
           },
           "tags": {
             "items": {
@@ -633,9 +615,7 @@
         },
         "required": [
           "tags",
-          "store_epoch",
           "build",
-          "rev",
           "seq",
           "wire"
         ],
@@ -774,18 +754,10 @@
           "public_origin": {
             "type": "string"
           },
-          "rev": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "seq": {
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "store_epoch": {
-            "type": "string"
           },
           "wire": {
             "maximum": 9007199254740991,
@@ -797,9 +769,7 @@
           "public_origin",
           "last_seen",
           "display",
-          "store_epoch",
           "build",
-          "rev",
           "seq",
           "wire"
         ],
@@ -823,56 +793,6 @@
         "required": [
           "ceremony",
           "public_key"
-        ],
-        "type": "object"
-      },
-      "ChangeKind": {
-        "enum": [
-          "copy",
-          "entry",
-          "dismissal",
-          "grabs",
-          "grab_batch",
-          "runs",
-          "health",
-          "last_seen",
-          "settings",
-          "overrides",
-          "feed_keys",
-          "security_log",
-          "feed",
-          "upstream",
-          "arr_tags",
-          "store_health",
-          "run_progress",
-          "gate_state"
-        ],
-        "type": "string"
-      },
-      "Changed": {
-        "additionalProperties": true,
-        "properties": {
-          "kinds": {
-            "items": {
-              "$ref": "#/components/schemas/ChangeKind"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "rev": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "store_epoch": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "store_epoch",
-          "kinds"
         ],
         "type": "object"
       },
@@ -2122,11 +2042,6 @@
           "report_url": {
             "type": "string"
           },
-          "rev": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "seadex": {
             "$ref": "#/components/schemas/SeaDexRecord"
           },
@@ -2134,9 +2049,6 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "store_epoch": {
-            "type": "string"
           },
           "wire": {
             "maximum": 9007199254740991,
@@ -2151,9 +2063,7 @@
           "items",
           "grabs",
           "report_url",
-          "store_epoch",
           "build",
-          "rev",
           "seq",
           "wire",
           "al_id"
@@ -2198,18 +2108,10 @@
               "null"
             ]
           },
-          "rev": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "seq": {
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "store_epoch": {
-            "type": "string"
           },
           "wire": {
             "maximum": 9007199254740991,
@@ -2219,9 +2121,7 @@
         },
         "required": [
           "grabs",
-          "store_epoch",
           "build",
-          "rev",
           "seq",
           "wire",
           "al_id"
@@ -2374,11 +2274,6 @@
             "minimum": 0,
             "type": "integer"
           },
-          "rev": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "scopes": {
             "items": {
               "$ref": "#/components/schemas/FeedScope"
@@ -2393,9 +2288,6 @@
             "minimum": 0,
             "type": "integer"
           },
-          "store_epoch": {
-            "type": "string"
-          },
           "wire": {
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
@@ -2404,9 +2296,7 @@
         },
         "required": [
           "scopes",
-          "store_epoch",
           "build",
-          "rev",
           "seq",
           "wire",
           "generation"
@@ -2534,18 +2424,10 @@
               "null"
             ]
           },
-          "rev": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "seq": {
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "store_epoch": {
-            "type": "string"
           },
           "wire": {
             "maximum": 9007199254740991,
@@ -2555,9 +2437,7 @@
         },
         "required": [
           "keys",
-          "store_epoch",
           "build",
-          "rev",
           "seq",
           "wire"
         ],
@@ -2804,11 +2684,6 @@
             "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$",
             "type": "string"
           },
-          "rev": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "seadex_url": {
             "type": "string"
           },
@@ -2821,9 +2696,6 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "store_epoch": {
-            "type": "string"
           },
           "tags": {
             "items": {
@@ -2854,9 +2726,7 @@
           "held_groups",
           "tags",
           "links",
-          "store_epoch",
           "build",
-          "rev",
           "seq",
           "wire",
           "al_id"
@@ -3115,18 +2985,10 @@
               "null"
             ]
           },
-          "rev": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "seq": {
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "store_epoch": {
-            "type": "string"
           },
           "wire": {
             "maximum": 9007199254740991,
@@ -3141,9 +3003,7 @@
           "components",
           "notices",
           "work",
-          "store_epoch",
           "build",
-          "rev",
           "seq",
           "wire"
         ],
@@ -3167,18 +3027,10 @@
           "prowlarr": {
             "$ref": "#/components/schemas/ProwlarrDetail"
           },
-          "rev": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "seq": {
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "store_epoch": {
-            "type": "string"
           },
           "walk": {
             "$ref": "#/components/schemas/ArrWalkDetail"
@@ -3191,9 +3043,7 @@
         },
         "required": [
           "component",
-          "store_epoch",
           "build",
-          "rev",
           "seq",
           "wire"
         ],
@@ -3601,18 +3451,10 @@
           "prev_cursor": {
             "type": "string"
           },
-          "rev": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "seq": {
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "store_epoch": {
-            "type": "string"
           },
           "total": {
             "maximum": 999999999999999,
@@ -3629,9 +3471,7 @@
           "items",
           "offset",
           "total",
-          "store_epoch",
           "build",
-          "rev",
           "seq",
           "wire"
         ],
@@ -3829,18 +3669,10 @@
             "minimum": 0,
             "type": "integer"
           },
-          "rev": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "seq": {
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "store_epoch": {
-            "type": "string"
           },
           "total": {
             "maximum": 9007199254740991,
@@ -3855,9 +3687,7 @@
         },
         "required": [
           "facets",
-          "store_epoch",
           "build",
-          "rev",
           "seq",
           "wire",
           "total",
@@ -4019,6 +3849,27 @@
           "-special"
         ],
         "type": "string"
+      },
+      "ListsWord": {
+        "additionalProperties": true,
+        "properties": {
+          "at": {
+            "additionalProperties": {
+              "maxLength": 64,
+              "type": "string",
+              "x-max-bytes": 64,
+              "x-min-bytes": 1
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "type": "object"
       },
       "LogActorView": {
         "additionalProperties": true,
@@ -4628,18 +4479,10 @@
               "null"
             ]
           },
-          "rev": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "seq": {
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "store_epoch": {
-            "type": "string"
           },
           "wire": {
             "maximum": 9007199254740991,
@@ -4649,9 +4492,7 @@
         },
         "required": [
           "overrides",
-          "store_epoch",
           "build",
-          "rev",
           "seq",
           "wire"
         ],
@@ -5426,18 +5267,10 @@
           "prev_cursor": {
             "type": "string"
           },
-          "rev": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "seq": {
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "store_epoch": {
-            "type": "string"
           },
           "total": {
             "maximum": 999999999999999,
@@ -5454,9 +5287,7 @@
           "items",
           "offset",
           "total",
-          "store_epoch",
           "build",
-          "rev",
           "seq",
           "wire"
         ],
@@ -5975,11 +5806,6 @@
           "part": {
             "type": "string"
           },
-          "rev": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "saved_at": {
             "format": "date-time",
             "maxLength": 35,
@@ -5996,9 +5822,6 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "store_epoch": {
-            "type": "string"
           },
           "tag": {
             "type": "string"
@@ -6018,9 +5841,7 @@
           "part",
           "tag",
           "version",
-          "store_epoch",
           "build",
-          "rev",
           "seq",
           "wire"
         ],
@@ -6387,18 +6208,10 @@
           "build": {
             "type": "string"
           },
-          "rev": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "seq": {
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "store_epoch": {
-            "type": "string"
           },
           "tags": {
             "items": {
@@ -6417,9 +6230,7 @@
         },
         "required": [
           "tags",
-          "store_epoch",
           "build",
-          "rev",
           "seq",
           "wire"
         ],
@@ -7740,7 +7551,10 @@
         "x-access": {
           "class": "scoped",
           "scope": "view"
-        }
+        },
+        "x-changes": [
+          "activity"
+        ]
       }
     },
     "/api/arr-tags/all": {
@@ -8072,7 +7886,11 @@
         "x-access": {
           "class": "scoped",
           "scope": "view"
-        }
+        },
+        "x-changes": [
+          "arr_tags",
+          "settings"
+        ]
       }
     },
     "/api/auth/admin/apikeys": {
@@ -30833,7 +30651,10 @@
         "x-access": {
           "class": "scoped",
           "scope": "view"
-        }
+        },
+        "x-changes": [
+          "start"
+        ]
       }
     },
     "/api/connections/{arr}/test": {
@@ -33331,7 +33152,14 @@
         "x-access": {
           "class": "scoped",
           "scope": "view"
-        }
+        },
+        "x-changes": [
+          "copy",
+          "dismissal",
+          "entry",
+          "grabs",
+          "overrides"
+        ]
       }
     },
     "/api/entries/{al_id}/grabs": {
@@ -33677,7 +33505,11 @@
         "x-access": {
           "class": "scoped",
           "scope": "view"
-        }
+        },
+        "x-changes": [
+          "copy",
+          "grabs"
+        ]
       }
     },
     "/api/entries/{al_id}/ignore": {
@@ -35213,283 +35045,6 @@
         }
       }
     },
-    "/api/events": {
-      "get": {
-        "description": "A text/event-stream sending one changed frame per commit that changes a kind, {store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when the store's own health changes, run_progress when the pass queue or the running pass's phase or step changes, gate_state when an upstream's gate changes, after each of which GET /api/health is read again, and grabs when what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with rev <= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key, at a sign-out, revoke or expiry, and when the caller's rights change.",
-        "operationId": "events.stream",
-        "responses": {
-          "200": {
-            "content": {
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                },
-                "x-events": {
-                  "changed": {
-                    "$ref": "#/components/schemas/Changed"
-                  }
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "idempotency_key_unsupported",
-                        "auth_mixed_credentials",
-                        "non_canonical_path",
-                        "forwarded_proto_required"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Bad Request",
-            "x-error-codes": [
-              "idempotency_key_unsupported",
-              "auth_mixed_credentials",
-              "non_canonical_path",
-              "forwarded_proto_required"
-            ]
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "auth_required",
-                        "auth_session_expired",
-                        "auth_invalid_credentials",
-                        "auth_key_invalid"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unauthorized",
-            "x-error-codes": [
-              "auth_required",
-              "auth_session_expired",
-              "auth_invalid_credentials",
-              "auth_key_invalid"
-            ]
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "auth_right_required",
-                        "auth_https_required",
-                        "auth_forbidden",
-                        "host_not_allowed",
-                        "loopback_only",
-                        "cross_origin_refused"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Forbidden",
-            "x-error-codes": [
-              "auth_right_required",
-              "auth_https_required",
-              "auth_forbidden",
-              "host_not_allowed",
-              "loopback_only",
-              "cross_origin_refused"
-            ]
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "not_found"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Not Found",
-            "x-error-codes": [
-              "not_found"
-            ]
-          },
-          "405": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "method_not_allowed"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Method Not Allowed",
-            "x-error-codes": [
-              "method_not_allowed"
-            ]
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "account_mismatch"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Conflict",
-            "x-error-codes": [
-              "account_mismatch"
-            ]
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "rate_limited",
-                        "held_limit"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Too Many Requests",
-            "x-error-codes": [
-              "rate_limited",
-              "held_limit"
-            ]
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "internal_error",
-                        "internal_not_run"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Internal Server Error",
-            "x-error-codes": [
-              "internal_error",
-              "internal_not_run"
-            ]
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "accounts_unavailable"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Service Unavailable",
-            "x-error-codes": [
-              "accounts_unavailable"
-            ]
-          }
-        },
-        "security": [
-          {
-            "session": [
-              "view"
-            ]
-          },
-          {
-            "key": [
-              "view"
-            ]
-          }
-        ],
-        "summary": "Live change events",
-        "tags": [
-          "events"
-        ],
-        "x-access": {
-          "class": "scoped",
-          "passive": true,
-          "scope": "view"
-        }
-      }
-    },
     "/api/feed": {
       "get": {
         "description": "What the Torznab feed serves now: each scope's setup and served item count, and the publish that built it.",
@@ -35819,7 +35374,11 @@
         "x-access": {
           "class": "scoped",
           "scope": "view"
-        }
+        },
+        "x-changes": [
+          "feed",
+          "settings"
+        ]
       }
     },
     "/api/feed/keys": {
@@ -36578,7 +36137,10 @@
         "x-access": {
           "class": "scoped",
           "scope": "connections"
-        }
+        },
+        "x-changes": [
+          "feed_keys"
+        ]
       }
     },
     "/api/feed/keys/{id}": {
@@ -37740,7 +37302,11 @@
         "x-access": {
           "class": "scoped",
           "scope": "view"
-        }
+        },
+        "x-changes": [
+          "copy",
+          "entry"
+        ]
       }
     },
     "/api/health": {
@@ -38072,7 +37638,14 @@
         "x-access": {
           "class": "scoped",
           "scope": "view"
-        }
+        },
+        "x-changes": [
+          "gate_state",
+          "health",
+          "run_progress",
+          "store_health",
+          "upstream"
+        ]
       }
     },
     "/api/health/{component}": {
@@ -38419,7 +37992,14 @@
         "x-access": {
           "class": "scoped",
           "scope": "view"
-        }
+        },
+        "x-changes": [
+          "gate_state",
+          "health",
+          "run_progress",
+          "store_health",
+          "upstream"
+        ]
       }
     },
     "/api/library": {
@@ -38935,7 +38515,10 @@
         "x-access": {
           "class": "scoped",
           "scope": "view"
-        }
+        },
+        "x-changes": [
+          "library"
+        ]
       }
     },
     "/api/library/counts": {
@@ -39419,7 +39002,10 @@
         "x-access": {
           "class": "scoped",
           "scope": "view"
-        }
+        },
+        "x-changes": [
+          "library"
+        ]
       }
     },
     "/api/library/export": {
@@ -39934,6 +39520,610 @@
         ],
         "x-access": {
           "class": "scoped",
+          "scope": "view"
+        }
+      }
+    },
+    "/api/lists/live": {
+      "get": {
+        "description": "Says at which version each of the lists is: when the stream opens, after each change, and at least every 15 seconds. A list shown at another version than the one said is read again. A list that is missing may not be read by the caller.",
+        "operationId": "lists.live",
+        "parameters": [
+          {
+            "explode": true,
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "items": {
+                "maxLength": 32,
+                "type": "string",
+                "x-max-bytes": 32,
+                "x-min-bytes": 1
+              },
+              "maxItems": 64,
+              "minItems": 1,
+              "type": "array"
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "x-events": {
+                  "lists": {
+                    "$ref": "#/components/schemas/ListsWord"
+                  }
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "bad_query",
+                        "idempotency_key_unsupported",
+                        "auth_mixed_credentials",
+                        "non_canonical_path",
+                        "forwarded_proto_required"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request",
+            "x-error-codes": [
+              "bad_query",
+              "idempotency_key_unsupported",
+              "auth_mixed_credentials",
+              "non_canonical_path",
+              "forwarded_proto_required"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_required",
+                        "auth_session_expired",
+                        "auth_invalid_credentials",
+                        "auth_key_invalid"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Unauthorized",
+            "x-error-codes": [
+              "auth_required",
+              "auth_session_expired",
+              "auth_invalid_credentials",
+              "auth_key_invalid"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_right_required",
+                        "auth_https_required",
+                        "auth_forbidden",
+                        "host_not_allowed",
+                        "loopback_only",
+                        "cross_origin_refused"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden",
+            "x-error-codes": [
+              "auth_right_required",
+              "auth_https_required",
+              "auth_forbidden",
+              "host_not_allowed",
+              "loopback_only",
+              "cross_origin_refused"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "not_found"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Not Found",
+            "x-error-codes": [
+              "not_found"
+            ]
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "method_not_allowed"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Method Not Allowed",
+            "x-error-codes": [
+              "method_not_allowed"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "account_mismatch"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict",
+            "x-error-codes": [
+              "account_mismatch"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "rate_limited",
+                        "held_limit"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Too Many Requests",
+            "x-error-codes": [
+              "rate_limited",
+              "held_limit"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "internal_error",
+                        "internal_not_run"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "x-error-codes": [
+              "internal_error",
+              "internal_not_run"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "accounts_unavailable"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "x-error-codes": [
+              "accounts_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "view"
+            ]
+          },
+          {
+            "key": [
+              "view"
+            ]
+          }
+        ],
+        "summary": "Hear when a list changes",
+        "tags": [
+          "lists"
+        ],
+        "x-access": {
+          "class": "scoped",
+          "passive": true,
+          "scope": "view"
+        }
+      }
+    },
+    "/api/lists/now": {
+      "get": {
+        "description": "Answers once what lists.live says, for a client that cannot hold a stream open.",
+        "operationId": "lists.now",
+        "parameters": [
+          {
+            "explode": true,
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "items": {
+                "maxLength": 32,
+                "type": "string",
+                "x-max-bytes": 32,
+                "x-min-bytes": 1
+              },
+              "maxItems": 64,
+              "minItems": 1,
+              "type": "array"
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListsWord"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "format": "uri-reference",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "bad_query",
+                        "idempotency_key_unsupported",
+                        "auth_mixed_credentials",
+                        "non_canonical_path",
+                        "forwarded_proto_required"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request",
+            "x-error-codes": [
+              "bad_query",
+              "idempotency_key_unsupported",
+              "auth_mixed_credentials",
+              "non_canonical_path",
+              "forwarded_proto_required"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_required",
+                        "auth_session_expired",
+                        "auth_invalid_credentials",
+                        "auth_key_invalid"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Unauthorized",
+            "x-error-codes": [
+              "auth_required",
+              "auth_session_expired",
+              "auth_invalid_credentials",
+              "auth_key_invalid"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_right_required",
+                        "auth_https_required",
+                        "auth_forbidden",
+                        "host_not_allowed",
+                        "loopback_only",
+                        "cross_origin_refused"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden",
+            "x-error-codes": [
+              "auth_right_required",
+              "auth_https_required",
+              "auth_forbidden",
+              "host_not_allowed",
+              "loopback_only",
+              "cross_origin_refused"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "not_found"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Not Found",
+            "x-error-codes": [
+              "not_found"
+            ]
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "method_not_allowed"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Method Not Allowed",
+            "x-error-codes": [
+              "method_not_allowed"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "account_mismatch"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict",
+            "x-error-codes": [
+              "account_mismatch"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "rate_limited"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Too Many Requests",
+            "x-error-codes": [
+              "rate_limited"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "internal_error",
+                        "internal_not_run"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "x-error-codes": [
+              "internal_error",
+              "internal_not_run"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "accounts_unavailable"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "x-error-codes": [
+              "accounts_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "view"
+            ]
+          },
+          {
+            "key": [
+              "view"
+            ]
+          }
+        ],
+        "summary": "Ask at which version lists are",
+        "tags": [
+          "lists"
+        ],
+        "x-access": {
+          "class": "scoped",
+          "passive": true,
           "scope": "view"
         }
       }
@@ -42204,7 +42394,10 @@
         "x-access": {
           "class": "scoped",
           "scope": "view"
-        }
+        },
+        "x-changes": [
+          "overrides"
+        ]
       }
     },
     "/api/overrides/export": {
@@ -45802,7 +45995,12 @@
         "x-access": {
           "class": "scoped",
           "scope": "view"
-        }
+        },
+        "x-changes": [
+          "copy",
+          "feed",
+          "grabs"
+        ]
       }
     },
     "/api/settings/{part}": {
@@ -46149,7 +46347,10 @@
         "x-access": {
           "class": "scoped",
           "scope": "view"
-        }
+        },
+        "x-changes": [
+          "settings"
+        ]
       },
       "put": {
         "description": "Saves the whole part, sent in the body's field named by the path, with its version raised; If-Match names the tag the part was read with, else 412 stale_version. The parts connections and indexer need the right connections, every other part the right settings, else 403 auth_right_required names the one that is missing. An absent secret keeps the stored one, a value replaces it, and clear lists the ones to clear. Answers the part as GET /api/settings/{part} then answers it. A Filters save that changed the judgement, and a Connections save that turned an arr on or off, adds changed, the copies its re-judge changed, and seq, the state_seq they carry; a save that is sent again answers the part without both. 400 invalid_body lists the refused fields. 404 not_found for display, whose route is PUT /api/me/display, and for a name that is no part.",
@@ -47651,7 +47852,11 @@
         "x-access": {
           "class": "scoped",
           "scope": "view"
-        }
+        },
+        "x-changes": [
+          "entry",
+          "settings"
+        ]
       }
     },
     "/api/version": {
@@ -47860,10 +48065,6 @@
       "name": "entries"
     },
     {
-      "description": "The live stream of change events that tell the web UI which views to read again.",
-      "name": "events"
-    },
-    {
       "description": "The Torznab feed's current snapshot.",
       "name": "feed"
     },
@@ -47886,6 +48087,10 @@
     {
       "description": "The copies seadex-scout judged against SeaDex, filtered and paged, their counts, and the same query exported as one file.",
       "name": "library"
+    },
+    {
+      "description": "Tells a page when a list it shows has changed, so that it reads the list again.",
+      "name": "lists"
     },
     {
       "description": "The log level until the next restart.",
@@ -47958,12 +48163,12 @@
       "title": "Sending a write again"
     },
     {
-      "description": "A `Stream` row answers `text/event-stream`, the [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) format. Its operation's 200 lists each event it sends under `x-events`, with the event's name and the schema of its `data`, one JSON value. httpwire does not write or check an event: the server's publisher keeps each event's `data` within its schema's bounds and writes its sets sorted by wire text, repeats dropped.\n\nThe change feed is the one stream whose operation carries `x-feed`, naming the version of its frame format, the source of each kind and the sources that keep a log; [feedwire](https://github.com/cplieger/go/tree/dev/sse/feedwire) describes its `changed` and `listening` frames. Every 2xx of a row with `Changes` carries `Feed-Position`, the feed's position taken before the read: an [RFC 9651](https://www.rfc-editor.org/rfc/rfc9651) dictionary with one member per source, such as `store=1234;epoch=\"9f2c4e1a7b3d5f60819a2b3c4d5e6f70\"`.\n",
+      "description": "A `Stream` row answers `text/event-stream`, the [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) format. Its operation's 200 lists each event it sends under `x-events`, with the event's name and the schema of its `data`, one JSON value. httpwire does not write or check an event: the server's publisher keeps each event's `data` within its schema's bounds and writes its sets sorted by wire text, repeats dropped.\n\nA page learns that a list changed by the list's version. Every 2xx of a read that names lists (`x-changes`) carries `List-Version`, an [RFC 9651](https://www.rfc-editor.org/rfc/rfc9651) dictionary with the version of each, such as `tasks=\"7KQ2M9XW4RTB.41\"`, taken before the rows were read. `lists.live` says at which version each list the client asks for is: when the stream opens, after each change, and at least every 15 seconds. `lists.now` answers the same once. A client compares the two versions, and reads the list again when they differ. The part of a version before the first dot names the run of the server. When a read has another one than the last word of the stream, that stream leads to a server that is gone, and the client opens a new one. A version says nothing else, and the higher of two is not the newer one. A list missing from what they say may not be read by the caller.\n",
       "id": "streams",
-      "title": "Streams and the change feed"
+      "title": "Streams and live lists"
     },
     {
-      "description": "Every answer carries `Cache-Control: no-store`, refusals, replays and bodiless answers included, whatever a handler set; a stream its producer writes carries `Cache-Control: no-store, no-transform`, so no compliant proxy transforms its events; one may still buffer them.\n\nA refusal that carries a wait carries `Retry-After` in whole seconds, rounded up; the envelope's `retry_after_ms` gives the wait in milliseconds, rounded up. Every 429 has one. A `Retry-After` set in front of the server's writer, such as by a listener-wide rate limiter, can come with no `retry_after_ms`. The server's guide, [Answers and errors](https://github.com/cplieger/go/blob/dev/httpwire/docs/binder.md#answers-and-errors), says when a refusal carries a wait.\n\nA row may also take request headers of its own, each an `in: header` parameter of its operation. A header name matches in any case. Each takes one value, and a required one missing, one sent twice, or a value outside its schema answers `bad_header` (400) with no `fields`, since a header name is never a field path. A header the server's sign-in check reads is an `in: header` parameter too, and that check refuses it with a code of its own in the operation's `x-error-codes`. Where only some callers send it, `x-principal-kinds` names them: a sign-in session, an API key, or both. No row takes `Wire-Version`, `Wire-Passive`, `Account-Expect`, `X-Request-Id`, `Idempotency-Key`, `If-Match`, `If-None-Match`, a credential, body framing or connection header, or `Client-Version` as its own.\n\nA client sends `Wire-Passive: ?1` on a read it starts on its own, such as the change feed's re-read after a `changed` frame or its catch-up, so the server counts the read as a poll, not as the person's activity. The first read when a view opens and a read the person asks for carry none. Only `?1` marks a read passive; the app's guard decides what counts as activity. Every row accepts it, and it changes nothing in the answer.\n\nA `Raw` row answers over HTTP/1.1 or HTTP/2 only: an HTTP/1.0 request to one answers `http11_required` (426, `no_effect` and `pre_lookup`) with `Upgrade: HTTP/1.1` and `Connection: Upgrade, close`, since HTTP/1.0 reads a closed connection as the answer's end and a cut download would read as whole. Every other row serves HTTP/1.0.\n",
+      "description": "Every answer carries `Cache-Control: no-store`, refusals, replays and bodiless answers included, whatever a handler set; a stream its producer writes carries `Cache-Control: no-store, no-transform`, so no compliant proxy transforms its events; one may still buffer them.\n\nA refusal that carries a wait carries `Retry-After` in whole seconds, rounded up; the envelope's `retry_after_ms` gives the wait in milliseconds, rounded up. Every 429 has one. A `Retry-After` set in front of the server's writer, such as by a listener-wide rate limiter, can come with no `retry_after_ms`. The server's guide, [Answers and errors](https://github.com/cplieger/go/blob/dev/httpwire/docs/binder.md#answers-and-errors), says when a refusal carries a wait.\n\nA row may also take request headers of its own, each an `in: header` parameter of its operation. A header name matches in any case. Each takes one value, and a required one missing, one sent twice, or a value outside its schema answers `bad_header` (400) with no `fields`, since a header name is never a field path. A header the server's sign-in check reads is an `in: header` parameter too, and that check refuses it with a code of its own in the operation's `x-error-codes`. Where only some callers send it, `x-principal-kinds` names them: a sign-in session, an API key, or both. No row takes `Wire-Version`, `Wire-Passive`, `Account-Expect`, `X-Request-Id`, `Idempotency-Key`, `If-Match`, `If-None-Match`, a credential, body framing or connection header, or `Client-Version` as its own.\n\nA client sends `Wire-Passive: ?1` on a read it starts on its own, such as reading a list again because it changed, so the server counts the read as a poll, not as the person's activity. The first read when a view opens and a read the person asks for carry none. Only `?1` marks a read passive; the app's guard decides what counts as activity. Every row accepts it, and it changes nothing in the answer.\n\nA `Raw` row answers over HTTP/1.1 or HTTP/2 only: an HTTP/1.0 request to one answers `http11_required` (426, `no_effect` and `pre_lookup`) with `Upgrade: HTTP/1.1` and `Connection: Upgrade, close`, since HTTP/1.0 reads a closed connection as the answer's end and a cut download would read as whole. Every other row serves HTTP/1.0.\n",
       "id": "transport",
       "title": "Caching, waits and HTTP versions"
     },

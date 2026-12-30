@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -69,7 +70,7 @@ func TestSecretsNeverLeave(t *testing.T) {
 	for _, target := range sentinelReadTargets(t, p, owner) {
 		keep(target, p.call(t, owner, http.MethodGet, target, nil))
 	}
-	answers = append(answers, streamAnswer(t, stream))
+	answers = append(answers, streamAnswer(stream))
 	keep("/api/openapi.json", p.serveDaemon(t, httptest.NewRequest(http.MethodGet, secureURL+"/api/openapi.json", nil)))
 	for _, target := range []string{"/healthz", "/metrics"} {
 		w := httptest.NewRecorder()
@@ -197,20 +198,17 @@ func storedSkip(runs []passes.Record, id uint64, prefix string) bool {
 	return false
 }
 
-// streamAnswer is s's headers and every frame it sent through the pass's
-// commits, read until a changed frame and then the stream's end.
-func streamAnswer(t *testing.T, s *harnessStream) string {
-	t.Helper()
-	_, first := s.nextChanged(t, 5*time.Second)
+// streamAnswer is what s's line said until now.
+func streamAnswer(s *harnessStream) string {
 	s.cancel()
 	var b strings.Builder
-	b.WriteString("/api/events\n")
+	b.WriteString("/api/lists/live\n")
 	for k, vs := range s.resp.Header {
 		b.WriteString(k + ": " + strings.Join(vs, ", ") + "\n")
 	}
-	b.Write(first)
-	for f := range s.frames {
-		b.WriteString(f.Event + " " + f.Data + "\n")
+	fmt.Fprintln(&b, s.at)
+	for at := range s.words {
+		fmt.Fprintln(&b, at)
 	}
 	return b.String()
 }

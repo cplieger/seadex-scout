@@ -7,14 +7,14 @@ import {
 } from "@cplieger/reactive/signal";
 
 import { activityList, type ActivityListArgs } from "../api/client.gen.js";
-import type { Activity, ActivityRow, ActivityTotals, ChangeKind } from "../api/types.gen.js";
-import { atOf, coalesced, cursorRefused, type At, type SyncedStore } from "./synced.js";
+import type { Activity, ActivityRow, ActivityTotals } from "../api/types.gen.js";
+import { atOf, coalesced, cursorRefused, type At, type ReadStore } from "./synced.js";
 
 /** The activity query a store is made with; the page cursor is the store's own. */
 export type ActivityQuery = Omit<ActivityListArgs, "cursor">;
 
 /** The activity log, newest first, paged backwards. */
-export interface ActivityStore extends SyncedStore {
+export interface ActivityStore extends ReadStore {
   readonly rows: Collection<ActivityRow>;
   /** The cursor of the next older page, undefined once the oldest page is held. */
   readonly next: ReadonlySignal<string | undefined>;
@@ -25,8 +25,7 @@ export interface ActivityStore extends SyncedStore {
   /**
    * Fetches the newest page and upserts its rows by row key ahead of the rows held, keeping the held
    * older pages and their cursor as they were: a row that moved between the two can show twice
-   * until the next load. An answer from a restarted server (another store epoch) replaces them as
-   * load does, because their cursor no longer opens.
+   * until the next load.
    */
   refetch(): ReturnType<typeof activityList>;
   /**
@@ -35,8 +34,6 @@ export interface ActivityStore extends SyncedStore {
    */
   older(): ReturnType<typeof activityList> | null;
 }
-
-const kinds: readonly ChangeKind[] = ["runs", "grabs", "last_seen"];
 
 // A grab's place moves with its state, so a row is keyed by what it is, never by when.
 function rowKey(r: ActivityRow): string {
@@ -85,11 +82,6 @@ export function createActivityStore(query: ActivityQuery = {}): ActivityStore {
     if (!r.ok || mine !== issued || at.value === null) {
       return r;
     }
-    if (r.data.store_epoch !== at.value.store_epoch) {
-      generation++;
-      replace(r.data);
-      return r;
-    }
     const page = r.data.items;
     const fresh = new Set(page.map(rowKey));
     const last = timeOf(page.at(-1));
@@ -134,5 +126,5 @@ export function createActivityStore(query: ActivityQuery = {}): ActivityStore {
     });
   }
 
-  return { rows, next, totals, at, kinds, load, refetch: coalesced(readNewest), older };
+  return { rows, next, totals, at, load, refetch: coalesced(readNewest), older };
 }

@@ -16,8 +16,6 @@ export type ArrFailureReason = "v5_unreachable" | "unsupported_version" | "unkno
 
 export type CancelState = "dropped" | "stopping";
 
-export type ChangeKind = "copy" | "entry" | "dismissal" | "grabs" | "grab_batch" | "runs" | "health" | "last_seen" | "settings" | "overrides" | "feed_keys" | "security_log" | "feed" | "upstream" | "arr_tags" | "store_health" | "run_progress" | "gate_state";
-
 export type ComponentKind = "scout" | "arr" | "arr_watch" | "seadex" | "anilist" | "mapping" | "indexer" | "prowlarr" | "store" | "credentials" | "access";
 
 export type ConnectionOutcome = "connected" | "failed";
@@ -123,7 +121,6 @@ export const ENUM_VALUES = {
   ArrFailureCode: ["arr_changed", "arr_unsupported", "arr_unauthorized", "arr_status", "arr_bad_answer", "arr_timeout", "arr_unreachable", "arr_episodes_failed", "arr_not_sent"],
   ArrFailureReason: ["v5_unreachable", "unsupported_version", "unknown_generation", "wrong_app", "not_api", "no_version_header", "unknown", "upstream_held", "upstream_cooling", "upstream_credential_wait", "upstream_credential_disabled", "destination_refused", "key_missing"],
   CancelState: ["dropped", "stopping"],
-  ChangeKind: ["copy", "entry", "dismissal", "grabs", "grab_batch", "runs", "health", "last_seen", "settings", "overrides", "feed_keys", "security_log", "feed", "upstream", "arr_tags", "store_health", "run_progress", "gate_state"],
   ComponentKind: ["scout", "arr", "arr_watch", "seadex", "anilist", "mapping", "indexer", "prowlarr", "store", "credentials", "access"],
   ConnectionOutcome: ["connected", "failed"],
   ConnectionReason: ["key", "base_path", "url", "wrong_app", "unsupported", "not_arr_api", "server"],
@@ -297,9 +294,7 @@ export interface Activity {
   offset: number;
   /** Total is the count of items matching the query at this read. */
   total: number;
-  store_epoch: string;
   build: string;
-  rev: number;
   seq: number;
   wire: number;
 }
@@ -386,9 +381,7 @@ export interface ArrTag {
  */
 export interface ArrTags {
   tags: ArrTag[];
-  store_epoch: string;
   build: string;
-  rev: number;
   seq: number;
   wire: number;
 }
@@ -413,22 +406,9 @@ export interface Bootstrap {
   public_origin: string;
   last_seen: LastSeen;
   display: DisplaySettings;
-  store_epoch: string;
   build: string;
-  rev: number;
   seq: number;
   wire: number;
-}
-
-/**
- * Changed is the data of the stream's one event, changed. Rev is absent only
- * on a frame of an in-memory kind, store_health, run_progress or gate_state,
- * which follows no commit.
- */
-export interface Changed {
-  store_epoch: string;
-  kinds: ChangeKind[];
-  rev?: number;
 }
 
 /** ChecksSettings is the quick-check cadence part. */
@@ -783,9 +763,7 @@ export interface Entry {
   items: ArrItem[];
   grabs: CopyGrabs[];
   report_url: string;
-  store_epoch: string;
   build: string;
-  rev: number;
   seq: number;
   wire: number;
   al_id: number;
@@ -805,9 +783,7 @@ export interface EntryChecked {
  */
 export interface EntryGrabs {
   grabs: CopyHistory[];
-  store_epoch: string;
   build: string;
-  rev: number;
   seq: number;
   wire: number;
   al_id: number;
@@ -874,9 +850,7 @@ export type Facts = { [key: string]: unknown };
  */
 export interface Feed {
   scopes: FeedScope[];
-  store_epoch: string;
   build: string;
-  rev: number;
   seq: number;
   wire: number;
   generation: number;
@@ -927,9 +901,7 @@ export interface FeedKeyParams {
 /** FeedKeys is GET /api/feed/keys/all's answer. A key itself never crosses. */
 export interface FeedKeys {
   keys: FeedKey[];
-  store_epoch: string;
   build: string;
-  rev: number;
   seq: number;
   wire: number;
 }
@@ -998,9 +970,7 @@ export interface Finding {
   held_groups: string[];
   tags: string[];
   links: FindingLink[];
-  store_epoch: string;
   build: string;
-  rev: number;
   seq: number;
   wire: number;
   al_id: number;
@@ -1082,9 +1052,7 @@ export interface Health {
   components: Component[];
   notices: Notice[];
   work: Work;
-  store_epoch: string;
   build: string;
-  rev: number;
   seq: number;
   wire: number;
 }
@@ -1101,9 +1069,7 @@ export interface HealthDetail {
   credentials?: CredentialsDetail;
   access?: AccessDetail;
   component: Component;
-  store_epoch: string;
   build: string;
-  rev: number;
   seq: number;
   wire: number;
 }
@@ -1184,9 +1150,7 @@ export interface Library {
   offset: number;
   /** Total is the count of items matching the query at this read. */
   total: number;
-  store_epoch: string;
   build: string;
-  rev: number;
   seq: number;
   wire: number;
 }
@@ -1244,9 +1208,7 @@ export interface LibraryCopy {
  */
 export interface LibraryCounts {
   facets: LibraryFacets;
-  store_epoch: string;
   build: string;
-  rev: number;
   seq: number;
   wire: number;
   total: number;
@@ -1333,6 +1295,14 @@ export interface LibraryQuery {
   limit?: number;
 }
 
+/**
+ * ListsWord says at which version each list is that the caller asked for. One
+ * that is missing the caller may not read, or the server does not have.
+ */
+export interface ListsWord {
+  at: { [key: string]: string };
+}
+
 /** LogLevelSet is POST /api/log-level/set's body. */
 export interface LogLevelSet {
   level: LogLevel;
@@ -1413,9 +1383,7 @@ export interface OverrideSaved {
 /** Overrides is GET /api/overrides' answer: every override, by AniList id. */
 export interface Overrides {
   overrides: OverrideRow[];
-  store_epoch: string;
   build: string;
-  rev: number;
   seq: number;
   wire: number;
 }
@@ -1550,9 +1518,7 @@ export interface Releases {
   offset: number;
   /** Total is the count of items matching the query at this read. */
   total: number;
-  store_epoch: string;
   build: string;
-  rev: number;
   seq: number;
   wire: number;
 }
@@ -1665,9 +1631,7 @@ export interface Settings {
   part: string;
   tag: string;
   version: number;
-  store_epoch: string;
   build: string;
-  rev: number;
   seq: number;
   wire: number;
 }
@@ -1743,9 +1707,7 @@ export interface Tag {
  */
 export interface Tags {
   tags: Tag[];
-  store_epoch: string;
   build: string;
-  rev: number;
   seq: number;
   wire: number;
 }
@@ -1788,5 +1750,10 @@ export interface VersionAnswer {
 export interface Work {
   running?: RunningPass;
   queued: QueuedPass[];
+}
+
+export interface listsQuery {
+  /** Kind is the kinds to tell of, as x-changes and List-Version name them. */
+  kind: string[];
 }
 

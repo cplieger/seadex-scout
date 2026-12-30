@@ -12,28 +12,19 @@ import (
 // another version stops writing and asks for a reload.
 const Version = 1
 
-// Position is the store state a full GET read from: the store's epoch, its
-// revision and the change sequence's head, all from one read transaction.
-type Position struct {
-	Epoch string
-	Rev   uint64
-	Seq   uint64
-}
-
 // Envelope is the head of every full GET's answer; each answer type embeds it
-// beside its data field.
+// beside its data field. Seq is the change sequence's head the answer was read
+// at, up to which a person can mark everything seen.
 type Envelope struct {
-	StoreEpoch string   `json:"store_epoch"`
-	Build      string   `json:"build"`
-	Rev        StoreSeq `json:"rev"`
-	Seq        StoreSeq `json:"seq"`
-	Wire       SafeInt  `json:"wire"`
+	Build string   `json:"build"`
+	Seq   StoreSeq `json:"seq"`
+	Wire  SafeInt  `json:"wire"`
 }
 
-// NewEnvelope returns the envelope of an answer read at p by the build named
-// build, at this package's [Version].
-func NewEnvelope(p Position, build string) Envelope {
-	return Envelope{StoreEpoch: p.Epoch, Rev: FromStore[StoreSeq](p.Rev), Seq: FromStore[StoreSeq](p.Seq), Wire: Version, Build: build}
+// NewEnvelope returns the envelope of an answer read at the change sequence's
+// head seq by the build named build, at this package's [Version].
+func NewEnvelope(seq uint64, build string) Envelope {
+	return Envelope{Seq: FromStore[StoreSeq](seq), Wire: Version, Build: build}
 }
 
 // ArrFailure is one failed arr call's class with the fields that class
@@ -105,13 +96,4 @@ func (ArrFailure) Cases() (tag string, cases map[string]reflect.Type) {
 		string(ArrEpisodesFailed): reflect.TypeFor[arrEpisodesFailedCase](),
 		string(ArrNotSent):        reflect.TypeFor[arrNotSentCase](),
 	}
-}
-
-// Changed is the data of the stream's one event, changed. Rev is absent only
-// on a frame of an in-memory kind, store_health, run_progress or gate_state,
-// which follows no commit.
-type Changed struct {
-	StoreEpoch string       `json:"store_epoch"`
-	Kinds      []ChangeKind `json:"kinds"`
-	Rev        StoreSeq     `json:"rev,omitzero"`
 }

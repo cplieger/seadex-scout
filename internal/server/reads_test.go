@@ -162,15 +162,12 @@ func TestBootstrapRead(t *testing.T) {
 		}
 	})
 	t.Run("the envelope is the read's position", func(t *testing.T) {
-		var rev, seq uint64
+		var seq uint64
 		storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
-			if rev, err = r.Rev(); err != nil {
-				return err
-			}
 			seq, err = r.SeqHead()
 			return err
 		})
-		want := wire.Envelope{StoreEpoch: f.rd.Store.Epoch(), Rev: wire.StoreSeq(rev), Seq: wire.StoreSeq(seq), Wire: wire.Version, Build: "v3.0.0-test"}
+		want := wire.Envelope{Seq: wire.StoreSeq(seq), Wire: wire.Version, Build: "v3.0.0-test"}
 		if got.Envelope != want {
 			t.Errorf("envelope = %+v, want %+v", got.Envelope, want)
 		}
@@ -339,18 +336,6 @@ func TestEntryRead(t *testing.T) {
 			t.Errorf("the copy's current grab = %+v, want sonarr-1 in progress", cur)
 		}
 	})
-}
-
-// TestNoChangesRoute: every change kind is a signal whose view reads its own
-// full GET again, so a position a full GET answered has no catch-up route.
-func TestNoChangesRoute(t *testing.T) {
-	f := newReadsFixture(t)
-	var pos wire.Activity
-	f.get(t, "/api/activity", &pos)
-	q := url.Values{"epoch": {pos.StoreEpoch}, "since": {strconv.FormatUint(uint64(pos.Rev), 10)}}
-	if w := f.get(t, "/api/changes?"+q.Encode(), nil); w.Code != http.StatusNotFound {
-		t.Errorf("GET /api/changes = %d %s, want 404", w.Code, w.Body)
-	}
 }
 
 func TestFeedRead(t *testing.T) {

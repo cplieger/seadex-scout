@@ -49,9 +49,6 @@ type Options struct {
 	// Copy reports that the app is empty and finds a backup in its folder, so
 	// the first setup asks everybody for the code; nil looks for none.
 	Copy func(context.Context) bool
-	// OnEvent hears of each change of the accounts once it is saved; it must
-	// not block.
-	OnEvent func(account.Event)
 	// Log is nil for slog.Default().
 	Log *slog.Logger
 }
@@ -114,7 +111,7 @@ func Open(ctx context.Context, o *Options) (*Service, error) {
 	s, err := account.New(ctx, account.Config{
 		Store: people, Policy: account.RightsPolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
 		Rules: func() account.Rules { return r }, TOTP: account.TOTPConfig{Sealer: codes, Issuer: "seadex-scout"},
-		Rights: Rights(), FailureKey: keys.failures, OnEvent: onEvent(o.OnEvent, log), Logger: log,
+		Rights: Rights(), FailureKey: keys.failures, OnEvent: tellOf(log), Logger: log,
 	})
 	if err != nil {
 		return nil, errors.Join(err, limiter.Shutdown(ctx))
@@ -147,9 +144,9 @@ func clientAddr(trusted func() []netip.Prefix) func(*http.Request) access.Client
 	}
 }
 
-// onEvent writes a line for each change of the accounts, which access itself
-// keeps in its security log alone, and hands it on.
-func onEvent(next func(account.Event), log *slog.Logger) func(account.Event) {
+// tellOf writes a line for each change of the accounts, which access itself
+// keeps in its security log alone.
+func tellOf(log *slog.Logger) func(account.Event) {
 	return func(e account.Event) {
 		level := slog.LevelInfo
 		if e.Kind == account.EventMethodLocked {
@@ -159,9 +156,6 @@ func onEvent(next func(account.Event), log *slog.Logger) func(account.Event) {
 			text("kind", string(e.Kind)), text("method", string(e.Method)), number("user_id", e.UserID), text("actor", actorOf(&e.Actor)),
 			number("key_id", e.KeyID), number("passkey_id", e.PasskeyID), number("sessions", int64(len(e.SessionIDs))),
 		)...)
-		if next != nil {
-			next(e)
-		}
 	}
 }
 

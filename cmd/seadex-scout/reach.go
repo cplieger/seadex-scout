@@ -46,8 +46,7 @@ type reachInputs struct {
 	keys *sealed.Sealer
 	// copy reports that the app or a backup in its folder holds what people
 	// made, so that a first setup asks everybody for the code.
-	copy    func(context.Context) bool
-	onEvent func(account.Event)
+	copy func(context.Context) bool
 }
 
 // openReach opens reach. A sign-in that does not open is one ERROR, and the
@@ -86,7 +85,7 @@ func openReach(ctx context.Context, d *composeDeps, in *reachInputs) (r *reach, 
 	perr := in.err
 	if perr == nil {
 		r.people, perr = signin.Open(ctx, &signin.Options{
-			DB: in.db, Keys: in.keys, Trusted: trusted.Live, Copy: in.copy, OnEvent: in.onEvent, Log: slog.Default(),
+			DB: in.db, Keys: in.keys, Trusted: trusted.Live, Copy: in.copy, Log: slog.Default(),
 		})
 	}
 	if perr != nil {

@@ -5,6 +5,7 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -86,10 +87,10 @@ type Options struct {
 	// BeforeLines runs after a write is on the disk and before its queued
 	// diagnostics lines are written.
 	BeforeLines func(ctx context.Context)
-	// OnSaved receives the topics the writes changed, in their order and on a
-	// goroutine of its own, several writes in one call where they come fast,
-	// and must not write.
-	OnSaved func(Change)
+	// OnSaved receives each topic a write changed, once that is on the disk and
+	// on a goroutine of its own, with whose rows changed where the topic is of
+	// persons. It must not write.
+	OnSaved func(topic string, persons []string)
 	// OnUnknown runs once, after the first write nobody knows the end of: the
 	// process must stop. It must not write.
 	OnUnknown func()
@@ -98,6 +99,9 @@ type Options struct {
 	// Refuse, when set, is asked at the end of each write, by its op's name;
 	// its error refuses the write as a full disk does. Tests set it.
 	Refuse func(op string) error
+	// Told runs after each write that changed a topic, before Write returns.
+	// Tests set it.
+	Told func()
 	// Opened receives the open file, for a test that lets its saves fail.
 	Opened func(*sqlitestore.DB)
 	// Now is the clock of the times the store writes. nil is time.Now.
@@ -113,13 +117,6 @@ func (o *Options) now() time.Time {
 	return time.Now()
 }
 
-// Change is what one write changed.
-type Change struct {
-	Epoch  string
-	Topics []string
-	Rev    uint64
-}
-
 // Store is the open file.
 type Store struct {
 	restored Restore
@@ -128,7 +125,7 @@ type Store struct {
 	// turn is held by the write that runs, until what follows it has run.
 	turn     chan struct{}
 	backups  *backup.Backups
-	epoch    string
+	opening  string
 	conf     backup.Config
 	opts     Options
 	care     []retention
@@ -164,8 +161,8 @@ func appPart() sqlitestore.Part {
 // backup, makes it. Its error matches ErrLocked when
 // another process has the store open and is an *OpenError for every other
 // failure.
-func Open(ctx context.Context, dir string, o Options) (*Store, error) {
-	st := &Store{opts: o, turn: make(chan struct{}, 1)}
+func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint:gocritic // hugeParam: the store keeps a copy
+	st := &Store{opts: o, turn: make(chan struct{}, 1), opening: rand.Text()}
 	st.conf = BackupConfig(dir, &st.opts)
 	st.conf.Open = func() *sqlitestore.Set { return st.set }
 	if err := os.MkdirAll(st.conf.Store.Dir, 0o700); err != nil {
@@ -183,12 +180,6 @@ func Open(ctx context.Context, dir string, o Options) (*Store, error) {
 		return nil, classifyOpen(err, nil)
 	}
 	if st.db, err = st.set.DB(fileName); err != nil {
-		return nil, classifyOpen(err, st.set)
-	}
-	if err = st.db.Read(ctx, func(ctx context.Context, tx *sqlitestore.Tx) (err error) {
-		st.epoch, _, err = tx.Numbers(ctx)
-		return err
-	}); err != nil {
 		return nil, classifyOpen(err, st.set)
 	}
 	from, at, _, err := st.backups.Source(ctx, fileName)
@@ -231,22 +222,14 @@ func (st *Store) saved(changes []sqlitestore.Change) {
 	if st.opts.OnSaved == nil {
 		return
 	}
-	var c Change
 	for _, ch := range changes {
-		if ch.Kind == revKind {
-			c.Epoch, c.Rev = ch.Epoch, ch.Number
-			continue
-		}
-		c.Topics = append(c.Topics, ch.Kind)
-	}
-	if len(c.Topics) > 0 {
-		st.opts.OnSaved(c)
+		st.opts.OnSaved(ch.Kind, ch.Keys)
 	}
 }
 
-// Epoch is new at every opening: a position a client read under another one
-// cannot be continued.
-func (st *Store) Epoch() string { return st.epoch }
+// Opening is a word of its own for each opening: a place a client read under
+// another one may name other rows, since a restore comes between two.
+func (st *Store) Opening() string { return st.opening }
 
 // Close waits for every write and read and closes the store.
 func (st *Store) Close() error { return st.set.Close(context.Background()) }

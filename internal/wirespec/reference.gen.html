@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="document-digest" content="fb8e641768560e92">
+<meta name="document-digest" content="46d66dba554acf30">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 1.0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -77,7 +77,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#conceptPaging">Pages</a></li>
 <li><a href="#conceptIfMatch">Tags and If-Match</a></li>
 <li><a href="#conceptResend">Sending a write again</a></li>
-<li><a href="#conceptStreams">Streams and the change feed</a></li>
+<li><a href="#conceptStreams">Streams and live lists</a></li>
 <li><a href="#conceptTransport">Caching, waits and HTTP versions</a></li>
 <li><a href="#conceptClientAnswers">How the TypeScript client reads an answer</a></li>
 </ul>
@@ -201,11 +201,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#opEntriesVerify"><code>POST /api/entries/{al_id}/verify</code> entries.verify</a></li>
 </ul>
 </li>
-<li><a href="#areaEvents">Area <code>events</code></a>
-<ul>
-<li><a href="#opEventsStream"><code>GET /api/events</code> events.stream</a></li>
-</ul>
-</li>
 <li><a href="#areaFeed">Area <code>feed</code></a>
 <ul>
 <li><a href="#opFeedGet"><code>GET /api/feed</code> feed.get</a></li>
@@ -241,6 +236,12 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#opLibraryCounts"><code>GET /api/library/counts</code> library.counts</a></li>
 <li><a href="#opLibraryExport"><code>GET /api/library/export</code> library.export</a></li>
 <li><a href="#opLibraryList"><code>GET /api/library</code> library.list</a></li>
+</ul>
+</li>
+<li><a href="#areaLists">Area <code>lists</code></a>
+<ul>
+<li><a href="#opListsLive"><code>GET /api/lists/live</code> lists.live</a></li>
+<li><a href="#opListsNow"><code>GET /api/lists/now</code> lists.now</a></li>
 </ul>
 </li>
 <li><a href="#areaLogLevel">Area <code>log_level</code></a>
@@ -323,8 +324,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeBootstrap">Shape <code>Bootstrap</code></a></li>
 <li><a href="#shapeCancelState">Shape <code>CancelState</code></a></li>
 <li><a href="#shapeCeremonyResponse">Shape <code>CeremonyResponse</code></a></li>
-<li><a href="#shapeChangeKind">Shape <code>ChangeKind</code></a></li>
-<li><a href="#shapeChanged">Shape <code>Changed</code></a></li>
 <li><a href="#shapeChecksSettings">Shape <code>ChecksSettings</code></a></li>
 <li><a href="#shapeChecksSettingsInput">Shape <code>ChecksSettingsInput</code></a></li>
 <li><a href="#shapeCodeRequest">Shape <code>CodeRequest</code></a></li>
@@ -427,6 +426,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeLibraryFacets">Shape <code>LibraryFacets</code></a></li>
 <li><a href="#shapeLibraryFilter">Shape <code>LibraryFilter</code></a></li>
 <li><a href="#shapeLibrarySort">Shape <code>LibrarySort</code></a></li>
+<li><a href="#shapeListsWord">Shape <code>ListsWord</code></a></li>
 <li><a href="#shapeLogActorView">Shape <code>LogActorView</code></a></li>
 <li><a href="#shapeLogClassView">Shape <code>LogClassView</code></a></li>
 <li><a href="#shapeLogEntryView">Shape <code>LogEntryView</code></a></li>
@@ -616,14 +616,14 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li>Anything else ends the write too, such as a redirect or a web page that a proxy sent. The client follows no redirect.</li>
 </ul>
 <p>A write that ended without a success, or whose time is over, did nothing only if every sending got a refusal with <code>no_effect</code> other than <code>idempotency_in_flight</code>. The client then shows the last one. In every other case the write may have run: the client says so, and reads what is there now. The same holds for a write of <code>never</code> after its one sending.</p>
-<h3 id="conceptStreams">Streams and the change feed</h3>
+<h3 id="conceptStreams">Streams and live lists</h3>
 <p>A <code>Stream</code> row answers <code>text/event-stream</code>, the <a href="https://html.spec.whatwg.org/multipage/server-sent-events.html">server-sent events</a> format. Its operation&#39;s 200 lists each event it sends under <code>x-events</code>, with the event&#39;s name and the schema of its <code>data</code>, one JSON value. httpwire does not write or check an event: the server&#39;s publisher keeps each event&#39;s <code>data</code> within its schema&#39;s bounds and writes its sets sorted by wire text, repeats dropped.</p>
-<p>The change feed is the one stream whose operation carries <code>x-feed</code>, naming the version of its frame format, the source of each kind and the sources that keep a log; <a href="https://github.com/cplieger/go/tree/dev/sse/feedwire">feedwire</a> describes its <code>changed</code> and <code>listening</code> frames. Every 2xx of a row with <code>Changes</code> carries <code>Feed-Position</code>, the feed&#39;s position taken before the read: an <a href="https://www.rfc-editor.org/rfc/rfc9651">RFC 9651</a> dictionary with one member per source, such as <code>store=1234;epoch=&#34;9f2c4e1a7b3d5f60819a2b3c4d5e6f70&#34;</code>.</p>
+<p>A page learns that a list changed by the list&#39;s version. Every 2xx of a read that names lists (<code>x-changes</code>) carries <code>List-Version</code>, an <a href="https://www.rfc-editor.org/rfc/rfc9651">RFC 9651</a> dictionary with the version of each, such as <code>tasks=&#34;7KQ2M9XW4RTB.41&#34;</code>, taken before the rows were read. <code>lists.live</code> says at which version each list the client asks for is: when the stream opens, after each change, and at least every 15 seconds. <code>lists.now</code> answers the same once. A client compares the two versions, and reads the list again when they differ. The part of a version before the first dot names the run of the server. When a read has another one than the last word of the stream, that stream leads to a server that is gone, and the client opens a new one. A version says nothing else, and the higher of two is not the newer one. A list missing from what they say may not be read by the caller.</p>
 <h3 id="conceptTransport">Caching, waits and HTTP versions</h3>
 <p>Every answer carries <code>Cache-Control: no-store</code>, refusals, replays and bodiless answers included, whatever a handler set; a stream its producer writes carries <code>Cache-Control: no-store, no-transform</code>, so no compliant proxy transforms its events; one may still buffer them.</p>
 <p>A refusal that carries a wait carries <code>Retry-After</code> in whole seconds, rounded up; the envelope&#39;s <code>retry_after_ms</code> gives the wait in milliseconds, rounded up. Every 429 has one. A <code>Retry-After</code> set in front of the server&#39;s writer, such as by a listener-wide rate limiter, can come with no <code>retry_after_ms</code>. The server&#39;s guide, <a href="https://github.com/cplieger/go/blob/dev/httpwire/docs/binder.md#answers-and-errors">Answers and errors</a>, says when a refusal carries a wait.</p>
 <p>A row may also take request headers of its own, each an <code>in: header</code> parameter of its operation. A header name matches in any case. Each takes one value, and a required one missing, one sent twice, or a value outside its schema answers <code>bad_header</code> (400) with no <code>fields</code>, since a header name is never a field path. A header the server&#39;s sign-in check reads is an <code>in: header</code> parameter too, and that check refuses it with a code of its own in the operation&#39;s <code>x-error-codes</code>. Where only some callers send it, <code>x-principal-kinds</code> names them: a sign-in session, an API key, or both. No row takes <code>Wire-Version</code>, <code>Wire-Passive</code>, <code>Account-Expect</code>, <code>X-Request-Id</code>, <code>Idempotency-Key</code>, <code>If-Match</code>, <code>If-None-Match</code>, a credential, body framing or connection header, or <code>Client-Version</code> as its own.</p>
-<p>A client sends <code>Wire-Passive: ?1</code> on a read it starts on its own, such as the change feed&#39;s re-read after a <code>changed</code> frame or its catch-up, so the server counts the read as a poll, not as the person&#39;s activity. The first read when a view opens and a read the person asks for carry none. Only <code>?1</code> marks a read passive; the app&#39;s guard decides what counts as activity. Every row accepts it, and it changes nothing in the answer.</p>
+<p>A client sends <code>Wire-Passive: ?1</code> on a read it starts on its own, such as reading a list again because it changed, so the server counts the read as a poll, not as the person&#39;s activity. The first read when a view opens and a read the person asks for carry none. Only <code>?1</code> marks a read passive; the app&#39;s guard decides what counts as activity. Every row accepts it, and it changes nothing in the answer.</p>
 <p>A <code>Raw</code> row answers over HTTP/1.1 or HTTP/2 only: an HTTP/1.0 request to one answers <code>http11_required</code> (426, <code>no_effect</code> and <code>pre_lookup</code>) with <code>Upgrade: HTTP/1.1</code> and <code>Connection: Upgrade, close</code>, since HTTP/1.0 reads a closed connection as the answer&#39;s end and a cut download would read as whole. Every other row serves HTTP/1.0.</p>
 <h3 id="conceptClientAnswers">How the TypeScript client reads an answer</h3>
 <p><code>clientRequest</code> answers by the first of these rules that applies, and a failure is returned, never thrown.</p>
@@ -5594,54 +5594,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 </tbody>
 </table>
 </section>
-<section aria-labelledby="areaEvents">
-<h2 id="areaEvents">Area <code>events</code></h2>
-<p>The live stream of change events that tell the web UI which views to read again.</p>
-<h3 id="opEventsStream"><code>GET /api/events</code> events.stream</h3>
-<p>Live change events</p>
-<p>A text/event-stream sending one changed frame per commit that changes a kind, {store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when the store&#39;s own health changes, run_progress when the pass queue or the running pass&#39;s phase or step changes, gate_state when an upstream&#39;s gate changes, after each of which GET /api/health is read again, and grabs when what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with rev &lt;= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key, at a sign-out, revoke or expiry, and when the caller&#39;s rights change.</p>
-<dl>
-<dt>Access</dt>
-<dd>an API key with scope <code>view</code>, not counted as session activity</dd>
-<dt>Credentials</dt>
-<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>view</code> or <code>key</code> (HTTP bearer) with scope <code>view</code></dd>
-</dl>
-<table>
-<caption>Answers of events.stream</caption>
-<thead>
-<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
-</thead>
-<tbody>
-<tr><td>200 OK</td><td>an event stream (<code>text/event-stream</code>) of the events below</td></tr>
-</tbody>
-</table>
-<table>
-<caption>Events of events.stream</caption>
-<thead>
-<tr><th scope="col">Event</th><th scope="col">Data</th></tr>
-</thead>
-<tbody>
-<tr><td><code>changed</code></td><td><a href="#shapeChanged"><code>Changed</code></a></td></tr>
-</tbody>
-</table>
-<table>
-<caption>Errors of events.stream</caption>
-<thead>
-<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
-</thead>
-<tbody>
-<tr><td>400 Bad Request</td><td><a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
-<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
-<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
-<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
-<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
-<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
-<tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a>, <a href="#errors"><code>held_limit</code></a></td></tr>
-<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
-<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>accounts_unavailable</code></a></td></tr>
-</tbody>
-</table>
-</section>
 <section aria-labelledby="areaFeed">
 <h2 id="areaFeed">Area <code>feed</code></h2>
 <p>The Torznab feed&#39;s current snapshot.</p>
@@ -6313,6 +6265,107 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
 <tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>sealing_key_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
 <tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+</section>
+<section aria-labelledby="areaLists">
+<h2 id="areaLists">Area <code>lists</code></h2>
+<p>Tells a page when a list it shows has changed, so that it reads the list again.</p>
+<h3 id="opListsLive"><code>GET /api/lists/live</code> lists.live</h3>
+<p>Hear when a list changes</p>
+<p>Says at which version each of the lists is: when the stream opens, after each change, and at least every 15 seconds. A list shown at another version than the one said is read again. A list that is missing may not be read by the caller.</p>
+<dl>
+<dt>Access</dt>
+<dd>an API key with scope <code>view</code>, not counted as session activity</dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>view</code> or <code>key</code> (HTTP bearer) with scope <code>view</code></dd>
+</dl>
+<table>
+<caption>Parameters of lists.live</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>kind</code></td><td>query</td><td>yes</td><td>array of string</td><td><code>1</code> to <code>64</code> items; one name=value per element</td><td></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Answers of lists.live</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>an event stream (<code>text/event-stream</code>) of the events below</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Events of lists.live</caption>
+<thead>
+<tr><th scope="col">Event</th><th scope="col">Data</th></tr>
+</thead>
+<tbody>
+<tr><td><code>lists</code></td><td><a href="#shapeListsWord"><code>ListsWord</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of lists.live</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>bad_query</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a>, <a href="#errors"><code>held_limit</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opListsNow"><code>GET /api/lists/now</code> lists.now</h3>
+<p>Ask at which version lists are</p>
+<p>Answers once what lists.live says, for a client that cannot hold a stream open.</p>
+<dl>
+<dt>Access</dt>
+<dd>an API key with scope <code>view</code>, not counted as session activity</dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>view</code> or <code>key</code> (HTTP bearer) with scope <code>view</code></dd>
+</dl>
+<table>
+<caption>Parameters of lists.now</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>kind</code></td><td>query</td><td>yes</td><td>array of string</td><td><code>1</code> to <code>64</code> items; one name=value per element</td><td></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Answers of lists.now</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeListsWord"><code>ListsWord</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of lists.now</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>bad_query</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>accounts_unavailable</code></a></td></tr>
 </tbody>
 </table>
 </section>
@@ -7216,9 +7269,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>next_cursor</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>offset</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>999999999999999</code></td></tr>
 <tr><td><code>prev_cursor</code></td><td>string</td><td>no</td><td></td></tr>
-<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>total</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>999999999999999</code></td></tr>
 <tr><td><code>totals</code></td><td><a href="#shapeActivityTotals"><code>ActivityTotals</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
@@ -7446,9 +7497,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </thead>
 <tbody>
 <tr><td><code>build</code></td><td>string</td><td>yes</td><td></td></tr>
-<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>tags</code></td><td>array of <a href="#shapeArrTag"><code>ArrTag</code></a> or null</td><td>yes</td><td></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
@@ -7524,9 +7573,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>display</code></td><td><a href="#shapeDisplaySettings"><code>DisplaySettings</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>last_seen</code></td><td><a href="#shapeLastSeen"><code>LastSeen</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>public_origin</code></td><td>string</td><td>yes</td><td></td></tr>
-<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
 </table>
@@ -7542,21 +7589,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>ceremony</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>public_key</code></td><td>any JSON value</td><td>yes</td><td></td></tr>
-</tbody>
-</table>
-<h3 id="shapeChangeKind">Shape <code>ChangeKind</code></h3>
-<p>Type: one of <code>&#34;copy&#34;</code>, <code>&#34;entry&#34;</code>, <code>&#34;dismissal&#34;</code>, <code>&#34;grabs&#34;</code>, <code>&#34;grab_batch&#34;</code>, <code>&#34;runs&#34;</code>, <code>&#34;health&#34;</code>, <code>&#34;last_seen&#34;</code>, <code>&#34;settings&#34;</code>, <code>&#34;overrides&#34;</code>, <code>&#34;feed_keys&#34;</code>, <code>&#34;security_log&#34;</code>, <code>&#34;feed&#34;</code>, <code>&#34;upstream&#34;</code>, <code>&#34;arr_tags&#34;</code>, <code>&#34;store_health&#34;</code>, <code>&#34;run_progress&#34;</code>, <code>&#34;gate_state&#34;</code></p>
-<h3 id="shapeChanged">Shape <code>Changed</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of Changed</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>kinds</code></td><td>array of <a href="#shapeChangeKind"><code>ChangeKind</code></a> or null</td><td>yes</td><td></td></tr>
-<tr><td><code>rev</code></td><td>integer</td><td>no</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeChecksSettings">Shape <code>ChecksSettings</code></h3>
@@ -8151,10 +8183,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>override</code></td><td><a href="#shapeOverride"><code>Override</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>override_tag</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>report_url</code></td><td>string</td><td>yes</td><td></td></tr>
-<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>seadex</code></td><td><a href="#shapeSeaDexRecord"><code>SeaDexRecord</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
 </table>
@@ -8180,9 +8210,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>al_id</code></td><td>integer</td><td>yes</td><td><code>1</code> to <code>2147483647</code></td></tr>
 <tr><td><code>build</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>grabs</code></td><td>array of <a href="#shapeCopyHistory"><code>CopyHistory</code></a> or null</td><td>yes</td><td></td></tr>
-<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
 </table>
@@ -8272,10 +8300,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>build</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>generation</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>scopes</code></td><td>array of <a href="#shapeFeedScope"><code>FeedScope</code></a> or null</td><td>yes</td><td></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
 </table>
@@ -8335,9 +8361,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>build</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>keys</code></td><td>array of <a href="#shapeFeedKey"><code>FeedKey</code></a> or null</td><td>yes</td><td></td></tr>
-<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
 </table>
@@ -8413,11 +8437,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>place_cause</code></td><td><a href="#shapePlaceCause"><code>PlaceCause</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>recommended_group</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>resolved_at</code></td><td>string</td><td>no</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
-<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>seadex_url</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>season</code></td><td>integer</td><td>no</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>tags</code></td><td>array of string or null</td><td>yes</td><td></td></tr>
 <tr><td><code>title</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
@@ -8517,9 +8539,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>build</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>components</code></td><td>array of <a href="#shapeComponent"><code>Component</code></a> or null</td><td>yes</td><td></td></tr>
 <tr><td><code>notices</code></td><td>array of <a href="#shapeNotice"><code>Notice</code></a> or null</td><td>yes</td><td></td></tr>
-<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>work</code></td><td><a href="#shapeWork"><code>Work</code></a></td><td>yes</td><td></td></tr>
 </tbody>
@@ -8537,9 +8557,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>component</code></td><td><a href="#shapeComponent"><code>Component</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>credentials</code></td><td><a href="#shapeCredentialsDetail"><code>CredentialsDetail</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>prowlarr</code></td><td><a href="#shapeProwlarrDetail"><code>ProwlarrDetail</code></a></td><td>no</td><td></td></tr>
-<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>walk</code></td><td><a href="#shapeArrWalkDetail"><code>ArrWalkDetail</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
@@ -8728,9 +8746,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>next_cursor</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>offset</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>999999999999999</code></td></tr>
 <tr><td><code>prev_cursor</code></td><td>string</td><td>no</td><td></td></tr>
-<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>total</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>999999999999999</code></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
@@ -8794,9 +8810,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>build</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>facets</code></td><td><a href="#shapeLibraryFacets"><code>LibraryFacets</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>matched</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>total</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
@@ -8825,6 +8839,17 @@ footer { margin-top: 3rem; color: var(--muted); }
 <p>Type: one of <code>&#34;in&#34;</code>, <code>&#34;out&#34;</code>, <code>&#34;unmonitored&#34;</code></p>
 <h3 id="shapeLibrarySort">Shape <code>LibrarySort</code></h3>
 <p>Type: one of <code>&#34;title&#34;</code>, <code>&#34;-title&#34;</code>, <code>&#34;arr&#34;</code>, <code>&#34;-arr&#34;</code>, <code>&#34;verdict&#34;</code>, <code>&#34;-verdict&#34;</code>, <code>&#34;action&#34;</code>, <code>&#34;-action&#34;</code>, <code>&#34;size&#34;</code>, <code>&#34;-size&#34;</code>, <code>&#34;change&#34;</code>, <code>&#34;-change&#34;</code>, <code>&#34;special&#34;</code>, <code>&#34;-special&#34;</code></p>
+<h3 id="shapeListsWord">Shape <code>ListsWord</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of ListsWord</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>at</code></td><td>map of string to string or null</td><td>yes</td><td></td></tr>
+</tbody>
+</table>
 <h3 id="shapeLogActorView">Shape <code>LogActorView</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -9111,9 +9136,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>build</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>overrides</code></td><td>array of <a href="#shapeOverrideRow"><code>OverrideRow</code></a> or null</td><td>yes</td><td></td></tr>
-<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
 </table>
@@ -9545,9 +9568,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>next_cursor</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>offset</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>999999999999999</code></td></tr>
 <tr><td><code>prev_cursor</code></td><td>string</td><td>no</td><td></td></tr>
-<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>total</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>999999999999999</code></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
@@ -9779,11 +9800,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>filters</code></td><td><a href="#shapeFiltersSettings"><code>FiltersSettings</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>indexer</code></td><td><a href="#shapeIndexerSettings"><code>IndexerSettings</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>part</code></td><td>string</td><td>yes</td><td></td></tr>
-<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>saved_at</code></td><td>string</td><td>no</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
 <tr><td><code>secrets</code></td><td>map of string to <a href="#shapeSecretEntry"><code>SecretEntry</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>tag</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>version</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
@@ -9991,9 +10010,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </thead>
 <tbody>
 <tr><td><code>build</code></td><td>string</td><td>yes</td><td></td></tr>
-<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>tags</code></td><td>array of <a href="#shapeTag"><code>Tag</code></a> or null</td><td>yes</td><td></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>

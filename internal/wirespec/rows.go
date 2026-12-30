@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/signin"
+	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -40,12 +41,6 @@ var (
 
 func scoped(right string) httpwire.Access {
 	return httpwire.Access{Class: httpwire.Scoped, Scope: right, Schemes: []string{accesswire.SchemeSession, accesswire.SchemeKey}}
-}
-
-// passive marks a so that its requests do not count as session activity.
-func passive(a httpwire.Access) httpwire.Access {
-	a.Passive = true
-	return a
 }
 
 // The content types the export rows answer.
@@ -74,13 +69,14 @@ func Table(guard *accesswire.Guard, rate httpwire.KeyLimiter) (*httpwire.Table, 
 		Schemes:   guard.Schemes(),
 		Areas:     areas(),
 		Endpoints: ownRows(),
+		Lists:     view,
 		Adapters:  []httpwire.AdapterUse{use(people, true, unmounted), use(&self, false, nil)},
 	}, nil
 }
 
 // ownRows are the rows the app itself declares.
 func ownRows() []httpwire.Endpoint {
-	return slices.Concat(reads(), actions(), triageEntries(), settingsEntries(), overrideEntries(), feedEntries())
+	return withLists(slices.Concat(reads(), actions(), triageEntries(), settingsEntries(), overrideEntries(), feedEntries()))
 }
 
 // Owners are the owner code sets the app's rows reach, each once.
@@ -198,7 +194,7 @@ func overrideEntries() []httpwire.Endpoint {
 	body := reflect.TypeFor[wire.OverrideBody]()
 	return []httpwire.Endpoint{
 		{
-			Name: "overrides.all", Method: http.MethodGet, Path: "/overrides/all", Access: view, Owners: []*httpwire.Owner{storeOwner},
+			Name: "overrides.all", Changes: []string{store.TopicOverrides}, Method: http.MethodGet, Path: "/overrides/all", Access: view, Owners: []*httpwire.Owner{storeOwner},
 			Response:    reflect.TypeFor[wire.Overrides](),
 			Summary:     "The mapping overrides",
 			Description: "Every override by AniList id, with its mapping, version, tag and saved-at time.",
@@ -469,18 +465,6 @@ func reads() []httpwire.Endpoint {
 			"attachment by format; the JSON carries schema_version. with_hidden=1 adds the copies the matcher hides " +
 			"after them, each with its hidden_reason.",
 	}
-	stream := httpwire.Endpoint{
-		Name: "events.stream", Method: http.MethodGet, Path: "/events", Access: passive(view), Kind: httpwire.Stream, Events: events(),
-		Summary: "Live change events",
-		Description: "A text/event-stream sending one changed frame per commit that changes a kind, " +
-			"{store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when " +
-			"the store's own health changes, run_progress when the pass queue or the running pass's phase or step " +
-			"changes, gate_state when an upstream's gate changes, after each of which GET " + Prefix + "/health is read again, and grabs when " +
-			"what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with " +
-			"rev <= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. " +
-			"Holding the stream is not session activity. It ends with its session or key, at a sign-out, revoke or expiry, " +
-			"and when the caller's rights change.",
-	}
 	return []httpwire.Endpoint{
 		get("bootstrap.get", "/bootstrap", view, reflect.TypeFor[wire.Bootstrap](), "What every page reads first",
 			"The display settings, the caller's last-visit mark, the scan deadline and the public origin. "+
@@ -523,6 +507,5 @@ func reads() []httpwire.Endpoint {
 				"403 auth_right_required names the one that is missing. 404 not_found for a name that is no part.")),
 		get("feed_keys.all", "/feed/keys/all", connections, reflect.TypeFor[wire.FeedKeys](), "The feed keys",
 			"Each feed key's name, display prefix and suffix, and when it was created, last used and revoked. A key never crosses."),
-		stream,
 	}
 }

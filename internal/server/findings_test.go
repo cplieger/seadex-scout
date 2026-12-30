@@ -30,8 +30,8 @@ func TestFindingRead(t *testing.T) {
 		if w := f.get(t, path, &got); w.Code != http.StatusOK {
 			t.Fatalf("GET %s = %d %s", path, w.Code, w.Body)
 		}
-		if got.Seq == 0 && got.Rev == 0 {
-			t.Error("the answer has no position")
+		if got.Wire == 0 {
+			t.Error("the answer has no envelope")
 		}
 		got.Envelope = wire.Envelope{}
 		if !reflect.DeepEqual(got, *want) {

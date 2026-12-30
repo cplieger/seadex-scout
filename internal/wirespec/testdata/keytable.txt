@@ -20,7 +20,8 @@ health.get               GET    /api/health                         both view
 health.component.get     GET    /api/health/{component}             both view
 tags.all                 GET    /api/tags/all                       both view
 arr_tags.all             GET    /api/arr-tags/all                   both view
-events.stream            GET    /api/events                         both view
+lists.live               GET    /api/lists/live                     both view
+lists.now                GET    /api/lists/now                      both view
 last_seen.mark           POST   /api/me/last-seen/mark              both view
 last_seen.undo           POST   /api/me/last-seen/undo              both view
 overrides.all            GET    /api/overrides/all                  both view

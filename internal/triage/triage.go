@@ -254,9 +254,10 @@ func (t *Tables) MarkSeen(tx *store.Tx, v Visitor, seq uint64, now time.Time) (M
 		return old, err
 	}
 	next := Mark{Seq: min(seq, head), At: now}
-	_, err = tx.ExecFor([]string{store.TopicLastSeen}, `insert into seen (user_id, seq, at, prev_seq, prev_at) values (?, ?, ?, ?, ?)
+	_, err = tx.Exec(`insert into seen (user_id, seq, at, prev_seq, prev_at) values (?, ?, ?, ?, ?)
 		on conflict (user_id) do update set prev_seq = excluded.prev_seq, prev_at = excluded.prev_at, seq = excluded.seq, at = excluded.at`,
 		v.ID, next.Seq, store.MillisOf(next.At), old.Seq, store.MillisOf(old.At))
+	tx.ChangedOf(store.TopicLastSeen, v.ID)
 	next.At = store.MillisOf(next.At).Time()
 	return next, err
 }
@@ -264,14 +265,14 @@ func (t *Tables) MarkSeen(tx *store.Tx, v Visitor, seq uint64, now time.Time) (M
 // UndoSeen restores the replaced mark while the stored mark's seq is
 // undoOf, and refuses with ErrStaleVersion otherwise.
 func (t *Tables) UndoSeen(tx *store.Tx, userID string, undoOf uint64) (Mark, error) {
-	n, err := tx.ExecFor([]string{store.TopicLastSeen},
-		"update seen set seq = prev_seq, at = prev_at, prev_seq = 0, prev_at = 0 where user_id = ? and seq = ? and prev_at > 0", userID, undoOf)
+	n, err := tx.Exec("update seen set seq = prev_seq, at = prev_at, prev_seq = 0, prev_at = 0 where user_id = ? and seq = ? and prev_at > 0", userID, undoOf)
 	if err != nil {
 		return Mark{}, err
 	}
 	if n == 0 {
 		return Mark{}, ErrStaleVersion
 	}
+	tx.ChangedOf(store.TopicLastSeen, userID)
 	m, _, err := t.Seen(tx.Read(), userID)
 	return m, err
 }

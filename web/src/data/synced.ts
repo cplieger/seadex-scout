@@ -1,33 +1,27 @@
 import type { ClientResult } from "@cplieger/reactive/fetch";
 import type { ReadonlySignal } from "@cplieger/reactive/signal";
 
-import type { ChangeKind } from "../api/types.gen.js";
-
-/** Where a store's data was read: the store's epoch, its revision and the change sequence's head. */
+/** Where a store's data was read: the change sequence's head. */
 export interface At {
-  readonly store_epoch: string;
-  readonly rev: number;
   readonly seq: number;
 }
 
-/** A data store that a `changed` frame naming one of its kinds makes refetch its own read. */
-export interface SyncedStore {
-  /** The change kinds whose commits can change what the store's GET answers. */
-  readonly kinds: readonly ChangeKind[];
+/** A data store over one read, which reads it again once a list it shows has moved. */
+export interface ReadStore {
   /** Null until the first load succeeds. */
   readonly at: ReadonlySignal<At | null>;
   /** Reads the store's GET again; a failed load keeps what the store held. */
   load(): Promise<{ readonly ok: boolean }>;
   /**
-   * Reads the store's GET again after a frame. Calls made while one is in flight share one more
-   * read, issued once it settles, so a burst of frames costs at most two reads.
+   * Reads the store's GET again. Calls made while one is in flight share one more read, issued
+   * once it settles, so a burst of them costs at most two reads.
    */
   refetch(): Promise<{ readonly ok: boolean }>;
 }
 
 /** The answer's position, with every other envelope field dropped. */
 export function atOf(answer: At): At {
-  return { store_epoch: answer.store_epoch, rev: answer.rev, seq: answer.seq };
+  return { seq: answer.seq };
 }
 
 /**
@@ -40,7 +34,7 @@ export function cursorRefused<T, E extends string>(answer: ClientResult<T, E>): 
 
 /**
  * Runs `load` so that only the newest call's answer is applied: an older answer that arrives late is
- * dropped, because the newer one was read at a later revision.
+ * dropped, because the newer one was read later.
  */
 export function latest<A extends unknown[], R>(
   load: (...args: A) => Promise<R>,
@@ -59,8 +53,8 @@ export function latest<A extends unknown[], R>(
 
 /**
  * Wraps `read` as a store's `refetch`: a call while a read is in flight waits for it and then shares
- * one more read with every other such call, because a frame that arrived during the read may name a
- * commit that read did not see.
+ * one more read with every other such call, because what called for it may be a
+ * change that read did not see.
  */
 export function coalesced<R>(read: () => Promise<R>): () => Promise<R> {
   let running: Promise<R> | null = null;

@@ -117,7 +117,7 @@ func TestGatedRoutesOverHTTP(t *testing.T) {
 		}
 	})
 
-	t.Run("the event stream: a session's and a read key's, the key's ending at its revocation", func(t *testing.T) {
+	t.Run("the line of the live lists: a session's and a read key's, the key's ending at its revocation", func(t *testing.T) {
 		session := owner.openEvents(t, nil)
 		key := script.openEvents(t, bearer(reader))
 		resp, body := owner.send(t, http.MethodPost, "/api/passes", mustJSON(t, wire.PassStart{Kind: wire.StartReevaluate}), nil)
@@ -125,10 +125,16 @@ func TestGatedRoutesOverHTTP(t *testing.T) {
 			t.Fatalf("POST /api/passes as the owner = %d %s, want 202", resp.StatusCode, body)
 		}
 		for name, s := range map[string]*eventStream{"the session's stream": session, "the read key's stream": key} {
-			if data, ok := s.next("changed", waitTimeout); !ok {
-				t.Errorf("%s ended or sent no changed frame within %s", name, waitTimeout)
-			} else if c := decodeAs[changedFrame](t, "a changed frame", []byte(data)); c.StoreEpoch == "" || len(c.Kinds) == 0 {
-				t.Errorf("%s's changed frame %s, want the store epoch and its kinds", name, data)
+			var said []string
+			for range 2 { // where the list is, and that it moved
+				data, ok := s.next("lists", waitTimeout)
+				if !ok {
+					t.Fatalf("%s ended or said nothing within %s", name, waitTimeout)
+				}
+				said = append(said, string(decodeAs[httpwire.ListsWord](t, "a word", []byte(data)).At["activity"]))
+			}
+			if said[0] == "" || said[0] == said[1] {
+				t.Errorf("%s said %q, want two versions of the activity", name, said)
 			}
 		}
 		resp, body = owner.send(t, http.MethodDelete, fmt.Sprintf("/api/auth/apikeys/%d", readerID), nil, nil)
@@ -157,12 +163,6 @@ func refusalCode(t *testing.T, body []byte) string {
 		return ""
 	}
 	return string(env.Code)
-}
-
-// changedFrame is the part of a changed frame these cases read.
-type changedFrame struct {
-	StoreEpoch string   `json:"store_epoch"`
-	Kinds      []string `json:"kinds"`
 }
 
 // mintScoped creates a key with rights through b's session and returns its
@@ -202,7 +202,7 @@ func arrSave(url, key string) map[string]any {
 // arrOff is the half of an arr that is off.
 var arrOff = map[string]any{"enabled": false, "url": "", "public_url": ""}
 
-// eventStream is one GET /api/events held open.
+// eventStream is one GET /api/lists/live held open.
 type eventStream struct {
 	// frames carries each frame as it arrives and closes at the stream's
 	// end.
@@ -211,11 +211,11 @@ type eventStream struct {
 
 type sseFrame struct{ event, data string }
 
-// openEvents opens the event stream as b with header added.
+// openEvents opens the line of the activity's list as b with header added.
 func (b *browser) openEvents(t *testing.T, header http.Header) *eventStream {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.site.public+"/api/events", http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.site.public+"/api/lists/live?kind=activity", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +225,7 @@ func (b *browser) openEvents(t *testing.T, header http.Header) *eventStream {
 	resp, err := client.Do(req)
 	if err != nil {
 		cancel()
-		t.Fatalf("GET /api/events: %v", err)
+		t.Fatalf("GET /api/lists/live: %v", err)
 	}
 	t.Cleanup(func() {
 		cancel()
@@ -233,7 +233,7 @@ func (b *browser) openEvents(t *testing.T, header http.Header) *eventStream {
 	})
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/event-stream" {
 		body, _ := io.ReadAll(resp.Body)
-		t.Fatalf("GET /api/events = %d %q %s, want 200 text/event-stream", resp.StatusCode, resp.Header.Get("Content-Type"), body)
+		t.Fatalf("GET /api/lists/live = %d %q %s, want 200 text/event-stream", resp.StatusCode, resp.Header.Get("Content-Type"), body)
 	}
 	frames := make(chan sseFrame, 64)
 	go func() {

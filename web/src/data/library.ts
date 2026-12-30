@@ -6,14 +6,14 @@ import {
   type ReadonlySignal,
 } from "@cplieger/reactive/signal";
 
-import { libraryCounts, libraryGet, type LibraryGetArgs } from "../api/client.gen.js";
-import type { ChangeKind, Library, LibraryCopy, LibraryCounts } from "../api/types.gen.js";
-import { atOf, coalesced, cursorRefused, type At, type SyncedStore } from "./synced.js";
+import { libraryCounts, libraryList, type LibraryListArgs } from "../api/client.gen.js";
+import type { Library, LibraryCopy, LibraryCounts } from "../api/types.gen.js";
+import { atOf, coalesced, cursorRefused, type At, type ReadStore } from "./synced.js";
 
 /** The Library query a store is made with; the page cursor is the store's own. */
-export type LibraryQuery = Omit<LibraryGetArgs, "cursor">;
+export type LibraryQuery = Omit<LibraryListArgs, "cursor">;
 
-type PageRead = Awaited<ReturnType<typeof libraryGet>>;
+type PageRead = Awaited<ReturnType<typeof libraryList>>;
 type CountsRead = Awaited<ReturnType<typeof libraryCounts>>;
 
 /** A read of the page and the counts; ok only when both answered. */
@@ -31,8 +31,8 @@ interface LibraryPage {
   readonly prev: string | undefined;
 }
 
-/** One `library.get` page of the Library query and its `library.counts` answer. */
-export interface LibraryStore extends SyncedStore {
+/** One `library.list` page of the Library query and its `library.counts` answer. */
+export interface LibraryStore extends ReadStore {
   /** The page's copies in the server's order, keyed by the copy id, each with its dismissal. */
   readonly copies: Collection<LibraryCopy>;
   readonly page: ReadonlySignal<LibraryPage | null>;
@@ -50,16 +50,6 @@ export interface LibraryStore extends SyncedStore {
   /** Reads the page before the held one; null on the first page. */
   previous(): Promise<PageRead> | null;
 }
-
-// Settings holds the ignored entries and the default filter, and `last_seen` the owner's mark.
-const kinds: readonly ChangeKind[] = [
-  "copy",
-  "entry",
-  "dismissal",
-  "grabs",
-  "last_seen",
-  "settings",
-];
 
 function pageOf(p: Library): LibraryPage {
   return { offset: p.offset, total: p.total, next: p.next_cursor, prev: p.prev_cursor };
@@ -80,7 +70,7 @@ export function createLibraryStore(query: LibraryQuery = {}): LibraryStore {
 
   async function readPage(cursor: string | undefined): Promise<PageRead> {
     const mine = ++pages;
-    const r = await libraryGet(cursor === undefined ? query : { ...query, cursor });
+    const r = await libraryList(cursor === undefined ? query : { ...query, cursor });
     if (mine !== pages) {
       return r;
     }
@@ -122,7 +112,6 @@ export function createLibraryStore(query: LibraryQuery = {}): LibraryStore {
     page,
     counts,
     at,
-    kinds,
     load: () => read(undefined),
     refetch: coalesced(() => read(held)),
     next: () => turn(page.value?.next),

@@ -21,7 +21,6 @@ func areas() []httpwire.Area {
 		{Name: "connections", Description: "Testing the connection to Sonarr or Radarr."},
 		{Name: "log_level", Description: "The log level until the next restart."},
 		{Name: "feed_keys", Description: "The keys the arrs read the Torznab feed with: listing, creating, renaming and deleting them. A feed key is not an API key."},
-		{Name: "events", Description: "The live stream of change events that tell the web UI which views to read again."},
 		{Name: "passes", Description: "Starting and cancelling a check pass."},
 		{Name: "last_seen", Description: "The last-visit mark the library's new and changed filters count from, and undoing the last Mark all seen."},
 		{Name: "display", Description: "Saving the owner's display settings."},

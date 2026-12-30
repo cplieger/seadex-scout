@@ -255,6 +255,36 @@
     {
       "go": {
         "package": "github.com/cplieger/go/httpwire",
+        "name": "ListsWord"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbListsWord"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "ListsWord"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeListsWord"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "ListsWord"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ListsWord"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
         "name": "Upstream"
       },
       "ts": {
@@ -320,6 +350,36 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "VersionAnswer"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "listsQuery"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arblistsQuery"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "listsQuery"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "listsLiveEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "listsQuery"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "listsQuery"
       }
     },
     {
@@ -1210,56 +1270,6 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "UnreachableCause"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ChangeKind"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ChangeKind"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "Changed"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbChanged"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "Changed"
-      },
-      "ts": {
-        "file": "decoders.gen.ts",
-        "export": "decodeChanged"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "Changed"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "Changed"
       }
     },
     {
@@ -3820,186 +3830,6 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "KeyVerdict"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindArrTags"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindCopy"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindDismissal"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindEntry"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindFeed"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindFeedKeys"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindGateState"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindGrabBatch"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindGrabs"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindHealth"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindLastSeen"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindOverrides"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindRunProgress"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindRuns"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindSecurityLog"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindSettings"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindStoreHealth"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "KindUpstream"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ChangeKind"
       }
     },
     {

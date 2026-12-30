@@ -23,9 +23,18 @@ func TestCopyOfferingsReadTheFeed(t *testing.T) {
 	const stored = "Other S01E02 1080p [SubsPlease]"
 
 	t.Run("a feed write that re-renders a release shows it on every holder and tells the open pages of the copies", func(t *testing.T) {
-		saved := make(chan store.Change, 64)
-		f := newVerifyFixtureWith(t, verifyOptions{feed: true, shared: true, onSaved: func(c store.Change) { saved <- c }})
+		saved := make(chan string, 64)
+		f := newVerifyFixtureWith(t, verifyOptions{feed: true, shared: true, onSaved: func(topic string, _ []string) { saved <- topic }})
+		// told are the topics of the writes since the last call.
+		told := func() (topics []string) {
+			storetest.Write(t, f.st.db, func(tx *store.Tx) error { tx.Changed("mark"); return nil })
+			for topic := <-saved; topic != "mark"; topic = <-saved {
+				topics = append(topics, topic)
+			}
+			return topics
+		}
 		frieren, _ := f.copyOf(t, frierenCopy)
+		told()
 		storetest.Write(t, f.st.db, func(tx *store.Tx) error {
 			r := tx.Read()
 			it, _, err := f.st.t.Inputs.LibraryItem(r, library.ArrSonarr, 8)
@@ -58,12 +67,8 @@ func TestCopyOfferingsReadTheFeed(t *testing.T) {
 		if c, _ := f.copyOf(t, frierenCopy); c.Version != frieren.Version {
 			t.Errorf("Frieren's copy row is at version %d, want %d: the read renders the row, no write rewrites the copy", c.Version, frieren.Version)
 		}
-		rev, c := storetest.Rev(t, f.st.db), store.Change{}
-		for c.Rev < rev {
-			c = <-saved
-		}
-		if !slices.Contains(c.Topics, store.TopicCopy) {
-			t.Errorf("the write tells of %v, want %s among them", c.Topics, store.TopicCopy)
+		if topics := told(); !slices.Contains(topics, store.TopicCopy) {
+			t.Errorf("the write tells of %v, want %s among them", topics, store.TopicCopy)
 		}
 	})
 

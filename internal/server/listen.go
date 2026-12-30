@@ -15,8 +15,8 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-// The product ports' limits. WriteTimeout stays 0 because the event stream
-// is long-lived; each tree sets its own write deadline instead.
+// The product ports' limits. WriteTimeout stays 0 because a line of the
+// live lists is long-lived; each tree sets its own write deadline instead.
 const (
 	readHeaderTimeout = 15 * time.Second
 	readTimeout       = 30 * time.Second
@@ -127,10 +127,10 @@ func (l *Listeners) OpsAddr() net.Addr { return l.ops.Addr() }
 // through the drain. /readyz answers ready from now to the drain, outside
 // the hold state. It returns once all have stopped.
 func (l *Listeners) Serve(ctx context.Context) error {
-	// The open event streams never go idle, so Shutdown would wait out its
-	// grace on them unless the feed ends them as the shutdown starts.
-	if l.s.cfg.Deps.Live != nil {
-		l.https.Server.RegisterOnShutdown(l.s.stopLive)
+	// The lines of the live lists never go idle, so Shutdown would wait out its
+	// grace on them unless they end as the shutdown starts.
+	if l.s.api != nil {
+		l.https.Server.RegisterOnShutdown(l.s.endLines)
 	}
 	l.s.ready.Store(l.s.cfg.Hold == "")
 	options := []httpserver.RunOption{
@@ -169,11 +169,11 @@ func opsError(w http.ResponseWriter, r *http.Request, _ int, code errcode.Code, 
 	}
 }
 
-func (s *Server) stopLive() {
+func (s *Server) endLines() {
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
-	if err := s.cfg.Deps.Live.Shutdown(ctx); err != nil {
-		s.log.Warn("the event streams did not end within the shutdown grace", "err", err)
+	if err := s.api.Shutdown(ctx); err != nil {
+		s.log.Warn("the lines of the live lists did not end within the shutdown grace", "err", err)
 	}
 }
 

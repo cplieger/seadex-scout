@@ -1,22 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import { ENDPOINTS } from "../api/client.gen.js";
-import type { ChangeKind } from "../api/types.gen.js";
 import { golden, olderActivity, queriesOf, refuseCursors, useFake } from "../test-support/fake.js";
 import { type ActivityStore, createActivityStore } from "./activity.js";
 import { createFeedStore, createReleasesStore } from "./feed.js";
 import { createHealthStore } from "./health.js";
 import { createLibraryStore } from "./library.js";
 import { createSettingsStore } from "./settings.js";
-import { planFrame } from "./sync.js";
-import type { SyncedStore } from "./synced.js";
 
 const server = useFake();
 
-const at = { store_epoch: "0123456789abcdeffedcba9876543210", rev: 4812, seq: 90311 };
+const at = { seq: 90311 };
 
 function serveLibrary(): void {
-  server().answer(ENDPOINTS["library.get"], golden(ENDPOINTS["library.get"], "library"));
+  server().answer(ENDPOINTS["library.list"], golden(ENDPOINTS["library.list"], "library"));
   server().answer(
     ENDPOINTS["library.counts"],
     golden(ENDPOINTS["library.counts"], "library_counts"),
@@ -54,7 +51,7 @@ describe("each store loads its endpoint's wire golden", () => {
       limit: 20,
     });
     await s.load();
-    const [page] = queriesOf(server(), "library.get").map((q) => new URLSearchParams(q));
+    const [page] = queriesOf(server(), "library.list").map((q) => new URLSearchParams(q));
     const [counts] = queriesOf(server(), "library.counts").map((q) => new URLSearchParams(q));
     expect(page?.getAll("need")).toEqual(["upgrade", "manual"]);
     expect(page?.get("q")).toBe("frieren");
@@ -72,15 +69,15 @@ describe("each store loads its endpoint's wire golden", () => {
     await s.load();
     expect((await s.next())?.ok).toBe(true);
     expect((await s.previous())?.ok).toBe(true);
-    expect(queriesOf(server(), "library.get")).toEqual(["", "?cursor=c2", "?cursor=c0"]);
+    expect(queriesOf(server(), "library.list")).toEqual(["", "?cursor=c2", "?cursor=c0"]);
     expect(queriesOf(server(), "library.counts")).toEqual([""]);
 
     const {
       next_cursor: _next,
       prev_cursor: _prev,
       ...only
-    } = golden(ENDPOINTS["library.get"], "library");
-    server().answer(ENDPOINTS["library.get"], { ...only, offset: 0, total: 2 });
+    } = golden(ENDPOINTS["library.list"], "library");
+    server().answer(ENDPOINTS["library.list"], { ...only, offset: 0, total: 2 });
     await s.load();
     expect(s.page.value).toEqual({ offset: 0, total: 2, next: undefined, prev: undefined });
     expect(s.next()).toBeNull();
@@ -93,20 +90,20 @@ describe("each store loads its endpoint's wire golden", () => {
     await s.load();
     await s.next();
     await s.refetch();
-    expect(queriesOf(server(), "library.get")).toEqual(["", "?cursor=c2", "?cursor=c2"]);
+    expect(queriesOf(server(), "library.list")).toEqual(["", "?cursor=c2", "?cursor=c2"]);
     expect(queriesOf(server(), "library.counts")).toEqual(["", ""]);
 
-    const head = { ...golden(ENDPOINTS["library.get"], "library"), offset: 0, rev: 4900 };
-    refuseCursors(server(), ENDPOINTS["library.get"], head);
+    const head = { ...golden(ENDPOINTS["library.list"], "library"), offset: 0 };
+    refuseCursors(server(), ENDPOINTS["library.list"], head);
     expect((await s.refetch()).ok).toBe(true);
-    expect(queriesOf(server(), "library.get").slice(3)).toEqual(["?cursor=c2", ""]);
+    expect(queriesOf(server(), "library.list").slice(3)).toEqual(["?cursor=c2", ""]);
     expect(s.page.value?.offset).toBe(0);
     await s.refetch();
-    expect(queriesOf(server(), "library.get").slice(5)).toEqual([""]);
+    expect(queriesOf(server(), "library.list").slice(5)).toEqual([""]);
   });
 
   it("health: one store key per component id, and the notices", async () => {
-    server().answer(ENDPOINTS["health.list"], golden(ENDPOINTS["health.list"], "health"));
+    server().answer(ENDPOINTS["health.get"], golden(ENDPOINTS["health.get"], "health"));
     const s = createHealthStore();
     expect((await s.load()).ok).toBe(true);
     expect(s.ids.value).toEqual(["arr:sonarr", "indexer", "anilist", "seadex", "store"]);
@@ -148,12 +145,8 @@ describe("each store loads its endpoint's wire golden", () => {
     await s.load();
     server().answer(ENDPOINTS["activity.list"], olderActivity());
     await s.older();
-    expect(planFrame({ store_epoch: at.store_epoch, rev: 4900, kinds: ["runs"] }, [s])).toEqual([
-      s,
-    ]);
     server().answer(ENDPOINTS["activity.list"], {
       ...first,
-      rev: 4900,
       seq: 90500,
       items: [
         { ...run, run: { ...run.run, id: 89, finished: "2026-11-09T15:00:00Z" } },
@@ -166,7 +159,7 @@ describe("each store loads its endpoint's wire golden", () => {
     expect(queriesOf(server(), "activity.list")).toEqual(["", "?cursor=c2VhbGVkLW5leHQ", ""]);
     expect(idsOf(s)).toEqual(["run 89", ...newest, ...dayBefore]);
     expect(s.next.value).toBeUndefined();
-    expect(s.at.value).toEqual({ ...at, rev: 4900, seq: 90500 });
+    expect(s.at.value).toEqual({ seq: 90500 });
   });
 
   it("activity: a refetch drops an attempt whose grab the arr now shows", async () => {
@@ -210,27 +203,6 @@ describe("each store loads its endpoint's wire golden", () => {
     expect(queriesOf(server(), "activity.list")).toEqual(["", "?cursor=c2VhbGVkLW5leHQ", ""]);
     expect(idsOf(s)).toEqual(newest);
     expect(s.next.value).toBe("c2VhbGVkLWhlYWQ");
-  });
-
-  it("activity: a refetch from a restarted server replaces the older pages and their cursor", async () => {
-    server().answer(ENDPOINTS["activity.list"], golden(ENDPOINTS["activity.list"], "activity"));
-    const s = createActivityStore();
-    await s.load();
-    server().answer(ENDPOINTS["activity.list"], {
-      ...olderActivity(),
-      next_cursor: "c2VhbGVkLW5leHQ",
-    });
-    await s.older();
-    const restarted = { ...at, store_epoch: "fedcba98765432100123456789abcdef" };
-    server().answer(ENDPOINTS["activity.list"], {
-      ...golden(ENDPOINTS["activity.list"], "activity"),
-      ...restarted,
-      next_cursor: "c2VhbGVkLWhlYWQ",
-    });
-    expect((await s.refetch()).ok).toBe(true);
-    expect(idsOf(s)).toEqual(newest);
-    expect(s.next.value).toBe("c2VhbGVkLWhlYWQ");
-    expect(s.at.value).toEqual(restarted);
   });
 
   it("activity: the query it was made with rides every page", async () => {
@@ -303,33 +275,11 @@ describe("each store loads its endpoint's wire golden", () => {
     expect(s.at.value).toEqual(at);
   });
 
-  it("library and releases: a change of anything their reads show makes them refetch", async () => {
-    serveLibrary();
-    server().answer(ENDPOINTS["releases.list"], golden(ENDPOINTS["releases.list"], "releases"));
-    const library = createLibraryStore();
-    const releases = createReleasesStore();
-    await Promise.all([library.load(), releases.load()]);
-    const told = (kind: ChangeKind): SyncedStore[] =>
-      planFrame({ store_epoch: at.store_epoch, rev: at.rev + 1, kinds: [kind] }, [
-        library,
-        releases,
-      ]);
-    // The Library resolves the ignored entries, the default filter and the owner's mark.
-    for (const kind of ["entry", "dismissal", "settings", "last_seen"] as const) {
-      expect(told(kind)).toEqual([library]);
-    }
-    // A release's lines name the copies it is for.
-    for (const kind of ["copy", "grabs"] as const) {
-      expect(told(kind)).toEqual([library, releases]);
-    }
-    expect(told("feed")).toEqual([releases]);
-  });
-
   it("a failed load answers the error and keeps what the store held", async () => {
     serveLibrary();
     const s = createLibraryStore();
     await s.load();
-    server().refuse(ENDPOINTS["library.get"], "store_damaged");
+    server().refuse(ENDPOINTS["library.list"], "store_damaged");
     server().refuse(ENDPOINTS["library.counts"], "store_damaged");
     const r = await s.load();
     expect(r.ok).toBe(false);

@@ -98,8 +98,8 @@ func TestNightlyBackup(t *testing.T) {
 	})
 }
 
-// TestBackupFaultReachesAnOpenPage: a backup is told outside any write, so
-// the minute's look at the feed tells the open pages of it.
+// TestBackupFaultReachesAnOpenPage: a backup is told outside any write, and
+// the open pages hear of it at once.
 func TestBackupFaultReachesAnOpenPage(t *testing.T) {
 	capture.Default(t)
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
@@ -113,5 +113,5 @@ func TestBackupFaultReachesAnOpenPage(t *testing.T) {
 	var loop sync.WaitGroup
 	defer func() { cancel(); loop.Wait() }()
 	loop.Go(func() { runFeedWatch(ctx, &p.c) })
-	p.wantStoreHealth(t, s, "a failed backup")
+	s.wantStoreHealth(t, "a failed backup")
 }

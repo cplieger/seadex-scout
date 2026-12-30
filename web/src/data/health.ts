@@ -6,21 +6,19 @@ import {
   type Store,
 } from "@cplieger/reactive/signal";
 
-import { healthList } from "../api/client.gen.js";
-import type { ChangeKind, Component, Notice } from "../api/types.gen.js";
-import { atOf, coalesced, latest, type At, type SyncedStore } from "./synced.js";
+import { healthGet } from "../api/client.gen.js";
+import type { Component, Notice } from "../api/types.gen.js";
+import { atOf, coalesced, latest, type At, type ReadStore } from "./synced.js";
 
 /** The status store: one key per component id, in the answer's order, and the notices. */
-export interface HealthStore extends SyncedStore {
+export interface HealthStore extends ReadStore {
   readonly components: Store<Record<string, Component | undefined>>;
   readonly ids: ReadonlySignal<readonly string[]>;
   readonly notices: ReadonlySignal<readonly Notice[]>;
   readonly at: ReadonlySignal<At | null>;
-  load(): ReturnType<typeof healthList>;
-  refetch(): ReturnType<typeof healthList>;
+  load(): ReturnType<typeof healthGet>;
+  refetch(): ReturnType<typeof healthGet>;
 }
-
-const kinds: readonly ChangeKind[] = ["health", "store_health", "run_progress", "gate_state"];
 
 /** A status store holding nothing until its first load. */
 export function createHealthStore(): HealthStore {
@@ -29,7 +27,7 @@ export function createHealthStore(): HealthStore {
   const notices = signal<readonly Notice[]>([]);
   const at = signal<At | null>(null);
 
-  const load = latest(healthList, (r) => {
+  const load = latest(healthGet, (r) => {
     if (!r.ok) {
       return;
     }
@@ -49,5 +47,5 @@ export function createHealthStore(): HealthStore {
     });
   });
 
-  return { components, ids, notices, at, kinds, load, refetch: coalesced(load) };
+  return { components, ids, notices, at, load, refetch: coalesced(load) };
 }

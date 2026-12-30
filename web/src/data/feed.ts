@@ -7,11 +7,11 @@ import {
 } from "@cplieger/reactive/signal";
 
 import { feedGet, releasesList, type ReleasesListArgs } from "../api/client.gen.js";
-import type { ChangeKind, Feed, ReleaseItem } from "../api/types.gen.js";
-import { atOf, coalesced, cursorRefused, latest, type At, type SyncedStore } from "./synced.js";
+import type { Feed, ReleaseItem } from "../api/types.gen.js";
+import { atOf, coalesced, cursorRefused, latest, type At, type ReadStore } from "./synced.js";
 
 /** The indexer feed's snapshot: its scopes and generation. */
-export interface FeedStore extends SyncedStore {
+export interface FeedStore extends ReadStore {
   readonly feed: ReadonlySignal<Feed | null>;
   readonly at: ReadonlySignal<At | null>;
   load(): ReturnType<typeof feedGet>;
@@ -22,7 +22,6 @@ export interface FeedStore extends SyncedStore {
 export function createFeedStore(): FeedStore {
   const feed = signal<Feed | null>(null);
   const at = signal<At | null>(null);
-  const kinds: readonly ChangeKind[] = ["feed", "settings"];
   const load = latest(feedGet, (r) => {
     if (r.ok) {
       batch(() => {
@@ -31,7 +30,7 @@ export function createFeedStore(): FeedStore {
       });
     }
   });
-  return { feed, at, kinds, load, refetch: coalesced(load) };
+  return { feed, at, load, refetch: coalesced(load) };
 }
 
 /** Where a releases page sits in the whole list. */
@@ -43,7 +42,7 @@ interface ReleasesPage {
 }
 
 /** One page of the feed's releases, keyed by the release key. */
-export interface ReleasesStore extends SyncedStore {
+export interface ReleasesStore extends ReadStore {
   readonly items: Collection<ReleaseItem>;
   readonly page: ReadonlySignal<ReleasesPage | null>;
   readonly at: ReadonlySignal<At | null>;
@@ -61,7 +60,6 @@ export function createReleasesStore(): ReleasesStore {
   const items = createCollection<ReleaseItem>((i) => i.key);
   const page = signal<ReleasesPage | null>(null);
   const at = signal<At | null>(null);
-  const kinds: readonly ChangeKind[] = ["feed", "copy", "grabs"];
   let asked: ReleasesListArgs = {};
   const fetchPage = latest(releasesList, (r) => {
     if (r.ok) {
@@ -91,5 +89,5 @@ export function createReleasesStore(): ReleasesStore {
     asked = first;
     return fetchPage(first);
   }
-  return { items, page, at, kinds, load, refetch: coalesced(() => load()) };
+  return { items, page, at, load, refetch: coalesced(() => load()) };
 }

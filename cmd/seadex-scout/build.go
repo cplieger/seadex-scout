@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/access/account"
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/arrapi/v4/radarr"
 	"github.com/cplieger/arrapi/v4/sonarr"
@@ -38,7 +37,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/inputs"
 	"github.com/cplieger/seadex-scout/internal/library"
-	"github.com/cplieger/seadex-scout/internal/live"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/match"
@@ -56,6 +54,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/webui"
 	"github.com/cplieger/seadex-scout/internal/wire"
+	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
 // Outbound HTTP timeouts, sized to each upstream's payload.
@@ -290,9 +289,6 @@ type composed struct {
 	locks   lockSets
 	// reach is how people and programs reach the app.
 	reach *reach
-	// live is the change feed the listener streams; the listener's
-	// shutdown ends its streams.
-	live *live.Live
 	// keyFile is the key file every sealed value opens under; the caller
 	// closes it with closeKeyFile after db.
 	keyFile *sealed.KeyFile
@@ -377,40 +373,27 @@ func compareCopyKeys(a, b view.Key) int {
 	return cmp.Or(cmp.Compare(a.Arr, b.Arr), cmp.Compare(a.AniListID, b.AniListID))
 }
 
-// liveHooks holds the change feed once it exists, which is after the store
-// opens. No stream is open before the listener starts, so the open's and the
-// seed's commits need no frame.
-type liveHooks struct {
-	l atomic.Pointer[live.Live]
+// pages tells the open pages which lists moved, once there is a server, which
+// is after the store opens. No page is open before.
+type pages struct {
+	s atomic.Pointer[server.Server]
 }
 
-func (h *liveHooks) onSaved(c store.Change) {
-	if l := h.l.Load(); l != nil {
-		l.OnSaved(c)
+func (p *pages) moved(part string, persons []string) {
+	if s := p.s.Load(); s != nil {
+		s.Moved(part, persons...)
 	}
 }
 
-func (h *liveHooks) onHealth() {
-	if l := h.l.Load(); l != nil {
-		l.Moved(wire.KindStoreHealth)
-	}
-}
-
-// notify is the hook of a kind whose facts live in memory.
-func (h *liveHooks) notify(kind wire.ChangeKind) func() {
-	return func() {
-		if l := h.l.Load(); l != nil {
-			l.Moved(kind)
-		}
-	}
-}
+// on is the hook of a list whose facts live in memory.
+func (p *pages) on(list string) func() { return func() { p.moved(list, nil) } }
 
 // storeOptions are d's open hooks plus the composition root's own: each
-// write and each change of the store's facts to the change feed.
-func storeOptions(d *composeDeps, lh *liveHooks) store.Options {
+// write and each change of the store's facts to the open pages.
+func storeOptions(d *composeDeps, open *pages) store.Options {
 	o := d.open
-	o.OnSaved = lh.onSaved
-	o.OnFactsChanged = lh.onHealth
+	o.OnSaved = open.moved
+	o.OnFactsChanged = open.on(wirespec.ListStoreHealth)
 	return o
 }
 
@@ -440,9 +423,9 @@ func stopOnUnknownCommit(d *composeDeps, cancel context.CancelCauseFunc) (happen
 // last.
 func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, error) {
 	metrics := obs.New(d.open.Build)
-	lh := &liveHooks{}
+	open := &pages{}
 	hooked := *d
-	hooked.open = storeOptions(d, lh)
+	hooked.open = storeOptions(d, open)
 	kctx, cancel := context.WithTimeout(ctx, cmp.Or(d.keyWait, keyFileWait))
 	kf, kerr := sealed.OpenKeyFile(kctx, d.keyPath)
 	cancel()
@@ -471,7 +454,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 		return composed{}, nil, err
 	}
 	al := &aniListBudget{}
-	gs, err := newGates(d, db.db, &parts, al.pools, lh.notify(wire.KindGateState))
+	gs, err := newGates(d, db.db, &parts, al.pools, open.on(wirespec.ListGateState))
 	if err != nil {
 		_ = db.Close()
 		return composed{}, nil, err
@@ -509,7 +492,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	}
 	// Built before the reads, so every read the listener serves has the
 	// executor's deadline.
-	ex := newPassExecutor(&c, cadence, lh.notify(wire.KindRunProgress))
+	ex := newPassExecutor(&c, cadence, open.on(wirespec.ListRunProgress))
 	c.ex = ex
 	c.observeSchedule()
 	c.watch = arrwatch.New(db.db, arrwatch.Sources{
@@ -518,7 +501,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 			conn, rerr := d.schema.settings.Connections(r)
 			return conn.Enabled(arr), rerr
 		},
-		Changed: lh.notify(wire.KindGrabs), ReadTimes: d.schema.inputs.ReadTimes,
+		Changed: open.on(store.TopicGrabs), ReadTimes: d.schema.inputs.ReadTimes,
 		Recheck: func(ids []int) bool {
 			_, serr := ex.Submit(passes.Request{Kind: passes.KindEntry, Source: passes.SourceTimer, AniListIDs: ids})
 			return serr == nil
@@ -545,15 +528,9 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 		_ = db.Close()
 		return composed{}, nil, err
 	}
-	if c.live, err = live.New(slog.Default()); err != nil {
-		return fail(err)
-	}
-	c.live.SetEpoch(db.db.Epoch())
-	lh.l.Store(c.live)
 	people, perr := db.db.People()
 	if re, err = openReach(ctx, d, &reachInputs{
 		db: people, err: perr, keys: keys, copy: madeByPeople(db.db),
-		onEvent: func(account.Event) { c.live.Moved(wire.KindSecurityLog) },
 	}); err != nil {
 		return fail(err)
 	}
@@ -565,7 +542,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 		b.cleanup()
 	}
 	srv, err := buildServer(d, &bi, &listenerParts{
-		reads: reads, metrics: metrics, reach: c.reach, keys: keys, live: c.live,
+		reads: reads, metrics: metrics, reach: c.reach, keys: keys,
 		passes: ex, entries: c.locks.entries, ignores: &c, saves: &c, keyRW: &c, overrides: &c,
 		verify:     entryVerifier{scout: b.scout, state: db.state},
 		preview:    overridePreviewer{scout: b.scout, state: db.state},
@@ -579,6 +556,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 		return composed{}, nil, err
 	}
 	c.server, c.reads = srv, reads
+	open.s.Store(srv)
 	bindSaves(&d.schema, b.scout, db.state, d.schema.health, secrets)
 	installStartSnapshot(ctx, db, bi.feed)
 	built = true
@@ -605,7 +583,7 @@ func (o *openedStore) Close() error { return o.db.Close() }
 // openStore opens the store in dir with opts and runs the start
 // transaction, whose failure is logged and does not stop the daemon. The
 // caller closes what it answers.
-func openStore(ctx context.Context, s *storeSchema, dir string, opts store.Options) (openedStore, error) {
+func openStore(ctx context.Context, s *storeSchema, dir string, opts store.Options) (openedStore, error) { //nolint:gocritic // hugeParam: store.Options by value, like store.Open
 	db, err := store.Open(ctx, dir, opts)
 	if err != nil {
 		return openedStore{}, err
@@ -1049,7 +1027,6 @@ type listenerParts struct {
 	metrics    *obs.Metrics
 	reach      *reach
 	keys       *sealed.Sealer
-	live       *live.Live
 	passes     server.Passes
 	dismissals *triage.Commands
 	ignores    server.Ignores
@@ -1072,7 +1049,7 @@ func buildServer(d *composeDeps, bi *builtIndexer, p *listenerParts) (*server.Se
 	}
 	cfg := listenerConfig(d, p.reach, p.keys)
 	cfg.UI = ui
-	cfg.Deps.Reads, cfg.Deps.Live = p.reads, p.live
+	cfg.Deps.Reads = p.reads
 	cfg.Deps.Passes, cfg.Deps.EntryLocks, cfg.Deps.Ignores = p.passes, p.entries, p.ignores
 	cfg.Deps.Verifier, cfg.Deps.Dismissals, cfg.Deps.Connections = p.verify, p.dismissals, p.conn
 	cfg.Deps.Settings, cfg.Deps.FeedKeys, cfg.Deps.LogLevel = p.saves, p.keyRW, logLevel

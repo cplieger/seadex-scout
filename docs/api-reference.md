@@ -12,7 +12,7 @@ Version\: `1.0`
   - [Pages](#pages)
   - [Tags and If-Match](#tags-and-if-match)
   - [Sending a write again](#sending-a-write-again)
-  - [Streams and the change feed](#streams-and-the-change-feed)
+  - [Streams and live lists](#streams-and-live-lists)
   - [Caching, waits and HTTP versions](#caching-waits-and-http-versions)
   - [How the TypeScript client reads an answer](#how-the-typescript-client-reads-an-answer)
 - [Area `activity`](#area-activity)
@@ -107,8 +107,6 @@ Version\: `1.0`
   - [`POST /api/entries/{al_id}/recheck` entries.recheck](#post-apientriesal_idrecheck-entriesrecheck)
   - [`POST /api/entries/{al_id}/unignore` entries.unignore](#post-apientriesal_idunignore-entriesunignore)
   - [`POST /api/entries/{al_id}/verify` entries.verify](#post-apientriesal_idverify-entriesverify)
-- [Area `events`](#area-events)
-  - [`GET /api/events` events.stream](#get-apievents-eventsstream)
 - [Area `feed`](#area-feed)
   - [`GET /api/feed` feed.get](#get-apifeed-feedget)
 - [Area `feed_keys`](#area-feed_keys)
@@ -128,6 +126,9 @@ Version\: `1.0`
   - [`GET /api/library/counts` library.counts](#get-apilibrarycounts-librarycounts)
   - [`GET /api/library/export` library.export](#get-apilibraryexport-libraryexport)
   - [`GET /api/library` library.list](#get-apilibrary-librarylist)
+- [Area `lists`](#area-lists)
+  - [`GET /api/lists/live` lists.live](#get-apilistslive-listslive)
+  - [`GET /api/lists/now` lists.now](#get-apilistsnow-listsnow)
 - [Area `log_level`](#area-log_level)
   - [`POST /api/log-level/set` log\_level.set](#post-apilog-levelset-log_levelset)
 - [Area `overrides`](#area-overrides)
@@ -186,8 +187,6 @@ Version\: `1.0`
   - [Shape `Bootstrap`](#shape-bootstrap)
   - [Shape `CancelState`](#shape-cancelstate)
   - [Shape `CeremonyResponse`](#shape-ceremonyresponse)
-  - [Shape `ChangeKind`](#shape-changekind)
-  - [Shape `Changed`](#shape-changed)
   - [Shape `ChecksSettings`](#shape-checkssettings)
   - [Shape `ChecksSettingsInput`](#shape-checkssettingsinput)
   - [Shape `CodeRequest`](#shape-coderequest)
@@ -290,6 +289,7 @@ Version\: `1.0`
   - [Shape `LibraryFacets`](#shape-libraryfacets)
   - [Shape `LibraryFilter`](#shape-libraryfilter)
   - [Shape `LibrarySort`](#shape-librarysort)
+  - [Shape `ListsWord`](#shape-listsword)
   - [Shape `LogActorView`](#shape-logactorview)
   - [Shape `LogClassView`](#shape-logclassview)
   - [Shape `LogEntryView`](#shape-logentryview)
@@ -509,11 +509,11 @@ What came back says what the client does next with a write of `key` or `tag`\:
 
 A write that ended without a success, or whose time is over, did nothing only if every sending got a refusal with `no_effect` other than `idempotency_in_flight`. The client then shows the last one. In every other case the write may have run\: the client says so, and reads what is there now. The same holds for a write of `never` after its one sending.
 
-### Streams and the change feed
+### Streams and live lists
 
 A `Stream` row answers `text/event-stream`, the [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) format. Its operation's 200 lists each event it sends under `x-events`, with the event's name and the schema of its `data`, one JSON value. httpwire does not write or check an event\: the server's publisher keeps each event's `data` within its schema's bounds and writes its sets sorted by wire text, repeats dropped.
 
-The change feed is the one stream whose operation carries `x-feed`, naming the version of its frame format, the source of each kind and the sources that keep a log; [feedwire](https://github.com/cplieger/go/tree/dev/sse/feedwire) describes its `changed` and `listening` frames. Every 2xx of a row with `Changes` carries `Feed-Position`, the feed's position taken before the read\: an [RFC 9651](https://www.rfc-editor.org/rfc/rfc9651) dictionary with one member per source, such as `store=1234;epoch="9f2c4e1a7b3d5f60819a2b3c4d5e6f70"`.
+A page learns that a list changed by the list's version. Every 2xx of a read that names lists (`x-changes`) carries `List-Version`, an [RFC 9651](https://www.rfc-editor.org/rfc/rfc9651) dictionary with the version of each, such as `tasks="7KQ2M9XW4RTB.41"`, taken before the rows were read. `lists.live` says at which version each list the client asks for is\: when the stream opens, after each change, and at least every 15 seconds. `lists.now` answers the same once. A client compares the two versions, and reads the list again when they differ. The part of a version before the first dot names the run of the server. When a read has another one than the last word of the stream, that stream leads to a server that is gone, and the client opens a new one. A version says nothing else, and the higher of two is not the newer one. A list missing from what they say may not be read by the caller.
 
 ### Caching, waits and HTTP versions
 
@@ -523,7 +523,7 @@ A refusal that carries a wait carries `Retry-After` in whole seconds, rounded up
 
 A row may also take request headers of its own, each an `in: header` parameter of its operation. A header name matches in any case. Each takes one value, and a required one missing, one sent twice, or a value outside its schema answers `bad_header` (400) with no `fields`, since a header name is never a field path. A header the server's sign-in check reads is an `in: header` parameter too, and that check refuses it with a code of its own in the operation's `x-error-codes`. Where only some callers send it, `x-principal-kinds` names them\: a sign-in session, an API key, or both. No row takes `Wire-Version`, `Wire-Passive`, `Account-Expect`, `X-Request-Id`, `Idempotency-Key`, `If-Match`, `If-None-Match`, a credential, body framing or connection header, or `Client-Version` as its own.
 
-A client sends `Wire-Passive: ?1` on a read it starts on its own, such as the change feed's re-read after a `changed` frame or its catch-up, so the server counts the read as a poll, not as the person's activity. The first read when a view opens and a read the person asks for carry none. Only `?1` marks a read passive; the app's guard decides what counts as activity. Every row accepts it, and it changes nothing in the answer.
+A client sends `Wire-Passive: ?1` on a read it starts on its own, such as reading a list again because it changed, so the server counts the read as a poll, not as the person's activity. The first read when a view opens and a read the person asks for carry none. Only `?1` marks a read passive; the app's guard decides what counts as activity. Every row accepts it, and it changes nothing in the answer.
 
 A `Raw` row answers over HTTP/1.1 or HTTP/2 only\: an HTTP/1.0 request to one answers `http11_required` (426, `no_effect` and `pre_lookup`) with `Upgrade: HTTP/1.1` and `Connection: Upgrade, close`, since HTTP/1.0 reads a closed connection as the answer's end and a cut download would read as whole. Every other row serves HTTP/1.0.
 
@@ -4724,46 +4724,6 @@ Errors of entries.verify
 | 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`queue_full`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
-## Area `events`
-
-The live stream of change events that tell the web UI which views to read again.
-
-### `GET /api/events` events.stream
-
-Live change events
-
-A text/event-stream sending one changed frame per commit that changes a kind, {store\_epoch, rev, kinds}, and {store\_epoch, kinds} with no rev naming an in-memory kind\: store\_health when the store's own health changes, run\_progress when the pass queue or the running pass's phase or step changes, gate\_state when an upstream's gate changes, after each of which GET /api/health is read again, and grabs when what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with rev \<= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key, at a sign-out, revoke or expiry, and when the caller's rights change.
-
-Access\: an API key with scope `view`, not counted as session activity
-
-Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view` or `key` (HTTP bearer) with scope `view`
-
-Answers of events.stream
-
-| Status | Answer |
-| --- | --- |
-| 200 OK | an event stream (`text/event-stream`) of the events below |
-
-Events of events.stream
-
-| Event | Data |
-| --- | --- |
-| `changed` | [`Changed`](#shape-changed) |
-
-Errors of events.stream
-
-| Status | Codes |
-| --- | --- |
-| 400 Bad Request | [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors), [`non_canonical_path`](#errors), [`forwarded_proto_required`](#errors) |
-| 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
-| 403 Forbidden | [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`auth_forbidden`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
-| 404 Not Found | [`not_found`](#errors) |
-| 405 Method Not Allowed | [`method_not_allowed`](#errors) |
-| 409 Conflict | [`account_mismatch`](#errors) |
-| 429 Too Many Requests | [`rate_limited`](#errors), [`held_limit`](#errors) |
-| 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
-| 503 Service Unavailable | [`accounts_unavailable`](#errors) |
-
 ## Area `feed`
 
 The Torznab feed's current snapshot.
@@ -5342,6 +5302,88 @@ Errors of library.list
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
 | 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`sealing_key_unavailable`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
+
+## Area `lists`
+
+Tells a page when a list it shows has changed, so that it reads the list again.
+
+### `GET /api/lists/live` lists.live
+
+Hear when a list changes
+
+Says at which version each of the lists is\: when the stream opens, after each change, and at least every 15 seconds. A list shown at another version than the one said is read again. A list that is missing may not be read by the caller.
+
+Access\: an API key with scope `view`, not counted as session activity
+
+Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view` or `key` (HTTP bearer) with scope `view`
+
+Parameters of lists.live
+
+| Name | In | Required | Type | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| `kind` | query | yes | array of string | `1` to `64` items; one name=value per element | |
+
+Answers of lists.live
+
+| Status | Answer |
+| --- | --- |
+| 200 OK | an event stream (`text/event-stream`) of the events below |
+
+Events of lists.live
+
+| Event | Data |
+| --- | --- |
+| `lists` | [`ListsWord`](#shape-listsword) |
+
+Errors of lists.live
+
+| Status | Codes |
+| --- | --- |
+| 400 Bad Request | [`bad_query`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors), [`non_canonical_path`](#errors), [`forwarded_proto_required`](#errors) |
+| 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
+| 403 Forbidden | [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`auth_forbidden`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
+| 404 Not Found | [`not_found`](#errors) |
+| 405 Method Not Allowed | [`method_not_allowed`](#errors) |
+| 409 Conflict | [`account_mismatch`](#errors) |
+| 429 Too Many Requests | [`rate_limited`](#errors), [`held_limit`](#errors) |
+| 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
+| 503 Service Unavailable | [`accounts_unavailable`](#errors) |
+
+### `GET /api/lists/now` lists.now
+
+Ask at which version lists are
+
+Answers once what lists.live says, for a client that cannot hold a stream open.
+
+Access\: an API key with scope `view`, not counted as session activity
+
+Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view` or `key` (HTTP bearer) with scope `view`
+
+Parameters of lists.now
+
+| Name | In | Required | Type | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| `kind` | query | yes | array of string | `1` to `64` items; one name=value per element | |
+
+Answers of lists.now
+
+| Status | Answer |
+| --- | --- |
+| 200 OK | JSON [`ListsWord`](#shape-listsword) |
+
+Errors of lists.now
+
+| Status | Codes |
+| --- | --- |
+| 400 Bad Request | [`bad_query`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors), [`non_canonical_path`](#errors), [`forwarded_proto_required`](#errors) |
+| 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
+| 403 Forbidden | [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`auth_forbidden`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
+| 404 Not Found | [`not_found`](#errors) |
+| 405 Method Not Allowed | [`method_not_allowed`](#errors) |
+| 409 Conflict | [`account_mismatch`](#errors) |
+| 429 Too Many Requests | [`rate_limited`](#errors) |
+| 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
+| 503 Service Unavailable | [`accounts_unavailable`](#errors) |
 
 ## Area `log_level`
 
@@ -6131,9 +6173,7 @@ Members of Activity
 | `next_cursor` | string | no | |
 | `offset` | integer | yes | `0` to `999999999999999` |
 | `prev_cursor` | string | no | |
-| `rev` | integer | yes | `0` to `9007199254740991` |
 | `seq` | integer | yes | `0` to `9007199254740991` |
-| `store_epoch` | string | yes | |
 | `total` | integer | yes | `0` to `999999999999999` |
 | `totals` | [`ActivityTotals`](#shape-activitytotals) | no | |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
@@ -6359,9 +6399,7 @@ Members of ArrTags
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
 | `build` | string | yes | |
-| `rev` | integer | yes | `0` to `9007199254740991` |
 | `seq` | integer | yes | `0` to `9007199254740991` |
-| `store_epoch` | string | yes | |
 | `tags` | array of [`ArrTag`](#shape-arrtag) or null | yes | |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 
@@ -6432,9 +6470,7 @@ Members of Bootstrap
 | `display` | [`DisplaySettings`](#shape-displaysettings) | yes | |
 | `last_seen` | [`LastSeen`](#shape-lastseen) | yes | |
 | `public_origin` | string | yes | |
-| `rev` | integer | yes | `0` to `9007199254740991` |
 | `seq` | integer | yes | `0` to `9007199254740991` |
-| `store_epoch` | string | yes | |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 
 ### Shape `CancelState`
@@ -6451,22 +6487,6 @@ Members of CeremonyResponse
 | --- | --- | --- | --- |
 | `ceremony` | string | yes | |
 | `public_key` | any JSON value | yes | |
-
-### Shape `ChangeKind`
-
-Type\: one of `"copy"`, `"entry"`, `"dismissal"`, `"grabs"`, `"grab_batch"`, `"runs"`, `"health"`, `"last_seen"`, `"settings"`, `"overrides"`, `"feed_keys"`, `"security_log"`, `"feed"`, `"upstream"`, `"arr_tags"`, `"store_health"`, `"run_progress"`, `"gate_state"`
-
-### Shape `Changed`
-
-An answer may carry members not listed here; a client ignores them.
-
-Members of Changed
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `kinds` | array of [`ChangeKind`](#shape-changekind) or null | yes | |
-| `rev` | integer | no | `0` to `9007199254740991` |
-| `store_epoch` | string | yes | |
 
 ### Shape `ChecksSettings`
 
@@ -7035,10 +7055,8 @@ Members of Entry
 | `override` | [`Override`](#shape-override) | no | |
 | `override_tag` | string | yes | |
 | `report_url` | string | yes | |
-| `rev` | integer | yes | `0` to `9007199254740991` |
 | `seadex` | [`SeaDexRecord`](#shape-seadexrecord) | no | |
 | `seq` | integer | yes | `0` to `9007199254740991` |
-| `store_epoch` | string | yes | |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 
 ### Shape `EntryChecked`
@@ -7062,9 +7080,7 @@ Members of EntryGrabs
 | `al_id` | integer | yes | `1` to `2147483647` |
 | `build` | string | yes | |
 | `grabs` | array of [`CopyHistory`](#shape-copyhistory) or null | yes | |
-| `rev` | integer | yes | `0` to `9007199254740991` |
 | `seq` | integer | yes | `0` to `9007199254740991` |
-| `store_epoch` | string | yes | |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 
 ### Shape `Envelope`
@@ -7152,10 +7168,8 @@ Members of Feed
 | --- | --- | --- | --- |
 | `build` | string | yes | |
 | `generation` | integer | yes | `0` to `9007199254740991` |
-| `rev` | integer | yes | `0` to `9007199254740991` |
 | `scopes` | array of [`FeedScope`](#shape-feedscope) or null | yes | |
 | `seq` | integer | yes | `0` to `9007199254740991` |
-| `store_epoch` | string | yes | |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 
 ### Shape `FeedKey`
@@ -7211,9 +7225,7 @@ Members of FeedKeys
 | --- | --- | --- | --- |
 | `build` | string | yes | |
 | `keys` | array of [`FeedKey`](#shape-feedkey) or null | yes | |
-| `rev` | integer | yes | `0` to `9007199254740991` |
 | `seq` | integer | yes | `0` to `9007199254740991` |
-| `store_epoch` | string | yes | |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 
 ### Shape `FeedScope`
@@ -7287,11 +7299,9 @@ Members of Finding
 | `place_cause` | [`PlaceCause`](#shape-placecause) | no | |
 | `recommended_group` | string | yes | |
 | `resolved_at` | string | no | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
-| `rev` | integer | yes | `0` to `9007199254740991` |
 | `seadex_url` | string | yes | |
 | `season` | integer | no | `-9007199254740991` to `9007199254740991` |
 | `seq` | integer | yes | `0` to `9007199254740991` |
-| `store_epoch` | string | yes | |
 | `tags` | array of string or null | yes | |
 | `title` | string | yes | |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
@@ -7400,9 +7410,7 @@ Members of Health
 | `build` | string | yes | |
 | `components` | array of [`Component`](#shape-component) or null | yes | |
 | `notices` | array of [`Notice`](#shape-notice) or null | yes | |
-| `rev` | integer | yes | `0` to `9007199254740991` |
 | `seq` | integer | yes | `0` to `9007199254740991` |
-| `store_epoch` | string | yes | |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 | `work` | [`Work`](#shape-work) | yes | |
 
@@ -7419,9 +7427,7 @@ Members of HealthDetail
 | `component` | [`Component`](#shape-component) | yes | |
 | `credentials` | [`CredentialsDetail`](#shape-credentialsdetail) | no | |
 | `prowlarr` | [`ProwlarrDetail`](#shape-prowlarrdetail) | no | |
-| `rev` | integer | yes | `0` to `9007199254740991` |
 | `seq` | integer | yes | `0` to `9007199254740991` |
-| `store_epoch` | string | yes | |
 | `walk` | [`ArrWalkDetail`](#shape-arrwalkdetail) | no | |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 
@@ -7607,9 +7613,7 @@ Members of Library
 | `next_cursor` | string | no | |
 | `offset` | integer | yes | `0` to `999999999999999` |
 | `prev_cursor` | string | no | |
-| `rev` | integer | yes | `0` to `9007199254740991` |
 | `seq` | integer | yes | `0` to `9007199254740991` |
-| `store_epoch` | string | yes | |
 | `total` | integer | yes | `0` to `999999999999999` |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 
@@ -7671,9 +7675,7 @@ Members of LibraryCounts
 | `build` | string | yes | |
 | `facets` | [`LibraryFacets`](#shape-libraryfacets) | yes | |
 | `matched` | integer | yes | `0` to `9007199254740991` |
-| `rev` | integer | yes | `0` to `9007199254740991` |
 | `seq` | integer | yes | `0` to `9007199254740991` |
-| `store_epoch` | string | yes | |
 | `total` | integer | yes | `0` to `9007199254740991` |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 
@@ -7703,6 +7705,16 @@ Type\: one of `"in"`, `"out"`, `"unmonitored"`
 ### Shape `LibrarySort`
 
 Type\: one of `"title"`, `"-title"`, `"arr"`, `"-arr"`, `"verdict"`, `"-verdict"`, `"action"`, `"-action"`, `"size"`, `"-size"`, `"change"`, `"-change"`, `"special"`, `"-special"`
+
+### Shape `ListsWord`
+
+An answer may carry members not listed here; a client ignores them.
+
+Members of ListsWord
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `at` | map of string to string or null | yes | |
 
 ### Shape `LogActorView`
 
@@ -7988,9 +8000,7 @@ Members of Overrides
 | --- | --- | --- | --- |
 | `build` | string | yes | |
 | `overrides` | array of [`OverrideRow`](#shape-overriderow) or null | yes | |
-| `rev` | integer | yes | `0` to `9007199254740991` |
 | `seq` | integer | yes | `0` to `9007199254740991` |
-| `store_epoch` | string | yes | |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 
 ### Shape `OverridesImport`
@@ -8402,9 +8412,7 @@ Members of Releases
 | `next_cursor` | string | no | |
 | `offset` | integer | yes | `0` to `999999999999999` |
 | `prev_cursor` | string | no | |
-| `rev` | integer | yes | `0` to `9007199254740991` |
 | `seq` | integer | yes | `0` to `9007199254740991` |
-| `store_epoch` | string | yes | |
 | `total` | integer | yes | `0` to `999999999999999` |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 
@@ -8636,11 +8644,9 @@ Members of Settings
 | `filters` | [`FiltersSettings`](#shape-filterssettings) | no | |
 | `indexer` | [`IndexerSettings`](#shape-indexersettings) | no | |
 | `part` | string | yes | |
-| `rev` | integer | yes | `0` to `9007199254740991` |
 | `saved_at` | string | no | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
 | `secrets` | map of string to [`SecretEntry`](#shape-secretentry) | no | |
 | `seq` | integer | yes | `0` to `9007199254740991` |
-| `store_epoch` | string | yes | |
 | `tag` | string | yes | |
 | `version` | integer | yes | `0` to `9007199254740991` |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
@@ -8840,9 +8846,7 @@ Members of Tags
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
 | `build` | string | yes | |
-| `rev` | integer | yes | `0` to `9007199254740991` |
 | `seq` | integer | yes | `0` to `9007199254740991` |
-| `store_epoch` | string | yes | |
 | `tags` | array of [`Tag`](#shape-tag) or null | yes | |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 

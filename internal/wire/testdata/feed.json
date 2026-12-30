@@ -11,9 +11,7 @@
       "configured": false
     }
   ],
-  "store_epoch": "0123456789abcdeffedcba9876543210",
   "build": "v3.0.0-dev.3",
-  "rev": 4812,
   "seq": 90311,
   "wire": 1,
   "generation": 412

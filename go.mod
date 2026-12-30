@@ -14,15 +14,15 @@ require (
 	github.com/cplieger/go/health/v2 v2.1.0-dev.19
 	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.45
 	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.90
-	github.com/cplieger/go/httpwire v1.0.0-dev.120
+	github.com/cplieger/go/httpwire v1.0.0-dev.123
 	github.com/cplieger/go/keyenc v1.4.0-dev.4
 	github.com/cplieger/go/measure/v3 v3.0.0-dev.7
 	github.com/cplieger/go/ownersock v1.1.0-dev.22
 	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.36
-	github.com/cplieger/go/sqlitestore v1.0.0-dev.17
+	github.com/cplieger/go/sqlitestore v1.0.0-dev.18
 	github.com/cplieger/go/sse/v3 v3.0.0-dev.52
 	github.com/cplieger/go/webbundle v1.0.0-dev.83
-	github.com/cplieger/go/wiregen/v3 v3.0.0-dev.104
+	github.com/cplieger/go/wiregen/v3 v3.0.0-dev.105
 	github.com/cplieger/releasename v1.0.0-dev.6
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/mod v0.44.0

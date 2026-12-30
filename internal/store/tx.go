@@ -114,19 +114,13 @@ func (c jsonColumn) Scan(src any) error {
 	return json.Unmarshal([]byte(text), c.v)
 }
 
-// Rev is the number of the newest write that changed a topic, as r sees it.
-func (r *ReadTx) Rev() (uint64, error) {
-	_, n, err := r.tx.Numbers(r.ctx, revKind)
-	return n[revKind], err
-}
-
 // SeqHead is the change sequence's head: every seq a row carries is at most
 // this value.
 func (r *ReadTx) SeqHead() (uint64, error) { return Value[uint64](r, "select seq from meta") }
 
 // Tx is the transaction a Write body runs in.
 type Tx struct {
-	topics  map[string]bool
+	topics  map[string][]string // by topic, whose rows changed
 	r       ReadTx
 	op      Op
 	after   []func()
@@ -172,12 +166,17 @@ func (tx *Tx) Insert(query string, args ...any) (uint64, error) {
 // Changed says that this transaction changed what topics name; an open page
 // hears of it once the write is on the disk.
 func (tx *Tx) Changed(topics ...string) {
-	if tx.topics == nil {
-		tx.topics = map[string]bool{}
-	}
 	for _, t := range topics {
-		tx.topics[t] = true
+		tx.ChangedOf(t)
 	}
+}
+
+// ChangedOf is Changed for one topic of persons, naming whose rows changed.
+func (tx *Tx) ChangedOf(topic string, persons ...string) {
+	if tx.topics == nil {
+		tx.topics = map[string][]string{}
+	}
+	tx.topics[topic] = append(tx.topics[topic], persons...)
 }
 
 // ExecFor is Exec for a statement whose changed rows are what topics name.

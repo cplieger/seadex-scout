@@ -3,15 +3,10 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"reflect"
-	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,7 +18,6 @@ import (
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
-	"github.com/cplieger/go/sse/v3/ssetest"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/indexer"
@@ -35,7 +29,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
-	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
 // opHarness is a test's own write.
@@ -86,6 +79,8 @@ type armedFault struct {
 	mu      sync.Mutex
 	writes  atomic.Int64
 	unknown atomic.Int64
+	// told counts the writes that changed what a page shows.
+	told atomic.Uint64
 }
 
 func (a *armedFault) arm(err error) { a.armOp("", err) }
@@ -119,6 +114,7 @@ func (o *harnessOptions) storeOptions(armed *armedFault) store.Options {
 	return store.Options{
 		Build: cmp.Or(o.build, "harness"), Refuse: armed.refuse, OnUnknown: func() { armed.unknown.Add(1) },
 		Opened: func(db *sqlitestore.DB) { armed.db = db }, BeforeLines: o.beforeLines,
+		Told: func() { armed.told.Add(1) },
 	}
 }
 
@@ -659,167 +655,4 @@ func (c *harnessClock) advance(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.t = c.t.Add(d)
-}
-
-// harnessStream is one GET /api/events served through the daemon's
-// product listener, read over a real TLS connection so each frame arrives
-// as the hub flushes it.
-type harnessStream struct {
-	resp *http.Response
-	// frames carries every dispatched frame and closes at the stream's end.
-	frames <-chan ssetest.Frame
-	// ended closes when the handler returns.
-	ended  chan struct{}
-	cancel context.CancelFunc
-}
-
-// openStream opens the event stream as c.
-func (p *passHarness) openStream(t harnessT, c credential) *harnessStream {
-	t.Helper()
-	ended := make(chan struct{})
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer close(ended)
-		https, _ := p.ports(t)
-		https.ServeHTTP(w, r)
-	}))
-	srv.StartTLS()
-	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(func() {
-		cancel()
-		srv.Close()
-	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/events", http.NoBody)
-	if err != nil {
-		t.Fatalf("new request: %v", err)
-	}
-	req.Host = "192.0.2.10:9119"
-	c.apply(p, req)
-	resp, err := srv.Client().Do(req)
-	if err != nil {
-		t.Fatalf("GET /api/events: %v", err)
-	}
-	t.Cleanup(func() { _ = resp.Body.Close() })
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /api/events = %d", resp.StatusCode)
-	}
-	frames := make(chan ssetest.Frame, 64)
-	go func() {
-		defer close(frames)
-		fr := ssetest.NewFrameReader(resp.Body)
-		for {
-			got, err := fr.Read(1)
-			if err != nil {
-				return
-			}
-			frames <- got[0]
-		}
-	}()
-	return &harnessStream{resp: resp, frames: frames, ended: ended, cancel: cancel}
-}
-
-// endedWithin reports whether the stream's handler returned within d.
-func (s *harnessStream) endedWithin(d time.Duration) bool {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-s.ended:
-		return true
-	case <-t.C:
-		return false
-	}
-}
-
-// nextChanged is the next changed frame within d, decoded strictly.
-func (s *harnessStream) nextChanged(t harnessT, d time.Duration) (wire.Changed, json.RawMessage) {
-	t.Helper()
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	for {
-		select {
-		case f, ok := <-s.frames:
-			if !ok {
-				t.Fatalf("the stream ended before a changed frame")
-			}
-			if f.Event != wirespec.EventChanged {
-				continue
-			}
-			var c wire.Changed
-			dec := json.NewDecoder(strings.NewReader(f.Data))
-			dec.DisallowUnknownFields()
-			if err := dec.Decode(&c); err != nil {
-				t.Fatalf("changed frame %q: %v", f.Data, err)
-			}
-			return c, json.RawMessage(f.Data)
-		case <-timer.C:
-			t.Fatalf("no changed frame within %v", d)
-		}
-	}
-}
-
-// storeHealthWithin is how soon a change of the store component must reach
-// an open stream.
-const storeHealthWithin = time.Second
-
-// storeHealth reports whether the frame f is a changed frame naming
-// store_health.
-func storeHealth(t harnessT, f ssetest.Frame) (wire.Changed, bool) {
-	t.Helper()
-	if f.Event != wirespec.EventChanged {
-		return wire.Changed{}, false
-	}
-	var c wire.Changed
-	if err := json.Unmarshal([]byte(f.Data), &c); err != nil {
-		t.Fatalf("changed frame %q: %v", f.Data, err)
-	}
-	return c, slices.Contains(c.Kinds, wire.KindStoreHealth)
-}
-
-// wantStoreHealth fails t unless s receives, within storeHealthWithin, the
-// frame announcing a change of the store component: the open store's
-// epoch, store_health alone and no rev. The changed frames of commits
-// before it are skipped.
-func (p *passHarness) wantStoreHealth(t harnessT, s *harnessStream, what string) {
-	t.Helper()
-	timer := time.NewTimer(storeHealthWithin)
-	defer timer.Stop()
-	for {
-		select {
-		case f, ok := <-s.frames:
-			if !ok {
-				t.Fatalf("%s: the stream ended before the store_health frame", what)
-			}
-			c, ok := storeHealth(t, f)
-			if !ok {
-				continue
-			}
-			want := wire.Changed{StoreEpoch: p.c.db.db.Epoch(), Kinds: []wire.ChangeKind{wire.KindStoreHealth}}
-			if c.StoreEpoch != want.StoreEpoch || c.Rev != 0 || !slices.Equal(c.Kinds, want.Kinds) {
-				t.Errorf("%s: store_health frame %s, want %+v", what, f.Data, want)
-			}
-			return
-		case <-timer.C:
-			t.Fatalf("%s: no store_health frame within %v", what, storeHealthWithin)
-		}
-	}
-}
-
-// noStoreHealth fails t when a store_health frame arrives within
-// storeHealthWithin.
-func (s *harnessStream) noStoreHealth(t harnessT, what string) {
-	t.Helper()
-	timer := time.NewTimer(storeHealthWithin)
-	defer timer.Stop()
-	for {
-		select {
-		case f, ok := <-s.frames:
-			if !ok {
-				return
-			}
-			if _, ok := storeHealth(t, f); ok {
-				t.Errorf("%s: unexpected store_health frame %s", what, f.Data)
-			}
-		case <-timer.C:
-			return
-		}
-	}
 }

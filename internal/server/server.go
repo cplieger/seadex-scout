@@ -69,6 +69,8 @@ type Config struct {
 // Server is the ports' handlers and their binding.
 type Server struct {
 	handler http.Handler
+	// api is nil while the people's file does not open.
+	api *httpwire.API
 	// metrics, healthz and readyz are the ops listener's three routes.
 	metrics, healthz, readyz http.Handler
 	log                      *slog.Logger
@@ -121,7 +123,7 @@ func (s *Server) routes() (http.Handler, error) {
 		if err != nil {
 			return nil, err
 		}
-		api, s.names, s.errors = a, names, httpwire.ListenerResponder(wirespec.Catalog, a)
+		api, s.api, s.names, s.errors = a, a, names, httpwire.ListenerResponder(wirespec.Catalog, a)
 	}
 	s.names.QueryParams = append(s.names.QueryParams, indexer.KeyParam)
 	mux.Handle(wirespec.Prefix+"/", api)
@@ -132,6 +134,18 @@ func (s *Server) routes() (http.Handler, error) {
 		mux.Handle("/", pages(s.cfg.UI))
 	}
 	return mux, nil
+}
+
+// Moved says that part has changed, a topic of the store or one of wirespec's
+// lists, so that each open page reads again what shows it. persons are who
+// alone may see the change; none is everybody.
+func (s *Server) Moved(part string, persons ...string) {
+	if s.api == nil {
+		return
+	}
+	for _, list := range wirespec.ListsOf(part) {
+		s.api.Moved(list, persons...)
+	}
 }
 
 // Handlers are what the HTTPS port and the plain one answer, the plain one
@@ -224,7 +238,7 @@ func feedRefusal(code errcode.Code) string {
 // port is the chain of one port behind gate.
 func (s *Server) port(gate httpserver.Middleware) http.Handler {
 	return httpserver.Chain(s.handler,
-		httpserver.Logging(httpserver.WithLogger(s.log), httpserver.WithSkipPaths(wirespec.Prefix+"/events"),
+		httpserver.Logging(httpserver.WithLogger(s.log), httpserver.WithSkipPaths(wirespec.Prefix+"/lists/live", wirespec.Prefix+"/lists/now"),
 			httpserver.WithSkipFunc(isFeed), httpserver.WithPathFunc(routeOf),
 			httpserver.WithClientIPFunc(func(r *http.Request) string {
 				return httpserver.ResolveClient(r, s.cfg.Trusted.Live()...).IP.String()

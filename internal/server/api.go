@@ -12,7 +12,6 @@ import (
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/seadex-scout/internal/live"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -24,7 +23,7 @@ import (
 
 type none = httpwire.None
 
-// streamsInTotal caps the open event streams of all callers together; access
+// streamsInTotal caps the open lines of the live lists of all callers together; access
 // caps those of one session or key.
 const streamsInTotal = 64
 
@@ -65,7 +64,7 @@ func streamCap() func(*http.Request) (func(), *httpwire.Error) {
 		case open <- struct{}{}:
 			return func() { <-open }, nil
 		default:
-			return nil, &httpwire.Error{Code: wire.CodeHeldLimit, Message: "too many event streams are open"}
+			return nil, &httpwire.Error{Code: wire.CodeHeldLimit, Message: "too many lines of the live lists are open"}
 		}
 	}
 }
@@ -175,19 +174,6 @@ func fieldPath(at, field string) string {
 		return p
 	}
 	return at
-}
-
-// bindStream binds the Stream row name to l's event stream, whose frames of
-// the security log a person alone gets.
-func bindStream(b *binder, name string, l *live.Live) httpwire.Binding {
-	return httpwire.BindStream(name, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if b.hold != "" {
-			writeError(w, r, holdRefusal(b.hold))
-			return
-		}
-		p, _ := accesswire.Principal(r.Context())
-		l.Serve(w, r, p.IsSession())
-	}))
 }
 
 // writeError answers e through the catalog outside the product API; the
