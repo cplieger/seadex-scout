@@ -554,18 +554,16 @@ func (h *harvester) searchHarvest(ctx context.Context, u *upstream, g harvestGro
 // (harvestShowFailed), and anything else - an auth/config/availability status or a
 // transport failure - condemns the scope (harvestScopeFailed).
 func (h *harvester) classifyHarvestError(err error, u *upstream, alID int, queryType string) harvestOutcome {
-	if malformedUpstreamBody(err) {
-		h.log.Warn("indexer title harvest response malformed; show keeps its synthesized title this rebuild",
-			"upstream", u.name, "al_id", alID, "query_type", queryType, "error", u.text(err.Error()))
+	attrs := append([]any{"upstream", u.name, "al_id", alID, "query_type", queryType}, failureAttrs(err)...)
+	switch {
+	case malformedUpstreamBody(err):
+		h.log.Warn("indexer title harvest response malformed; show keeps its synthesized title this rebuild", attrs...)
 		return harvestShowMalformed
-	}
-	if requestScopedHarvestError(err) {
-		h.log.Warn("indexer title harvest request rejected; show keeps its synthesized title this rebuild",
-			"upstream", u.name, "al_id", alID, "query_type", queryType, "error", u.text(err.Error()))
+	case requestScopedHarvestError(err):
+		h.log.Warn("indexer title harvest request rejected; show keeps its synthesized title this rebuild", attrs...)
 		return harvestShowFailed
 	}
-	h.log.Warn("indexer title harvest query failed; skipping this upstream's remaining shows this rebuild",
-		"upstream", u.name, "al_id", alID, "query_type", queryType, "error", u.text(err.Error()))
+	h.log.Warn("indexer title harvest query failed; skipping this upstream's remaining shows this rebuild", attrs...)
 	return harvestScopeFailed
 }
 

@@ -158,6 +158,30 @@ func callClass(err error) string {
 	return ClassUnavailable
 }
 
+// failureAttrs are what a line says of a failed call: its class, then the status, the
+// cause, and when a gate that refused it opens again, each only when known. Prowlarr's
+// own words can repeat the search or a key, so no line holds them.
+func failureAttrs(err error) []any {
+	attrs := []any{"class", callClass(err)}
+	if status, _ := statusOf(err); status != 0 {
+		return append(attrs, "status", status)
+	}
+	if refused, ok := errors.AsType[*callgate.RefusedError](err); ok {
+		attrs = append(attrs, "cause", string(refused.Code))
+		if !refused.Until.IsZero() {
+			attrs = append(attrs, "until", refused.Until)
+		}
+		return attrs
+	}
+	if _, ok := errors.AsType[*upstreamDocError](err); ok {
+		return append(attrs, "cause", "torznab_error")
+	}
+	if cause := httpclient.CauseOf(err); cause != httpclient.CauseUnknown {
+		attrs = append(attrs, "cause", cause.String())
+	}
+	return attrs
+}
+
 // record reports one finished search to u's recorder. A call its caller
 // abandoned, or one its gate refused because a save retired the binding it
 // was captured with, says nothing about the upstream and is left out.

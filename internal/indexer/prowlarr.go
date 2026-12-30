@@ -247,8 +247,7 @@ func (u *upstream) classifyParseError(err error) error {
 	if docErr, ok := errors.AsType[*upstreamDocError](err); ok {
 		// A compromised upstream can reflect a secret into the document's code or
 		// description, and a Prowlarr error can quote a tracker link holding the
-		// AnimeBytes passkey; this error reaches httpclient.Do's logger, the
-		// search and harvest lines and the scope's stored last error
+		// AnimeBytes passkey; the scope's stored last error keeps this text
 		// (TestUpstreamSearchRedactsAPIKeyInTorznabErrorDoc; CWE-532).
 		terminal := terminalTorznabCode(docErr.codeNum)
 		docErr.code, docErr.description = u.text(docErr.code), u.text(docErr.description)
@@ -262,8 +261,7 @@ func (u *upstream) classifyParseError(err error) error {
 		return &transientUpstreamError{err: limitErr, malformedBody: true}
 	}
 	// A generic decode failure can echo body text verbatim (encoding/xml quotes the
-	// unparsed <size>/length value), so it goes through u.text before it reaches
-	// httpclient.Do's logger or fetchRaw's WARN
+	// unparsed <size>/length value), and the scope's stored last error keeps it
 	// (TestUpstreamSearchRedactsAndBoundsGenericDecodeError).
 	return &transientUpstreamError{err: errors.New(u.text(err.Error())), malformedBody: true}
 }
