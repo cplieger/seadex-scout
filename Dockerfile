@@ -60,13 +60,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.buildVersion=${BUILD_VERSION}" -o /seadex-scout ./cmd/seadex-scout
 COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md ./
 COPY scripts/collect-licenses.sh scripts/
-# The collector takes a module's root alone, and this package has a license of its own.
 RUN --mount=type=cache,target=/go/pkg/mod \
-    sh scripts/collect-licenses.sh --name seadex-scout ./cmd/seadex-scout && \
-    pkg=github.com/cplieger/releasename/upstream && \
-    src=$(go list -f '{{.Dir}}' "$pkg") && \
-    mkdir -p "/out/usr/share/licenses/$pkg" && \
-    cp "$src/LICENSE" "$src/THIRD_PARTY_NOTICES.md" "/out/usr/share/licenses/$pkg/"
+    sh scripts/collect-licenses.sh --name seadex-scout ./cmd/seadex-scout
 
 # The folder of the admin socket, which a user that is not root cannot make.
 RUN install -d -m 0700 /out/run/seadex-scout
