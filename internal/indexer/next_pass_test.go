@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -62,6 +63,8 @@ func TestASpecialFollowsItsHoldersFromPassToPass(t *testing.T) {
 		}
 		return in
 	}
+	_, srv := newHarvestMock(func(int) string { return emptyTorznab() })
+	defer srv.Close()
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	w := newTestWriter(t, path, "", false)
@@ -81,8 +84,16 @@ func TestASpecialFollowsItsHoldersFromPassToPass(t *testing.T) {
 		if got := titlesOf(served(t, path, requesterTV)); !slices.Equal(got, []string{pass.row}) {
 			t.Errorf("%s: Sonarr is offered %q, want %q alone", pass.name, got, pass.row)
 		}
-		if got := readSnapshotFile(t, path).Owners[ownerKey(1)]; len(got) != 1 || got[0].SonarrTitle != pass.search {
-			t.Errorf("%s: a search finds %+v, want one release with the Sonarr title %q", pass.name, got, pass.search)
+		// A search for one special is answered from SeaDex's list, the tracker finding none.
+		ix := warmedIndexer(&Config{Keys: envKey("k"), Feed: storeAt(t, path).feed, Upstreams: on(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"})}, nil, srv.Client())
+		for _, ep := range []int{4, 5} {
+			want := []string{}
+			if title := fmt.Sprintf("Code Geass S00E%02d 1080p [G]", ep); title == pass.search {
+				want = append(want, title)
+			}
+			if got, _ := serveTitles(t, ix, fmt.Sprintf("/nyaa?t=tvsearch&q=Code+Geass&season=00&ep=%d&cat=5070&apikey=k", ep)); !slices.Equal(got, want) {
+				t.Errorf("%s: a search for S00E%02d finds %q, want %q", pass.name, ep, got, want)
+			}
 		}
 	}
 }

@@ -127,7 +127,7 @@ The titles seadex-scout writes, for RSS items and the series-titled items such a
 
 ## Series in another episode order
 
-Sonarr 5 lets you number a series in another episode order than TheTVDB's aired one, such as a DVD or book order. The feed translates nothing, so season 1 is season 1. A season or episode it takes from the ID map is TheTVDB's aired one, also in the second item of a film or special, such as `S00E04`, and in the answers to a Sonarr search for one of the series' specials. Numbers from file names or from a tracker's title stay as they are. Sonarr reads all of them in the series' own order, so for such a series a label can name another episode there. The report, unlike the feed, compares such a series on its own order's episodes, as [Series in another episode order](how-it-works.md#series-in-another-episode-order) explains.
+Sonarr 5 lets you number a series in another episode order than TheTVDB's aired one, such as a DVD or book order. The feed translates nothing, so season 1 is season 1. A season or episode it takes from the ID map is TheTVDB's aired one, also in the second item of a film or special, such as `S00E04`, and in the answers to a Sonarr search for one of the series' specials. Numbers the map does not place stay as the file names or the tracker's title give them. Sonarr reads all of them in the series' own order, so for such a series a label can name another episode there, and a search for one special can miss it. The report, unlike the feed, compares such a series on its own order's episodes, as [Series in another episode order](how-it-works.md#series-in-another-episode-order) explains.
 
 ## Per-tracker search gating
 
