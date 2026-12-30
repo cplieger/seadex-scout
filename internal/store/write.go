@@ -124,7 +124,7 @@ func (st *Store) save(ctx context.Context, op Op, fn func(*Tx) error) (*Tx, erro
 				return err
 			}
 		}
-		return tx.tell(ctx)
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -135,17 +135,12 @@ func (st *Store) save(ctx context.Context, op Op, fn func(*Tx) error) (*Tx, erro
 	for _, fn := range tx.after {
 		fn()
 	}
-	return tx, nil
-}
-
-// tell says to who listens which topics the write changed.
-func (tx *Tx) tell(ctx context.Context) error {
-	for _, t := range slices.Sorted(maps.Keys(tx.topics)) {
-		if _, err := tx.r.tx.Changed(ctx, t, tx.topics[t]...); err != nil {
-			return err
+	if st.opts.OnSaved != nil {
+		for _, topic := range slices.Sorted(maps.Keys(tx.topics)) {
+			st.opts.OnSaved(topic, tx.topics[topic])
 		}
 	}
-	return nil
+	return tx, nil
 }
 
 func (tx *Tx) writeLines(ctx context.Context) {

@@ -704,8 +704,13 @@ func (c *composed) SaveSettings(ctx context.Context, s *settings.Save) (settings
 	if _, ok := saved.Part.(*settings.Checks); ok {
 		c.observeSchedule()
 	}
+	c.tellInForce()
 	return saved, nil
 }
+
+// tellInForce tells the open pages of the settings once more: the write told
+// them before the save was in force, and the reads show that too.
+func (c *composed) tellInForce() { c.open.moved(store.TopicSettings, nil) }
 
 var _ server.SettingsWriter = (*composed)(nil)
 
@@ -747,6 +752,7 @@ func (c *composed) SetIgnored(ctx context.Context, aniListID int, ignored bool) 
 	})
 	if err == nil {
 		c.applySaved()
+		c.tellInForce()
 	}
 	return saved, err
 }

@@ -50,6 +50,7 @@ var toldBy = map[string][]string{
 	"overrides":        {"overrides"},
 	"overrides_gone":   {"overrides"}, // the tag a new override names
 	"feed_keys":        {"feed_keys"},
+	findingsRead:       {"finding"},
 	healthRead:         {"health"},
 	grabsRead:          {"grabs", "library", "activity"},
 }
@@ -61,10 +62,12 @@ var together = map[string]bool{"settings_secrets": true, "copy_items": true, "gr
 
 // What the pages show of health is each component's state and of the grabs
 // what the arrs said last, so these stand for the health table, whose other
-// facts move with every pass, and for what is in memory alone.
+// facts move with every pass, for the findings no alert told of, and for what
+// is in memory alone.
 const (
-	healthRead = "health, as read"
-	grabsRead  = "grabs, as read"
+	healthRead   = "health, as read"
+	grabsRead    = "grabs, as read"
+	findingsRead = "findings, as read"
 )
 
 // untold is each table whose rows no page shows, with why.
@@ -77,7 +80,7 @@ var untold = map[string]string{
 	"feed_state":    "its generation moves only with feed_items or feed_owners; the cursor is the title search's own",
 	"feed_titles":   "titles of the trackers, which a served item carries",
 	"feed_ledger":   "what the feed took note of, so it is new once",
-	"alerts":        "told as metrics",
+	"alerts":        "those that were told are " + findingsRead,
 	"grab_batches":  "no read shows a batch yet",
 	"gate_disables": "a gate's state is read from memory, and gate_state tells of it",
 }
@@ -85,10 +88,13 @@ var untold = map[string]string{
 // shown is every table's rows and the two reads as text, by name.
 func (p *passHarness) shown(t *testing.T) map[string]string {
 	t.Helper()
-	var tables []string
+	var tables, findings []string
 	var health strings.Builder
 	p.read(t, func(r *store.ReadTx) (err error) {
 		if tables, err = store.All(r, store.Column[string], "select name from sqlite_schema where type = 'table' and name not like 'sqlite%'"); err != nil {
+			return err
+		}
+		if findings, err = store.All(r, store.Column[string], "select concat_ws(' ', finding, facts, resolved_at) from alerts where not forfeited order by finding"); err != nil {
 			return err
 		}
 		conds, err := p.c.schema.health.Conditions(r, p.clock.now())
@@ -98,7 +104,7 @@ func (p *passHarness) shown(t *testing.T) map[string]string {
 		}
 		return err
 	})
-	out := map[string]string{healthRead: health.String()}
+	out := map[string]string{healthRead: health.String(), findingsRead: strings.Join(findings, "\n")}
 	for _, table := range tables {
 		out[table] = p.rows(t, table)
 	}
@@ -363,5 +369,136 @@ func TestFullGetEnvelope(t *testing.T) {
 	p.reopen(t, harnessOptions{feed: true})
 	if still := p.unmoved(t, owner, before, []string{"settings"}); len(still) > 0 {
 		t.Error("after a restart the list is at the version of before")
+	}
+}
+
+// TestAReadThatChangesIsTold: whatever makes a read answer something else
+// moves one of the lists that read shows, so a page that stays open shows it
+// too, also where only the clock or a request of the feed changed it.
+func TestAReadThatChangesIsTold(t *testing.T) {
+	at := func(target string) func(*testing.T, *passHarness) string {
+		return func(*testing.T, *passHarness) string { return target }
+	}
+	for name, tc := range map[string]struct {
+		do     func(t *testing.T, p *passHarness)
+		target func(t *testing.T, p *passHarness) string
+		row    string
+	}{
+		"a Prowlarr key saved elsewhere": {
+			row: "health.component.get", target: at("/api/health/credentials"),
+			do: func(t *testing.T, p *passHarness) {
+				var ix settings.Indexer
+				p.read(t, func(r *store.ReadTx) (err error) { ix, err = p.c.schema.settings.Indexer(r); return err })
+				_, path, _ := settings.SecretField(settings.SecretABPasskey)
+				edit := settings.SecretEdit{Set: map[string]masked.Secret{path: masked.NewSecret("made-up-passkey")}}
+				if _, err := p.c.SaveSettings(t.Context(), p.settingsSave(t, &ix, edit)); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		"the entry of a finding is ignored": {
+			row: "findings.get", target: toldFinding,
+			do: func(t *testing.T, p *passHarness) {
+				for _, id := range []int{1, 2, 3, 4, 1001} {
+					if _, err := p.c.SetIgnored(t.Context(), id, true); err != nil {
+						t.Fatal(err)
+					}
+				}
+			},
+		},
+		"the first use of a feed key": {
+			row: "feed_keys.all", target: at("/api/feed/keys/all"),
+			do: func(t *testing.T, p *passHarness) {
+				p.rssRead(t, "test-key")
+				p.c.feedRound(t.Context())
+			},
+		},
+		"a feed request with no known key": {
+			row: "health.component.get", target: at("/api/health/credentials"),
+			do: func(t *testing.T, p *passHarness) {
+				p.feedRead(t, "ssf_unknown")
+				p.c.feedRound(t.Context())
+			},
+		},
+		"a check that misses its deadline": {
+			row: "health.get", target: at("/api/health"),
+			do: func(t *testing.T, p *passHarness) {
+				p.clock.advance(100 * time.Hour)
+				p.c.feedRound(t.Context())
+			},
+		},
+		"another time of the next check": {
+			row: "bootstrap.get", target: at("/api/bootstrap"),
+			do: func(t *testing.T, p *passHarness) { p.saveSettings(t, &settings.Checks{QuickIntervalMinutes: 90}) },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			keys := harnessKeys
+			keys.feedKey = "test-key"
+			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true, keys: &keys})
+			owner := p.ownerSession(t, time.Now())
+			for _, f := range []libraryFixture{libraryBefore(), libraryAfter()} {
+				p.clock.advance(time.Hour)
+				f.serve(t, p.up, p.clock.now())
+				p.runExecuted(t, passes.KindFull)
+			}
+			p.c.feedRound(t.Context())
+			target := tc.target(t, p)
+			read := func() string {
+				w := p.call(t, owner, http.MethodGet, target, nil)
+				var data map[string]any
+				if err := json.Unmarshal(w.Body.Bytes(), &data); err != nil || w.Code != http.StatusOK {
+					t.Fatalf("GET %s = %d %s", target, w.Code, w.Body)
+				}
+				delete(data, "seq")
+				delete(data, "lists")
+				return fmt.Sprint(data)
+			}
+			lists := listsShownBy(t, tc.row)
+			before, were := read(), p.listsNow(t, owner, lists)
+			tc.do(t, p)
+			if read() == before {
+				t.Fatalf("%s answers what it did before, so nothing here is tested: %s", target, before)
+			}
+			if len(p.unmoved(t, owner, were, lists)) == len(lists) {
+				t.Errorf("%s answers something else and none of its lists %v moved", target, lists)
+			}
+		})
+	}
+}
+
+// toldFinding is the read of a finding that is told and still open.
+func toldFinding(t *testing.T, p *passHarness) string {
+	t.Helper()
+	var id string
+	p.read(t, func(r *store.ReadTx) (err error) {
+		id, err = store.Value[string](r, "select finding from alerts where not forfeited and resolved_at = 0 order by finding limit 1")
+		return err
+	})
+	return "/api/findings/" + id
+}
+
+// TestASaveIsToldOnceItIsInForce: the time of the next check is new in memory
+// only after the save's write, so an open page hears of the settings once more
+// then.
+func TestASaveIsToldOnceItIsInForce(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	owner := p.ownerSession(t, time.Now())
+	lists := []string{store.TopicSettings, "start"}
+	first := p.listsNow(t, owner, lists)
+	p.c.fetch.applying.Lock() // holds the save back between its write and its force
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p.saveSettings(t, &settings.Checks{QuickIntervalMinutes: 90})
+	}()
+	if still := p.unmoved(t, owner, first, lists); len(still) > 0 {
+		t.Errorf("the lists %v did not move with the write", still)
+	}
+	written := p.listsNow(t, owner, lists)
+	p.c.fetch.applying.Unlock()
+	<-done
+	if still := p.unmoved(t, owner, written, lists); len(still) > 0 {
+		t.Errorf("the lists %v did not move once the save was in force", still)
 	}
 }

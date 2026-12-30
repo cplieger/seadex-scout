@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/sqlitestore"
@@ -176,6 +178,27 @@ func TestWrite(t *testing.T) {
 		}
 		if n := storetest.Rev(t, st); n != 2 {
 			t.Errorf("%d writes changed something, want 2", n)
+		}
+	})
+	t.Run("a page hears of a write once what the app keeps in memory of it is new", func(t *testing.T) {
+		var inMemory, early atomic.Bool
+		heard := make(chan struct{}, 1)
+		st := storetest.Open(t, func(o *store.Options) {
+			o.OnSaved = func(string, []string) {
+				early.Store(!inMemory.Load())
+				heard <- struct{}{}
+			}
+		})
+		storetest.Write(t, st, func(tx *store.Tx) error {
+			tx.AfterCommit(func() {
+				time.Sleep(50 * time.Millisecond) // whoever tells at once tells now
+				inMemory.Store(true)
+			})
+			return saveKey("one")(tx)
+		})
+		<-heard
+		if early.Load() {
+			t.Error("the page heard before the copy in memory was new, so it reads the old one under the new version")
 		}
 	})
 	t.Run("a write knows its op, and its lines come after it, with who it was for", func(t *testing.T) {

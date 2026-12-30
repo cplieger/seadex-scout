@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"os"
@@ -299,6 +300,9 @@ type composed struct {
 	// secrets are the stored secrets as the app holds them.
 	secrets *heldSecrets
 	loops   workLoops
+	// open tells the open pages, and told is what feedRound told them last.
+	open *pages
+	told feedNews
 }
 
 // workLoops are the daemon's work loops on /healthz.
@@ -483,6 +487,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 		cadence: cadence,
 		schema:  d.schema,
 		indexer: bi,
+		open:    open,
 		locks:   newLockSets(),
 		keyFile: kf,
 		loops:   loops,
@@ -1194,16 +1199,42 @@ var opObserveFeed = store.Op{Name: "feed.observe"}
 func runFeedWatch(ctx context.Context, c *composed) {
 	lp := c.loops.feed
 	for {
-		if err := observeFeed(ctx, &c.schema, c.db.db, c.indexer.facts, c.clock.Now()); err != nil && ctx.Err() == nil {
-			slog.Warn("the feed's health could not be stored; the next minute tries again", "error", err)
-		}
+		c.feedRound(ctx)
 		lp.Beat()
 		select {
 		case <-ctx.Done():
 			return
 		case <-lp.C():
+		case <-c.indexer.facts.News():
 		}
 	}
+}
+
+// feedNews is what a page shows that no write changes: each component's state,
+// which the clock can turn, and what the feed's requests told.
+type feedNews struct {
+	used   map[uint64]time.Time
+	health string
+}
+
+// feedRound judges the feed and tells the open pages what of feedNews is not as
+// it was at the round before.
+func (c *composed) feedRound(ctx context.Context) {
+	if err := observeFeed(ctx, &c.schema, c.db.db, c.indexer.facts, c.clock.Now()); err != nil && ctx.Err() == nil {
+		slog.Warn("the feed's health could not be stored; the next minute tries again", "error", err)
+	}
+	shown, err := c.reads.HealthShown(ctx)
+	if err != nil {
+		return // the store's own lines say why, and the next round looks again
+	}
+	now := feedNews{health: shown, used: c.indexer.facts.LastUses()}
+	if now.health != c.told.health {
+		c.open.moved(store.TopicHealth, nil)
+	}
+	if !maps.Equal(now.used, c.told.used) {
+		c.open.moved(store.TopicFeedKeys, nil)
+	}
+	c.told = now
 }
 
 // observeFeed judges the indexer listener's and the credentials' components

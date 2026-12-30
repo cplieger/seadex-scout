@@ -17,12 +17,13 @@ const (
 	TopicFeed      = "feed"
 	TopicUpstream  = "upstream"
 	TopicArrTags   = "arr_tags"
+	TopicFinding   = "finding"
 )
 
 // Topics lists every topic.
 func Topics() []string {
 	return []string{
 		TopicCopy, TopicEntry, TopicDismissal, TopicGrabs, TopicGrabBatch, TopicRuns, TopicHealth, TopicLastSeen,
-		TopicSettings, TopicOverrides, TopicFeedKeys, TopicFeed, TopicUpstream, TopicArrTags,
+		TopicSettings, TopicOverrides, TopicFeedKeys, TopicFeed, TopicUpstream, TopicArrTags, TopicFinding,
 	}
 }

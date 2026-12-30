@@ -88,9 +88,10 @@ type Options struct {
 	// BeforeLines runs after a write is on the disk and before its queued
 	// diagnostics lines are written.
 	BeforeLines func(ctx context.Context)
-	// OnSaved receives each topic a write changed, once that is on the disk and
-	// on a goroutine of its own, with whose rows changed where the topic is of
-	// persons. It must not write.
+	// OnSaved receives each topic a write changed, with whose rows changed where
+	// the topic is of persons, once that is on the disk and what the write left
+	// for AfterCommit has run, so that whoever reads now reads the new state. The
+	// next write waits for it, so it must neither write nor wait.
 	OnSaved func(topic string, persons []string)
 	// OnUnknown runs once, after the first write nobody knows the end of: the
 	// process must stop. It must not write.
@@ -127,16 +128,16 @@ type Store struct {
 	set      *sqlitestore.Set
 	db       *sqlitestore.DB
 	// turn is held by the write that runs, until what follows it has run.
-	turn     chan struct{}
-	backups  *backup.Backups
-	opening  string
-	conf     backup.Config
-	opts     Options
-	care     []retention
-	stopping atomic.Bool
-	damaged  atomic.Bool
+	turn    chan struct{}
+	backups *backup.Backups
 	// peopleDamagedAt is PeopleDamagedAt, nil for never.
 	peopleDamagedAt atomic.Pointer[time.Time]
+	opening         string
+	conf            backup.Config
+	opts            Options
+	care            []retention
+	stopping        atomic.Bool
+	damaged         atomic.Bool
 }
 
 func config(dir string, o *Options) sqlitestore.Config {
@@ -193,7 +194,6 @@ func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint
 		return nil, classifyOpen(err, st.set)
 	}
 	st.restored = Restore{At: at, BackupAt: from.Made}
-	st.db.OnSaved(st.saved)
 	if o.Opened != nil {
 		o.Opened(st.db)
 	}
@@ -223,16 +223,6 @@ func classifyOpen(err error, set *sqlitestore.Set) error {
 		return &OpenError{Reason: ReasonUpdateFailed, Err: err, set: set}
 	default:
 		return &OpenError{Reason: ReasonUnreadable, Err: err, set: set}
-	}
-}
-
-// saved hands each save's topics on.
-func (st *Store) saved(changes []sqlitestore.Change) {
-	if st.opts.OnSaved == nil {
-		return
-	}
-	for _, ch := range changes {
-		st.opts.OnSaved(ch.Kind, ch.Keys)
 	}
 }
 

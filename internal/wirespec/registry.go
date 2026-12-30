@@ -123,17 +123,18 @@ func copyCheckedUnion() Union {
 
 // arrFailureUnion lets each arr failure class carry only its own fields.
 func arrFailureUnion() Union {
+	const detail = "detail"
 	return Union{
 		Type: reflect.TypeFor[wire.ArrFailure](),
 		Tag:  "code",
 		Cases: map[string][]string{
 			string(wire.ArrChanged):        {},
 			string(wire.ArrUnsupported):    {"reason", "app", "version", "current"},
-			string(wire.ArrUnauthorized):   {"status", "detail"},
-			string(wire.ArrStatus):         {"status", "transient", "may_have_run", "detail"},
+			string(wire.ArrUnauthorized):   {"status", detail},
+			string(wire.ArrStatus):         {"status", "transient", "may_have_run", detail},
 			string(wire.ArrBadAnswer):      {},
 			string(wire.ArrTimeout):        {"deadline_ms"},
-			string(wire.ArrUnreachable):    {"cause", "detail"},
+			string(wire.ArrUnreachable):    {"cause", detail},
 			string(wire.ArrEpisodesFailed): {"failed", "kept"},
 			string(wire.ArrNotSent):        {"reason", "until"},
 		},

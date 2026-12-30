@@ -186,3 +186,19 @@ func everyList(t testing.TB) []string {
 	}
 	return out
 }
+
+// listsShownBy are the lists the read name shows.
+func listsShownBy(t testing.TB, name string) []string {
+	t.Helper()
+	table, err := wirespec.Product(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range table.Endpoints {
+		if table.Endpoints[i].Name == name {
+			return table.Endpoints[i].Changes
+		}
+	}
+	t.Fatalf("there is no read %s", name)
+	return nil
+}

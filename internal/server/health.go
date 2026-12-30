@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 
@@ -34,6 +36,19 @@ func (rd *Reads) HealthList(ctx context.Context, _ httpwire.Call[none, none, non
 		return nil
 	})
 	return out, err
+}
+
+// HealthShown is what GET /api/health shows but for the executor's work, and how
+// many feed requests were refused: text to compare with that of another moment.
+func (rd *Reads) HealthShown(ctx context.Context) (string, error) {
+	h, err := rd.HealthList(ctx, httpwire.Call[none, none, none, none]{})
+	if err != nil {
+		return "", err
+	}
+	h.Envelope, h.Work = wire.Envelope{}, wire.Work{}
+	n, at := rd.Requests.Refused()
+	b, err := json.Marshal(h)
+	return fmt.Sprint(n, at, string(b)), err
 }
 
 // components adds every stored component, then every component g judges

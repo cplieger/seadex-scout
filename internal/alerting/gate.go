@@ -61,7 +61,7 @@ func (t *Tables) apply(tx *store.Tx, s judgement) error {
 		}
 	}
 	if s.FullCheck {
-		if _, err := tx.Exec("delete from alerts where gone_at > 0 and (forfeited or resolved_at between 1 and ?)",
+		if _, err := tx.ExecFor([]string{store.TopicFinding}, "delete from alerts where gone_at > 0 and (forfeited or resolved_at between 1 and ?)",
 			store.MillisOf(s.Now.Add(-resolvedHold))); err != nil {
 			return err
 		}
@@ -90,6 +90,9 @@ func (t *Tables) gateCopy(tx *store.Tx, c *judged, now store.Millis) (forfeit bo
 		where al_id = ? and arr = ? and finding <> ? and resolved_at = 0 and not forfeited
 		returning finding, facts, announced_at, resolved_at`,
 		now, c.Release.AniListID, c.Release.Arr, firing)
+	if len(resolved) > 0 {
+		tx.Changed(store.TopicFinding)
+	}
 	for i := range resolved {
 		tx.Line(slog.LevelInfo, "release finding resolved", resolved[i].lineArgs(resolved[i].ID)...)
 	}
@@ -112,7 +115,7 @@ func (*Tables) announce(tx *store.Tx, finding string, rel *Release, c *judged, n
 	if rel.Tags, err = c.tags(); err != nil {
 		return false, err
 	}
-	if _, err := tx.Exec("insert into alerts (finding, al_id, arr, releases, facts, announced_at) values (?, ?, ?, ?, ?, ?)",
+	if _, err := tx.ExecFor([]string{store.TopicFinding}, "insert into alerts (finding, al_id, arr, releases, facts, announced_at) values (?, ?, ?, ?, ?, ?)",
 		finding, rel.AniListID, rel.Arr, store.JSON(releases), store.JSON(rel), now); err != nil {
 		return false, err
 	}

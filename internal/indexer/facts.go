@@ -27,13 +27,14 @@ type Facts struct {
 	used        map[uint64]time.Time
 	lastRefused time.Time
 	lastCut     time.Time
+	news        chan struct{}
 	refused     int
 	mu          sync.Mutex
 }
 
 // NewFacts returns the facts of a process that has answered no request.
 func NewFacts() *Facts {
-	return &Facts{reads: map[Class]time.Time{}, used: map[uint64]time.Time{}}
+	return &Facts{reads: map[Class]time.Time{}, used: map[uint64]time.Time{}, news: make(chan struct{}, 1)}
 }
 
 func (f *Facts) update(fn func()) {
@@ -45,14 +46,34 @@ func (f *Facts) update(fn func()) {
 	fn()
 }
 
+// News wakes whoever waits for the first use of a key and the first request
+// with no known one, which somebody setting the feed up looks for. Every later
+// one waits for the next look.
+func (f *Facts) News() <-chan struct{} { return f.news }
+
+func (f *Facts) first(first bool) {
+	if first {
+		select {
+		case f.news <- struct{}{}:
+		default:
+		}
+	}
+}
+
 // use notes that key id was presented at.
 func (f *Facts) use(id uint64, at time.Time) {
-	f.update(func() { f.used[id] = later(f.used[id], at) })
+	f.update(func() {
+		f.first(f.used[id].IsZero())
+		f.used[id] = later(f.used[id], at)
+	})
 }
 
 // refuse notes a request with no known key at.
 func (f *Facts) refuse(at time.Time) {
-	f.update(func() { f.refused, f.lastRefused = f.refused+1, later(f.lastRefused, at) })
+	f.update(func() {
+		f.first(f.refused == 0)
+		f.refused, f.lastRefused = f.refused+1, later(f.lastRefused, at)
+	})
 }
 
 // read notes that c's arr got a feed at. A request of no class proves no arr
