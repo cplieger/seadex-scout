@@ -8,15 +8,15 @@ services:
     # or the container restarts in a loop. If you set PUID and PGID in .env, use those numbers.
     user: "${PUID:-1000}:${PGID:-1000}"
     environment:
-      - SEADEX_SCOUT_TRUSTED_PROXIES  # from .env, the address of your HTTPS reverse proxy, such as 192.0.2.10
-      - SEADEX_SCOUT_ALLOWED_HOSTS  # optional, extra host names the web UI, the indexer, /healthz, /readyz and /metrics answer on, such as nas.lan
+      - "ALLOWED_HOSTS=seadex-scout"  # the names it answers to beside its IP address, separated by commas. Add yours, such as nas.lan
+      - TRUSTED_PROXIES  # optional, from .env, the address of your reverse proxy, such as 192.0.2.10
     ports:
-      - "9118:9118"  # the web UI and the Torznab feed
-      # /healthz and /metrics, for your monitoring. Keep this port off the internet:
+      - "9119:9119"  # the web UI, over HTTPS
+      - "9118:9118"  # the indexer for Sonarr and Radarr, over plain HTTP
+      # /healthz, /readyz and /metrics, for your monitoring. Keep this port off the internet:
       # bind it to a LAN address, such as "192.0.2.10:8119:8119".
       - "127.0.0.1:8119:8119"
     volumes:
-      # The store, which holds settings and saved state, its backups, and the key
-      # file keys/seadex-scout.key that seals the store's secrets. A backup of ./config
-      # carries the key with them, so encrypt it as you would an export.
-      - "./config:/config"
+      - "./config:/config"  # settings, accounts, their backups, the certificate and the key file
+    tmpfs:
+      - "/run/seadex-scout:size=1m,mode=0700,uid=${PUID:-1000},gid=${PGID:-1000}"  # where the admin commands reach the app

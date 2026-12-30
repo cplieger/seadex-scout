@@ -68,14 +68,18 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     mkdir -p "/out/usr/share/licenses/$pkg" && \
     cp "$src/LICENSE" "$src/THIRD_PARTY_NOTICES.md" "/out/usr/share/licenses/$pkg/"
 
+# The folder of the admin socket, which a user that is not root cannot make.
+RUN install -d -m 0700 /out/run/seadex-scout
+
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
 
 COPY --chmod=755 --from=builder /seadex-scout /seadex-scout
 COPY --from=builder /out/usr/share/licenses /usr/share/licenses
+COPY --from=builder --chown=65532:65532 /out/run/ /run/
 # The licence and notice files of every npm package the bundle ships.
 COPY --from=builder /src/internal/webui/dist/licenses/ /usr/share/licenses/seadex-scout-web/
 USER nonroot:nonroot
-EXPOSE 9118 8119
+EXPOSE 9119 9118 8119
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=15s \
     CMD ["/seadex-scout", "health"]
 ENTRYPOINT ["/seadex-scout"]
