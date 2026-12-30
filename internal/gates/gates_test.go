@@ -604,3 +604,17 @@ func TestDisableStore(t *testing.T) {
 		t.Errorf("prowlarr_nyaa records = %d, want 1: a delete reaches its own gate only", n)
 	}
 }
+
+// TestAStoredDisableIsTold: a gate tells its state before the record is on the
+// disk, and an open page reads there since when the key is off.
+func TestAStoredDisableIsTold(t *testing.T) {
+	var heard []string
+	st := storetest.Open(t, func(o *store.Options) { o.OnSaved = func(topic string, _ []string) { heard = append(heard, topic) } })
+	ds := &disableStore{st: st}
+	if err := ds.PutDisable(t.Context(), Sonarr, callgate.Record{At: time.Now(), Fingerprint: "f", Reason: callgate.DisableRefused, Status: 401}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(heard, []string{store.TopicHealth}) {
+		t.Errorf("open pages heard of %v, want the health", heard)
+	}
+}

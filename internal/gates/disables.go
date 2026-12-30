@@ -36,7 +36,8 @@ func (d *disableStore) Disables(ctx context.Context, gate string) (out []callgat
 
 func (d *disableStore) PutDisable(ctx context.Context, gate string, r callgate.Record) error {
 	return d.st.Write(ctx, opDisables, func(tx *store.Tx) error {
-		_, err := tx.Exec(`insert into gate_disables (gate, fingerprint, reason, status, at) values (?, ?, ?, ?, ?)
+		// The gate told its state before this, and when a key went off is read here.
+		_, err := tx.ExecFor([]string{store.TopicHealth}, `insert into gate_disables (gate, fingerprint, reason, status, at) values (?, ?, ?, ?, ?)
 			on conflict (gate, fingerprint) do update set reason = excluded.reason, status = excluded.status, at = excluded.at`,
 			gate, r.Fingerprint, r.Reason, r.Status, store.MillisOf(r.At))
 		return err
@@ -45,7 +46,7 @@ func (d *disableStore) PutDisable(ctx context.Context, gate string, r callgate.R
 
 func (d *disableStore) DeleteDisable(ctx context.Context, gate, fingerprint string) error {
 	return d.st.Write(ctx, opDisables, func(tx *store.Tx) error {
-		_, err := tx.Exec("delete from gate_disables where gate = ? and fingerprint = ?", gate, fingerprint)
+		_, err := tx.ExecFor([]string{store.TopicHealth}, "delete from gate_disables where gate = ? and fingerprint = ?", gate, fingerprint)
 		return err
 	})
 }

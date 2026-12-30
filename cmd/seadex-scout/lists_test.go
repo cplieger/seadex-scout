@@ -50,6 +50,7 @@ var toldBy = map[string][]string{
 	"overrides":        {"overrides"},
 	"overrides_gone":   {"overrides"}, // the tag a new override names
 	"feed_keys":        {"feed_keys"},
+	"gate_disables":    {"health"}, // when a key was turned off, which its gate tells of before it is stored
 	findingsRead:       {"finding"},
 	healthRead:         {"health"},
 	grabsRead:          {"grabs", "library", "activity"},
@@ -57,8 +58,9 @@ var toldBy = map[string][]string{
 
 // together are the tables whose rows never move without those of another of
 // their kind: a part's secrets with the part, a copy's items with the copy, an
-// attempt with the grabs as read, a removed override's tag with the override.
-var together = map[string]bool{"settings_secrets": true, "copy_items": true, "grab_attempts": true, "overrides_gone": true}
+// attempt with the grabs as read, a removed override's tag with the override, a
+// refused key with the arr it fails.
+var together = map[string]bool{"gate_disables": true, "settings_secrets": true, "copy_items": true, "grab_attempts": true, "overrides_gone": true}
 
 // What the pages show of health is each component's state and of the grabs
 // what the arrs said last, so these stand for the health table, whose other
@@ -82,7 +84,6 @@ var untold = map[string]string{
 	"feed_ledger":   "what the feed took note of, so it is new once",
 	"alerts":        "those that were told are " + findingsRead,
 	"grab_batches":  "no read shows a batch yet",
-	"gate_disables": "a gate's state is read from memory, and gate_state tells of it",
 }
 
 // shown is every table's rows and the two reads as text, by name.
@@ -203,6 +204,21 @@ func TestEveryChangeMovesItsLists(t *testing.T) {
 			call(http.MethodPost, feedKeyPath(uint64(key.ID))+"/rename", string(nameBody("Anime")), http.StatusOK)
 		}},
 		{name: "a revoked feed key", do: func() { call(http.MethodDelete, feedKeyPath(uint64(key.ID)), "", http.StatusOK) }},
+		{name: "a key Sonarr refuses", do: func() {
+			up.mu.Lock()
+			up.sonarrStatus = http.StatusUnauthorized
+			up.mu.Unlock()
+			p.runExecuted(t, passes.KindFull)
+		}},
+		{name: "the key Sonarr takes again", do: func() {
+			up.mu.Lock()
+			up.sonarrStatus = 0
+			up.mu.Unlock()
+			if status, got, env := p.testConnection(t, owner, "sonarr", `{}`); got.Outcome != wire.ConnectionConnected {
+				t.Fatalf("the test = %d %+v %+v, want connected", status, got, env)
+			}
+			p.runExecuted(t, passes.KindFull)
+		}},
 		{name: "an arr that fails", do: func() {
 			up.failLists(0, http.StatusServiceUnavailable, 0)
 			p.runExecuted(t, passes.KindFull)

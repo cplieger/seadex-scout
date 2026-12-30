@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -373,4 +374,40 @@ func TestSlowReaderCutAtEachTreesWriteDeadline(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestALineOutlivesTheWriteDeadline: a line of the live lists is one answer that
+// goes on, so the deadline of an answer must not end it.
+func TestALineOutlivesTheWriteDeadline(t *testing.T) {
+	orig := routeWriteTimeout
+	routeWriteTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { routeWriteTimeout = orig })
+	f := newReadsFixture(t)
+	ts := httptest.NewUnstartedServer(secure(t, f.srv))
+	ts.StartTLS()
+	t.Cleanup(ts.Close)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, ts.URL+"/api/lists/live?kind="+store.TopicHealth, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.as(req)
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	lines := bufio.NewScanner(resp.Body)
+	for lines.Scan() && !strings.HasPrefix(lines.Text(), "data:") {
+	}
+	if resp.StatusCode != http.StatusOK || !strings.Contains(lines.Text(), store.TopicHealth) {
+		t.Fatalf("the line opens with %d %q", resp.StatusCode, lines.Text())
+	}
+	time.Sleep(3 * routeWriteTimeout)
+	f.srv.Moved(store.TopicHealth)
+	for lines.Scan() {
+		if strings.HasPrefix(lines.Text(), "data:") {
+			return
+		}
+	}
+	t.Errorf("the line ended (%v) before it told of a change after the write deadline", lines.Err())
 }
