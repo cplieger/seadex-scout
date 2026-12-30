@@ -27,7 +27,7 @@ The addresses of SeaDex, animap and AniList, how often they are asked, and the f
 
 The four secrets, the Sonarr, Radarr and Prowlarr API keys and the AnimeBytes passkey, are write-only fields of their Settings part, sealed in the store with the key file. A read shows each one as set, not set, or unreadable: stored, but its seal does not open, for example because the row was sealed with another key file. A value is 1 to 4096 bytes of valid UTF-8 with no control character and no white space at either end, and an API key or the passkey holds only ASCII letters, digits, `.`, `_` and `-`. A save keeps a secret it leaves out, replaces it with a value, and clears it only when its field is listed in `clear`; an empty value is refused. Changing an address a secret is sent to keeps the secret and seals it for the new address, unless the stored secret is unreadable: then enter it again or clear it first.
 
-seadex-scout never logs a secret. A setting URL that carries a credential, as a `user:password@` or a query parameter such as `apikey=`, is refused with "must not carry a credential; enter it in its own secret field".
+seadex-scout never logs a secret. A setting URL that carries a credential, as a `user:password@` or a query parameter such as `apikey=`, is refused. Enter it in the field of its own.
 
 The environment holds only what seadex-scout needs before anyone can sign in:
 
@@ -38,8 +38,8 @@ The environment holds only what seadex-scout needs before anyone can sign in:
 | `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, such as `127.0.0.1:9200`. `seadex-scout health`, the image's healthcheck, asks the same address. | `:8119` |
 | `ALLOWED_HOSTS` | Optional. The names seadex-scout answers to beside its IP address and `localhost`, separated by commas, such as `seadex-scout,nas.lan`. It needs the name of the web UI behind a reverse proxy, the container's name when Sonarr, Radarr or Prowlarr calls the feed by it, such as `http://seadex-scout:9118/nyaa`, and the name a scraper or an uptime probe uses. | _(unset)_ |
 | `TRUSTED_PROXIES` | Optional. The IP addresses or networks of your reverse proxies, separated by commas, such as `192.0.2.10,172.18.0.0/16`. Only what a listed proxy says about its caller counts. `0.0.0.0/0` and the like are refused. | _(unset)_ |
-| `KEY_PATH` | The key file, as an absolute path. It seals the secrets in the settings and in the accounts. The first start writes it at mode 0600 in a 0700 directory and logs its path. Keep a protected copy apart from your backups: losing every copy loses every stored secret. A path that is not absolute stops the start with an error naming the variable. | `/config/keys/seadex-scout.key` |
-| `ADMIN_SOCKET` | The socket of the [admin commands](hardening.md#when-nobody-can-sign-in). Its folder has to belong to the user the container runs as. | `/run/seadex-scout/admin.sock` |
+| `KEY_PATH` | The key file, as an absolute path. It seals the secrets in the settings and in the accounts. The first start writes it at mode 0600 in a 0700 directory and logs its path. Keep a protected copy apart from your backups: losing every copy loses every stored secret. A start with this file and without a store waits for you instead of starting empty, because the store was lost. A path that is not absolute stops the start with an error naming the variable. | `/config/keys/seadex-scout.key` |
+| `ADMIN_SOCKET` | The socket of the [admin commands](hardening.md#when-nobody-can-sign-in). The socket of `poll` lies beside it. The folder has to belong to the user the container runs as. | `/run/seadex-scout/admin.sock` |
 | `TZ` | Optional. The time zone of the nightly backup at 3 o'clock, such as `Europe/Paris`. The log stays in UTC. | `UTC` |
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`, the level at start. A level set in the web UI applies from the next log line and lasts until a restart. No alert rule reads the log. | `info` |
 | `LOG_FORMAT` | `json` or `text`. | `json` |
@@ -114,7 +114,7 @@ seadex-scout sends each call to Sonarr, Radarr, Prowlarr, SeaDex, AniList and Gi
 
 An API key a service refuses with `401` is turned off at once when Sonarr or Radarr itself sent the refusal, and after three refusals in a row otherwise, with 5 and then 30 minutes between them; [Monitoring and alerts](monitoring.md#notes-on-each-alert) explains how to tell the two apart. A turned-off key is never sent again, across restarts too, until Test connection passes or you save a new key in Settings, Connections or Indexer.
 
-seadex-scout sends a call only under the address you entered. With `sonarr.url` set to `http://192.0.2.10:8989/sonarr`, it reaches `/sonarr/api/v3/` and nothing beside it, and a redirect to any other path fails with nothing sent there. A `sonarr.url`, `radarr.url` or Torznab URL with a `.` or `..` path segment, written out or encoded as `%2e`, is refused when saved, with "must not contain a "." or ".." path segment". An address stored before this rule that it would refuse leaves the start running, and that connection shows as failing with `destination_refused` until a save corrects it.
+seadex-scout sends a call only under the address you entered. With `sonarr.url` set to `http://192.0.2.10:8989/sonarr`, it reaches `/sonarr/api/v3/` and nothing beside it, and a redirect to any other path fails with nothing sent there. A `sonarr.url`, `radarr.url` or Torznab URL with a `.` or `..` path segment, written out or encoded as `%2e`, is refused when saved. An address stored before this rule that it would refuse leaves the start running, and that connection shows as failing with `destination_refused` until a save corrects it.
 
 ## Scheduling
 
@@ -130,9 +130,9 @@ To run each check from an outside scheduler instead, turn on `trigger_only` in C
       ofelia.job-exec.seadex-poll.user: "1000:1000"
 ```
 
-Any scheduler works. The whole contract is `docker exec --user <PUID>:<PGID> seadex-scout /seadex-scout poll`. The `--user` must match the user the container runs as: the check runs over an owner-only socket in `/config/run`, and `poll` as another user exits with `1` and says the socket refused it. Ofelia's `job-exec` runs as `root` unless `user` is set.
+Any scheduler works. The whole contract is `docker exec --user <PUID>:<PGID> seadex-scout /seadex-scout poll`. The `--user` must match the user the container runs as: the check runs over an owner-only socket in `/run/seadex-scout`, and `poll` as another user exits with `1` and says the socket refused it. Ofelia's `job-exec` runs as `root` unless `user` is set.
 
-seadex-scout creates `/config/run`, which holds the socket of `poll`, at mode 0700. When it already exists, it has to belong to the user the container runs as, and no other user may be able to change it. Otherwise the container runs without the socket, so `poll` cannot reach it, and an `error` line says so and names the reason in `error_kind`. Run `chown` and `chmod 700` on the folder, then restart.
+The folder `/run/seadex-scout` holds the sockets of `poll` and of the admin commands. The `tmpfs` line in `compose.yaml` makes it for the user the container runs as. That user has to own it, and nobody else may be able to change it. Otherwise seadex-scout runs without the sockets, so `poll` and `admin` cannot reach it, and an `error` line says so and names the reason in `error_kind`. `ADMIN_SOCKET` moves both sockets to another folder, and `poll` then needs the same value. The rights of `/config` do not matter here.
 
 In this mode each check still runs in the container, so its log lines go to the container's log as usual, and only `poll`'s own exit line goes to the scheduler. The alert rules need no change for an outside scheduler. With `trigger_only` set, the check deadline they read is 27 hours after the last full check, as [Monitoring and alerts](monitoring.md#notes-on-each-alert) explains.
 

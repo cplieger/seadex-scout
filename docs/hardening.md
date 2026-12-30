@@ -30,7 +30,41 @@ The certificate is signed by a root of seadex-scout's own, whose fingerprint is 
 
 ### Behind a reverse proxy
 
-Point your proxy at `https://<server>:9119`, or at `http://<server>:9118` if it cannot ask over HTTPS. List the proxy's IP address in `TRUSTED_PROXIES`, and the name people open in `ALLOWED_HOSTS`. The proxy has to send `X-Forwarded-Proto` with what its visitor used, and `X-Forwarded-For` with the visitor's address. Without the first, seadex-scout answers `forwarded_proto_required`. What anybody else sends in these headers does not count.
+1. Put the name people open into `ALLOWED_HOSTS`, such as `scout.example.com`, and the proxy's IP address into `TRUSTED_PROXIES`. For a proxy on the same server, put both containers into one Docker network and list that network, such as `172.18.0.0/16`. Through the published port such a proxy arrives with the address of the network's gateway, which never counts.
+2. Give the proxy the file `config/tls-public/bundle.pem`, so that it knows seadex-scout's certificate. It has to check the certificate for the name `seadex-scout.internal`, which is always in it.
+3. Point the proxy at port `9119` over HTTPS, and let it pass the visitor's `Host`, `X-Forwarded-Proto` and `X-Forwarded-For`. Without `X-Forwarded-Proto`, seadex-scout answers `forwarded_proto_required`. What anybody else sends in these headers does not count.
+
+In Caddy, which sets the two `X-Forwarded` headers by itself:
+
+```caddyfile
+scout.example.com {
+	reverse_proxy https://192.0.2.10:9119 {
+		header_up Host {hostport}
+		transport http {
+			tls_trust_pool file /etc/caddy/seadex-scout.pem
+			tls_server_name seadex-scout.internal
+		}
+	}
+}
+```
+
+In nginx:
+
+```nginx
+location / {
+	proxy_pass https://192.0.2.10:9119;
+	proxy_ssl_trusted_certificate /etc/nginx/seadex-scout.pem;
+	proxy_ssl_verify on;
+	proxy_ssl_server_name on;
+	proxy_ssl_name seadex-scout.internal;
+	proxy_set_header Host $http_host;
+	proxy_set_header X-Forwarded-Proto $scheme;
+	proxy_set_header X-Forwarded-For $remote_addr;
+	proxy_buffering off;
+}
+```
+
+A proxy that cannot check a certificate asks `http://<server>:9118` instead. Then what it sends to seadex-scout crosses your network unencrypted.
 
 A network in `TRUSTED_PROXIES`, such as `172.18.0.0/16`, trusts every machine in it. The gateway of the container's own network is left out of it, because every caller through a published port can seem to come from there.
 
@@ -89,7 +123,7 @@ Whoever runs the server can always let somebody back in. The commands talk to th
 
 `docker exec seadex-scout /seadex-scout admin help` lists every command. The secret alone goes to standard output and every other word to standard error. The exit code is `1` for a refusal and `2` for a command that does not exist. The log says that a command ran, never what it printed.
 
-If `/config/sqlite-live/accounts.db` cannot be read, nobody can sign in and no API key works, but the checks and the feed go on. The log and the alert `SeadexScoutAccessFault` say so. Restore the newest `seadex-scout-accounts-` file as [Backups](../README.md#backups) shows.
+If `/config/sqlite-live/accounts.db` cannot be read, nobody can sign in and no API key works, but the checks and the feed go on. The log and the alert `SeadexScoutAccessFault` say so. Restore the newest `seadex-scout-accounts-` file as [Backups](../README.md#backups) shows. Add `--without-today=accounts` when the damaged file is still there. The people come back, but switched off and without a password. Set up your account again with the code that `admin setup-token` prints, under the same address if you like, and then switch the others on. Without a backup, `docker compose run --rm seadex-scout store reset accounts` makes a new, empty file, and everybody gets a new account.
 
 If the store of the findings cannot be opened, people can still sign in. Everything that needs that store answers `503` with the command that helps.
 

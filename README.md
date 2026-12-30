@@ -41,7 +41,7 @@ services:
     user: "${PUID:-1000}:${PGID:-1000}"
     environment:
       - "ALLOWED_HOSTS=seadex-scout"  # the names it answers to beside its IP address, separated by commas. Add yours, such as nas.lan
-      - TRUSTED_PROXIES  # optional, from .env, the address of your reverse proxy, such as 192.0.2.10
+      - TRUSTED_PROXIES  # optional, from .env, the address of your reverse proxy, or their shared Docker network when it runs on this server
     ports:
       - "9119:9119"  # the web UI, over HTTPS
       - "9118:9118"  # the indexer for Sonarr and Radarr, over plain HTTP
@@ -115,7 +115,7 @@ The settings most people change:
 | Mount | Description |
 | --- | --- |
 | `/config` | The folder `sqlite-live` with two files, `seadex-scout.db` for the settings, the overrides and the feed, and `accounts.db` for the people. Their backups in `backups`, the certificate in `tls`, its public half in `tls-public`, and the key file `keys/seadex-scout.key`, which `KEY_PATH` moves. |
-| `/run/seadex-scout` | The socket of the admin commands. It holds nothing to keep. |
+| `/run/seadex-scout` | The sockets of `poll` and of the admin commands. It holds nothing to keep. |
 
 | Port | Description |
 | --- | --- |
@@ -131,7 +131,9 @@ The web UI moved to HTTPS on port `9119`. Port `9118` serves the feed, so the ad
 
 `/healthz` and `/metrics` moved from port `9118` to their own port, `8119`. Move a scrape or uptime probe of `:9118` to `:8119`, and publish `8119` to your monitoring network only, as the comment in the quick start's `compose.yaml` shows. The Docker healthcheck follows by itself. On Unraid, an existing install keeps the ports it saved, so add port mappings for the container ports `9119` and `8119` by hand.
 
-The indexer now answers only to the names in `ALLOWED_HOSTS`. A Torznab URL by IP address keeps working. One that names the container, such as `http://seadex-scout:9118/nyaa`, or a host name such as `nyaa.example.com`, needs that name in `ALLOWED_HOSTS`, then a restart. Until then the indexer answers it with an error that names both remedies, which Sonarr, Radarr and Prowlarr show as the indexer's error.
+Take the `tmpfs` line for `/run/seadex-scout` from the quick start's `compose.yaml` into yours. Without it a container that sets `user` cannot make the sockets there, and neither `poll` nor `admin` reaches seadex-scout.
+
+The indexer now answers only to the names in `ALLOWED_HOSTS`. A Torznab URL by IP address keeps working. One that names the container, such as `http://seadex-scout:9118/nyaa`, or a host name such as `nyaa.example.com`, needs that name in `ALLOWED_HOSTS`, then a restart. Until then the indexer answers it with an error that names both remedies, which Sonarr, Radarr and Prowlarr show as the indexer's error. A name per tracker, such as `nyaa.example.com`, now leads to the feed only through your reverse proxy or over HTTPS. On port `9118` take the path, such as `http://192.0.2.10:9118/nyaa`.
 
 ## Security
 
@@ -157,6 +159,7 @@ The image has a Docker healthcheck. [Knowing the app is alive](docs/monitoring.m
 - The container restarts on each save, and the log says `store write failed` with `cause` `ENOSPC`, `EROFS` or `EIO`. `/config` is full, read-only or failing. Free space or fix the volume; the write that failed answered that it may have been saved, so check it once seadex-scout is back.
 - The container restarts in a loop, and the log says `seadex-scout failed`. Another program holds one of the ports `9119`, `9118` and `8119`, which happens under host networking, or two of the three addresses are the same. Stop that program, or move the port with `LISTEN_ADDR`, `PLAIN_LISTEN_ADDR` or `OPS_LISTEN_ADDR`.
 - You opened seadex-scout by a name, and it does not answer. Open it by IP address, or add the name to `ALLOWED_HOSTS` and restart.
+- The log says `the store cannot be opened`. The folder `/config/sqlite-live` is gone or damaged. The same line names the newest backup and the commands that help. To begin anew, run `docker compose run --rm seadex-scout store reset seadex-scout`.
 - The browser says that the connection is not safe. That is seadex-scout's own certificate, as step 2 of the quick start explains.
 - Behind a reverse proxy, the web UI answers `forwarded_proto_required`. Set the proxy to send the header `X-Forwarded-Proto`, with `https` for a visitor who came over HTTPS.
 - Sonarr runs on the same server and the feed refuses it over plain HTTP. [The Torznab guide](docs/torznab-indexer.md#when-sonarr-runs-on-the-same-server) shows what to do.
@@ -192,7 +195,7 @@ A restore replaces what was saved since the backup, with these exceptions:
 
 If the current store is damaged, `restore` says so and changes nothing. Add `--without-today=seadex-scout` to go on without it, as the command says itself. Then enter every API key and other secret again. Revoke again each feed key you revoked after the backup, because the backup brings it back. The same holds for a restore after a reset.
 
-On a new server, put your saved backups into `/config/backups` before the first start. seadex-scout then waits for a restore instead of starting empty. Give `restore` both files of a night. If you have only one, give that one, and `restore` makes the other new and empty. The people come back, but switched off and without a password, because a backup holds no secret. After the start, set up an account with the setup code, and enter every API key and other secret. Then switch the others on again, give them their rights, and give each a temporary password. A backup you downloaded goes into the same folder.
+On a new server, put your saved backups into `/config/backups` before the first start. If you copied them as another user, run `sudo chown -R 1000:1000 config`, or seadex-scout cannot read them. seadex-scout then waits for a restore instead of starting empty. Give `restore` both files of a night. If you have only one, give that one, and `restore` makes the other new and empty. The people come back, but switched off and without a password, because a backup holds no secret. After the start, set up your account with the setup code, under your old address if you like, and enter every API key and other secret. Then switch the others on again, give them their rights, and give each a temporary password. A backup you downloaded goes into the same folder.
 
 ## Monitoring
 

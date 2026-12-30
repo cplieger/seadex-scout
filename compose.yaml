@@ -9,7 +9,7 @@ services:
     user: "${PUID:-1000}:${PGID:-1000}"
     environment:
       - "ALLOWED_HOSTS=seadex-scout"  # the names it answers to beside its IP address, separated by commas. Add yours, such as nas.lan
-      - TRUSTED_PROXIES  # optional, from .env, the address of your reverse proxy, such as 192.0.2.10
+      - TRUSTED_PROXIES  # optional, from .env, the address of your reverse proxy, or their shared Docker network when it runs on this server
     ports:
       - "9119:9119"  # the web UI, over HTTPS
       - "9118:9118"  # the indexer for Sonarr and Radarr, over plain HTTP
