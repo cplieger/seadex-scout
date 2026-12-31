@@ -116,7 +116,7 @@ func use(a *httpwire.Adapter, admits bool, skip []string) httpwire.AdapterUse {
 // arrTest is the test of the connection to an arr.
 func arrTest(section, name string) httpwire.Endpoint {
 	return httpwire.Endpoint{
-		Name: section + ".test", Method: http.MethodPost, Path: "/settings/" + section + "/test", Access: connections,
+		Name: "settings." + section + ".test", Method: http.MethodPost, Path: "/settings/" + section + "/test", Access: connections,
 		Owners:   []*httpwire.Owner{storeOwner},
 		Request:  reflect.TypeFor[settingsapi.Save[settings.ArrConnection, settings.ArrSecrets]](),
 		Response: reflect.TypeFor[wire.ConnectionCheck](),
@@ -141,7 +141,7 @@ func settingsEntries() []httpwire.Endpoint {
 		arrTest(settings.SectionSonarr, "Sonarr"),
 		arrTest(settings.SectionRadarr, "Radarr"),
 		{
-			Name: "indexer.test", Method: http.MethodPost, Path: "/settings/indexer/test", Access: connections,
+			Name: "settings.indexer.test", Method: http.MethodPost, Path: "/settings/indexer/test", Access: connections,
 			Owners:   []*httpwire.Owner{storeOwner},
 			Request:  reflect.TypeFor[settingsapi.Save[settings.Indexer, settings.IndexerSecrets]](),
 			Response: reflect.TypeFor[wire.IndexerCheck](),

@@ -51,9 +51,9 @@ settings.sections               GET    /api/settings/sections                 bo
 settings.changes                GET    /api/settings/changes                  both settings
 settings.export                 GET    /api/settings/export                   both settings
 settings.import                 POST   /api/settings/import                   both settings
-sonarr.test                     POST   /api/settings/sonarr/test              both connections
-radarr.test                     POST   /api/settings/radarr/test              both connections
-indexer.test                    POST   /api/settings/indexer/test             both connections
+settings.sonarr.test            POST   /api/settings/sonarr/test              both connections
+settings.radarr.test            POST   /api/settings/radarr/test              both connections
+settings.indexer.test           POST   /api/settings/indexer/test             both connections
 passes.start             POST   /api/passes                         both triage
 passes.cancel            POST   /api/passes/{id}/cancel             both triage
 entries.recheck          POST   /api/entries/{al_id}/recheck        both triage
