@@ -72,7 +72,7 @@ Turning one off also clears its problems, so it never shows as failing.
 | Setting | Default | Description |
 | --- | --- | --- |
 | `quick_interval_minutes` | `15` | How often to check SeaDex for changes, from 15 minutes to 30 days. |
-| `keep_days` | `90` | How many days a finished check stays in the activity log, from 7 days to 3 years. A shorter time deletes the older ones within the hour, so it takes you, signed in, and no API key. |
+| `keep_days` | `90` | How many days a finished check stays in the activity log, from 7 days to 3 years. A shorter time deletes the older ones within the hour, so it takes you, signed in, and no API key. After a restore nothing is deleted before you have confirmed the settings ([The HTTP API](api.md#the-settings)). |
 | `trigger_only` | off | On hands the quick checks to an outside scheduler, as [Scheduling](#scheduling) shows. |
 
 The daily full check is fixed and is not a setting.
@@ -125,7 +125,7 @@ Your account and its API keys are no settings. [Security](hardening.md#your-acco
 
 A check sends each read of Sonarr, Radarr, SeaDex, AniList and GitHub up to three times, a few seconds apart, when the failure can pass by itself. The read of a download queue is sent once, because it comes again a minute later. A search through Prowlarr is also sent up to three times, within 90 seconds, but not after one that got no answer within 60 seconds, because Sonarr and Radarr stop using an indexer whose searches keep failing. When a service asks for a pause, with a `429` or with a `503` that carries `Retry-After`, seadex-scout sends it nothing until the time it asked for. Five temporary failures within 10 minutes (a refused or reset connection, a timeout, a `502`, `503` or `504`) start a pause of 1 minute, which doubles each time it starts again, up to 15 minutes, and a call the service answers starts the count over. While a service is paused, a call that would go to it fails at once with nothing sent, and the web UI's status shows the pause and when it ends.
 
-An API key a service refuses with `401` is turned off at once when Sonarr or Radarr itself sent the refusal, and after three refusals in a row otherwise, with 5 and then 30 minutes between them; [Monitoring and alerts](monitoring.md#notes-on-each-alert) explains how to tell the two apart. A turned-off key is never sent again, across restarts too, until a test of the connection passes or you save a new key in Settings.
+An API key that a service refuses with `401` waits: seadex-scout sends it again after 5 minutes, then after 30 minutes, and turns it off at the third refusal in a row. The web UI shows until when it waits. A turned-off key is never sent again, across restarts too, until a test of the connection passes or you save a new key in Settings.
 
 seadex-scout sends a call only under the address you entered. With the `url` of Sonarr set to `http://192.0.2.10:8989/sonarr`, it reaches `/sonarr/api/v3/` and nothing beside it, and a redirect to any other path fails with nothing sent there. An address is refused when saved, with what to change, if its path has a `.` or `..` segment, a backslash or an encoded slash (`%2F`), or if it holds a user name. seadex-scout keeps it as its calls use it, so `http://NAS:80/tv shows/` is shown as `http://nas/tv%20shows`, and an `@` in the path as `%40`. An address stored before this rule that it would refuse leaves the start running, and that connection shows as failing with `destination_refused` until a save corrects it.
 

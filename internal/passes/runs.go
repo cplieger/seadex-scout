@@ -245,6 +245,11 @@ func (*Tables) Latest(r *store.ReadTx) (Latest, error) {
 	return l, nil
 }
 
+// Any reports whether a check has run here, so that there is one to delete.
+func (*Tables) Any(r *store.ReadTx) (bool, error) {
+	return store.Value[bool](r, "select exists (select 1 from runs)")
+}
+
 // Fulls are the last full checks that began and ended, the newest first.
 func (*Tables) Fulls(r *store.ReadTx) ([]Record, error) {
 	return store.All(r, scanRun, selectRuns+lastOfKind+"order by finished_at desc, id desc limit ?", string(KindFull), fullsRead)
@@ -332,9 +337,9 @@ func (t *Tables) CloseInterrupted(tx *store.Tx) error {
 	return nil
 }
 
-// Prune deletes the runs that finished longer ago than kept says; an open one has no finish.
-func Prune(kept func(*store.ReadTx) (time.Duration, error)) store.RetainFunc {
-	return store.Prune("delete from runs where id in (select id from runs where finished_at > 0 and finished_at < ? limit ?)", kept, store.TopicRuns)
+// Prune deletes the runs that finished when old says; an open one has no finish.
+func Prune(old store.Expired) store.RetainFunc {
+	return store.Prune("delete from runs where id in (select id from runs where finished_at > ? and finished_at < ? limit ?)", old, store.TopicRuns)
 }
 
 // NoteCadence says that a save gave the quick checks other times at at.

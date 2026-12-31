@@ -73,7 +73,7 @@ func (st *Store) BackupFault() string {
 	if len(all) == 0 {
 		return ""
 	}
-	return all[0]
+	return all[0].Code
 }
 
 // Snapshot makes a backup of the app's file for a download, which is none of

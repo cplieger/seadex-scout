@@ -46,7 +46,7 @@ func (p *passHarness) backups(t harnessT) backup.Folder {
 
 // TestNightlyBackup runs the daemon's nights: the first backup is made at
 // once and the next at the hour, a failed one is told on the status page and
-// to the alert rules, and an hour later it is made again.
+// to the alert rules, and a quarter of an hour later it is made again.
 func TestNightlyBackup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		capture.Default(t)
@@ -55,7 +55,8 @@ func TestNightlyBackup(t *testing.T) {
 		var loop sync.WaitGroup
 		defer func() { cancel(); loop.Wait() }()
 		loop.Go(func() { p.c.db.db.Backups().Nights(ctx, backupHour) })
-		tonight := time.Date(time.Now().Year(), time.Now().Month(), time.Now().Day()+1, backupHour(), 0, 0, 0, time.Local)
+		hour, _ := backupHour()
+		tonight := time.Date(time.Now().Year(), time.Now().Month(), time.Now().Day()+1, hour, 0, 0, 0, time.Local)
 		change := func(tx *store.Tx) error { _, err := tx.Seq(); return err }
 		at := func(when time.Time, what string, backups int, state wire.HealthState, reason string) {
 			t.Helper()
@@ -63,12 +64,12 @@ func TestNightlyBackup(t *testing.T) {
 			synctest.Wait()
 			wantAPIStore(t, p.c.reads, what, state, reason)
 			page := p.scrape(t)
-			for _, code := range backup.Conditions() {
+			for _, code := range backup.ConditionCodes() {
 				active := 0.0
-				if code == reason {
+				if code.Name == reason {
 					active = 1
 				}
-				page.want(t, what, seriesCondition, map[string]string{"code": code}, active)
+				page.want(t, what, seriesCondition, map[string]string{"code": code.Name}, active)
 			}
 			if state != wire.HealthOK {
 				return
@@ -86,6 +87,7 @@ func TestNightlyBackup(t *testing.T) {
 		}
 
 		at(time.Now(), "after the start", 1, wire.HealthOK, "")
+		time.Sleep(time.Until(tonight.Add(-time.Hour))) // the first night may be the date of the start
 		p.write(t, change)
 		at(tonight, "after the first night", 2, wire.HealthOK, "")
 		unblock := p.blockBackups(t)
@@ -94,7 +96,7 @@ func TestNightlyBackup(t *testing.T) {
 		at(night.Add(150*time.Minute), "when the night's backup is late too", 0, wire.HealthDegraded, "backup_failed")
 		unblock()
 		p.write(t, change)
-		at(night.Add(4*time.Hour), "an hour after the last failed try", 3, wire.HealthOK, "")
+		at(night.Add(166*time.Minute), "a quarter of an hour after the last failed try", 3, wire.HealthOK, "")
 	})
 }
 

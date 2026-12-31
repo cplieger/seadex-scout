@@ -38,11 +38,7 @@ func TestTurningAnArrOffAndOnKeepsItsKeyOff(t *testing.T) {
 		Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL)},
 		Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.radarr.URL)},
 	}
-	up.rotateSonarrKey("test-key-2")
-	tick(t)
-	if got := p.c.fetch.gates.State(gates.Sonarr); got.Code != callgate.StateCredentialDisabled {
-		t.Fatalf("sonarr's gate after an attributed 401 = %+v, want credential_disabled", got)
-	}
+	p.startWithSonarrsKeyOff(t)
 
 	owner := p.ownerSession(t, time.Now())
 	wantKey := func(when string, inUse bool) {
@@ -61,7 +57,6 @@ func TestTurningAnArrOffAndOnKeepsItsKeyOff(t *testing.T) {
 	off.Sonarr.Enabled = false
 	p.saveSettings(t, &off)
 	wantKey("with Sonarr off", false)
-	up.rotateSonarrKey("")
 	p.saveSettings(t, &conn)
 	before := up.fakeCalls(fakeSonarr)
 	tick(t)
@@ -79,16 +74,8 @@ func TestTurningAnArrOffAndOnKeepsItsKeyOff(t *testing.T) {
 // never turns Sonarr's gate off.
 func TestStartLeavesAnUnsetKeysDisableUnbound(t *testing.T) {
 	t.Parallel()
-	up := newUpstreamFakes(t)
-	p := newPassHarness(t, up, harnessOptions{})
-	up.setReads(fakeSonarr, nil)
-	up.setReads(fakeRadarr, nil)
-	up.rotateSonarrKey("test-key-2")
-	p.clock.advance(arrwatch.Interval)
-	p.watchRound(t)
-	if got := p.c.fetch.gates.State(gates.Sonarr); got.Code != callgate.StateCredentialDisabled {
-		t.Fatalf("sonarr's gate after an attributed 401 = %+v, want credential_disabled", got)
-	}
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	p.startWithSonarrsKeyOff(t)
 	keys := harnessKeys
 	keys.sonarrKey = ""
 	p.reopen(t, harnessOptions{keys: &keys})

@@ -53,16 +53,19 @@ func (st *Store) RunCare(ctx context.Context, now time.Time, beat func()) {
 	}
 }
 
-// Prune is the RetainFunc of statement, a delete of rows topics name, that takes the
-// oldest time kept and the most rows it may delete. by says how long a row is kept, and
-// while that cannot be read nothing goes.
-func Prune(statement string, by func(*ReadTx) (time.Duration, error), topics ...string) RetainFunc {
+// Expired answers which rows of a table are too old at now: those of a time after from and
+// before to, none for a zero to. While it cannot say it, nothing goes.
+type Expired func(r *ReadTx, now time.Time) (from, to time.Time, err error)
+
+// Prune is the RetainFunc of statement, a delete of rows topics name, that takes the two
+// times of by, 0 for no from, and the most rows it may delete.
+func Prune(statement string, by Expired, topics ...string) RetainFunc {
 	return func(tx *Tx, now time.Time) (bool, error) {
-		kept, err := by(tx.Read())
-		if err != nil {
+		from, to, err := by(tx.Read(), now)
+		if err != nil || to.IsZero() {
 			return false, err
 		}
-		n, err := tx.ExecFor(topics, statement, MillisOf(now.Add(-kept)), pruneBatch)
+		n, err := tx.ExecFor(topics, statement, MillisOrZero(from), MillisOf(to), pruneBatch)
 		return n == pruneBatch, err
 	}
 }

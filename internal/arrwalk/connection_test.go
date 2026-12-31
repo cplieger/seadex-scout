@@ -217,9 +217,8 @@ func TestClassifyReachesUnderTheCheckError(t *testing.T) {
 	}
 }
 
-// disabledKeyGate is a probe gate over fake whose key a walk's attributed
-// 401 has turned off.
-func disabledKeyGate(t *testing.T, base string) *callgate.Gate {
+// refusedKeyGate is a probe gate over fake whose key waits after a walk's 401.
+func refusedKeyGate(t *testing.T, base string) *callgate.Gate {
 	t.Helper()
 	g := probeGate(t, base)
 	b := g.Bind(t.Context(), checkKey())
@@ -229,10 +228,10 @@ func disabledKeyGate(t *testing.T, base string) *callgate.Gate {
 		return err
 	})
 	if f, _ := Classify(err); f.Code != FailureUnauthorized {
-		t.Fatalf("the walk's list = %v, want an attributed 401", err)
+		t.Fatalf("the walk's list = %v, want a 401", err)
 	}
-	if s := g.State(); s.Code != callgate.StateCredentialDisabled {
-		t.Fatalf("gate state after the attributed 401 = %+v, want credential_disabled", s)
+	if s := g.State(); s.Code != callgate.StateCredentialWait {
+		t.Fatalf("gate state after the 401 = %+v, want credential_wait", s)
 	}
 	return g
 }
@@ -240,14 +239,14 @@ func disabledKeyGate(t *testing.T, base string) *callgate.Gate {
 func TestPassingCheckTurnsTheKeyBackOn(t *testing.T) {
 	fake := sonarr4Fake(map[string]arrAnswer{"GET /api/v3/series": {status: http.StatusUnauthorized, body: `{"message":"Unauthorized"}`}})
 	base := serve(t, fake)
-	g := disabledKeyGate(t, base)
+	g := refusedKeyGate(t, base)
 	fake.mu.Lock()
 	fake.routes["GET /api/v3/series"] = ok200(checkedSeries)
 	fake.mu.Unlock()
 
 	c, err := CheckSonarr(t.Context(), g, base, checkKey(), &http.Client{Transport: g.Wrap(plainClient().Transport)}, testBudget)
 	if err != nil || c.Failure != nil || c.Items != 2 {
-		t.Fatalf("check of the turned-off key = %+v, %v; want a pass with 2 series", c, err)
+		t.Fatalf("check of the refused key = %+v, %v; want a pass with 2 series", c, err)
 	}
 	if s := g.State(); s.Code != "" {
 		t.Errorf("gate state after the passing check = %+v, want the key accepted", s)
@@ -264,17 +263,17 @@ func TestPassingCheckTurnsTheKeyBackOn(t *testing.T) {
 }
 
 // TestRefusedListKeepsTheKeyOff: a detection that passes while the list
-// still has the key refused is no pass, so a turned-off key stays off.
-func TestRefusedListKeepsTheKeyOff(t *testing.T) {
+// still has the key refused is no pass, so a refused key goes on waiting.
+func TestRefusedListKeepsTheKeyWaiting(t *testing.T) {
 	fake := sonarr4Fake(map[string]arrAnswer{"GET /api/v3/series": {status: http.StatusUnauthorized, body: `{"message":"Unauthorized"}`}})
 	base := serve(t, fake)
-	g := disabledKeyGate(t, base)
+	g := refusedKeyGate(t, base)
 	c, err := CheckSonarr(t.Context(), g, base, checkKey(), &http.Client{Transport: g.Wrap(plainClient().Transport)}, testBudget)
 	if err != nil || c.Failure != nil || c.Version != sonarr4Version || c.ListFailure == nil || c.ListFailure.Code != FailureUnauthorized {
 		t.Fatalf("check = %+v (list %+v), %v; want the detection passed and the list's arr_unauthorized", c, c.ListFailure, err)
 	}
-	if s := g.State(); s.Code != callgate.StateCredentialDisabled {
-		t.Errorf("gate state after the refused list = %+v, want the key still credential_disabled", s)
+	if s := g.State(); s.Code != callgate.StateCredentialWait {
+		t.Errorf("gate state after the refused list = %+v, want the key still credential_wait", s)
 	}
 }
 

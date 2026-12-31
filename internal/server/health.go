@@ -356,9 +356,7 @@ func keyRead(g *healthstate.GateReads, name settings.SecretName) (healthstate.Ke
 }
 
 // disables is why a gate turned a key off, in the wire's words.
-var disables = map[callgate.DisableReason]wire.GateDisable{
-	callgate.DisableRefused: wire.DisableRefused, callgate.DisableRepeated: wire.DisableRepeated,
-}
+var disables = map[callgate.DisableReason]wire.GateDisable{callgate.DisableRepeated: wire.DisableRepeated}
 
 // keyVerdicts is each key verdict code's wire value.
 var keyVerdicts = map[callgate.StateCode]wire.KeyVerdict{

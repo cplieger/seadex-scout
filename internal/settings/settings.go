@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
 )
 
@@ -115,6 +116,11 @@ func New(keys *sealed.Sealer) *Sections {
 		panic(err)
 	}
 	return s
+}
+
+// Parts are the tables of the settings, for the file they are in.
+func (s *Sections) Parts() []sqlitestore.Part {
+	return []sqlitestore.Part{s.All.Part(), settingsapi.Part()}
 }
 
 // ErrInvalid is a stored section of which this version does not take something. What

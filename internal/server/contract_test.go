@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/httpwire/httpwiretest"
+	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/callfail"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
@@ -175,6 +177,22 @@ func findingOf(t *testing.T, f *readsFixture) string {
 	return id
 }
 
+// settingsTag is the tag of all settings, which a yes to them names.
+func settingsTag(t *testing.T, f *readsFixture, api *httpwire.API, as caller) string {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodGet, "/api/settings/sections", nil)
+	overTLS(r)
+	as(r)
+	f.resolve(t, r)
+	w := httptest.NewRecorder()
+	api.ServeHTTP(w, pastGate(t, api, r))
+	var all settingsapi.Sections
+	if err := json.Unmarshal(w.Body.Bytes(), &all); err != nil || w.Code != http.StatusOK || all.Tag == "" {
+		t.Fatalf("the sections = %d %s, %v; want them with a tag", w.Code, w.Body, err)
+	}
+	return `"` + all.Tag + `"`
+}
+
 // exported is f's settings as a file.
 func exported(t *testing.T, f *readsFixture) string {
 	t.Helper()
@@ -182,7 +200,7 @@ func exported(t *testing.T, f *readsFixture) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := f.rd.Settings.All.Export(t.Context(), db)
+	b, err := f.rd.Settings.All.Export(t.Context(), db, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +219,7 @@ type productCase struct {
 // the event stream, whose answer Contract cannot read, built over f's store
 // and accounts and served in order: a refusal that names stored state
 // follows the case that wrote it.
-func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
+func productCases(t *testing.T, f *readsFixture, api *httpwire.API, dropped uint64) []productCase {
 	t.Helper()
 	owner := f.creds.ownerCaller(t)
 	readKey, _ := f.creds.bearer(t, time.Time{}, reading...)
@@ -279,6 +297,8 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 		get("settings."+whole, "", owner, "/api/settings/"+whole)
 		get("settings."+whole, access.CodeRightRequired, readKey, "/api/settings/"+whole)
 	}
+	add("settings.confirm", "", owner, http.MethodPost, "/api/settings/confirm", settingsTag(t, f, api, owner), "")
+	add("settings.confirm", access.CodeRightRequired, readKey, http.MethodPost, "/api/settings/confirm", `"ANOTHERSTATE"`, "")
 	get("lists.now", "", readKey, "/api/lists/now?kind=library")
 	get("lists.now", access.CodeAuthRequired, nil, "/api/lists/now?kind=library")
 	get("feed_keys.all", "", allKey, "/api/feed/keys/all")
@@ -375,7 +395,7 @@ func TestProductContract(t *testing.T) {
 	t.Run("every row has an allowed case and a refusal", func(t *testing.T) {
 		f, api, dropped := contractAPI(t)
 		allowed, refused := map[string]bool{}, map[string]bool{}
-		for _, c := range productCases(t, f, dropped) {
+		for _, c := range productCases(t, f, api, dropped) {
 			w := httptest.NewRecorder()
 			api.ServeHTTP(w, pastGate(t, api, c.req))
 			if c.want == "" {
@@ -399,7 +419,7 @@ func TestProductContract(t *testing.T) {
 	t.Run("contract", func(t *testing.T) {
 		f, api, dropped := contractAPI(t)
 		var cases []httpwiretest.Case
-		for _, c := range productCases(t, f, dropped) {
+		for _, c := range productCases(t, f, api, dropped) {
 			cases = append(cases, httpwiretest.Case{Row: c.row, Request: pastGate(t, api, c.req)})
 		}
 		httpwiretest.Contract(t, api, cases)

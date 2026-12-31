@@ -97,6 +97,7 @@ const UNLABELLED = new Map([
   ["GateCode", "its words need the upstream's name and the gate's end: the status blocks"],
   ["KeyVerdict", "its words need the key's name and its wait's end: the Credentials block"],
   ["CancelState", "the cancel answer's bookkeeping; the pass's run row words its outcome"],
+  ["Effect", "what the app leaves alone until a setting is confirmed; no page shows it"],
   ["StartKind", "a request body's kind, sent and never shown"],
   ["LibraryFilter", "a list query's value, sent as the address holds it"],
   ["ReleaseStatus", "a list query's value, sent as the address holds it"],

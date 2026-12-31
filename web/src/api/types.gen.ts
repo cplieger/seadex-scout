@@ -30,6 +30,8 @@ export type CopyShape = "judged" | "hidden" | "kept";
 
 export type DismissalOutcome = "dismissed" | "restored" | "changed" | "nothing_to_dismiss" | "not_found";
 
+export type Effect = "deletes" | "trusts" | "shares" | "starts";
+
 export type ExportFormat = "md" | "csv" | "json";
 
 export type FeedWithheld = "no_stated_run" | "series_not_in_sonarr" | "no_mapping" | "filtered" | "unobtainable";
@@ -38,7 +40,7 @@ export type Flag = "1" | "0";
 
 export type GateCode = "held" | "slowed" | "unreachable" | "credential_wait" | "credential_disabled" | "paced";
 
-export type GateDisable = "refused" | "repeated";
+export type GateDisable = "repeated";
 
 export type GateHealth = "ok" | "degraded" | "disabled";
 
@@ -130,11 +132,12 @@ export const ENUM_VALUES = {
   ConnectionReason: ["key", "base_path", "url", "wrong_app", "unsupported", "not_arr_api", "server"],
   CopyShape: ["judged", "hidden", "kept"],
   DismissalOutcome: ["dismissed", "restored", "changed", "nothing_to_dismiss", "not_found"],
+  Effect: ["deletes", "trusts", "shares", "starts"],
   ExportFormat: ["md", "csv", "json"],
   FeedWithheld: ["no_stated_run", "series_not_in_sonarr", "no_mapping", "filtered", "unobtainable"],
   Flag: ["1", "0"],
   GateCode: ["held", "slowed", "unreachable", "credential_wait", "credential_disabled", "paced"],
-  GateDisable: ["refused", "repeated"],
+  GateDisable: ["repeated"],
   GateHealth: ["ok", "degraded", "disabled"],
   GrabSource: ["feed", "arr"],
   GrabState: ["grabbed", "downloading", "downloaded", "import_blocked", "download_failed", "not_in_queue", "imported", "failed", "ignored"],
@@ -469,14 +472,19 @@ export interface CheckedField {
 }
 
 /**
- * CheckedWarning stops no save. Field is set where the save would refuse,
- * had anything the finding rests on been changed.
+ * CheckedWarning stops no save. Field is where it stands: at what the save would refuse, had
+ * anything the finding rests on been changed, or at what a library warns of, such as a field
+ * by which the save deletes something.
  */
 export interface CheckedWarning {
   code: string;
   field?: string;
-  /** Count is how many things the warning is about, where the rule says it. */
+  /**
+   * Count is how many things the warning is about, where the rule says it, and OldestAt
+   * when the oldest of them began.
+   */
   count?: number;
+  oldest_at?: string;
 }
 
 /** Checks is when a quick check comes, and how long the finished ones stay. */
@@ -1186,7 +1194,8 @@ export interface Imported {
   sections: string[];
   /**
    * Kept belong to this installation and stay as they were. The values of the
-   * file are offered where the caller has the right of the section.
+   * file are offered where the caller has the right of the section, but for a key where a
+   * person has to save some of it.
    */
   kept: string[];
   /**
@@ -1825,6 +1834,16 @@ export interface SeaDexRelease {
   best: boolean;
 }
 
+/**
+ * SectionEffect is an effect of a section and the fields that decide about it, such as "days"
+ * or "retention.days". In a section that is a map they are those of each entry, and without
+ * any the whole map decides. A map inside a section decides as a whole.
+ */
+export interface SectionEffect {
+  effect: Effect;
+  fields: string[];
+}
+
 /** SectionState is a section without its values. */
 export interface SectionState {
   /** Saved is left out while nobody has saved the section. */
@@ -1840,6 +1859,12 @@ export interface SectionState {
    * person.
    */
   offered: boolean;
+  /**
+   * Effects are what the app does by this section that nobody can take back, such as deleting
+   * what is older than a number of days. It does none of it before somebody has confirmed
+   * the settings.
+   */
+  effects: SectionEffect[];
 }
 
 /** Sections is what the list of the sections answers. */
@@ -1852,6 +1877,19 @@ export interface Sections {
    * sections that the caller may not read, too.
    */
   missing: string[][];
+  /**
+   * Confirmed is false until somebody has said that the settings are right: the app has data
+   * from before them, or a restore, a file or a new version has changed what it goes by.
+   * Waits are the effects it leaves alone until then. The set of the sign-in leaves both out.
+   */
+  confirmed?: boolean;
+  waits?: Effect[];
+  /**
+   * Tag is what a yes is about: all values that an effect rests on. Send it with
+   * settings.confirm, and read the values after this list. It is left out where the caller
+   * may not read each section.
+   */
+  tag?: string;
 }
 
 /**

@@ -181,6 +181,21 @@ CREATE TABLE settings_changes(id integer primary key autoincrement, at int not n
 CREATE TABLE settings_secrets(section text not null, name text not null, binding int not null, text text, at int not null, primary key(section, name)) strict, without rowid;
 CREATE TABLE settings_sections(name text primary key, body text not null, tag text not null, was text not null, mark text not null, who text not null, at int not null, offered text) strict, without rowid;
 CREATE TABLE settings_unsaved(one int not null primary key check(one = 1), tag text not null) strict;
+CREATE TABLE settingsapi_confirmed(
+  effect text not null primary key,
+  confirmed_at integer not null,
+  confirmed_by text not null,
+  seen_at integer not null,
+  basis text not null
+) strict, without rowid;
+CREATE TABLE settingsapi_shorter(
+  section text not null primary key,
+  saved_at integer not null
+) strict, without rowid;
+CREATE TABLE settingsapi_waits(
+  effect text not null primary key,
+  since integer not null
+) strict, without rowid;
 CREATE TABLE view_inputs (
   id integer primary key check (id = 1),
   body text not null

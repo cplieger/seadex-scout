@@ -173,16 +173,7 @@ func TestASavedKeyIsUsedAtOnce(t *testing.T) {
 	p := newPassHarness(t, up, harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
 	serveFactsLibrary(t, up, p.clock.now(), false)
-	up.mu.Lock()
-	up.sonarrStatus = http.StatusUnauthorized
-	up.mu.Unlock()
-	p.run(t.Context(), passes.KindFull)
-	if v := p.keyVerdict(t, owner, settings.SecretSonarrAPIKey); v.Verdict != wire.KeyCredentialDisabled {
-		t.Fatalf("the old key after Sonarr signed a 401 = %+v, want credential_disabled", v)
-	}
-	up.mu.Lock()
-	up.sonarrStatus = 0
-	up.mu.Unlock()
+	p.startWithSonarrsKeyOff(t)
 	up.rotateSonarrKey(rotated)
 
 	is := section[settings.ArrConnection](t, p, owner, settings.SectionSonarr)
@@ -208,13 +199,7 @@ func TestAKeySavedAgainKeepsItsRecord(t *testing.T) {
 	p := newPassHarness(t, up, harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
 	serveFactsLibrary(t, up, p.clock.now(), false)
-	up.mu.Lock()
-	up.sonarrStatus = http.StatusUnauthorized
-	up.mu.Unlock()
-	p.run(t.Context(), passes.KindFull)
-	if v := p.keyVerdict(t, owner, settings.SecretSonarrAPIKey); v.Verdict != wire.KeyCredentialDisabled {
-		t.Fatalf("the key after Sonarr signed a 401 = %+v, want credential_disabled", v)
-	}
+	p.startWithSonarrsKeyOff(t)
 	is := section[settings.ArrConnection](t, p, owner, settings.SectionSonarr)
 	saveThrough(t, p, owner, settings.SectionSonarr, is.Value, "api_key", harnessKeys.sonarrKey)
 	at, err := p.c.fetch.gates.DisabledAt(t.Context(), gates.Sonarr, harnessKeys.outbound().sonarr)

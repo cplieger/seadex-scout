@@ -70,17 +70,20 @@ const (
 
 // untold is each table whose rows no page shows, with why.
 var untold = map[string]string{
-	"health":           "its states are " + healthRead,
-	"meta":             "counters of the store, and the restore a start tells of",
-	"view_inputs":      "what the copies were judged from, for the next start",
-	"library_reads":    "when a title was read, for the next look at the imports",
-	"library_summed":   "what the next summary in the log compares with",
-	"anilist_memo":     "AniList's titles, for the next check",
-	"feed_state":       "its generation moves only with feed_items or feed_owners; the cursor is the title search's own",
-	"feed_titles":      "titles of the trackers, which a served item carries",
-	"feed_ledger":      "what the feed took note of, so it is new once",
-	"alerts":           "those that were told are " + findingsRead,
-	"settings_unsaved": "the tag that a first save of a section names",
+	"health":                "its states are " + healthRead,
+	"meta":                  "counters of the store, and the restore a start tells of",
+	"view_inputs":           "what the copies were judged from, for the next start",
+	"library_reads":         "when a title was read, for the next look at the imports",
+	"library_summed":        "what the next summary in the log compares with",
+	"anilist_memo":          "AniList's titles, for the next check",
+	"feed_state":            "its generation moves only with feed_items or feed_owners; the cursor is the title search's own",
+	"feed_titles":           "titles of the trackers, which a served item carries",
+	"feed_ledger":           "what the feed took note of, so it is new once",
+	"alerts":                "those that were told are " + findingsRead,
+	"settingsapi_confirmed": "that somebody confirmed the settings, which the list of the sections says",
+	"settingsapi_waits":     "since when that is owed",
+	"settingsapi_shorter":   "since when a shorter time counts, for the clean-up",
+	"settings_unsaved":      "the tag that a first save of a section names",
 }
 
 // shown is every table's rows and the two reads as text, by name.

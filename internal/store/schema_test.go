@@ -57,7 +57,13 @@ func oneRowEach(t *testing.T) (inserts []string) {
 	}
 	defer empty.Close()
 	empty.SetMaxOpenConns(1) // each connection has a memory of its own
-	if _, err := empty.Exec(sections.All.Part().Steps[0].SQL + string(tables)); err != nil {
+	made := string(tables)
+	for _, p := range sections.Parts() {
+		for _, step := range p.Steps {
+			made += ";\n" + step.SQL
+		}
+	}
+	if _, err := empty.Exec(made); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := empty.Query(`select 'insert or replace into ' || s.name || ' values (' || group_concat(iif(c.type = 'TEXT', '''x''', '1')) || ')'

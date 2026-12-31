@@ -50,6 +50,7 @@ func Enums() []reflect.Type {
 		reflect.TypeFor[wire.TagState](),
 		reflect.TypeFor[wire.NoticeKind](),
 		reflect.TypeFor[settingsapi.SecretState](),
+		reflect.TypeFor[settingsapi.Effect](),
 		reflect.TypeFor[settings.LogLevel](),
 		reflect.TypeFor[settings.Column](),
 		reflect.TypeFor[settings.Surface](),

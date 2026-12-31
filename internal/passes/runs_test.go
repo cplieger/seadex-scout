@@ -457,7 +457,9 @@ func TestPruneRuns(t *testing.T) {
 	prune := func(t *testing.T, f *runsFixture) (more bool) {
 		t.Helper()
 		f.write(t, func(tx *store.Tx) (err error) {
-			more, err = passes.Prune(func(*store.ReadTx) (time.Duration, error) { return 90 * 24 * time.Hour, nil })(tx, now)
+			more, err = passes.Prune(func(_ *store.ReadTx, now time.Time) (from, to time.Time, err error) {
+				return from, now.Add(-(90 * 24 * time.Hour)), nil
+			})(tx, now)
 			return err
 		})
 		return more

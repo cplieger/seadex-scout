@@ -34,11 +34,11 @@ type SettingsBehind struct {
 // addressCodes are the codes of an address that is refused.
 func addressCodes() []errcode.Code { return slices.Sorted(maps.Keys(settings.AddressCodes())) }
 
-// settingsCalls are the library's calls over the sections.
-func settingsCalls(b *SettingsBehind) (*httpwire.Adapter, error) {
+// SettingsSet is who may do what with the sections, and what follows from it.
+func SettingsSet(b *SettingsBehind) settingsapi.Set {
 	s := b.Sections
 	const mayConnect = access.RightConnections
-	a, err := settingsapi.Adapter(settingsapi.Set{
+	return settingsapi.Set{
 		Name: "settings", Settings: s.All, File: b.File, Read: configure, Save: configure, Who: b.Who, Landed: b.Landed,
 		May: func(ctx context.Context, right string) bool {
 			p, ok := accesswire.Principal(ctx)
@@ -57,6 +57,7 @@ func settingsCalls(b *SettingsBehind) (*httpwire.Adapter, error) {
 			},
 			&settingsapi.Section[settings.Checks, settingsapi.NoSecrets]{
 				Section: s.Checks, Title: "Checks", Rule: keepsHistory(s.Checks.Default()), Codes: []errcode.Code{wire.CodeKeepDaysPerson},
+				Effects: []settingsapi.SectionEffect{{Effect: settingsapi.Deletes, Fields: []string{"keep_days"}}},
 				Saved: func(ctx context.Context, tx *sqlitestore.Tx, st libsettings.Stored[settings.Checks]) error {
 					f := st.Value.Follows(st.Changed)
 					return b.Saved(ctx, tx, settings.SectionChecks, st.Changed, &f)
@@ -82,7 +83,12 @@ func settingsCalls(b *SettingsBehind) (*httpwire.Adapter, error) {
 				},
 			},
 		},
-	})
+	}
+}
+
+// settingsCalls are the library's calls over the sections.
+func settingsCalls(b *SettingsBehind) (*httpwire.Adapter, error) {
+	a, err := settingsapi.Adapter(SettingsSet(b))
 	if err != nil {
 		return nil, err
 	}

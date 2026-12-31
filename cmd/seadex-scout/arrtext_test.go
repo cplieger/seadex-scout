@@ -70,12 +70,12 @@ func TestArrTextStaysOutOfTheLog(t *testing.T) {
 				if err := json.Unmarshal([]byte(line), &r); err != nil {
 					t.Fatalf("%v in %q", err, line)
 				}
-				if r["msg"] == "arrapi retries exhausted" && r["error"] == "transient" && r["status"] == 503.0 {
+				if r["msg"] == "arrapi.request.exhausted" && r["error"] == "transient" && r["status"] == 503.0 {
 					exhausted = true
 				}
 			}
 			if !exhausted {
-				t.Errorf("no arrapi retries exhausted record with its class and status 503:\n%s", out.String())
+				t.Errorf("no arrapi.request.exhausted record with its class and status 503:\n%s", out.String())
 			}
 		})
 	}

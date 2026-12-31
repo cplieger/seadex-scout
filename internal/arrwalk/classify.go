@@ -285,18 +285,19 @@ func answered(err error) bool {
 }
 
 // GateAnswer is the arr gate's switch (its Config.Classify): a 401 is
-// Refused, attributed as arrapi attributes it; a 429, or a 503 with a
-// Retry-After, is Limited on the whole gate; a 502, 503 or 504 is Transient;
+// Refused; a 429, or a 503 with a Retry-After, is Limited on the whole gate; a
+// 502, 503 or 504 is Transient, attributed as arrapi attributes it;
 // a transport error is Transient with its cause; anything else, a 403 or a
 // walk that got its series but not their episodes included, is OK. ErrCommandOutcomeUnknown sets Unsure.
 func GateAnswer(err error) callgate.Answer {
 	a := callgate.Answer{Unsure: errors.Is(err, arrapi.ErrCommandOutcomeUnknown)}
 	var retryAfter time.Duration
+	var attributed bool
 	change, changed := errors.AsType[*arrapi.ServerChangedError](err)
 	if changed && change.Status != nil {
 		a.Status = change.Status.Code // the answer says that a command did not run, and nothing of the arr's health
 	} else if ae, ok := errors.AsType[*arrapi.StatusError](err); ok && !changed {
-		a.Status, a.Attributed, retryAfter = ae.Code, ae.Attributed, ae.RetryAfterHint()
+		a.Status, attributed, retryAfter = ae.Code, ae.Attributed, ae.RetryAfterHint()
 	} else if he, ok := errors.AsType[*httpclient.StatusError](err); ok {
 		a.Status, retryAfter = he.Code, he.RetryAfter()
 	}
@@ -310,7 +311,7 @@ func GateAnswer(err error) callgate.Answer {
 	case a.Status == http.StatusTooManyRequests, a.Status == http.StatusServiceUnavailable && retryAfter > 0:
 		a.Kind, a.RetryAfter = callgate.Limited, retryAfter
 	case a.Status == http.StatusBadGateway, a.Status == http.StatusServiceUnavailable, a.Status == http.StatusGatewayTimeout:
-		a.Kind = callgate.Transient
+		a.Kind, a.Attributed = callgate.Transient, attributed
 	default:
 		a.Kind = callgate.OK
 	}

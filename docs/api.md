@@ -41,7 +41,8 @@ The settings are seven sections: `sonarr`, `radarr`, `indexer`, `checks`, `filte
 | `PUT /api/settings/{section}` | Saves the section whole, against its tag ([Saves and tags](#saves-and-tags)) |
 | `POST /api/settings/{section}/check` | Says what the save would refuse, and saves nothing |
 | `POST /api/settings/{section}/test` | For `sonarr`, `radarr` and `indexer`: tests the connection as the save would leave it ([Testing a connection](#testing-a-connection)) |
-| `GET /api/settings/sections` | Lists the sections that were saved, and in `missing` what seadex-scout cannot work without: one of `sonarr` and `radarr` |
+| `GET /api/settings/sections` | Lists the sections that were saved, and in `missing` what seadex-scout cannot work without: one of `sonarr` and `radarr`. `confirmed` is `false` while somebody has to confirm the settings |
+| `POST /api/settings/confirm` | Says that the settings are right, under the `tag` of that list. It asks for both `settings` and `connections` |
 | `GET /api/settings/changes` | Answers who changed which fields and when, newest first, the last 1,000 changes. It never has a value |
 | `GET /api/settings/export` | Answers all sections as one JSON file, with no secret in it. It asks for both `settings` and `connections` |
 | `POST /api/settings/import` | Takes such a file, all of it or nothing. It asks for both rights too |
@@ -59,9 +60,11 @@ A secret never comes back in an answer. `secrets` says how each one is: `not_set
 
 A field that is refused is named in `fields` with its path and a code, such as `value.url` with `address_user_info` for an address with a user name in it.
 
-An import takes the values of the file in the place of those that are there. The section `log` belongs to the installation, so an import leaves it as it is and offers the file's values: `GET /api/settings/log` answers them as `offered` until the next save. The file says which secrets there were, and the answer lists in `secrets_missing` those you have to type. It fits the version of seadex-scout that wrote it.
+An import takes the values of the file in the place of those that are there. The section `log` belongs to the installation, so an import leaves it as it is and offers the file's values: `GET /api/settings/log` answers them as `offered` until the next save. The file says which secrets there were, and the answer lists in `secrets_missing` those you have to type. The version of seadex-scout that wrote it takes it, and so does every newer one. A file of a newer version is refused with `settings_file_newer`.
 
 A key may keep finished checks for a longer time, but only a signed-in person for a shorter one, since that deletes the older ones. A key is refused at `keep_days` with `keep_days_needs_person`.
+
+After a restore, and after an update that goes by a new number of days, seadex-scout deletes no finished check before somebody has confirmed the settings. Read `GET /api/settings/sections`, look at the values, then send its `tag` in `If-Match` to `POST /api/settings/confirm`. When a value has changed since that list, the answer is `stale_version` and nothing is confirmed.
 
 ## Refusals
 

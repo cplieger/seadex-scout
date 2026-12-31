@@ -31,11 +31,10 @@ func plainCodes() []string {
 		codePassFailed, codeNoFeedKey, codeStoreDamaged,
 		string(degradation.SeaDexUnreachable), string(degradation.SeaDexWindowOversize), string(degradation.SeaDexCatalogueFetchFailing),
 		string(degradation.AniListLookupsFailing), string(degradation.MappingStale),
-	}, slices.Concat(backup.Conditions(), accessCodes())...)
+	}, slices.Concat(namesOf(backup.ConditionCodes()), namesOf(healthstate.AccessCodes()))...)
 }
 
-func accessCodes() []string {
-	codes := healthstate.AccessCodes()
+func namesOf(codes health.Codes) []string {
 	out := make([]string, len(codes))
 	for i := range codes {
 		out[i] = codes[i].Name

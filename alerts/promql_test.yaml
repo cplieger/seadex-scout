@@ -90,7 +90,7 @@ tests:
           - exp_labels: {severity: warning, instance: "b:8119", code: backup_failed}
             exp_annotations:
               summary: "seadex-scout could not back up its store"
-              description: "The last backup failed, most often because /data is full or cannot be written. seadex-scout tries again every hour, and the alert resolves with the next good backup."
+              description: "The last backup failed, most often because /data is full or cannot be written. seadex-scout tries again every 15 minutes, and the alert resolves with the next good backup."
           - exp_labels: {severity: warning, instance: "c:8119", code: backup_late}
             exp_annotations:
               summary: "seadex-scout's nightly backup is over 2 hours late"
@@ -98,7 +98,7 @@ tests:
           - exp_labels: {severity: warning, instance: "d:8119", code: backup_folder_gone}
             exp_annotations:
               summary: "seadex-scout cannot find the folder for its backups"
-              description: "The folder chosen for the backups was not there at the last try, so nothing was written. Check that its share is mounted. seadex-scout tries again every hour."
+              description: "The folder chosen for the backups was not there at the last try, so nothing was written. Check that its share is mounted. seadex-scout tries again every 15 minutes."
 
   - name: SeadexScoutAccessFault says what is wrong with how people reach it
     interval: 1m

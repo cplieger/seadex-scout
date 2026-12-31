@@ -75,6 +75,6 @@ COPY --from=builder /src/internal/webui/dist/licenses/ /usr/share/licenses/seade
 COPY --chmod=1777 --from=builder /out/data /data
 USER nonroot:nonroot
 EXPOSE 9119 9118 8119
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=15s \
+HEALTHCHECK --interval=30s --timeout=6s --retries=3 --start-period=15s \
     CMD ["/seadex-scout", "health"]
 ENTRYPOINT ["/seadex-scout"]

@@ -750,19 +750,15 @@ func (KeyVerdict) Values() []string {
 	return []string{string(KeyAccepted), string(KeyCredentialWait), string(KeyCredentialDisabled)}
 }
 
-// GateDisable is why a gate turned a key off: one refusal that named the key,
-// or three in a row that did not.
+// GateDisable is why a gate turned a key off: three refusals in a row.
 type GateDisable string
 
-// GateDisable values.
-const (
-	DisableRefused  GateDisable = "refused"
-	DisableRepeated GateDisable = "repeated"
-)
+// DisableRepeated is the one GateDisable value.
+const DisableRepeated GateDisable = "repeated"
 
 // Values lists the GateDisable members in wire order.
 func (GateDisable) Values() []string {
-	return []string{string(DisableRefused), string(DisableRepeated)}
+	return []string{string(DisableRepeated)}
 }
 
 // AllowedHostsVar is the variable that lists the names the app answers to,

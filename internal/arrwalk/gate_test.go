@@ -23,10 +23,10 @@ func TestGateAnswer(t *testing.T) {
 		name string
 		want callgate.Answer
 	}{
-		{name: "attributed 401", err: &arrapi.StatusError{Code: 401, Attributed: true}, want: callgate.Answer{Kind: callgate.Refused, Status: 401, Attributed: true}},
+		{name: "attributed 401", err: &arrapi.StatusError{Code: 401, Attributed: true}, want: callgate.Answer{Kind: callgate.Refused, Status: 401}},
 		{name: "header-less 401", err: &arrapi.StatusError{Code: 401}, want: callgate.Answer{Kind: callgate.Refused, Status: 401}},
 		{name: "wrapped 401", err: fmt.Errorf("walking sonarr: %w", &arrapi.StatusError{Code: 401}), want: callgate.Answer{Kind: callgate.Refused, Status: 401}},
-		{name: "403", err: &arrapi.StatusError{Code: 403, Attributed: true}, want: callgate.Answer{Kind: callgate.OK, Status: 403, Attributed: true}},
+		{name: "403", err: &arrapi.StatusError{Code: 403, Attributed: true}, want: callgate.Answer{Kind: callgate.OK, Status: 403}},
 		{name: "429", err: &arrapi.StatusError{Code: 429}, want: callgate.Answer{Kind: callgate.Limited, Status: 429}},
 		{name: "502", err: &arrapi.StatusError{Code: 502}, want: callgate.Answer{Kind: callgate.Transient, Status: 502}},
 		{name: "attributed 503", err: &arrapi.StatusError{Code: 503, Attributed: true}, want: callgate.Answer{Kind: callgate.Transient, Status: 503, Attributed: true}},

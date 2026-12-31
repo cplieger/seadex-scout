@@ -28,6 +28,7 @@ import (
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/activity"
 	"github.com/cplieger/seadex-scout/internal/alerting"
 	"github.com/cplieger/seadex-scout/internal/anilist"
@@ -139,9 +140,18 @@ func grabItem(feed *indexer.Tables) func(*store.ReadTx, string, *grablog.Downloa
 	}
 }
 
-// startTransaction closes the runs the previous process left open.
+// startTransaction lets the settings say what the app may delete by them before anybody has
+// confirmed them, and closes the runs the previous process left open.
 func startTransaction(ctx context.Context, st *store.Store, s *storeSchema) error {
-	return st.Start(store.WithActor(ctx, store.ActorScout), s.runs.CloseInterrupted)
+	set := wirespec.SettingsSet(&wirespec.SettingsBehind{Sections: s.settings})
+	return st.Start(store.WithActor(ctx, store.ActorScout), func(tx *store.Tx) error {
+		old, err := s.runs.Any(tx.Read())
+		if err != nil {
+			return err
+		}
+		sctx, sq := tx.Read().SQL()
+		return set.Begin(sctx, sq, old)
+	}, s.runs.CloseInterrupted)
 }
 
 // buildVersion is the release tag the image build stamps with -X; an image
@@ -592,11 +602,7 @@ func openStore(ctx context.Context, s *storeSchema, dir string, opts store.Optio
 	if err != nil {
 		return openedStore{}, err
 	}
-	runs := passes.Prune(func(r *store.ReadTx) (time.Duration, error) {
-		checks, err := settings.Valid(s.settings.Checks.Get(r.SQL()))
-		return checks.Kept(), err
-	})
-	db.Retain("runs", runs)
+	db.Retain("runs", passes.Prune(oldChecks(s.settings)))
 	if err := startTransaction(ctx, db, s); err != nil {
 		slog.Warn("start transaction failed; the next start closes what it left open", "error", err)
 	}
@@ -606,6 +612,20 @@ func openStore(ctx context.Context, s *storeSchema, dir string, opts store.Optio
 	})
 	s.triage.Bind(triage.Hooks{Gate: dismissalGate(s.alerts, state)})
 	return openedStore{db: db, state: state}, nil
+}
+
+// oldChecks answers from when to when the finished checks ended that are too old, by the
+// settings of s as the deletion itself finds them: none while nobody has confirmed them.
+func oldChecks(s *settings.Sections) store.Expired {
+	return func(r *store.ReadTx, now time.Time) (from, to time.Time, err error) {
+		ctx, sq := r.SQL()
+		may, err := settingsapi.Confirmed(ctx, sq, settingsapi.Deletes)
+		if err != nil || !may {
+			return from, to, err
+		}
+		checks, err := settings.Valid(s.Checks.Get(ctx, sq))
+		return from, now.Add(-checks.Kept()), err
+	}
 }
 
 // settleKeys settles the key file once the store is open: on a first start,
@@ -1218,7 +1238,7 @@ func checkStore(ctx context.Context, db *store.Store) {
 const writeAllowance = 30 * time.Second
 
 // backupHour is the hour of the nightly backup by the container's clock.
-func backupHour() int { return 3 }
+func backupHour() (hour int, zone *time.Location) { return 3, nil }
 
 // careLease is the hourly care loop's health lease: an hour, then the
 // longest gap between two beats in one hour's care, a write.

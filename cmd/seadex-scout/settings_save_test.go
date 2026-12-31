@@ -468,19 +468,35 @@ func TestACorrectedAddressForgetsTheRefusal(t *testing.T) {
 	owner := p.ownerSession(t, time.Now())
 	f := skipFixture()
 	firstFullCheck(t, p, &f)
-	up.failLists(0, http.StatusUnauthorized, 0)
-	p.clock.advance(time.Hour)
-	p.runExecuted(t, passes.KindFull)
-	if v := p.keyVerdict(t, owner, settings.SecretSonarrAPIKey); v.Verdict != wire.KeyCredentialDisabled {
-		t.Fatalf("Sonarr's key after its refusal = %+v, want it turned off", v)
-	}
-	up.failLists(0, 0, 0)
+	p.startWithSonarrsKeyOff(t)
 	p.saveSettings(t, &settings.Connections{
 		Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(strings.Replace(up.sonarr.URL, "127.0.0.1", "localhost", 1))},
 		Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.radarr.URL)},
 	})
 	if v := p.keyVerdict(t, owner, settings.SecretSonarrAPIKey); v.Verdict != wire.KeyAccepted {
 		t.Errorf("Sonarr's key at the corrected address = %+v, want accepted", v)
+	}
+}
+
+// storeOff stores that gate turned key off, as the third refusal in a row does. The waits
+// between those are longer than a test.
+func (p *passHarness) storeOff(t *testing.T, gate string, key masked.Secret) {
+	t.Helper()
+	sum := sha256.Sum256([]byte(key.Reveal()))
+	p.write(t, func(tx *store.Tx) error {
+		_, err := tx.Exec("insert into gate_disables (gate, fingerprint, reason, status, at) values (?, ?, ?, 401, ?)",
+			gate, hex.EncodeToString(sum[:]), callgate.DisableRepeated, store.MillisOf(p.clock.now()))
+		return err
+	})
+}
+
+// startWithSonarrsKeyOff starts p again after Sonarr refused its key three times in a row.
+func (p *passHarness) startWithSonarrsKeyOff(t *testing.T) {
+	t.Helper()
+	p.storeOff(t, gates.Sonarr, harnessKeys.outbound().sonarr)
+	p.reopen(t, harnessOptions{noSeed: true})
+	if got := p.c.fetch.gates.State(gates.Sonarr); got.Code != callgate.StateCredentialDisabled {
+		t.Fatalf("Sonarr's gate after the start = %+v, want the key off", got)
 	}
 }
 
@@ -510,11 +526,7 @@ func TestACrashAfterACorrectedAddressForgetsTheRefusal(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			up := newUpstreamFakes(t)
 			p := newPassHarness(t, up, harnessOptions{feed: true})
-			sum := sha256.Sum256([]byte(tc.key().Reveal()))
-			p.write(t, func(tx *store.Tx) error {
-				_, err := tx.Exec("insert into gate_disables (gate, fingerprint, reason, status, at) values (?, ?, 1, 401, 1)", tc.gate, hex.EncodeToString(sum[:]))
-				return err
-			})
+			p.storeOff(t, tc.gate, tc.key())
 			if _, err := p.commitSettings(t.Context(), tc.moved(up)); err != nil {
 				t.Fatal(err)
 			}

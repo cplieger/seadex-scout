@@ -168,7 +168,7 @@ The image has a Docker healthcheck. [Knowing the app is alive](docs/monitoring.m
 
 ### Backups
 
-seadex-scout backs up what it keeps at 3 o'clock every night, by the time zone in `TZ`, and once right after the first start. It makes a missed backup after the next start and tries a failed one again every hour. The backups lie in `/data/backups`. Each night makes two files: `seadex-scout-<UTC time>.db` for the settings and findings, and `seadex-scout-accounts-<UTC time>.db` for your account. The newest 7 of each stay. When nothing has changed since the night before, the new backup takes the place of that one, so the 7 reach further back. While a backup is made, `/data` needs room for up to two more copies of what is backed up.
+seadex-scout backs up what it keeps at 3 o'clock every night, by the time zone in `TZ`, and once right after the first start. It makes a missed backup after the next start and tries a failed one again every 15 minutes. The backups lie in `/data/backups`. Each night makes two files: `seadex-scout-<UTC time>.db` for the settings and findings, and `seadex-scout-accounts-<UTC time>.db` for your account. The newest 7 of each stay. When nothing has changed since the night before, the new backup takes the place of that one, so the 7 reach further back. While a backup is made, `/data` needs room for up to two more copies of what is backed up.
 
 The first file holds your settings, overrides, feed keys, dismissals and history. The second holds your user name. Neither holds a password, a second factor, an API key or another secret, nor anything the next full check reads again.
 

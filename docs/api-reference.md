@@ -131,6 +131,7 @@ Version\: `1.0`
   - [`GET /api/settings/checks` settings.checks.get](#get-apisettingschecks-settingschecksget) - Read the settings Checks
   - [`PUT /api/settings/checks` settings.checks.save](#put-apisettingschecks-settingscheckssave) - Save the settings Checks
   - [`POST /api/settings/checks/check` settings.checks.save.check](#post-apisettingscheckscheck-settingscheckssavecheck) - Check settings.checks.save
+  - [`POST /api/settings/confirm` settings.confirm](#post-apisettingsconfirm-settingsconfirm) - Say that the settings are right
   - [`GET /api/settings/display` settings.display.get](#get-apisettingsdisplay-settingsdisplayget) - Read the settings Display
   - [`PUT /api/settings/display` settings.display.save](#put-apisettingsdisplay-settingsdisplaysave) - Save the settings Display
   - [`POST /api/settings/display/check` settings.display.save.check](#post-apisettingsdisplaycheck-settingsdisplaysavecheck) - Check settings.display.save
@@ -246,6 +247,7 @@ Version\: `1.0`
   - [Shape `DismissalSet`](#shape-dismissalset)
   - [Shape `Display`](#shape-display)
   - [Shape `DisplayInput`](#shape-displayinput)
+  - [Shape `Effect`](#shape-effect)
   - [Shape `EnrolledResponse`](#shape-enrolledresponse)
   - [Shape `EnrolmentOutcome`](#shape-enrolmentoutcome)
   - [Shape `Entry`](#shape-entry)
@@ -392,6 +394,7 @@ Version\: `1.0`
   - [Shape `SeaDexRelease`](#shape-seadexrelease)
   - [Shape `SecondFactorProof`](#shape-secondfactorproof)
   - [Shape `SecretState`](#shape-secretstate)
+  - [Shape `SectionEffect`](#shape-sectioneffect)
   - [Shape `SectionState`](#shape-sectionstate)
   - [Shape `Sections`](#shape-sections)
   - [Shape `SecurityLogView`](#shape-securitylogview)
@@ -5267,6 +5270,59 @@ Errors of settings.checks.save.check
 | 503 Service Unavailable | [`store_damaged`](#errors), [`store_unavailable`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
+### `POST /api/settings/confirm` settings.confirm
+
+Say that the settings are right
+
+The app may go by its settings from now on. Where its data is older than its settings, and after a restore, a file or a new version has changed what it goes by, it deletes, trusts, shares and starts nothing by them until somebody has looked at them. Whoever says it needs what a save of every section needs, since a start value can delete as well. If-Match has the tag of the list of the sections. Read that list first and the values after it, and show them, also after stale\_version\: then nobody says yes to a value they have not seen. Once more changes nothing.
+
+Access\: an API key with scope `settings`
+
+Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `settings` or `key` (HTTP bearer) with scope `settings`
+
+Adapter\: `settingsapi`
+
+After a lost answer\: [`x-resend`](#sending-a-write-again) no client sends it again by itself
+
+Parameters of settings.confirm
+
+| Name | In | Required | Type | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| `If-Match` | header | yes | string | | |
+| `Wire-Version` | header | no | string | `3` to `13` characters; pattern `"^[1-9][0-9]{0,5}\\.(?:0\|[1-9][0-9]{0,5})$"` | |
+| `Account-Expect` | header | no | string | at least `2` characters; pattern `"^[\\x20-\\x7E]*$"` | The account the request was built for, as an RFC 9651 String\: the Account-Hint of the answer the screen was built from, "" signed out. Required on a write by a signed-in session; a write with no principal may omit it. A request authenticated by anything but a session must omit it. A malformed value, or one naming another account, is refused account\_mismatch. |
+
+Answers of settings.confirm
+
+| Status | Answer |
+| --- | --- |
+| 204 No Content | no body |
+
+Reasons of settings.confirm
+
+| Code | Reasons |
+| --- | --- |
+| `right_missing` | , and reasons not listed here |
+
+Errors of settings.confirm
+
+| Status | Codes |
+| --- | --- |
+| 400 Bad Request | [`if_match_invalid`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors), [`non_canonical_path`](#errors), [`forwarded_proto_required`](#errors) |
+| 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
+| 403 Forbidden | [`right_missing`](#errors), [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`auth_forbidden`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
+| 404 Not Found | [`not_found`](#errors) |
+| 405 Method Not Allowed | [`method_not_allowed`](#errors) |
+| 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
+| 412 Precondition Failed | [`stale_version`](#errors) |
+| 422 Unprocessable Entity | [`settings_file_foreign`](#errors) |
+| 428 Precondition Required | [`if_match_required`](#errors) |
+| 429 Too Many Requests | [`rate_limited`](#errors) |
+| 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
+| 502 Bad Gateway | [`outcome_unknown`](#errors) |
+| 503 Service Unavailable | [`store_damaged`](#errors), [`store_unavailable`](#errors), [`accounts_unavailable`](#errors) |
+| 507 Insufficient Storage | [`store_full`](#errors) |
+
 ### `GET /api/settings/display` settings.display.get
 
 Read the settings Display
@@ -5422,6 +5478,12 @@ Answers of settings.export
 | Status | Answer |
 | --- | --- |
 | 200 OK | JSON any JSON value |
+
+Reasons of settings.export
+
+| Code | Reasons |
+| --- | --- |
+| `right_missing` | , and reasons not listed here |
 
 Errors of settings.export
 
@@ -5584,7 +5646,7 @@ Errors of settings.filters.save.check
 
 Bring a file of settings in
 
-Takes a file that this app has written, all of it or nothing, in place of what is there. What belongs to this installation, such as its address, stays, and the values of the file are offered where the caller may save them. A field that is refused is named by its section, such as mail.port. It asks for the right of every other section.
+Takes a file that this app has written, all of it or nothing, in place of what is there. What belongs to this installation, such as its address, stays, and the values of the file are offered where the caller may save all of them. A field that is refused is named by its section, such as mail.port. It asks for the right of every other section, and for what a deletion asks for when a value of it deletes something. What the app deletes, trusts, shares or starts by a value that the file has changed waits until somebody confirms the settings.
 
 Access\: an API key with scope `settings`
 
@@ -5609,6 +5671,12 @@ Answers of settings.import
 | --- | --- |
 | 200 OK | JSON [`Imported`](#shape-imported) |
 
+Reasons of settings.import
+
+| Code | Reasons |
+| --- | --- |
+| `right_missing` | , and reasons not listed here |
+
 Errors of settings.import
 
 | Status | Codes |
@@ -5622,7 +5690,7 @@ Errors of settings.import
 | 412 Precondition Failed | [`stale_version`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors), [`upload_over_cap`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
-| 422 Unprocessable Entity | [`secret_in_the_open`](#errors), [`settings_file_foreign`](#errors) |
+| 422 Unprocessable Entity | [`settings_file_newer`](#errors), [`settings_file_too_old`](#errors), [`settings_file_breaks_rule`](#errors), [`secret_in_the_open`](#errors), [`settings_file_foreign`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
@@ -6137,7 +6205,7 @@ Errors of settings.radarr.test
 
 List the sections of the settings
 
-Answers each section that the caller may read, without its values\: whether anybody has saved it, whether something of it is no longer valid, and whether a secret has to be typed again. It says as well what the app cannot work without and is not set now.
+Answers each section that the caller may read, without its values\: whether anybody has saved it, whether something of it is no longer valid, and whether a secret has to be typed again. It says as well what the app cannot work without and is not set now, and whether somebody has confirmed the settings\: until then the app deletes, trusts and shares nothing by them.
 
 Access\: an API key with scope `settings`
 
@@ -6560,7 +6628,10 @@ Every error code
 | `right_missing` | 403 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | Ask an administrator for the right that the message names. |
 | `sealing_key_unavailable` | 503 | yes | yes | | [the error envelope](#the-error-envelope) | Wait for the server's sealing key to load, then retry. |
 | `secret_in_the_open` | 422 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | Leave this entry out\: its name is that of a secret, and it would stand in every backup as plain text. |
-| `settings_file_foreign` | 422 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | Choose a file of settings that this app has written in the version it has now. |
+| `settings_file_breaks_rule` | 422 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | Change what breaks the rule in the app that has written the file, and take a new file from there. |
+| `settings_file_foreign` | 422 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | Choose a file of settings that this app has written. |
+| `settings_file_newer` | 422 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | Update this app to the version that has written the file, or to a newer one. Then bring the file in. |
+| `settings_file_too_old` | 422 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | Bring the file into a version of this app that can still read it, and take it away from there as a new file. |
 | `stale_version` | 412 | yes | no | | [the error envelope](#the-error-envelope) | Read the row again, reapply the change, and resend with the new tag. |
 | `store_damaged` | 503 | yes | no | | [the error envelope](#the-error-envelope) | The server cannot read its data. Restore a backup, then send the request again. |
 | `store_full` | 507 | yes | no | | [the error envelope](#the-error-envelope) | The disk with the server's data is full. Free some space on it, then send the request again. |
@@ -7008,6 +7079,7 @@ Members of CheckedWarning
 | `code` | string | yes | |
 | `count` | integer | no | `-2147483648` to `2147483647` |
 | `field` | string | no | |
+| `oldest_at` | string | no | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
 
 ### Shape `Checks`
 
@@ -7529,6 +7601,10 @@ Members of DisplayInput
 | `include_alt_upgrades` | boolean | yes | |
 | `shortcuts_off` | boolean | yes | |
 
+### Shape `Effect`
+
+Type\: one of `"deletes"`, `"trusts"`, `"shares"`, `"starts"`
+
 ### Shape `EnrolledResponse`
 
 An answer may carry members not listed here; a client ignores them.
@@ -7856,7 +7932,7 @@ Type\: one of `"held"`, `"slowed"`, `"unreachable"`, `"credential_wait"`, `"cred
 
 ### Shape `GateDisable`
 
-Type\: one of `"refused"`, `"repeated"`
+Type\: one of `"repeated"`
 
 ### Shape `GateHealth`
 
@@ -9185,6 +9261,17 @@ Members of SecondFactorProof
 
 Type\: one of `"not_set"`, `"usable"`, `"again"`
 
+### Shape `SectionEffect`
+
+An answer may carry members not listed here; a client ignores them.
+
+Members of SectionEffect
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `effect` | [`Effect`](#shape-effect) | yes | |
+| `fields` | array of string or null | yes | |
+
 ### Shape `SectionState`
 
 An answer may carry members not listed here; a client ignores them.
@@ -9193,6 +9280,7 @@ Members of SectionState
 
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
+| `effects` | array of [`SectionEffect`](#shape-sectioneffect) or null | yes | |
 | `invalid` | boolean | yes | |
 | `name` | string | yes | |
 | `offered` | boolean | yes | |
@@ -9208,8 +9296,11 @@ Members of Sections
 
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
+| `confirmed` | boolean | no | |
 | `missing` | array of array of string or null or null | yes | |
 | `sections` | array of [`SectionState`](#shape-sectionstate) or null | yes | |
+| `tag` | string | no | |
+| `waits` | array of [`Effect`](#shape-effect) | no | |
 
 ### Shape `SecurityLogView`
 

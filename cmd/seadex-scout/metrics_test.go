@@ -233,11 +233,10 @@ func TestMetricsFollowThePasses(t *testing.T) {
 	p.scrape(t).want(t, "after a good walk again", seriesCondition, walk, 0)
 }
 
-// TestMetricsFollowTheWatchKey: an attributed 401 at an arr watch tick turns
-// the Sonarr key's series to 1, the ticks after it send nothing and keep it
-// at 1 although Sonarr would accept the key again, a restart with the same
-// key shows it off before any call, and a restart with a new key turns it
-// to 0.
+// TestMetricsFollowTheWatchKey: a key that waits after a refusal at an arr watch tick
+// fires nothing. One that is off turns its series to 1 before any call, the ticks after it
+// send nothing and keep it at 1 although Sonarr would accept the key again, and a restart
+// with a new key turns it to 0.
 func TestMetricsFollowTheWatchKey(t *testing.T) {
 	t.Parallel()
 	up := newUpstreamFakes(t)
@@ -256,10 +255,11 @@ func TestMetricsFollowTheWatchKey(t *testing.T) {
 
 	up.rotateSonarrKey("test-key-2")
 	tick(t)
-	p.scrape(t).want(t, "after a tick Sonarr refused with a 401", seriesCondition, rejected, 1)
+	p.scrape(t).want(t, "after a tick Sonarr refused with a 401", seriesCondition, rejected, 0)
 
 	up.rotateSonarrKey("")
 	before := up.fakeCalls(fakeSonarr)
+	p.startWithSonarrsKeyOff(t)
 	tick(t)
 	tick(t)
 	p.scrape(t).want(t, "after the ticks that sent nothing", seriesCondition, rejected, 1)
@@ -267,13 +267,7 @@ func TestMetricsFollowTheWatchKey(t *testing.T) {
 		t.Errorf("the ticks after the key was turned off sent %d requests to Sonarr, want 0", got)
 	}
 
-	before = up.fakeCalls(fakeSonarr)
-	p.reopen(t, harnessOptions{})
-	p.scrape(t).want(t, "after a restart with the same key, before any tick", seriesCondition, rejected, 1)
 	p.failingIn(t, p.ownerSession(t, time.Now()), "credentials", "credential_disabled")
-	if got := up.fakeCalls(fakeSonarr) - before; got != 0 {
-		t.Errorf("the restart with the key turned off sent %d requests to Sonarr, want 0", got)
-	}
 
 	keys := harnessKeys
 	keys.sonarrKey = "test-key-2"

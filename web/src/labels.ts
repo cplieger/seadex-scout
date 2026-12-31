@@ -140,7 +140,12 @@ const ERROR_CODE: Labels<ErrorCode> = {
   keep_days_needs_person:
     "Only a person can keep finished checks for a shorter time, since that deletes the older ones.",
   secret_in_the_open: "This would keep a secret as plain text",
-  settings_file_foreign: "This file is not from this version of seadex-scout",
+  settings_file_foreign: "This is no file of seadex-scout's settings",
+  settings_file_newer: "A newer seadex-scout wrote this file. Update this one first.",
+  settings_file_too_old:
+    "This file is from too long ago. Import it into a version in between, and export it there.",
+  settings_file_breaks_rule:
+    "Something in this file does not fit. Change it in the seadex-scout that wrote it, and export it again.",
   right_missing: "These settings hold something you have no right to",
 };
 export const errorCodeLabel = (v: ErrorCode): string => ERROR_CODE[v];

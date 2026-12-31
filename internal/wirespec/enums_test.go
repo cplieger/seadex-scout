@@ -90,8 +90,9 @@ var wantEnums = map[string][]string{
 	"GateHealth":     {"ok", "degraded", "disabled"},
 	"GateCode":       {"held", "slowed", "unreachable", "credential_wait", "credential_disabled", "paced"},
 	"KeyVerdict":     {"accepted", "credential_wait", "credential_disabled"},
-	"GateDisable":    {"refused", "repeated"},
+	"GateDisable":    {"repeated"},
 	"SinceMark":      {"mark"},
+	"Effect":         {"deletes", "trusts", "shares", "starts"},
 	"ActivityFilter": {"pass", "grab"},
 	"ReleaseStatus": {
 		"not_grabbed", "grabbed", "downloading", "downloaded", "import_blocked",

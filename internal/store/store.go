@@ -154,7 +154,7 @@ func config(dir string, o *Options) sqlitestore.Config {
 		Dir: LiveDir(dir), Version: o.Build,
 		Files: []sqlitestore.File{
 			{Name: peopleName, Parts: []sqlitestore.Part{accessdb.Part(), signin.Part}},
-			{Name: FileName, Parts: []sqlitestore.Part{sections.All.Part(), appPart()}},
+			{Name: FileName, Parts: append(sections.Parts(), appPart())},
 		},
 	}
 }

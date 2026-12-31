@@ -77,8 +77,8 @@ groups:
             them.
             {{- else if eq $labels.code "backup_failed" -}}
             The last backup failed, most often because /data is full or
-            cannot be written. seadex-scout tries again every hour, and the
-            alert resolves with the next good backup.
+            cannot be written. seadex-scout tries again every 15 minutes, and
+            the alert resolves with the next good backup.
             {{- else if eq $labels.code "backup_late" -}}
             No backup was made since the hour of the last nightly one. Restart
             the container, because seadex-scout makes a missed backup right
@@ -86,7 +86,7 @@ groups:
             {{- else if eq $labels.code "backup_folder_gone" -}}
             The folder chosen for the backups was not there at the last try,
             so nothing was written. Check that its share is mounted.
-            seadex-scout tries again every hour.
+            seadex-scout tries again every 15 minutes.
             {{- else -}}
             seadex-scout reports the fault {{ $labels.code }}. The
             status indicator in the web UI names the component and its cause.

@@ -22,11 +22,15 @@ func TestCare(t *testing.T) {
 	})
 	beats := 0
 	st.Retain("broken", func(*store.Tx, time.Time) (bool, error) { return true, errors.New("mine") })
-	st.Retain("runs", store.Prune("delete from runs where id in (select id from runs where finished_at < ? limit ?)",
-		func(*store.ReadTx) (time.Duration, error) { return 0, nil }))
+	st.Retain("runs", store.Prune("delete from runs where id in (select id from runs where finished_at > ? and finished_at < ? limit ?)",
+		func(_ *store.ReadTx, now time.Time) (from, to time.Time, err error) {
+			return time.UnixMilli(10), now, nil
+		}))
+	st.Retain("nothing", store.Prune("delete from runs where finished_at > ? and finished_at < ? limit ?",
+		func(*store.ReadTx, time.Time) (from, to time.Time, err error) { return from, to, nil }))
 	st.RunCare(t.Context(), time.UnixMilli(2401), func() { beats++ })
-	if n := storetest.Count(t, st, "runs", ""); n != 100 || beats != 1+3 {
-		t.Errorf("%d runs left after %d writes, want 100 after 4", n, beats)
+	if n := storetest.Count(t, st, "runs", ""); n != 110 || beats != 1+3+1 {
+		t.Errorf("%d runs left after %d writes, want 110 after 5", n, beats)
 	}
 	if rec.CountLevel(slog.LevelWarn, "store retention failed") != 1 {
 		t.Errorf("lines %v", rec.Messages())

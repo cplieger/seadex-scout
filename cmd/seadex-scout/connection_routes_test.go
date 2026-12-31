@@ -127,9 +127,8 @@ func TestConnectionTestOfAnotherAddress(t *testing.T) {
 	})
 }
 
-// TestConnectionTestTurnsAKeyBackOn: a full check whose Sonarr signs a 401
-// turns the key off; a passing test of the saved URL turns it back on,
-// leaving no disable, and the next check reaches Sonarr again.
+// TestConnectionTestTurnsAKeyBackOn: a full check whose Sonarr refuses the key lets it
+// wait; a passing test of the saved URL ends that, and the next check reaches Sonarr again.
 func TestConnectionTestTurnsAKeyBackOn(t *testing.T) {
 	t.Parallel()
 	up := newUpstreamFakes(t)
@@ -140,10 +139,10 @@ func TestConnectionTestTurnsAKeyBackOn(t *testing.T) {
 	up.sonarrStatus = http.StatusUnauthorized
 	up.mu.Unlock()
 	p.run(t.Context(), passes.KindFull)
-	if v := p.keyVerdict(t, owner, settings.SecretSonarrAPIKey); v.Verdict != wire.KeyCredentialDisabled {
-		t.Fatalf("Sonarr's key after the signed 401 = %+v, want credential_disabled", v)
-	} else if v.Disable != wire.DisableRefused || v.Status != http.StatusUnauthorized || v.DisabledAt == nil {
-		t.Errorf("Sonarr's key after the signed 401 = %+v, want when, that it was refused and the 401", v)
+	if v := p.keyVerdict(t, owner, settings.SecretSonarrAPIKey); v.Verdict != wire.KeyCredentialWait {
+		t.Fatalf("Sonarr's key after the 401 = %+v, want credential_wait", v)
+	} else if v.Status != http.StatusUnauthorized || v.Until == nil || v.DisabledAt != nil {
+		t.Errorf("Sonarr's key after the 401 = %+v, want until when, the 401 and no time at which it went off", v)
 	}
 	up.mu.Lock()
 	up.sonarrStatus = 0

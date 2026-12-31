@@ -30,4 +30,7 @@ settings_changes: id, at, who, section, fields
 settings_secrets: section, name, binding, text = NULL, at
 settings_sections: name, body, tag, was, mark, who, at, offered
 settings_unsaved: one, tag
+settingsapi_confirmed: no rows
+settingsapi_shorter: no rows
+settingsapi_waits: no rows
 view_inputs: id, body

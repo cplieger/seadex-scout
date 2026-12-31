@@ -24,7 +24,6 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 
 	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/health/v2/probe"
@@ -208,12 +207,8 @@ func runHealthProbe(args []string) (code int, ok bool) {
 		fmt.Fprintf(os.Stderr, "unhealthy: no probe address: %v\n", err)
 		return 1, true
 	}
-	return probe.Check(os.Stderr, healthProbeTimeout, url), true
+	return probe.Check(os.Stderr, probe.DefaultTimeout, url), true
 }
-
-// healthProbeTimeout stays under the Dockerfile HEALTHCHECK's --timeout=5s,
-// so a hung /healthz fails with its reason written instead of a kill.
-const healthProbeTimeout = 4 * time.Second
 
 // runPollClient asks the daemon listening on socket for the pass flags name
 // and waits for its result: exit 0 when the pass finished OK, 1 otherwise. It

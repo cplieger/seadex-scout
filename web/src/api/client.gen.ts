@@ -2649,6 +2649,69 @@ export function settingsChecksSaveCheck(args: SettingsChecksSaveCheckArgs, opts?
   return clientRequest<Checked, SettingsChecksSaveCheckError, 200>(buildSpec(() => settingsChecksSaveCheckEndpoint.request(args)), settingsChecksSaveCheckEndpoint.decode, opts);
 }
 
+export interface SettingsConfirmArgs {
+  /** The tag a read of the row answered, sent as If-Match. */
+  readonly ifMatch: string;
+}
+
+const settingsConfirmCodes = ["right_missing", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsConfirmError = (typeof settingsConfirmCodes)[number];
+
+export type SettingsConfirmFieldCode = SettingsConfirmError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+export interface SettingsConfirmReasons {
+  readonly right_missing: (string & {});
+}
+
+/**
+ * Say that the settings are right
+ *
+ * The app may go by its settings from now on. Where its data is older than its settings, and after a restore, a file or a new version has changed what it goes by, it deletes, trusts, shares and starts nothing by them until somebody has looked at them. Whoever says it needs what a save of every section needs, since a start value can delete as well. If-Match has the tag of the list of the sections. Read that list first and the values after it, and show them, also after stale_version: then nobody says yes to a value they have not seen. Once more changes nothing.
+ */
+export const settingsConfirmEndpoint = {
+  name: "settings.confirm",
+  method: "POST",
+  path: "/api/settings/confirm",
+  codes: settingsConfirmCodes,
+  statuses: [204],
+  request(args: SettingsConfirmArgs): EndpointSpec<204, "POST"> | undefined {
+    const headers: globalThis.Record<string, string> = globalThis.Object.create(null);
+    const ifMatch = ifMatchHeader(args.ifMatch);
+    if (ifMatch === undefined) {
+      return undefined;
+    }
+    headers["If-Match"] = ifMatch;
+    return {
+      method: "POST",
+      path: "/api/settings/confirm",
+      operation: "settings.confirm",
+      route: "POST /api/settings/confirm",
+      wire: WIRE_VERSION,
+      headers,
+      answers: { 204: { body: "none" } },
+      codes: settingsConfirmCodes,
+      noEffect: ["right_missing", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (_v: unknown, status: number): undefined => {
+    if (status !== 204) {
+      throw new globalThis.TypeError("$: expected status 204");
+    }
+    return undefined;
+  },
+} as const;
+
+/**
+ * Say that the settings are right
+ *
+ * The app may go by its settings from now on. Where its data is older than its settings, and after a restore, a file or a new version has changed what it goes by, it deletes, trusts, shares and starts nothing by them until somebody has looked at them. Whoever says it needs what a save of every section needs, since a start value can delete as well. If-Match has the tag of the list of the sections. Read that list first and the values after it, and show them, also after stale_version: then nobody says yes to a value they have not seen. Once more changes nothing.
+ */
+export function settingsConfirm(args: SettingsConfirmArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<undefined, SettingsConfirmError, 204>> {
+  return clientRequest<undefined, SettingsConfirmError, 204>(buildSpec(() => settingsConfirmEndpoint.request(args)), settingsConfirmEndpoint.decode, opts);
+}
+
 const settingsDisplayGetCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
 export type SettingsDisplayGetError = (typeof settingsDisplayGetCodes)[number];
@@ -2815,6 +2878,10 @@ const settingsExportCodes = ["right_missing", "stale_version", "settings_file_fo
 export type SettingsExportError = (typeof settingsExportCodes)[number];
 
 export type SettingsExportFieldCode = SettingsExportError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+export interface SettingsExportReasons {
+  readonly right_missing: (string & {});
+}
 
 /**
  * Take the settings away as a file
@@ -3023,16 +3090,20 @@ export interface SettingsImportArgs {
   readonly body: globalThis.Blob;
 }
 
-const settingsImportCodes = ["invalid_body", "right_missing", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "keep_days_needs_person", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "upload_over_cap", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+const settingsImportCodes = ["invalid_body", "right_missing", "settings_file_newer", "settings_file_too_old", "settings_file_breaks_rule", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "keep_days_needs_person", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "upload_over_cap", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
 export type SettingsImportError = (typeof settingsImportCodes)[number];
 
 export type SettingsImportFieldCode = SettingsImportError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
 
+export interface SettingsImportReasons {
+  readonly right_missing: (string & {});
+}
+
 /**
  * Bring a file of settings in
  *
- * Takes a file that this app has written, all of it or nothing, in place of what is there. What belongs to this installation, such as its address, stays, and the values of the file are offered where the caller may save them. A field that is refused is named by its section, such as mail.port. It asks for the right of every other section.
+ * Takes a file that this app has written, all of it or nothing, in place of what is there. What belongs to this installation, such as its address, stays, and the values of the file are offered where the caller may save all of them. A field that is refused is named by its section, such as mail.port. It asks for the right of every other section, and for what a deletion asks for when a value of it deletes something. What the app deletes, trusts, shares or starts by a value that the file has changed waits until somebody confirms the settings.
  */
 export const settingsImportEndpoint = {
   name: "settings.import",
@@ -3050,7 +3121,7 @@ export const settingsImportEndpoint = {
       body: { kind: "bytes", value: args.body, type: "application/json" },
       answers: { 200: { body: "json" } },
       codes: settingsImportCodes,
-      noEffect: ["invalid_body", "right_missing", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "keep_days_needs_person", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      noEffect: ["invalid_body", "right_missing", "settings_file_newer", "settings_file_too_old", "settings_file_breaks_rule", "secret_in_the_open", "address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "keep_days_needs_person", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
       preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
     };
   },
@@ -3065,7 +3136,7 @@ export const settingsImportEndpoint = {
 /**
  * Bring a file of settings in
  *
- * Takes a file that this app has written, all of it or nothing, in place of what is there. What belongs to this installation, such as its address, stays, and the values of the file are offered where the caller may save them. A field that is refused is named by its section, such as mail.port. It asks for the right of every other section.
+ * Takes a file that this app has written, all of it or nothing, in place of what is there. What belongs to this installation, such as its address, stays, and the values of the file are offered where the caller may save all of them. A field that is refused is named by its section, such as mail.port. It asks for the right of every other section, and for what a deletion asks for when a value of it deletes something. What the app deletes, trusts, shares or starts by a value that the file has changed waits until somebody confirms the settings.
  */
 export function settingsImport(args: SettingsImportArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Imported, SettingsImportError, 200>> {
   return clientRequest<Imported, SettingsImportError, 200>(buildSpec(() => settingsImportEndpoint.request(args)), settingsImportEndpoint.decode, opts);
@@ -3667,7 +3738,7 @@ export type SettingsSectionsFieldCode = SettingsSectionsError | "malformed" | "r
 /**
  * List the sections of the settings
  *
- * Answers each section that the caller may read, without its values: whether anybody has saved it, whether something of it is no longer valid, and whether a secret has to be typed again. It says as well what the app cannot work without and is not set now.
+ * Answers each section that the caller may read, without its values: whether anybody has saved it, whether something of it is no longer valid, and whether a secret has to be typed again. It says as well what the app cannot work without and is not set now, and whether somebody has confirmed the settings: until then the app deletes, trusts and shares nothing by them.
  */
 export const settingsSectionsEndpoint = {
   name: "settings.sections",
@@ -3699,7 +3770,7 @@ export const settingsSectionsEndpoint = {
 /**
  * List the sections of the settings
  *
- * Answers each section that the caller may read, without its values: whether anybody has saved it, whether something of it is no longer valid, and whether a secret has to be typed again. It says as well what the app cannot work without and is not set now.
+ * Answers each section that the caller may read, without its values: whether anybody has saved it, whether something of it is no longer valid, and whether a secret has to be typed again. It says as well what the app cannot work without and is not set now, and whether somebody has confirmed the settings: until then the app deletes, trusts and shares nothing by them.
  */
 export function settingsSections(opts?: ClientOpts): globalThis.Promise<ClientResult<Sections, SettingsSectionsError, 200>> {
   return clientRequest<Sections, SettingsSectionsError, 200>(buildSpec(() => settingsSectionsEndpoint.request()), settingsSectionsEndpoint.decode, opts);
@@ -4106,6 +4177,7 @@ export const ENDPOINTS = {
   "settings.checks.get": settingsChecksGetEndpoint,
   "settings.checks.save": settingsChecksSaveEndpoint,
   "settings.checks.save.check": settingsChecksSaveCheckEndpoint,
+  "settings.confirm": settingsConfirmEndpoint,
   "settings.display.get": settingsDisplayGetEndpoint,
   "settings.display.save": settingsDisplaySaveEndpoint,
   "settings.display.save.check": settingsDisplaySaveCheckEndpoint,
@@ -4190,10 +4262,13 @@ export const ERROR_CODES = {
   "override_not_found": { status: 404, remediation: "Read the overrides again: this entry has none.", noEffect: true, preLookup: false },
   "if_match_required": { status: 428, remediation: "Read the row, then resend with If-Match set to the tag the read returned.", noEffect: true, preLookup: true },
   "if_match_invalid": { status: 400, remediation: "Send If-Match as the quoted tag a read of the row returned.", noEffect: true, preLookup: true },
-  "settings_file_foreign": { status: 422, remediation: "Choose a file of settings that this app has written in the version it has now.", noEffect: true, preLookup: false },
+  "settings_file_foreign": { status: 422, remediation: "Choose a file of settings that this app has written.", noEffect: true, preLookup: false },
   "secret_in_the_open": { status: 422, remediation: "Leave this entry out: its name is that of a secret, and it would stand in every backup as plain text.", noEffect: true, preLookup: false },
   "keep_days_needs_person": { status: 400, remediation: "Only a person can keep finished checks for a shorter time, since that deletes the older ones.", noEffect: true, preLookup: false },
   "right_missing": { status: 403, remediation: "Ask an administrator for the right that the message names.", noEffect: true, preLookup: false },
+  "settings_file_newer": { status: 422, remediation: "Update this app to the version that has written the file, or to a newer one. Then bring the file in.", noEffect: true, preLookup: false },
+  "settings_file_too_old": { status: 422, remediation: "Bring the file into a version of this app that can still read it, and take it away from there as a new file.", noEffect: true, preLookup: false },
+  "settings_file_breaks_rule": { status: 422, remediation: "Change what breaks the rule in the app that has written the file, and take a new file from there.", noEffect: true, preLookup: false },
   "address_host": { status: 400, remediation: "Write the address differently: its host has to be a name or an IP address.", noEffect: true, preLookup: false },
   "address_malformed": { status: 400, remediation: "Write the address differently: write it in full, such as https://nas.example:8989/sonarr, with no space before or after it and an IPv6 address in brackets.", noEffect: true, preLookup: false },
   "address_path": { status: 400, remediation: "Write the address differently: its path must not hold a part that is . or .., a backslash or an encoded slash.", noEffect: true, preLookup: false },

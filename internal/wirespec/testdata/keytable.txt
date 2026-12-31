@@ -49,6 +49,7 @@ settings.log.save               PUT    /api/settings/log                      bo
 settings.log.save.check         POST   /api/settings/log/check                both settings
 settings.sections               GET    /api/settings/sections                 both settings
 settings.changes                GET    /api/settings/changes                  both settings
+settings.confirm                POST   /api/settings/confirm                  both settings
 settings.export                 GET    /api/settings/export                   both settings
 settings.import                 POST   /api/settings/import                   both settings
 settings.sonarr.test            POST   /api/settings/sonarr/test              both connections

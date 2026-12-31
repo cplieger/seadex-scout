@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
@@ -187,29 +188,50 @@ func TestSevenGates(t *testing.T) {
 	}
 }
 
-func TestKeyLadderAttributed(t *testing.T) {
-	fixture := newFixture(t, sonarrURLs)
-	fake := &fakeArr{base: "/sonarr", answer: status(http.StatusUnauthorized, arrVersion)}
+// TestARefusedKeyWaitsAndThenGoesOff: also where Sonarr itself has refused it, the key gets
+// three tries, and once it is off nothing is sent with it, across a restart too.
+func TestARefusedKeyWaitsAndThenGoesOff(t *testing.T) {
+	for name, version := range map[string]string{"by Sonarr": arrVersion, "by a proxy before it": ""} {
+		t.Run(name, func(t *testing.T) { synctest.Test(t, func(t *testing.T) { refusedToTheEnd(t, version) }) })
+	}
+}
+
+func refusedToTheEnd(t *testing.T, version string) {
+	log, rec := capture.New()
+	fixture := newFixture(t, sonarrURLs, func(o *Options) { o.Logger = log })
+	fake := &fakeArr{base: "/sonarr", answer: status(http.StatusUnauthorized, version)}
 	key := masked.NewSecret("test-key")
 	g := fixture.gs.Gate(Sonarr)
 	c := sonarrClient(t, g, fake, key)
 	b := g.Bind(t.Context(), key)
-	if err := walk(t.Context(), b, c); err == nil {
-		t.Fatal("walk over a 401 answered nil")
+	for i, wait := range []time.Duration{5 * time.Minute, 30 * time.Minute} {
+		start := time.Now()
+		_ = walk(t.Context(), b, c)
+		s := fixture.gs.State(Sonarr)
+		if s.Code != callgate.StateCredentialWait || !s.Until.Equal(start.Add(wait)) {
+			t.Fatalf("401 #%d: State = %+v, want credential_wait until %v", i+1, s, start.Add(wait))
+		}
+		before := fake.requests.Load()
+		wantNotSent(t, walk(t.Context(), b, c), callgate.ErrCredentialWait, "upstream_credential_wait")
+		if n := fake.requests.Load(); n != before {
+			t.Errorf("401 #%d: a call inside the wait sent %d requests", i+1, n-before)
+		}
+		time.Sleep(wait)
 	}
+	_ = walk(t.Context(), b, c)
 	if s := fixture.gs.State(Sonarr); s.Code != callgate.StateCredentialDisabled {
-		t.Fatalf("State = %+v, want credential_disabled at the first attributed 401", s)
+		t.Fatalf("third 401: State = %+v, want credential_disabled", s)
+	}
+	if n := rec.CountLevel(slog.LevelError, "callgate.credential.disabled"); n != 1 {
+		t.Errorf("%d lines say that the key went off, want one: %v", n, rec.Messages())
 	}
 	fake.requests.Store(0)
 	wantNotSent(t, walk(t.Context(), b, c), callgate.ErrCredentialDisabled, "upstream_credential_disabled")
-	if n := fake.requests.Load(); n != 0 {
-		t.Errorf("requests after the disable = %d, want 0", n)
-	}
 	if n := fixture.records(t, Sonarr); n != 1 {
 		t.Errorf("stored disables = %d, want 1", n)
 	}
-	if at, err := fixture.gs.DisabledAt(t.Context(), Sonarr, key); err != nil || at.IsZero() || time.Since(at) > time.Minute {
-		t.Errorf("DisabledAt = %v, %v, want the stored record's time, just now", at, err)
+	if at, err := fixture.gs.DisabledAt(t.Context(), Sonarr, key); err != nil || !at.Equal(time.Now()) {
+		t.Errorf("DisabledAt = %v, %v, want the stored record's time, now", at, err)
 	}
 	if at, err := fixture.gs.DisabledAt(t.Context(), Sonarr, masked.NewSecret("test-key-2")); err != nil || !at.IsZero() {
 		t.Errorf("DisabledAt of a key never turned off = %v, %v, want zero", at, err)
@@ -227,9 +249,15 @@ func TestKeyLadderAttributed(t *testing.T) {
 	c = sonarrClient(t, g, fake, key)
 	wantNotSent(t, walk(t.Context(), b, c), callgate.ErrCredentialDisabled, "upstream_credential_disabled")
 	if n := fake.requests.Load(); n != 0 {
-		t.Errorf("requests after the restart = %d, want 0", n)
+		t.Errorf("%d requests with the key that is off, want 0", n)
 	}
 
+	fake.set(nil)
+	if cleared, err := g.Probe(t.Context(), key, func(ctx context.Context) error { _, err := c.Series(ctx); return err }); err != nil || !cleared || fixture.gs.State(Sonarr).Health != callgate.HealthOK || fixture.records(t, Sonarr) != 0 {
+		t.Fatalf("a test that passes: cleared %t, %v, State %+v; want the key on again and no record", cleared, err, fixture.gs.State(Sonarr))
+	}
+
+	fake.requests.Store(0)
 	fresh := masked.NewSecret("test-key-2")
 	nb := g.Bind(t.Context(), fresh)
 	if err := g.Forget(t.Context(), key); err != nil {
@@ -248,35 +276,6 @@ func TestKeyLadderAttributed(t *testing.T) {
 	if n := fixture.records(t, Sonarr); n != 0 {
 		t.Errorf("stored disables after the replace = %d, want 0", n)
 	}
-}
-
-func TestKeyLadderUnattributed(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		fixture := newFixture(t, sonarrURLs)
-		fake := &fakeArr{base: "/sonarr", answer: status(http.StatusUnauthorized, "")}
-		key := masked.NewSecret("test-key")
-		g := fixture.gs.Gate(Sonarr)
-		c := sonarrClient(t, g, fake, key)
-		b := g.Bind(t.Context(), key)
-		for i, wait := range []time.Duration{5 * time.Minute, 30 * time.Minute} {
-			start := time.Now()
-			_ = walk(t.Context(), b, c)
-			s := fixture.gs.State(Sonarr)
-			if s.Code != callgate.StateCredentialWait || !s.Until.Equal(start.Add(wait)) {
-				t.Fatalf("401 #%d: State = %+v, want credential_wait until %v", i+1, s, start.Add(wait))
-			}
-			before := fake.requests.Load()
-			wantNotSent(t, walk(t.Context(), b, c), callgate.ErrCredentialWait, "upstream_credential_wait")
-			if n := fake.requests.Load(); n != before {
-				t.Errorf("401 #%d: a call inside the wait sent %d requests", i+1, n-before)
-			}
-			time.Sleep(wait)
-		}
-		_ = walk(t.Context(), b, c)
-		if s := fixture.gs.State(Sonarr); s.Code != callgate.StateCredentialDisabled {
-			t.Fatalf("third header-less 401: State = %+v, want credential_disabled", s)
-		}
-	})
 }
 
 // TestProwlarrKeyLaddersOnItsScope: a refusal of the Prowlarr key, a 401 or
@@ -617,12 +616,12 @@ func TestDisableStore(t *testing.T) {
 	}
 	at := time.Date(2026, 12, 14, 14, 0, 0, 0, time.UTC)
 	for _, g := range []string{Sonarr, ProwlarrNyaa} {
-		if err := ds.PutDisable(ctx, g, callgate.Record{At: at, Fingerprint: fp, Reason: callgate.DisableRefused, Status: 401}); err != nil {
+		if err := ds.PutDisable(ctx, g, callgate.Record{At: at, Fingerprint: fp, Reason: callgate.DisableRepeated, Status: 401}); err != nil {
 			t.Fatalf("PutDisable(%s): %v", g, err)
 		}
 	}
 	got, err := ds.Disables(ctx, Sonarr)
-	if err != nil || len(got) != 1 || got[0].Fingerprint != fp || got[0].Reason != callgate.DisableRefused || got[0].Status != 401 || !got[0].At.Equal(at) {
+	if err != nil || len(got) != 1 || got[0].Fingerprint != fp || got[0].Reason != callgate.DisableRepeated || got[0].Status != 401 || !got[0].At.Equal(at) {
 		t.Fatalf("Disables(sonarr) = %+v, %v", got, err)
 	}
 	if err := ds.DeleteDisable(ctx, Sonarr, fp); err != nil {
@@ -642,7 +641,7 @@ func TestAStoredDisableIsTold(t *testing.T) {
 	var heard []string
 	st := storetest.Open(t, func(o *store.Options) { o.OnSaved = func(topic string, _ []string) { heard = append(heard, topic) } })
 	ds := &disableStore{st: st}
-	if err := ds.PutDisable(t.Context(), Sonarr, callgate.Record{At: time.Now(), Fingerprint: "f", Reason: callgate.DisableRefused, Status: 401}); err != nil {
+	if err := ds.PutDisable(t.Context(), Sonarr, callgate.Record{At: time.Now(), Fingerprint: "f", Reason: callgate.DisableRepeated, Status: 401}); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(heard, []string{store.TopicHealth}) {

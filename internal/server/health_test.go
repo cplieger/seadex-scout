@@ -527,7 +527,7 @@ func TestKeyTurnedOffSaysWhichAnswer(t *testing.T) {
 	f.rd.Gates = gateReads(&healthstate.GateReads{
 		Gates: map[string]callgate.State{"arr:sonarr": {Health: callgate.HealthDisabled, Code: callgate.StateCredentialDisabled, Disable: callgate.DisableRepeated, Status: 403}},
 		Keys: map[string]healthstate.KeyRead{string(settings.SecretSonarrAPIKey): {
-			Code: callgate.StateCredentialDisabled, At: readsT0, Upstream: "arr:sonarr", Disable: callgate.DisableRefused, Status: 401,
+			Code: callgate.StateCredentialDisabled, At: readsT0, Upstream: "arr:sonarr", Disable: callgate.DisableRepeated, Status: 401,
 		}},
 	})
 	f.arrs(t, "http://sonarr:8989", "")
@@ -535,7 +535,7 @@ func TestKeyTurnedOffSaysWhichAnswer(t *testing.T) {
 		t.Errorf("arr:sonarr's gate = %+v, want repeated refusals with 403", g)
 	}
 	i := slices.IndexFunc(f.detail(t, "credentials").Credentials.Secrets, func(s wire.CredentialSecret) bool { return s.Section == "sonarr" })
-	if s := f.detail(t, "credentials").Credentials.Secrets[i]; s.Disable != wire.DisableRefused || s.Status != 401 || s.DisabledAt == nil || !s.DisabledAt.Equal(readsT0) {
+	if s := f.detail(t, "credentials").Credentials.Secrets[i]; s.Disable != wire.DisableRepeated || s.Status != 401 || s.DisabledAt == nil || !s.DisabledAt.Equal(readsT0) {
 		t.Errorf("sonarr's key = %+v, want refused with 401 since %v", s, readsT0)
 	}
 }
