@@ -100,6 +100,10 @@ type Finding struct {
 	// same-group revision gap (StatusNewerRevision, or StatusIncomplete
 	// downgraded from it).
 	HeadlineRevision release.Revision
+	// Kind, Resolution and DualAudio are the headline torrent's.
+	Kind       release.Kind
+	Resolution string
+	DualAudio  bool
 	// ReleaseBytes is the size of the download set an upgrade selects, and
 	// CurrentBytes the size of the library files that set replaces whole. Each
 	// stays zero when it is unknown or the finding is not an upgrade.
@@ -520,6 +524,7 @@ func fillFromCandidate(f *Finding, cand *candidate) {
 	f.InfoHash = cand.torrent.InfoHash
 	f.TorrentURL = cand.torrent.URL
 	f.ReleaseURL = classify.PublishURL(&cand.torrent)
+	f.Kind, f.Resolution, f.DualAudio = cand.rel.Kind, cand.rel.Resolution, cand.rel.DualAudio
 }
 
 // sourceURLs returns the pool's distinct published page URLs, sorted, so the

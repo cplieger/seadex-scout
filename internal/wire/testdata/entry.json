@@ -39,6 +39,16 @@
         "item": 501,
         "in_progress": true
       },
+      "upgrade": {
+        "group": "Best",
+        "tracker": "Nyaa",
+        "url": "https://nyaa.si/view/1",
+        "kind": "remux",
+        "resolution": "1080p",
+        "bytes": 68719476736,
+        "current_bytes": 1073741824,
+        "dual_audio": true
+      },
       "monitored": true,
       "title": "Frieren",
       "shape": "judged",

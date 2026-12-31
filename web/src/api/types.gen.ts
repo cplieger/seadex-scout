@@ -555,7 +555,8 @@ export interface Condition {
  * carries HiddenReason and no judgement; a judged or kept copy carries its
  * Verdict and Action. KeptFrom is set on a kept copy, StaleInputs when the
  * judgement read a stored SeaDex catalogue older than the pass. Grab is the
- * copy's current grab. BySize says that the exact sizes of the files told which
+ * copy's current grab. Upgrade is the release its finding recommends, absent with no
+ * finding or one that names none. BySize says that the exact sizes of the files told which
  * release the copy holds, so its group can be the one SeaDex recommends.
  * Monitored says that the arr monitors the title and something of what the copy
  * covers, absent when that was not read. HiddenAnimeBytes counts the best releases
@@ -567,6 +568,7 @@ export interface Copy {
   kept_from?: string;
   stale_inputs?: string;
   grab?: GrabRecord;
+  upgrade?: CopyUpgrade;
   monitored?: boolean;
   withheld?: string;
   order_name?: string;
@@ -680,6 +682,25 @@ export interface CopyScope {
   season?: number;
   of?: number;
   placed?: number;
+}
+
+/**
+ * CopyUpgrade is a release a finding recommends. Bytes is the size of its whole
+ * download, which can be several torrents, and CurrentBytes the size of the files
+ * that download replaces, each absent when it is unknown. Revision is set when the
+ * copy holds an older one of the same group. Kind is remux or encode, absent when
+ * the names do not tell.
+ */
+export interface CopyUpgrade {
+  group: string;
+  tracker: string;
+  url?: string;
+  revision?: string;
+  kind?: string;
+  resolution?: string;
+  bytes?: number;
+  current_bytes?: number;
+  dual_audio: boolean;
 }
 
 /**
@@ -1250,6 +1271,7 @@ export interface LibraryCopy {
   kept_from?: string;
   stale_inputs?: string;
   grab?: GrabRecord;
+  upgrade?: CopyUpgrade;
   monitored?: boolean;
   withheld?: string;
   order_name?: string;

@@ -259,13 +259,15 @@ func TestJudgedCopyRecordsTheHeadlineRow(t *testing.T) {
 	f := &compare.Finding{
 		Status: compare.StatusNewerRevision, RecommendedGroup: "G", Tracker: "Nyaa",
 		TorrentURL: "http://nyaa.si/view/9", ReleaseURL: "https://nyaa.si/view/9",
-		HeadlineRevision: release.ArrRevision(2, false),
+		HeadlineRevision: release.ArrRevision(2, false), ReleaseBytes: 24, CurrentBytes: 12,
+		Kind: release.KindRemux, Resolution: "1080p", DualAudio: true,
 	}
 	cv := audit.CopyVerdict{Match: &match.Match{}, Item: &library.Item{}}
 	got := judgedCopy(&cv, &compare.Outcome{Finding: f}).Judged.Headline
 	want := view.Headline{
 		Release: finding.ReleaseIdentity("", "http://nyaa.si/view/9"), URL: "http://nyaa.si/view/9",
 		Link: "https://nyaa.si/view/9", Tracker: "Nyaa", Group: "G", Revision: "v2",
+		Kind: "remux", Resolution: "1080p", DualAudio: true, Bytes: 24, CurrentBytes: 12,
 	}
 	if got != want {
 		t.Errorf("headline %+v, want %+v", got, want)

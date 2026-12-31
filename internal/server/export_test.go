@@ -56,6 +56,10 @@ func exportedCopies(t *testing.T) *readsFixture {
 		put(judged(2, "Older", "have_older_revision", "newer_revision", func(j *view.Judged) {
 			j.Holds = view.Holds{Groups: []string{"Best"}, Revision: "v1", NewestRevision: "v2"}
 			j.Offers = []view.Offer{{Group: "Best", Tracker: "Nyaa", URL: "https://nyaa.si/view/5", Best: true}}
+			j.Finding, j.Headline = "f2", view.Headline{
+				Release: "r5", Link: "https://nyaa.si/view/5", Tracker: "Nyaa", Group: "Best", Revision: "v2",
+				Kind: "remux", Resolution: "1080p", DualAudio: true, Bytes: 24 << 30, CurrentBytes: 700 << 20,
+			}
 		}))
 		put(judged(3, "Linked", "withheld", "none_not_judged", func(j *view.Judged) {
 			j.Withheld, j.SeriesAniListIDs = "anilist", []int{8, 9}
@@ -145,6 +149,15 @@ func TestExportCSV(t *testing.T) {
 	if two := byID["2"]; two["revision"] != "v1" || two["newest_revision"] != "v2" || two["seadex_best"] != "Best" || two["notes"] != "" {
 		t.Errorf("row 2 = %v, want v1, v2 and a best one without a note", two)
 	}
+	want := map[string]string{
+		"group": "Best", "tracker": "Nyaa", "url": "https://nyaa.si/view/5", "revision": "v2", "kind": "remux", "resolution": "1080p",
+		"dual_audio": "yes", "bytes": "25769803776", "current_bytes": "734003200",
+	}
+	for column, value := range want {
+		if got := byID["2"]["upgrade_"+column]; got != value {
+			t.Errorf("upgrade_%s = %q, want %q", column, got, value)
+		}
+	}
 }
 
 func TestExportMarkdown(t *testing.T) {
@@ -165,7 +178,7 @@ func TestExportMarkdown(t *testing.T) {
 		"[sonarr](https://sonarr.example/series/a_%28b%29%7Cc) · [seadex](https://seadex.moe/1/) · [Nyaa](https://nyaa.si/view/2) · " +
 		"[&#93;(https://evil.example)](https://nyaa.si/view/3) |\n\n" +
 		"## Older revision of the best (1)\n\n" + markdownSays[wire.VerdictHaveOlderRevision] + "\n\n" + head +
-		"| Older | S2 (revision v1, SeaDex v2) | Best | Best | - | [seadex](https://seadex.moe/2/) · [Nyaa](https://nyaa.si/view/5) |\n\n" +
+		"| Older | S2 (revision v1, SeaDex v2) | Best | Best (24 GB for 700 MB) | - | [seadex](https://seadex.moe/2/) · [Nyaa](https://nyaa.si/view/5) |\n\n" +
 		"## Not placed on episodes (1)\n\n" + markdownSays[wire.VerdictUnattributed] + "\n\n" + head +
 		"| ＝1+1;2 | Among the specials (approx) | A | - | - | [seadex](https://seadex.moe/6/) |\n\n" +
 		"## Withheld (1)\n\n" + markdownSays[wire.VerdictWithheld] + "\n\n" + head +

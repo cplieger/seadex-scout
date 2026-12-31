@@ -202,6 +202,8 @@ func joined[T any](in []T, sep string, of func(T) string) string {
 var csvHeader = []string{
 	"al_id", "arr", "title", "verdict", "action", "hidden_reason", "monitored", "special", "change",
 	"scope", "missing", "groups", "revision", "newest_revision", "seadex_best", "notes", "hidden_animebytes",
+	"upgrade_group", "upgrade_tracker", "upgrade_url", "upgrade_revision", "upgrade_kind", "upgrade_resolution",
+	"upgrade_dual_audio", "upgrade_bytes", "upgrade_current_bytes",
 	"matched_by", "by_size", "approx", "reason", "arr_url", "seadex_url", "release_urls",
 }
 
@@ -217,16 +219,31 @@ func csvCells(r *exportRow) []string {
 			return cmp.Or(joined(b.Notes, ", ", func(n wire.ReleaseNote) string { return string(n) }), "none")
 		})
 	}
-	return []string{
+	cells := []string{
 		strconv.FormatInt(int64(r.ALID), 10), string(r.Arr), plain(r.Title), string(r.Verdict), string(r.Action),
 		string(r.HiddenReason), yesNoOf(r.Monitored), yesNo(r.Special), string(r.LastChange),
 		scopeCode(&r.Scope), episodeLabel(r.Scope.Missing), joined(r.Holds.Groups, "; ", plain),
 		r.Holds.Revision, r.Holds.NewestRevision,
 		joined(bests, "; ", func(b *wire.SeaDexRelease) string { return plain(b.Group) }), notes, hidden,
+	}
+	return append(append(cells, upgradeCells(r.Upgrade)...),
 		string(r.MatchedBy), yesNo(r.BySize), yesNo(r.Approx),
 		cmp.Or(r.Withheld, string(r.PlaceCause), r.KeptReason, r.Filter, r.ActionReason),
 		r.ArrURL, r.SeaDexURL, joined(linkedBests(&r.Copy), " ", func(b *wire.SeaDexRelease) string { return b.URL }),
+	)
+}
+
+func upgradeCells(u *wire.CopyUpgrade) []string {
+	if u == nil {
+		return make([]string, 9)
 	}
+	size := func(n wire.ByteSize) string {
+		if n == 0 {
+			return ""
+		}
+		return strconv.FormatInt(int64(n), 10)
+	}
+	return []string{u.Group, u.Tracker, u.URL, u.Revision, u.Kind, u.Resolution, yesNo(u.DualAudio), size(u.Bytes), size(u.CurrentBytes)}
 }
 
 func yesNo(b bool) string {
@@ -285,6 +302,8 @@ const markdownKey = "## Words\n\n" +
 	"`by file size` means that the exact sizes tell the release, which can be by the same group as the best one. " +
 	"`mixed` means files of several groups, none of them a best one. `theoretical` means that SeaDex names only a release nobody made yet, " +
 	"and `incomplete` that its entry is not finished. `kept` is a judgement of an earlier check.\n\n" +
+	"SeaDex best: `(24 GB for 12 GB)` beside a group is the size of the whole recommended download, " +
+	"and of your files that it takes the place of where that is known.\n\n" +
 	"Notes: one for each group under SeaDex best, in the same order, `-` for none. SeaDex marks a release `broken` or `incomplete`. " +
 	"`url error` is an address in SeaDex's record that is no page of its tracker, `unknown tracker` a tracker that this version does not know, " +
 	"`unobtainable` a release without a usable link or on a tracker you do not use, and `filtered` one with a tag that you keep out. " +
@@ -347,13 +366,35 @@ func markdownLine(r *exportRow) string {
 		groups = "unknown"
 	}
 	bests := bestGroups(&r.Copy)
-	best := cmp.Or(joined(bests, ", ", func(b *wire.SeaDexRelease) string { return groupEscaper.Replace(cell(b.Group)) }), "-")
+	best := cmp.Or(joined(bests, ", ", func(b *wire.SeaDexRelease) string {
+		return groupEscaper.Replace(cell(b.Group)) + sizeNote(r.Upgrade, b.Group)
+	}), "-")
 	if r.HiddenAnimeBytes > 0 {
 		best += fmt.Sprintf(" (%d best hidden: animebytes)", r.HiddenAnimeBytes)
 	}
 	return "| " + strings.Join([]string{
 		cell(r.Title), cell(scopeCell(r)), cmp.Or(cell(groups), "-"), best, cell(notesCell(r, bests)), linksCell(r),
 	}, " | ") + " |\n"
+}
+
+// sizeNote is what u downloads and what that replaces, beside the group it is of.
+func sizeNote(u *wire.CopyUpgrade, group string) string {
+	switch {
+	case u == nil || u.Bytes == 0 || !strings.EqualFold(u.Group, group):
+		return ""
+	case u.CurrentBytes == 0:
+		return " (" + sizeText(u.Bytes) + ")"
+	}
+	return " (" + sizeText(u.Bytes) + " for " + sizeText(u.CurrentBytes) + ")"
+}
+
+// sizeText is n as the web UI's fileSize words it.
+func sizeText(n wire.ByteSize) string {
+	size, unit := float64(n)/(1<<20), " MB"
+	if n >= 1<<30 {
+		size, unit = size/(1<<10), " GB"
+	}
+	return strings.TrimSuffix(strconv.FormatFloat(size, 'f', 1, 64), ".0") + unit
 }
 
 // scopeCell is the scope with what is to know of it in brackets.

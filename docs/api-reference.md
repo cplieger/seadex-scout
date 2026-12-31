@@ -230,6 +230,7 @@ Version\: `1.0`
   - [Shape `CopyRelease`](#shape-copyrelease)
   - [Shape `CopyScope`](#shape-copyscope)
   - [Shape `CopyShape`](#shape-copyshape)
+  - [Shape `CopyUpgrade`](#shape-copyupgrade)
   - [Shape `CredentialParameter`](#shape-credentialparameter)
   - [Shape `CredentialSecret`](#shape-credentialsecret)
   - [Shape `CredentialSetResponse`](#shape-credentialsetresponse)
@@ -7179,6 +7180,7 @@ Members of Copy
 | `state_since` | string | yes | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
 | `tier` | string | no | |
 | `title` | string | yes | |
+| `upgrade` | [`CopyUpgrade`](#shape-copyupgrade) | no | |
 | `verdict` | [`Verdict`](#shape-verdict) | no | |
 | `version` | integer | yes | `0` to `9007199254740991` |
 | `withheld` | string | no | |
@@ -7331,6 +7333,24 @@ Members of CopyScope
 ### Shape `CopyShape`
 
 Type\: one of `"judged"`, `"hidden"`, `"kept"`
+
+### Shape `CopyUpgrade`
+
+An answer may carry members not listed here; a client ignores them.
+
+Members of CopyUpgrade
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `bytes` | integer | no | `0` to `9007199254740991` |
+| `current_bytes` | integer | no | `0` to `9007199254740991` |
+| `dual_audio` | boolean | yes | |
+| `group` | string | yes | |
+| `kind` | string | no | |
+| `resolution` | string | no | |
+| `revision` | string | no | |
+| `tracker` | string | yes | |
+| `url` | string | no | |
 
 ### Shape `CredentialParameter`
 
@@ -8178,6 +8198,7 @@ Members of LibraryCopy
 | `state_since` | string | yes | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
 | `tier` | string | no | |
 | `title` | string | yes | |
+| `upgrade` | [`CopyUpgrade`](#shape-copyupgrade) | no | |
 | `verdict` | [`Verdict`](#shape-verdict) | no | |
 | `version` | integer | yes | `0` to `9007199254740991` |
 | `withheld` | string | no | |

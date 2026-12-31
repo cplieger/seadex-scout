@@ -3005,6 +3005,36 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CopyUpgrade"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbCopyUpgrade"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CopyUpgrade"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeCopyUpgrade"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CopyUpgrade"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CopyUpgrade"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "CredentialSecret"
       },
       "ts": {

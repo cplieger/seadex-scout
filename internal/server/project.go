@@ -87,12 +87,23 @@ func projectCopy(k view.Key, c *view.Copy, alt []string, grab *wire.GrabRecord) 
 		Scope: projectScope(&j.Scope), Holds: projectHolds(&j.Holds),
 		SeaDex: projectOffers(j.Offers), Releases: projectReleases(j.Feed),
 		HiddenAnimeBytes: wire.Count(j.HiddenAnimeBytes), SeriesAniListIDs: convertAll[wire.SafeInt](j.SeriesAniListIDs),
-		Grab: grab,
+		Grab: grab, Upgrade: projectUpgrade(j),
 	}
 	if j.StaleInputs != 0 {
 		out.StaleInputs = timePtr(j.StaleInputs.Time())
 	}
 	return out
+}
+
+func projectUpgrade(j *view.Judged) *wire.CopyUpgrade {
+	h := &j.Headline
+	if j.Finding == "" || h.Release == "" {
+		return nil
+	}
+	return &wire.CopyUpgrade{
+		Group: text(h.Group), Tracker: text(h.Tracker), URL: link(h.Link), Revision: h.Revision, Kind: h.Kind, Resolution: h.Resolution,
+		Bytes: wire.ByteSize(h.Bytes), CurrentBytes: wire.ByteSize(h.CurrentBytes), DualAudio: h.DualAudio,
+	}
 }
 
 func projectScope(s *view.Scope) wire.CopyScope {

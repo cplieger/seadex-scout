@@ -122,14 +122,21 @@ type FeedRelease struct {
 // Release is its release identity, in Releases' form; URL its URL as SeaDex
 // lists it, which tells apart two torrents of one info hash; Link its
 // published link on Tracker; Group its group; Revision its own revision, set
-// for a same-group revision gap only.
+// for a same-group revision gap only. Bytes is the size of the whole download it
+// stands for, which can be several torrents, and CurrentBytes that of the files
+// that download replaces, each 0 where it is unknown.
 type Headline struct {
-	Release  string `json:"release,omitempty"`
-	URL      string `json:"url,omitempty"`
-	Link     string `json:"link,omitempty"`
-	Tracker  string `json:"tracker,omitempty"`
-	Group    string `json:"group,omitempty"`
-	Revision string `json:"revision,omitempty"`
+	Release      string `json:"release,omitempty"`
+	URL          string `json:"url,omitempty"`
+	Link         string `json:"link,omitempty"`
+	Tracker      string `json:"tracker,omitempty"`
+	Group        string `json:"group,omitempty"`
+	Revision     string `json:"revision,omitempty"`
+	Kind         string `json:"kind,omitempty"`
+	Resolution   string `json:"resolution,omitempty"`
+	Bytes        int64  `json:"bytes,omitempty"`
+	CurrentBytes int64  `json:"current_bytes,omitempty"`
+	DualAudio    bool   `json:"dual_audio,omitempty"`
 }
 
 // Judged is the body of a judged copy, and the body a kept copy keeps.

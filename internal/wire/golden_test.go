@@ -60,6 +60,10 @@ var (
 		},
 		Releases: []wire.CopyRelease{{ReleaseKey: "rk-1", Title: "[Best] Frieren S01", Category: 5070}},
 		Grab:     &downloading,
+		Upgrade: &wire.CopyUpgrade{
+			Group: "Best", Tracker: "Nyaa", URL: "https://nyaa.si/view/1", Kind: "remux", Resolution: "1080p", DualAudio: true,
+			Bytes: 64 << 30, CurrentBytes: 1 << 30,
+		},
 	}
 	sonarrWalk = wire.Component{
 		Since: &at1, ID: "arr:sonarr", Kind: wire.ComponentArr, Arr: wire.ArrSonarr, State: wire.HealthFailing,

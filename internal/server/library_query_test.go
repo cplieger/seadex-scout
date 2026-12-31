@@ -464,3 +464,46 @@ func TestWhoCameLaterSeesNothingAsNew(t *testing.T) {
 		}
 	})
 }
+
+// TestTheUpgradeIsTheWholeDownload: a season that comes as twelve torrents counts all of
+// them, so it stands before a pack that is larger than each.
+func TestTheUpgradeIsTheWholeDownload(t *testing.T) {
+	const gib = 1 << 30
+	f := newReadsFixture(t)
+	put := func(alid int, title string, offers int, h view.Headline) {
+		c := &view.Copy{Shape: view.ShapeJudged, Title: title, Item: alid, Judged: view.Judged{
+			Verdict: "have_unlisted", Action: "better_release", Scope: view.Scope{Kind: "season", Season: 1}, Finding: title,
+		}}
+		h.Release, h.Group, h.Tracker, h.Link = title, "Best", "Nyaa", "https://nyaa.si/view/"+strconv.Itoa(alid*100)
+		c.Judged.Headline = h
+		for i := range offers {
+			c.Judged.Offers = append(c.Judged.Offers, view.Offer{
+				Pos: i, Group: "Best", Tracker: "Nyaa", URL: "https://nyaa.si/view/" + strconv.Itoa(alid*100+i), Best: true,
+				Bytes: h.Bytes / int64(offers), CurrentBytes: h.CurrentBytes / int64(offers),
+			})
+		}
+		f.write(t, func(tx *store.Tx) error {
+			_, err := f.rd.View.Put(tx, view.Key{Arr: "sonarr", AniListID: alid}, c, view.PutOptions{Now: readsT0})
+			return err
+		})
+	}
+	put(1, "pack", 1, view.Headline{Bytes: 18 * gib, CurrentBytes: 12 * gib})
+	put(2, "singles", 12, view.Headline{Bytes: 24 * gib, CurrentBytes: 12 * gib, Kind: "encode", Resolution: "1080p", DualAudio: true})
+	put(3, "size unknown", 1, view.Headline{Bytes: 30 * gib})
+	var page wire.Library
+	f.get(t, "/api/library?sort=-size", &page)
+	var got []string
+	for i := range page.Items {
+		got = append(got, page.Items[i].Title)
+	}
+	if want := []string{"singles", "pack", "size unknown"}; !slices.Equal(got, want) {
+		t.Fatalf("by size = %v, want %v", got, want)
+	}
+	want := wire.CopyUpgrade{
+		Group: "Best", Tracker: "Nyaa", URL: "https://nyaa.si/view/200", Kind: "encode", Resolution: "1080p", DualAudio: true,
+		Bytes: 24 * gib, CurrentBytes: 12 * gib,
+	}
+	if up := page.Items[0].Upgrade; up == nil || *up != want {
+		t.Errorf("the upgrade = %+v, want %+v", up, want)
+	}
+}

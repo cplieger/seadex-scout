@@ -250,10 +250,15 @@ func headline(f *compare.Finding) view.Headline {
 	if h == "" {
 		return view.Headline{}
 	}
-	return view.Headline{
+	out := view.Headline{
 		Release: h, URL: f.TorrentURL, Link: f.ReleaseURL, Tracker: f.Tracker,
 		Group: f.RecommendedGroup, Revision: f.HeadlineRevision.String(),
+		Resolution: f.Resolution, DualAudio: f.DualAudio, Bytes: f.ReleaseBytes, CurrentBytes: f.CurrentBytes,
 	}
+	if f.Kind != release.KindUnknown {
+		out.Kind = string(f.Kind)
+	}
+	return out
 }
 
 // scopeOf is the scope cv was judged on: an episodes scope's episodes, and

@@ -112,25 +112,14 @@ func rowOf(k view.Key, c *view.Copy) copyquery.Row {
 	if j.Monitored != nil {
 		row.Monitored = copyquery.TriOf(*j.Monitored)
 	}
-	row.SizeDelta, row.SizeKnown = sizeChange(j)
+	if h := &j.Headline; h.Bytes > 0 && h.CurrentBytes > 0 {
+		row.SizeDelta, row.SizeKnown = h.Bytes-h.CurrentBytes, true
+	}
 	return row
 }
 
 func seasonZero(s *view.Scope) bool {
 	return len(s.Episodes) > 0 && !slices.ContainsFunc(s.Episodes, func(e view.Episode) bool { return e.Season != 0 })
-}
-
-// sizeChange is the headline release's size minus the files it replaces,
-// read from the offer the headline links to; unknown while either size is.
-func sizeChange(j *view.Judged) (int64, bool) {
-	if j.Headline.Link == "" {
-		return 0, false
-	}
-	i := slices.IndexFunc(j.Offers, func(o view.Offer) bool { return o.URL == j.Headline.Link })
-	if i < 0 || j.Offers[i].Bytes <= 0 || j.Offers[i].CurrentBytes <= 0 {
-		return 0, false
-	}
-	return j.Offers[i].Bytes - j.Offers[i].CurrentBytes, true
 }
 
 // queryOf is f and sort as the copy rule reads them, before the Display

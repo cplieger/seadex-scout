@@ -1373,6 +1373,9 @@
           "title": {
             "type": "string"
           },
+          "upgrade": {
+            "$ref": "#/components/schemas/CopyUpgrade"
+          },
           "verdict": {
             "$ref": "#/components/schemas/Verdict"
           },
@@ -1712,6 +1715,48 @@
           "kept"
         ],
         "type": "string"
+      },
+      "CopyUpgrade": {
+        "additionalProperties": true,
+        "properties": {
+          "bytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "current_bytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "dual_audio": {
+            "type": "boolean"
+          },
+          "group": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "tracker": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "group",
+          "tracker",
+          "dual_audio"
+        ],
+        "type": "object"
       },
       "CredentialParameter": {
         "additionalProperties": true,
@@ -3823,6 +3868,9 @@
           },
           "title": {
             "type": "string"
+          },
+          "upgrade": {
+            "$ref": "#/components/schemas/CopyUpgrade"
           },
           "verdict": {
             "$ref": "#/components/schemas/Verdict"
