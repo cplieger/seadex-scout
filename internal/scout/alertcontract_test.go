@@ -229,6 +229,29 @@ func TestCycleErrorRuleExcludesStandingConditions(t *testing.T) {
 	}
 }
 
+// Loki 3 sorts the names of a grouping in place while it sends the same query to its other
+// nodes, and a swap in that moment ends the whole process
+// (https://github.com/grafana/loki/issues/23376). Sorted names are never swapped.
+func TestGroupedLabelsAreSorted(t *testing.T) {
+	groupingRe := regexp.MustCompile(`\b(?:by|without) ?\(([^)]*,[^)]*)\)`)
+	for _, path := range []string{alertRulesPath, "../../grafana-dashboard.json"} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		found := groupingRe.FindAllStringSubmatch(string(raw), -1)
+		if len(found) == 0 {
+			t.Errorf("%s groups by several labels nowhere, so this test reads nothing of it", path)
+		}
+		for _, m := range found {
+			names := strings.Split(strings.ReplaceAll(m[1], " ", ""), ",")
+			if !slices.IsSorted(names) {
+				t.Errorf("%s: %s names its labels unsorted", path, m[0])
+			}
+		}
+	}
+}
+
 // renderAnnotation executes an annotation template the way the ruler does, with
 // labels bound to $labels.
 func renderAnnotation(t *testing.T, name, text string, labels map[string]string) string {
