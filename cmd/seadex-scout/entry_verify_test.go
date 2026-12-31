@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -202,6 +204,28 @@ func TestEntryVerifyRoute(t *testing.T) {
 		}
 		if _, ok := h.copies(t)[movie]; !ok {
 			t.Error("an unreachable arr's answer deleted the copy")
+		}
+	})
+	t.Run("a film whose file Radarr does not send is an error, and the stored one stays judged", func(t *testing.T) {
+		h := newVerifyHarness(t)
+		before := h.copies(t)[movie]
+		movies := slices.Clone(h.up.movies)
+		movies[0].NoDetails = true
+		h.up.setMovies(movies...)
+		got := h.checked(t, 1001)
+		if got.Answer != wire.CheckError || got.Failure == nil || got.Failure.Code != wire.ArrBadAnswer {
+			t.Errorf("answer %+v (failure %+v), want error arr_bad_answer", got, got.Failure)
+		}
+		if q := h.rechecks(); len(q) != 0 {
+			t.Errorf("an error answer queued %+v", q)
+		}
+		submitAny(t, h.c.ex, passes.Request{Kind: passes.KindEntry, AniListIDs: []int{1001}, Source: passes.SourceUI})
+		run := h.lastRun(t)
+		if run.Result != passes.ResultDegraded || !slices.Equal(run.Reasons, []string{"item-read-failed"}) {
+			t.Errorf("the re-check ended %s %v, want degraded, item-read-failed", run.Result, run.Reasons)
+		}
+		if after := h.copies(t)[movie]; after.Shape != before.Shape || !reflect.DeepEqual(after.Judged, before.Judged) {
+			t.Errorf("the re-check left the copy\n%+v\nwant it judged as before\n%+v", after, before)
 		}
 	})
 	t.Run("an open while the arr's gate holds sends nothing and answers arr_not_sent upstream_held with its end", func(t *testing.T) {

@@ -296,6 +296,22 @@ func TestReadItemRadarrMovie(t *testing.T) {
 	f.wantOnlyGETs(t)
 }
 
+func TestAFilmWithoutItsFileIsAnError(t *testing.T) {
+	f := radarrFake(map[string]arrAnswer{"GET /api/v3/movie/41": ok200(`{"id":41,"title":"Akira","tmdbId":149,"year":1988,"hasFile":true}`)})
+	w := NewWalker(&Config{Radarr: radarrAt(t, serve(t, f)), Logger: discardLogger()})
+	ref := ItemRef{Arr: library.ArrRadarr, ID: 41}
+	_, _, err := w.ReadItem(t.Context(), ref, readDeadline)
+	walked := w.WalkItems(t.Context(), []ItemRef{ref})[0]
+	for what, err := range map[string]error{"opened": err, "checked again": walked.Err} {
+		if failure, ok := Classify(err); !ok || failure != (ArrFailure{Code: FailureBadAnswer}) {
+			t.Errorf("%s: the error %v is %+v, want a bad answer as in the full walk", what, err, failure)
+		}
+	}
+	if walked.Kept || walked.Item.ArrID != 0 {
+		t.Errorf("checked again = %+v, want no item", walked)
+	}
+}
+
 func TestReadItemUnreachableArrIsClassified(t *testing.T) {
 	w := NewWalker(&Config{Sonarr: sonarrAt(t, closedURL(t)), Logger: discardLogger()})
 	_, _, err := w.ReadItem(t.Context(), ItemRef{Arr: library.ArrSonarr, ID: 7}, readDeadline)

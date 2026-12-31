@@ -99,7 +99,8 @@ func (w *Walker) ReadItem(ctx context.Context, ref ItemRef, deadline time.Durati
 			if err != nil || !found {
 				return library.Item{}, false, err
 			}
-			return w.movieItem(&m), true, nil
+			it, err := w.wholeMovie(&m)
+			return it, true, err
 		})
 	default:
 		return library.Item{}, false, w.noReader(ref.Arr)
@@ -315,8 +316,24 @@ func (w *Walker) walkMovie(ctx context.Context, tags *tagSets, r *ItemRead) {
 		r.Err = err
 		return
 	}
-	r.Found = true
-	if keepByTags(m.Tags, tags.include, tags.exclude) {
-		r.Item, r.Kept = w.movieItem(&m), true
+	if !keepByTags(m.Tags, tags.include, tags.exclude) {
+		r.Found = true
+		return
 	}
+	item, err := w.wholeMovie(&m)
+	if err != nil {
+		r.Err = err
+		return
+	}
+	r.Item, r.Found, r.Kept = item, true, true
+}
+
+// wholeMovie is the item of m, or the full walk's error for one whose file Radarr names and
+// does not send.
+func (w *Walker) wholeMovie(m *radarr.Movie) (library.Item, error) {
+	item := w.movieItem(m)
+	if item.Failed {
+		return library.Item{}, errNoFilePayload
+	}
+	return item, nil
 }
