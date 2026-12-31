@@ -1,6 +1,11 @@
 package main
 
 import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/go/sqlitestore/backup"
@@ -18,6 +23,32 @@ func (p *passHarness) confirmed(t *testing.T) (is bool) {
 		return err
 	})
 	return is
+}
+
+// TestStoreBackupsNamesTheFoldersThatHaveSome: on a new server the backups lie on a share, and
+// the app's own folder is empty.
+func TestStoreBackupsNamesTheFoldersThatHaveSome(t *testing.T) {
+	t.Parallel()
+	place := t.TempDir()
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+	if _, err := p.c.db.db.Files().Backups.Run(t.Context(), backup.ByHand, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.CopyFS(filepath.Join(place, "nas"), os.DirFS(store.BackupsDir(p.dir))), os.Mkdir(filepath.Join(place, "empty"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	tell := func(dir string) string {
+		var out strings.Builder
+		tellFolders(t.Context(), store.BackupConfig(dir, &store.Options{}), place, &out)
+		return out.String()
+	}
+	const want = "2 backups of seadex-scout lie in %[1]s: store backups --from=%[1]s lists them, and store restore --from=%[1]s NAME takes one back.\n"
+	if got := tell(t.TempDir()); got != fmt.Sprintf(want, filepath.Join(place, "nas")) {
+		t.Errorf("with no backup of its own it says %q", got)
+	}
+	if got := tell(p.dir); got != "" {
+		t.Errorf("beside backups of its own it says %q, want nothing", got)
+	}
 }
 
 // TestSettingsBesideOlderDataWaitForAYes: a store that was just made has no finished check, and

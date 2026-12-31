@@ -198,8 +198,8 @@ On the server, first stop the container with `docker compose stop seadex-scout`.
 | --- | --- |
 | `docker compose run --rm seadex-scout store check` | Reads the whole store and says what is wrong and what to do. |
 | `docker compose run --rm seadex-scout store backup` | Makes a backup now. |
-| `docker compose run --rm seadex-scout store backups` | Lists the backups, and the older stores that can come back. `--from=/backups/nas` lists those of another folder. |
-| `docker compose run --rm seadex-scout store restore <backup>` | Takes a backup back, and lists the settings that count then. Give its name from the list. To take back the settings and the account, give both names. |
+| `docker compose run --rm seadex-scout store backups` | Lists the backups, and the older stores that can come back. `--from=/backups/nas` lists those of another folder. While there is none in its own, it names the folders below `/backups` that have some. |
+| `docker compose run --rm seadex-scout store restore <backup>` | Takes a backup back, and lists the settings that count then. Give its name from the list. To take back the settings and the account, give both names. Add `--from=/backups/nas` for one that lies in another folder. |
 | `docker compose run --rm seadex-scout store back` | Returns to the store from before the last update, restore or reset, with the API keys it held. The feed keys you have now stay, as after a restore. |
 | `docker compose run --rm seadex-scout store reset seadex-scout` | Starts a new, empty store. You enter the settings again. |
 
@@ -210,14 +210,23 @@ A restore replaces what was saved since the backup, with these exceptions:
 - Your feed keys stay as they are today. Sonarr and Radarr go on reading the feed, and a revoked key stays revoked. On a new server, after a reset, or when the current store cannot be read, the feed keys of the backup are off, because nobody can tell which of them you revoked since. Make a new one in Settings, Indexer, and put it into Sonarr and Radarr.
 - Your account stays as it is now, with its password, sign-ins and API keys.
 - The API keys of Sonarr, Radarr and Prowlarr and the AnimeBytes passkey stay when the backup has the same address for them. Enter any other again in Settings.
-- The settings of the backups and of the log stay as they are now.
+- The settings of the backups and of the log stay as they are now, and on a new server they begin anew. `restore` lists what the backup has for them, such as how many backups stay, and Settings offers it: it counts once you save it.
 - The library and the SeaDex catalogue are empty until the full check that follows the next start.
 
 After a restore seadex-scout deletes no finished check and no old backup before you have looked at the settings and confirmed them, because the numbers in them can be older than what you chose since. After your yes everything stays for one more day.
 
 If the current store is damaged, `restore` says so and changes nothing. Add `--without-today=seadex-scout` to go on without it, as the command says itself. Then type the API keys of Sonarr, Radarr and Prowlarr and every other secret again, because no backup holds a key, and a damaged or lost store cannot give them back. The same holds for a restore after a reset.
 
-On a new server, put your saved backups into `/data/backups`, or mount their folder below `/backups`, before the first start. If you copied them as another user, run `sudo chown -R 1000:1000 data`, or seadex-scout cannot read them. It then waits for you, asks everybody for the setup code and makes no backup of its own. Stop it and give `restore` both files of a night. If you have only one, give that one, and `restore` makes the other new and empty. Your account comes back without a password, because a backup holds no secret. After the start, set it up again with the setup code, under your old address if you like, enter every API key and other secret, and make a new feed key for Sonarr and Radarr.
+#### Move to a new server
+
+1. Create the data folder as for a new install, and mount the folder of your backups below `/backups`, such as `"/mnt/nas/seadex-scout:/backups/nas"`. You can also put the backups into `data/backups`. The user of the container has to be able to read them.
+2. Run `docker compose run --rm seadex-scout store backups`. It names the folder that has backups. With `--from=/backups/nas` it lists them.
+3. Take back both files of one night with `docker compose run --rm seadex-scout store restore --from=/backups/nas <backup> <accounts backup>`. Leave `--from` out if they lie in `data/backups`. If you have only one of the two, give that one, and `restore` makes the other new and empty.
+4. Start the container with `docker compose up -d seadex-scout`, and print the setup code with `docker exec seadex-scout /seadex-scout admin setup-token`.
+5. Open the web UI and set up your account with the code, under your old user name if you like. A backup holds no secret, so you choose a new password and a new authenticator app.
+6. In Settings, type the API keys of Sonarr, Radarr and Prowlarr and the AnimeBytes passkey again, make a new feed key and put it into Sonarr and Radarr, and choose the folder for new backups again. Then look at the settings and confirm them.
+
+If you start seadex-scout beside your backups before you take one back, it waits for you: it asks everybody for the setup code and makes no backup of its own. Stop it, then go on with step 2.
 
 ## Monitoring
 

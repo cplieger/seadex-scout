@@ -33,6 +33,7 @@ import (
 	"github.com/cplieger/go/ownersock"
 	"github.com/cplieger/go/scheduler/v3/trigger"
 	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/go/sqlitestore/storecmd"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/indexer"
@@ -552,7 +553,11 @@ func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 	if key, err := readKeyPath(dir); err == nil {
 		o.Signs = signs(key, backupPlace)
 	}
-	code := storecmd.Run(ctx, store.BackupConfig(dir, &o), args, out, errs)
+	conf := store.BackupConfig(dir, &o)
+	code := storecmd.Run(ctx, conf, args, out, errs)
+	if code == storecmd.Done && slices.Equal(args, []string{"backups"}) {
+		tellFolders(ctx, conf, backupPlace, out)
+	}
 	if code != storecmd.Done || len(args) == 0 || !slices.Contains([]string{verbRestore, verbReset, verbBack}, args[0]) {
 		return code
 	}
@@ -572,6 +577,29 @@ func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 		return storecmd.Failed
 	}
 	return storecmd.Done
+}
+
+// tellFolders names each folder of place that holds backups of c's store into out, while the
+// app's own folder holds none, as on a new server.
+func tellFolders(ctx context.Context, c backup.Config, place string, out io.Writer) { //nolint:gocritic // hugeParam: the library takes it by value
+	c.Open = func() *sqlitestore.Set { return nil }
+	all, err := backup.New(c)
+	if err != nil {
+		return
+	}
+	if own, err := all.List(ctx); err != nil || len(own.Backups) > 0 {
+		return // the command has listed them, or said why not
+	}
+	folders := []string{place}
+	entries, _ := os.ReadDir(place) // none without a mount
+	for _, e := range entries {
+		folders = append(folders, filepath.Join(place, e.Name()))
+	}
+	for _, at := range folders {
+		if f, err := all.From(at).List(ctx); err == nil && len(f.Backups) > 0 {
+			fmt.Fprintf(out, "%d backups of seadex-scout lie in %[2]s: store backups --from=%[2]s lists them, and store restore --from=%[2]s NAME takes one back.\n", len(f.Backups), at)
+		}
+	}
 }
 
 // The commands of modeStore that put another store in place.
@@ -606,9 +634,9 @@ func tellRestored(ctx context.Context, dir string, o *store.Options, r *replaced
 		return nil
 	}
 	sections := settings.New(nil)
-	var values map[string]any
+	var values, offered map[string]any
 	if err := st.View(ctx, func(r *store.ReadTx) (err error) {
-		values, err = sections.Values(r.SQL())
+		values, offered, err = sections.Values(r.SQL())
 		return err
 	}); err != nil {
 		return err
@@ -620,6 +648,12 @@ func tellRestored(ctx context.Context, dir string, o *store.Options, r *replaced
 			return err
 		}
 		fmt.Fprintf(out, "  %-8s %s\n", name, text)
+		if of, is := offered[name]; is {
+			if text, err = json.Marshal(of); err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "           In this backup: %s. It counts once you save it.\n", text)
+		}
 	}
 	return nil
 }

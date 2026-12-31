@@ -21,9 +21,11 @@ import (
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
+	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/passes"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -369,6 +371,11 @@ func fromBackups(t *testing.T, restores ...[]string) *passHarness {
 		return err
 	})
 	old.saveOverride(t, 1, movieOverride(1, 11))
+	owner := old.ownerSession(t, time.Now())
+	tag := section[backupapi.Settings](t, old, owner, settings.SectionBackups).Tag
+	if w := old.putSection(t, owner, settings.SectionBackups, tag, backupapi.Settings{Hour: 4, Nightly: 7, ByHand: 20, ByKey: 3}); w.Code != http.StatusOK {
+		t.Fatalf("more backups = %d %s", w.Code, w.Body)
+	}
 	made, err := old.c.db.db.Files().Backups.Run(t.Context(), backup.ByHand, "")
 	if err != nil {
 		t.Fatal(err)
@@ -397,6 +404,8 @@ func fromBackups(t *testing.T, restores ...[]string) *passHarness {
 		}
 		if app := slices.Contains(files, store.FileName); strings.Contains(said.String(), store.FeedKeysOffSays) != app {
 			t.Errorf("store restore of %v says %q, want it to say that the feed keys are off: %t", files, said.String(), app)
+		} else if app && !strings.Contains(said.String(), `           In this backup: {"hour":4,"nightly":7,"by_hand":20,"by_key":3}. It counts once you save it.`) {
+			t.Errorf("store restore of %v says %q, want what the backup has for the backups", files, said.String())
 		}
 		if told := strings.Contains(said.String(), "These settings count now."); told != (slices.Contains(files, store.FileName) || i == 0) {
 			t.Errorf("store restore of %v lists the settings: %t; want it when they came back or begin anew", files, told)
