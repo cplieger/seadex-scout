@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"os"
@@ -71,7 +72,7 @@ func main() {
 	args := os.Args[1:]
 	dir, err := readDataDir()
 	if err != nil {
-		logFailure(err)
+		logFailure(err, "")
 		os.Exit(1)
 	}
 	if len(args) > 0 && args[0] == modeStore {
@@ -107,14 +108,14 @@ func main() {
 
 	setupLogging(os.Stdout)
 	if err := run(dir); err != nil {
-		logFailure(err)
+		logFailure(err, dir)
 		os.Exit(1)
 	}
 }
 
 // logFailure writes the one line of a start that failed, with what helps when a person
-// has to change the container for it.
-func logFailure(err error) {
+// has to change the container for it. dir is the data folder.
+func logFailure(err error, dir string) {
 	level, msg := dispatchOutcome(err)
 	attrs := []slog.Attr{slog.Any("error", err)}
 	if errors.Is(err, sqlitestore.ErrNotMounted) {
@@ -123,7 +124,31 @@ func logFailure(err error) {
 	if e, ok := errors.AsType[*relativePathError](err); ok {
 		attrs = append(attrs, slog.String("fix", e.Error()))
 	}
+	if e, ok := errors.AsType[*server.PortError](err); ok {
+		fix := e.Error()
+		if errors.Is(err, syscall.EADDRINUSE) {
+			fix += "; stop the program that has it, or give seadex-scout another one with this variable"
+		}
+		attrs = append(attrs, slog.String("fix", fix))
+	}
+	attrs = append(attrs, folderFix(err, dir)...)
 	slog.LogAttrs(context.Background(), level, msg, attrs...)
+}
+
+// folderFix is what a person can do about err, one of a file below dir that this user may
+// not write or that nobody can, as attributes of its line, none for another error.
+func folderFix(err error, dir string) []slog.Attr {
+	if _, ok := errors.AsType[*fs.PathError](err); !ok {
+		return nil // a port can be forbidden, too
+	}
+	switch {
+	case errors.Is(err, syscall.EROFS):
+		return []slog.Attr{slog.String("fix", dir+" can only be read: mount it without :ro, or repair the disk, then start seadex-scout again")}
+	case errors.Is(err, fs.ErrPermission):
+		return []slog.Attr{slog.String("fix", fmt.Sprintf("user %[1]d may not write in %[3]s: run `chown -R %[1]d:%[2]d` as root on the folder of the server that is mounted there, then start seadex-scout again",
+			os.Getuid(), os.Getgid(), dir))}
+	}
+	return nil
 }
 
 // --- Startup: invocation validation ---
@@ -286,6 +311,7 @@ func run(dir string) (err error) {
 		normalShutdown = err == nil
 		return err
 	}
+	sockets.tell()
 	triggerLn, adminLn := sockets.trigger, sockets.admin
 	defer closeKeyFile(c.keyFile)
 	// Registered before every cleanup below, so the store closes last but for
@@ -372,28 +398,36 @@ func serveTrigger(ctx context.Context, ex *passes.Executor, ln net.Listener) <-c
 // daemonSockets are the daemon's unix listeners; each is nil when it could not
 // be bound, and the daemon runs on without it.
 type daemonSockets struct {
-	trigger, admin net.Listener
+	trigger, admin       net.Listener
+	triggerErr, adminErr error
+	folder               string
 }
 
-// listenSockets binds the trigger socket and the admin socket. One ERROR names
-// the commands whose socket it cannot bind.
+// listenSockets binds the trigger socket and the admin socket.
 func listenSockets(dir string) daemonSockets {
-	var s daemonSockets
-	var err1, err2 error
-	s.trigger, err1 = passes.ListenTrigger(pollSocketPath(dir))
-	s.admin, err2 = ownersock.Listen(ownersock.Config{Path: adminSocketPath(dir)})
+	s := daemonSockets{folder: filepath.Dir(adminSocketPath(dir))}
+	s.trigger, s.triggerErr = passes.ListenTrigger(pollSocketPath(dir))
+	s.admin, s.adminErr = ownersock.Listen(ownersock.Config{Path: adminSocketPath(dir)})
+	return s
+}
+
+// tell writes one ERROR that names the commands without a socket. Call it once the start
+// goes on: one that ends has a line of its own, for the same folder.
+func (s *daemonSockets) tell() {
 	var without []string
-	if err1 != nil {
+	if s.triggerErr != nil {
 		without = append(without, modePoll)
 	}
-	if err2 != nil {
+	if s.adminErr != nil {
 		without = append(without, modeAdmin)
 	}
-	if len(without) > 0 {
-		slog.Error("the app's own commands do not work until its next start; the checks by the timer go on",
-			"commands", strings.Join(without, ", "), "folder", filepath.Dir(adminSocketPath(dir)), "error", errors.Join(err1, err2))
+	if len(without) == 0 {
+		return
 	}
-	return s
+	err := errors.Join(s.triggerErr, s.adminErr)
+	slog.LogAttrs(context.Background(), slog.LevelError, "the app's own commands do not work until its next start", append([]slog.Attr{
+		slog.String("commands", strings.Join(without, ", ")), slog.String("folder", s.folder), slog.Any("error", err),
+	}, folderFix(err, s.folder)...)...)
 }
 
 func (s daemonSockets) close() {
@@ -421,6 +455,7 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 			slog.Error("the sign-in did not stop cleanly", "error", cerr)
 		}
 	}()
+	sockets.tell()
 	srv, err := holdServer(deps, held, re, kf.Sealer())
 	if err != nil {
 		sockets.close()

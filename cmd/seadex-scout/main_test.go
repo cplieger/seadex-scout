@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"net"
@@ -19,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -29,6 +31,7 @@ import (
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
 	"github.com/cplieger/seadex-scout/internal/gates"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
@@ -1143,4 +1146,38 @@ func failingHealth(marks *healthmark.Status) []string {
 		}
 	}
 	return out
+}
+
+// TestAFailedStartSaysWhatHelps: the line of a start that could not write names the
+// folder, the user and the command, and that of a port its variable. A port that is
+// forbidden is no folder.
+func TestAFailedStartSaysWhatHelps(t *testing.T) {
+	at := func(err error) error {
+		return fmt.Errorf("the certificate: %w", &fs.PathError{Op: "mkdirat", Path: "tls", Err: err})
+	}
+	chown := fmt.Sprintf("user %[1]d may not write in /data: run `chown -R %[1]d:%[2]d` as root", os.Getuid(), os.Getgid())
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"another user's":   {at(syscall.EACCES), chown},
+		"not permitted":    {at(syscall.EPERM), chown},
+		"only for reading": {at(syscall.EROFS), "/data can only be read: mount it without :ro"},
+		"a full disk":      {at(syscall.ENOSPC), ""},
+		"a forbidden port": {&net.OpError{Op: "listen", Net: "tcp", Err: os.NewSyscallError("bind", syscall.EACCES)}, ""},
+		"a port in use": {
+			&server.PortError{Err: fmt.Errorf("cannot listen on LISTEN_ADDR: %w", syscall.EADDRINUSE)},
+			"cannot listen on LISTEN_ADDR: address already in use; stop the program that has it",
+		},
+		"no mounted folder": {sqlitestore.ErrNotMounted, "the data folder is not mounted"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := capture.Default(t)
+			logFailure(tc.err, "/data")
+			got, said := rec.AttrValueExact("seadex-scout failed", "fix")
+			if said != (tc.want != "") || !strings.HasPrefix(got, tc.want) {
+				t.Errorf("fix = %q (said: %t), want %q", got, said, tc.want)
+			}
+		})
+	}
 }

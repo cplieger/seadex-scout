@@ -69,7 +69,7 @@ func (s *Server) Listen(ctx context.Context) (l *Listeners, err error) {
 	}
 	https, plain, ops := setting(ListenVar, s.cfg.Addr, DefaultAddr), setting(PlainListenVar, s.cfg.PlainAddr, DefaultPlain), setting(OpsListenVar, s.cfg.OpsAddr, DefaultOpsAddr)
 	if clash := httpserver.CheckListenAddrs(https, plain, ops); clash != nil {
-		return nil, clash
+		return nil, &PortError{Err: clash}
 	}
 	l = &Listeners{s: s}
 	defer func() {
@@ -79,10 +79,10 @@ func (s *Server) Listen(ctx context.Context) (l *Listeners, err error) {
 		}
 	}()
 	if l.https.Listener, err = httpserver.ListenTLS(ctx, https, s.cfg.Certs); err != nil {
-		return l, err
+		return l, &PortError{Err: err}
 	}
 	if l.plain.Listener, err = httpserver.Listen(ctx, plain); err != nil {
-		return l, err
+		return l, &PortError{Err: err}
 	}
 	port := l.https.Listener.Addr().(*net.TCPAddr).Port //nolint:errcheck // httpserver.ListenTLS listens on TCP
 	secure, open, err := s.Handlers(port)
@@ -97,11 +97,18 @@ func (s *Server) Listen(ctx context.Context) (l *Listeners, err error) {
 		Setting: ops.Name, Addr: ops.Addr, Hosts: s.cfg.Hosts, HostsSetting: wire.AllowedHostsVar,
 	})
 	if err != nil {
-		return l, err
+		return l, &PortError{Err: err}
 	}
 	s.log.Info("seadex-scout /healthz, /readyz and /metrics listening", "addr", l.ops.Addr().String())
 	return l, nil
 }
+
+// PortError is a port that does not open. Its text is the library's, which names the
+// variable of the port and a fixed reason, never what stands in the variable.
+type PortError struct{ Err error }
+
+func (e *PortError) Error() string { return e.Err.Error() }
+func (e *PortError) Unwrap() error { return e.Err }
 
 func (l *Listeners) close() error {
 	var errs []error

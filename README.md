@@ -150,14 +150,15 @@ seadex-scout never logs an API key, and sends the Prowlarr key in a request head
 
 The image has a Docker healthcheck. [Knowing the app is alive](docs/monitoring.md#knowing-the-app-is-alive) says what it proves and who is told. A failed read of your Sonarr or Radarr library, or a SeaDex outage, keeps the container healthy, because a restart cannot fix either. The web UI and the alert rules report them, and your existing findings stay.
 
-- The container restarts in a loop at the first start. The `data` folder does not belong to the container user. Run the `chown` from the quick start.
+- The container restarts in a loop, and `fix` in the log says that a user `may not write in /data`. The `data` folder does not belong to the container user, as when Docker made it. Run the `chown` that `fix` names on the folder on your server.
+- The container restarts in a loop, and `fix` in the log says `/data can only be read`. Take `:ro` off the mount, or repair the disk.
 - The container restarts in a loop, and `fix` in the log says `the data folder is not mounted`. seadex-scout does not start where everything it saves would be gone at the next update. Mount a folder or a named volume at `/data`, as the example shows.
 - The log says `sonarr is enabled but its API key is not set; sonarr is not walked until one is saved in Settings`. Save the key in Settings.
 - The log says `sonarr ping failed at startup`. Use Sonarr's network address, not `localhost`, and check that Sonarr is running.
 - The log says `sonarr API unsupported`. Sonarr answered, but seadex-scout cannot read its API. The `reason` attribute names the fix, and [Monitoring and alerts](docs/monitoring.md#logs) lists each one.
 - The indexer finds nothing on searches. Tick **Anime Standard Format Search** on the indexer in Sonarr.
 - The container restarts on each save, and the log says `store write failed` with `cause` `ENOSPC`, `EROFS` or `EIO`. `/data` is full, read-only or failing. Free space or fix the volume; the write that failed answered that it may have been saved, so check it once seadex-scout is back.
-- The container restarts in a loop, and the log says `seadex-scout failed` without a `fix`. Another program holds one of the ports `9119`, `9118` and `8119`, which happens under host networking, or two of the three addresses are the same. Stop that program, or move the port with `LISTEN_ADDR`, `PLAIN_LISTEN_ADDR` or `OPS_LISTEN_ADDR`.
+- The container restarts in a loop, and `fix` in the log names `LISTEN_ADDR`, `PLAIN_LISTEN_ADDR` or `OPS_LISTEN_ADDR`. Another program holds that port, which happens under host networking, or two of the three addresses are the same. Stop that program, or move the port with the variable.
 - You opened seadex-scout by a name, and it does not answer. Open it by IP address, or add the name to `ALLOWED_HOSTS` and restart.
 - The log says `the store cannot be opened`. The folder `/data/sqlite-live` is gone or damaged. The same line names the newest backup and the commands that help. To begin anew, run `docker compose run --rm seadex-scout store reset seadex-scout`.
 - The browser says that the connection is not safe. That is seadex-scout's own certificate, as step 2 of the quick start explains.
