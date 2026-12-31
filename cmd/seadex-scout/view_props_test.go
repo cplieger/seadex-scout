@@ -1396,6 +1396,9 @@ func TestPassesAgainstModel(t *testing.T) {
 						rt.Errorf("%s (%s): %v kept a body unlike its prior one:\n got %+v\nwant %+v", label, step, k, c.Judged, prev.Judged)
 					}
 				}
+				if seen && !reflect.DeepEqual(notesOfOffers(&c), notesOfOffers(&prev)) {
+					changed[k] = true // the model knows no tags
+				}
 				switch {
 				case !seen:
 				case changed[k] && c.Version <= prev.Version:
@@ -2026,4 +2029,12 @@ func TestSkippedArrKeepsDismissals(t *testing.T) {
 	if d, ok := p.dismissals(t)[k]; !ok || d.ReleaseKey != c.ReleaseKey() {
 		t.Errorf("%v's dismissal = %+v (found %v), want it standing under %q", k, d, ok, c.ReleaseKey())
 	}
+}
+
+// notesOfOffers are the notes of each release c lists.
+func notesOfOffers(c *view.Copy) (out [][]wire.ReleaseNote) {
+	for i := range c.Judged.Offers {
+		out = append(out, c.Judged.Offers[i].Notes)
+	}
+	return out
 }

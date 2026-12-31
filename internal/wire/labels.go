@@ -44,6 +44,10 @@ var (
 		LastChangeHidden:   "Hidden",
 		LastChangeKept:     "Kept",
 	}
+	releaseNoteLabels = map[ReleaseNote]string{
+		NoteBroken: "broken", NoteIncomplete: "incomplete", NoteURLError: "url error",
+		NoteUnknownTracker: "unknown tracker", NoteUnobtainable: "unobtainable", NoteFiltered: "filtered",
+	}
 )
 
 // Label is v's on-screen word, "" for a code outside the enum.
@@ -61,6 +65,9 @@ func (v HiddenReason) Label() string { return hiddenReasonLabels[v] }
 // Label is v's on-screen word, "" for a code outside the enum.
 func (v LastChange) Label() string { return lastChangeLabels[v] }
 
+// Label is v's on-screen word, "" for a code outside the enum.
+func (v ReleaseNote) Label() string { return releaseNoteLabels[v] }
+
 // LabelTable is one enum's words, Words[i] naming Codes[i], in the enum's
 // wire order.
 type LabelTable struct {
@@ -73,7 +80,7 @@ type LabelTable struct {
 func LabelTables() []LabelTable {
 	return []LabelTable{
 		labelTable(verdictLabels), labelTable(actionLabels), labelTable(arrLabels),
-		labelTable(hiddenReasonLabels), labelTable(lastChangeLabels),
+		labelTable(hiddenReasonLabels), labelTable(lastChangeLabels), labelTable(releaseNoteLabels),
 	}
 }
 

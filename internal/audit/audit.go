@@ -112,6 +112,11 @@ type CopyVerdict struct {
 	// Pairs is an episodes scope's placed episodes by season
 	// (align.Decision.Pairs).
 	Pairs []align.Pair
+	// Missing are those of Pairs without a file (align.Decision.MissingPairs).
+	Missing []align.Pair
+	// Listed is the newest revision SeaDex lists of the best groups held at an
+	// older one (align.Decision.ListedRevision).
+	Listed release.Revision
 	// Held is the files of the unit the verdict judged (align.Held).
 	Held     align.Held
 	Withheld align.WithholdReason
@@ -204,7 +209,7 @@ func (a *Auditor) assess(m *match.Match) CopyVerdict {
 		Match: m, Item: m.Item, Translated: d.Translated,
 		Verdict:   verdictFor(&d, !m.Item.Comparable()),
 		Qualifier: rowQualifier(&m.Entry, &d, a.announceableBest(&m.Entry)),
-		Groups:    d.Groups, Pairs: d.Pairs,
+		Groups:    d.Groups, Pairs: d.Pairs, Missing: d.MissingPairs, Listed: d.ListedRevision,
 		Held: d.Held, Withheld: d.Withheld, Scope: d.Kind, Season: d.Season, BySize: d.BySize,
 		Monitored: align.Monitored(m.Item, m.AlignEntry(), &d),
 	}

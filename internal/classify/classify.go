@@ -192,11 +192,49 @@ func EpisodeSpans(t *seadex.Torrent) []payload.EpisodeSpan {
 
 // curationWarned reports whether SeaDex's curators mark a release broken or
 // incomplete.
-func curationWarned(tags []string) bool {
-	return slices.ContainsFunc(tags, func(tag string) bool {
-		tag = strings.TrimSpace(tag)
-		return strings.EqualFold(tag, "broken") || strings.EqualFold(tag, "incomplete")
-	})
+func curationWarned(tags []string) bool { return tagged(tags, "broken") || tagged(tags, "incomplete") }
+
+func tagged(tags []string, tag string) bool {
+	return slices.ContainsFunc(tags, func(t string) bool { return strings.EqualFold(strings.TrimSpace(t), tag) })
+}
+
+// Note is what keeps a release from being had, or trusted, as it stands. The words are
+// wire.ReleaseNote's.
+type Note string
+
+// The notes, in the order a release carries them.
+const (
+	NoteBroken         Note = "broken"
+	NoteIncomplete     Note = "incomplete"
+	NoteURLError       Note = "url_error"
+	NoteUnknownTracker Note = "unknown_tracker"
+	NoteUnobtainable   Note = "unobtainable"
+	NoteFiltered       Note = "filtered"
+)
+
+// Notes is what the owner is told of t, in the notes' order: filtered says that their
+// tags keep it out of the judgement, animeBytes that they use AnimeBytes. A refused
+// address stands before unobtainable, which it explains.
+func Notes(t *seadex.Torrent, filtered, animeBytes bool) []Note {
+	_, refusal := PublishRefusal(t)
+	rel := Labels(t)
+	var out []Note
+	for _, n := range []struct {
+		note Note
+		on   bool
+	}{
+		{NoteBroken, tagged(t.Tags, "broken")},
+		{NoteIncomplete, tagged(t.Tags, "incomplete")},
+		{NoteURLError, refusal == trackerlink.RefusalUnvouchableURL},
+		{NoteUnknownTracker, refusal == trackerlink.RefusalUnknownTracker},
+		{NoteUnobtainable, !Obtainable(&rel, t, animeBytes)},
+		{NoteFiltered, filtered},
+	} {
+		if n.on {
+			out = append(out, n.note)
+		}
+	}
+	return out
 }
 
 // --- Shared entry-state verdict rules ---

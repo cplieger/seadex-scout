@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -156,7 +156,7 @@ func TestCompareOptionSizes(t *testing.T) {
 		{Group: "Beta", Tracker: "Nyaa", URL: "https://nyaa.si/view/2", Bytes: 3 * gib, CurrentBytes: gib},
 		{Group: "Gamma", Tracker: "Nyaa", URL: "https://nyaa.si/view/3", CurrentBytes: gib},
 	}
-	if !slices.Equal(got[0].Options, want) {
+	if !reflect.DeepEqual(got[0].Options, want) {
 		t.Errorf("Options =\n%+v\nwant (the AnimeBytes alt hidden with AnimeBytes off)\n%+v", got[0].Options, want)
 	}
 }

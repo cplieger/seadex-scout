@@ -216,7 +216,7 @@ func (c *Comparer) compareOne(m *match.Match) Outcome {
 	if held.PartlyBest {
 		d, listing, recommended = held, holding, at(recommended, held.From)
 	}
-	o := Outcome{Arr: m.Arr, AniListID: entry.AniListID, Approx: d.Approx}
+	o := Outcome{Arr: m.Arr, AniListID: entry.AniListID, Approx: d.Approx, HiddenBests: c.hiddenBests(entry)}
 	// The gate must stay ahead of the outcome switch: an offered kind linearizes
 	// to OutcomeUnverifiable, or to OutcomeNoBest on an empty best set, and that
 	// arm's emptyResult would publish a theoretical_best row carrying a bucket
@@ -466,6 +466,16 @@ func (c *Comparer) listedGroups(entry *seadex.Entry) (listed, alt []string) {
 // copy's outcome lists: a definite AnimeBytes torrent while the toggle is off.
 func (c *Comparer) hiddenByToggle(t *seadex.Torrent) bool {
 	return !c.animeBytes && classify.ABEvidence(t) == tracker.ABDefinite
+}
+
+// hiddenBests counts the best releases of entry that hiddenByToggle leaves out.
+func (c *Comparer) hiddenBests(entry *seadex.Entry) (n int) {
+	for i := range entry.Torrents {
+		if t := &entry.Torrents[i]; t.IsBest && c.hiddenByToggle(t) {
+			n++
+		}
+	}
+	return n
 }
 
 // betterResult finalizes a diverged finding: a better release the operator

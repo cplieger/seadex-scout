@@ -60,6 +60,7 @@ const (
 // and the size of the copy's files it would replace whole. Each size is 0 when
 // unknown.
 type Option struct {
+	Notes        []classify.Note
 	Group        string
 	Tracker      string
 	URL          string
@@ -81,9 +82,11 @@ type Outcome struct {
 	Arr       string
 	// Options are every best and alt the entry lists, in SeaDex's order, with a
 	// definite AnimeBytes torrent left out while AnimeBytes is off.
-	Options   []Option
-	AniListID int
-	Approx    bool
+	Options []Option
+	// HiddenBests counts the best ones among those left out.
+	HiddenBests int
+	AniListID   int
+	Approx      bool
 }
 
 // Code is the copy's action code: the finding's status, or the no-action code.
@@ -193,6 +196,7 @@ func (c *Comparer) options(m *match.Match, d *align.Decision, judged bool) []Opt
 		}
 		cand := candidate{rel: classify.Labels(t), torrent: *t}
 		o := Option{Group: cand.rel.Group, Tracker: cand.rel.Tracker, URL: classify.PublishURL(t), Best: t.IsBest}
+		o.Notes = classify.Notes(t, c.tags.Excludes(t.Tags, tagfilter.SurfaceReport), c.animeBytes)
 		set, ok := downloadSet([]candidate{cand})
 		if !ok {
 			out = append(out, o)

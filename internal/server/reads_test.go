@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -223,7 +224,7 @@ func TestLibraryRead(t *testing.T) {
 			{Group: "Best", Tracker: "Nyaa", Best: true},
 			{Group: "Alt ", Tracker: "Nyaa", URL: "https://nyaa.si/view/2"},
 		}
-		if !slices.Equal(judged.SeaDex, want) {
+		if !reflect.DeepEqual(judged.SeaDex, want) {
 			t.Errorf("seadex = %+v, want %+v", judged.SeaDex, want)
 		}
 		wantRel := []wire.CopyRelease{{ReleaseKey: "rk-best", Title: "[Best] Frieren  (1080p)", Category: 5070}}

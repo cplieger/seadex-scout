@@ -139,6 +139,30 @@ const (
 // Values lists the MatchedBy members in wire order.
 func (MatchedBy) Values() []string { return []string{string(MatchedByMapping), string(MatchedByTitle)} }
 
+// ReleaseNote is what keeps a release SeaDex lists from being had, or trusted, as it stands.
+type ReleaseNote string
+
+// ReleaseNote values. SeaDex's curators mark a release broken or incomplete. Its record
+// can carry an address that is no page of its tracker, or a tracker this build does not
+// know. Unobtainable has no usable link or sits on a tracker the owner does not use, and
+// filtered has a tag the owner keeps out of the judgement.
+const (
+	NoteBroken         ReleaseNote = "broken"
+	NoteIncomplete     ReleaseNote = "incomplete"
+	NoteURLError       ReleaseNote = "url_error"
+	NoteUnknownTracker ReleaseNote = "unknown_tracker"
+	NoteUnobtainable   ReleaseNote = "unobtainable"
+	NoteFiltered       ReleaseNote = "filtered"
+)
+
+// Values lists the ReleaseNote members in the order a release carries them.
+func (ReleaseNote) Values() []string {
+	return []string{
+		string(NoteBroken), string(NoteIncomplete), string(NoteURLError),
+		string(NoteUnknownTracker), string(NoteUnobtainable), string(NoteFiltered),
+	}
+}
+
 // LastChange is the kind of a copy's last state change.
 type LastChange string
 

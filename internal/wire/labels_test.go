@@ -8,7 +8,7 @@ import (
 func TestLabelTablesNameEveryCode(t *testing.T) {
 	sizes := map[string]int{
 		"Verdict": len(verdictLabels), "Action": len(actionLabels), "Arr": len(arrLabels),
-		"HiddenReason": len(hiddenReasonLabels), "LastChange": len(lastChangeLabels),
+		"HiddenReason": len(hiddenReasonLabels), "LastChange": len(lastChangeLabels), "ReleaseNote": len(releaseNoteLabels),
 	}
 	for _, tb := range LabelTables() {
 		t.Run(tb.Enum, func(t *testing.T) {

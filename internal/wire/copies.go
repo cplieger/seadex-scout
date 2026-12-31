@@ -32,44 +32,48 @@ type Entry struct {
 // copy's current grab. BySize says that the exact sizes of the files told which
 // release the copy holds, so its group can be the one SeaDex recommends.
 // Monitored says that the arr monitors the title and something of what the copy
-// covers, absent when that was not read.
+// covers, absent when that was not read. HiddenAnimeBytes counts the best releases
+// left out of SeaDex because AnimeBytes is off. SeriesAniListIDs are the entries Sonarr
+// links the series to, on a copy withheld because this one is not among them.
 type Copy struct {
-	StateSince   time.Time       `json:"state_since"`
-	KeptFrom     *time.Time      `json:"kept_from,omitempty"`
-	StaleInputs  *time.Time      `json:"stale_inputs,omitempty"`
-	Grab         *GrabRecord     `json:"grab,omitempty"`
-	Monitored    *bool           `json:"monitored,omitempty"`
-	Withheld     string          `json:"withheld,omitzero"`
-	OrderName    string          `json:"order_name,omitzero"`
-	Title        string          `json:"title"`
-	Shape        CopyShape       `json:"shape"`
-	LastChange   LastChange      `json:"last_change"`
-	HiddenReason HiddenReason    `json:"hidden_reason,omitzero"`
-	KeptReason   string          `json:"kept_reason,omitzero"`
-	Verdict      Verdict         `json:"verdict,omitzero"`
-	Action       Action          `json:"action,omitzero"`
-	ActionReason string          `json:"action_reason,omitzero"`
-	Tier         string          `json:"tier,omitzero"`
-	Filter       string          `json:"filter,omitzero"`
-	ID           string          `json:"id"`
-	PlaceCause   PlaceCause      `json:"place_cause,omitzero"`
-	Numbering    Numbering       `json:"numbering,omitzero"`
-	Arr          Arr             `json:"arr"`
-	MatchedBy    MatchedBy       `json:"matched_by,omitzero"`
-	ReleaseKey   string          `json:"release_key,omitzero"`
-	Holds        Holds           `json:"holds"`
-	AltTitles    []string        `json:"alt_titles"`
-	SeaDex       []SeaDexRelease `json:"seadex"`
-	Releases     []CopyRelease   `json:"releases"`
-	Scope        CopyScope       `json:"scope"`
-	StateSeq     StoreSeq        `json:"state_seq"`
-	ALID         ALID            `json:"al_id"`
-	Version      RowVersion      `json:"version"`
-	Item         SafeInt         `json:"item"`
-	Year         SafeInt         `json:"year,omitzero"`
-	Offers       CopyOffers      `json:"offers"`
-	Baseline     bool            `json:"baseline"`
-	BySize       bool            `json:"by_size"`
+	StateSince       time.Time       `json:"state_since"`
+	KeptFrom         *time.Time      `json:"kept_from,omitempty"`
+	StaleInputs      *time.Time      `json:"stale_inputs,omitempty"`
+	Grab             *GrabRecord     `json:"grab,omitempty"`
+	Monitored        *bool           `json:"monitored,omitempty"`
+	Withheld         string          `json:"withheld,omitzero"`
+	OrderName        string          `json:"order_name,omitzero"`
+	Title            string          `json:"title"`
+	Shape            CopyShape       `json:"shape"`
+	LastChange       LastChange      `json:"last_change"`
+	HiddenReason     HiddenReason    `json:"hidden_reason,omitzero"`
+	KeptReason       string          `json:"kept_reason,omitzero"`
+	Verdict          Verdict         `json:"verdict,omitzero"`
+	Action           Action          `json:"action,omitzero"`
+	ActionReason     string          `json:"action_reason,omitzero"`
+	Tier             string          `json:"tier,omitzero"`
+	Filter           string          `json:"filter,omitzero"`
+	ID               string          `json:"id"`
+	PlaceCause       PlaceCause      `json:"place_cause,omitzero"`
+	Numbering        Numbering       `json:"numbering,omitzero"`
+	Arr              Arr             `json:"arr"`
+	MatchedBy        MatchedBy       `json:"matched_by,omitzero"`
+	ReleaseKey       string          `json:"release_key,omitzero"`
+	Holds            Holds           `json:"holds"`
+	AltTitles        []string        `json:"alt_titles"`
+	SeaDex           []SeaDexRelease `json:"seadex"`
+	Releases         []CopyRelease   `json:"releases"`
+	SeriesAniListIDs []SafeInt       `json:"series_anilist_ids,omitempty"`
+	Scope            CopyScope       `json:"scope"`
+	StateSeq         StoreSeq        `json:"state_seq"`
+	ALID             ALID            `json:"al_id"`
+	Version          RowVersion      `json:"version"`
+	Item             SafeInt         `json:"item"`
+	Year             SafeInt         `json:"year,omitzero"`
+	HiddenAnimeBytes Count           `json:"hidden_animebytes,omitzero"`
+	Offers           CopyOffers      `json:"offers"`
+	Baseline         bool            `json:"baseline"`
+	BySize           bool            `json:"by_size"`
 }
 
 // CopyOffers says which arr actions a copy offers now.
@@ -79,11 +83,12 @@ type CopyOffers struct {
 }
 
 // CopyScope is the part of the series a copy was judged for: a season with
-// its number, or a set of episodes. Placed of Of episodes were placed when
-// the copy could not be placed whole.
+// its number, or a set of episodes, Missing those of them without a file. Placed of
+// Of episodes were placed when the copy could not be placed whole.
 type CopyScope struct {
 	Kind     Scope        `json:"kind,omitzero"`
 	Episodes []EpisodeRef `json:"episodes,omitempty"`
+	Missing  []EpisodeRef `json:"missing,omitempty"`
 	Season   SafeInt      `json:"season,omitzero"`
 	Of       Count        `json:"of,omitzero"`
 	Placed   Count        `json:"placed,omitzero"`
@@ -96,25 +101,28 @@ type EpisodeRef struct {
 }
 
 // Holds is what a copy holds in its scope. A size or count is absent when it
-// is unknown.
+// is unknown. NewestRevision is the newest SeaDex lists of a best group the copy holds
+// at the older Revision, absent on any other copy.
 type Holds struct {
-	Bytes    *ByteSize `json:"bytes,omitempty"`
-	Episodes *Count    `json:"episodes,omitempty"`
-	Specials *Count    `json:"specials,omitempty"`
-	Revision string    `json:"revision,omitzero"`
-	Groups   []string  `json:"groups"`
+	Bytes          *ByteSize `json:"bytes,omitempty"`
+	Episodes       *Count    `json:"episodes,omitempty"`
+	Specials       *Count    `json:"specials,omitempty"`
+	Revision       string    `json:"revision,omitzero"`
+	NewestRevision string    `json:"newest_revision,omitzero"`
+	Groups         []string  `json:"groups"`
 }
 
 // SeaDexRelease is one best or alt SeaDex lists for the copy's entry, in
 // SeaDex's order. URL is its tracker link, absent when the link failed the
-// display rule.
+// display rule. Notes are in the enum's order, absent when there is none.
 type SeaDexRelease struct {
-	Group        string   `json:"group"`
-	Tracker      string   `json:"tracker"`
-	URL          string   `json:"url,omitzero"`
-	Bytes        ByteSize `json:"bytes,omitzero"`
-	CurrentBytes ByteSize `json:"current_bytes,omitzero"`
-	Best         bool     `json:"best"`
+	Group        string        `json:"group"`
+	Tracker      string        `json:"tracker"`
+	URL          string        `json:"url,omitzero"`
+	Notes        []ReleaseNote `json:"notes,omitempty"`
+	Bytes        ByteSize      `json:"bytes,omitzero"`
+	CurrentBytes ByteSize      `json:"current_bytes,omitzero"`
+	Best         bool          `json:"best"`
 }
 
 // CopyRelease is one release the copy's judgement offers, as the feed

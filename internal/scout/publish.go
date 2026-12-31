@@ -10,6 +10,7 @@ import (
 
 	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/audit"
+	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/compare"
 	"github.com/cplieger/seadex-scout/internal/finding"
 	"github.com/cplieger/seadex-scout/internal/indexer"
@@ -222,10 +223,13 @@ func judgedCopy(cv *audit.CopyVerdict, o *compare.Outcome) view.Copy {
 			return view.Episode{Season: p.Season, Episode: p.Episode}
 		})
 	}
+	if cv.Withheld == align.WithheldAniList {
+		j.SeriesAniListIDs = slices.Clone(it.AniListIDs)
+	}
 	bests := bestIdentities(&m.Entry)
 	if o != nil {
 		j.Action, j.ActionReason, j.Filter = o.Code(), string(o.NotJudged), string(o.Filter)
-		j.Offers = offers(o.Options)
+		j.Offers, j.HiddenAnimeBytes = offers(o.Options), o.HiddenBests
 		if f := o.Finding; f != nil {
 			j.Finding, j.Tier, j.Headline = finding.Identity(f), string(f.Tier), headline(f)
 		}
@@ -257,9 +261,8 @@ func headline(f *compare.Finding) view.Headline {
 func scopeOf(cv *audit.CopyVerdict) view.Scope {
 	sc := view.Scope{Kind: cv.Scope.String(), Season: cv.Season}
 	if cv.Scope == align.ScopeEpisodes {
-		sc.Episodes = episodesAt(cv.Pairs, func(p align.Pair) view.Episode {
-			return view.Episode{Season: p.Season, Episode: p.Episode}
-		})
+		at := func(p align.Pair) view.Episode { return view.Episode{Season: p.Season, Episode: p.Episode} }
+		sc.Episodes, sc.Missing = episodesAt(cv.Pairs, at), episodesAt(cv.Missing, at)
 	}
 	if t := cv.Translated; notPlaced(t) {
 		sc.Of, sc.Placed = t.Total, t.Found
@@ -312,6 +315,9 @@ func holds(cv *audit.CopyVerdict) view.Holds {
 	if r := release.NewestRevision(slices.Collect(maps.Values(cv.Held.Revisions))...); r.Known() {
 		h.Revision = r.String()
 	}
+	if cv.Listed.Known() {
+		h.NewestRevision = cv.Listed.String()
+	}
 	h.Bytes, h.BytesKnown = heldBytes(it, &cv.Held)
 	if cv.Scope != align.ScopeMovie && cv.Scope != align.ScopeOffered {
 		h.Episodes, h.EpisodesKnown = cv.Held.EpisodesWithFile(it)
@@ -350,8 +356,17 @@ func offers(options []compare.Option) []view.Offer {
 	out := make([]view.Offer, 0, len(options))
 	for i, o := range options {
 		out = append(out, view.Offer{
-			Group: o.Group, Tracker: o.Tracker, URL: o.URL, Bytes: o.Bytes, CurrentBytes: o.CurrentBytes, Pos: i, Best: o.Best,
+			Group: o.Group, Tracker: o.Tracker, URL: o.URL, Bytes: o.Bytes, CurrentBytes: o.CurrentBytes, Pos: i, Best: o.Best, Notes: notesOf(o.Notes),
 		})
+	}
+	return out
+}
+
+// notesOf are notes in the wire's words, which are the same (TestNotesAreTheWires).
+func notesOf(notes []classify.Note) []wire.ReleaseNote {
+	var out []wire.ReleaseNote
+	for _, n := range notes {
+		out = append(out, wire.ReleaseNote(n))
 	}
 	return out
 }

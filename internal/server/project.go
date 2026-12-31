@@ -90,6 +90,7 @@ func projectCopy(k view.Key, c *view.Copy, alt []string, grab *wire.GrabRecord) 
 		ReleaseKey: c.ReleaseKey(), Monitored: j.Monitored, BySize: j.BySize, AltTitles: lines(alt),
 		Scope: projectScope(&j.Scope), Holds: projectHolds(&j.Holds),
 		SeaDex: projectOffers(j.Offers), Releases: projectReleases(j.Feed),
+		HiddenAnimeBytes: wire.Count(j.HiddenAnimeBytes), SeriesAniListIDs: convertAll[wire.SafeInt](j.SeriesAniListIDs),
 		Offers: offers(c), Grab: grab,
 	}
 	if j.StaleInputs != 0 {
@@ -103,11 +104,14 @@ func projectScope(s *view.Scope) wire.CopyScope {
 	for _, e := range s.Episodes {
 		out.Episodes = append(out.Episodes, wire.EpisodeRef{Season: wire.SafeInt(e.Season), Episode: wire.SafeInt(e.Episode)})
 	}
+	for _, e := range s.Missing {
+		out.Missing = append(out.Missing, wire.EpisodeRef{Season: wire.SafeInt(e.Season), Episode: wire.SafeInt(e.Episode)})
+	}
 	return out
 }
 
 func projectHolds(h *view.Holds) wire.Holds {
-	out := wire.Holds{Revision: h.Revision, Groups: lines(h.Groups)}
+	out := wire.Holds{Revision: h.Revision, NewestRevision: h.NewestRevision, Groups: lines(h.Groups)}
 	if h.BytesKnown {
 		bytes := wire.ByteSize(h.Bytes)
 		out.Bytes = &bytes
@@ -127,7 +131,7 @@ func projectOffers(offers []view.Offer) []wire.SeaDexRelease {
 	for i, o := range sorted {
 		out[i] = wire.SeaDexRelease{
 			Group: text(o.Group), Tracker: text(o.Tracker), URL: link(o.URL),
-			Bytes: wire.ByteSize(o.Bytes), CurrentBytes: wire.ByteSize(o.CurrentBytes), Best: o.Best,
+			Bytes: wire.ByteSize(o.Bytes), CurrentBytes: wire.ByteSize(o.CurrentBytes), Best: o.Best, Notes: o.Notes,
 		}
 	}
 	return out

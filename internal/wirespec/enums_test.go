@@ -44,6 +44,7 @@ var wantEnums = map[string][]string{
 	"PlaceCause": {
 		"not_placed", "order_no_mapping_id", "order_no_sonarr_id", "order_not_in_order",
 	},
+	"ReleaseNote": {"broken", "incomplete", "url_error", "unknown_tracker", "unobtainable", "filtered"},
 	"FeedWithheld": {
 		"no_stated_run", "series_not_in_sonarr", "no_mapping", "filtered", "unobtainable",
 	},

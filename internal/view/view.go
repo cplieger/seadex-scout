@@ -54,10 +54,12 @@ type Episode struct {
 }
 
 // Scope is the scope a judgement used: a season with its number, or a set
-// of episodes. Of and Placed say "Placed of Of episodes" when unplaced.
+// of episodes, Missing those without a file. Of and Placed say "Placed of Of episodes"
+// when unplaced.
 type Scope struct {
 	Kind     string    `json:"kind,omitempty"`
 	Episodes []Episode `json:"episodes,omitempty"`
+	Missing  []Episode `json:"missing,omitempty"`
 	Season   int       `json:"season,omitempty"`
 	Of       int       `json:"of,omitempty"`
 	Placed   int       `json:"placed,omitempty"`
@@ -65,29 +67,31 @@ type Scope struct {
 
 // Holds is what the copy holds in the scope it was judged for. Each size or
 // count is read only when its Known flag is set: unset is unknown, or not
-// part of that scope.
+// part of that scope. NewestRevision is set when SeaDex lists a newer one of a group held.
 type Holds struct {
-	Revision      string   `json:"revision,omitempty"`
-	Groups        []string `json:"groups,omitempty"`
-	Bytes         int64    `json:"bytes,omitempty"`
-	Episodes      int      `json:"episodes,omitempty"`
-	Specials      int      `json:"specials,omitempty"`
-	BytesKnown    bool     `json:"bytes_known,omitempty"`
-	EpisodesKnown bool     `json:"episodes_known,omitempty"`
-	SpecialsKnown bool     `json:"specials_known,omitempty"`
+	Revision       string   `json:"revision,omitempty"`
+	NewestRevision string   `json:"newest_revision,omitempty"`
+	Groups         []string `json:"groups,omitempty"`
+	Bytes          int64    `json:"bytes,omitempty"`
+	Episodes       int      `json:"episodes,omitempty"`
+	Specials       int      `json:"specials,omitempty"`
+	BytesKnown     bool     `json:"bytes_known,omitempty"`
+	EpisodesKnown  bool     `json:"episodes_known,omitempty"`
+	SpecialsKnown  bool     `json:"specials_known,omitempty"`
 }
 
 // Offer is one best or alt SeaDex lists for the copy's entry. URL is its
 // tracker link when the link passed the display rule. Pos keeps SeaDex's
 // order.
 type Offer struct {
-	Group        string `json:"group,omitempty"`
-	Tracker      string `json:"tracker,omitempty"`
-	URL          string `json:"url,omitempty"`
-	Bytes        int64  `json:"bytes,omitempty"`
-	CurrentBytes int64  `json:"current_bytes,omitempty"`
-	Pos          int    `json:"pos"`
-	Best         bool   `json:"best,omitempty"`
+	Notes        []wire.ReleaseNote `json:"notes,omitempty"`
+	Group        string             `json:"group,omitempty"`
+	Tracker      string             `json:"tracker,omitempty"`
+	URL          string             `json:"url,omitempty"`
+	Bytes        int64              `json:"bytes,omitempty"`
+	CurrentBytes int64              `json:"current_bytes,omitempty"`
+	Pos          int                `json:"pos"`
+	Best         bool               `json:"best,omitempty"`
 }
 
 // FeedOffering is one release's place in the feed as a read renders it:
@@ -156,10 +160,14 @@ type Judged struct {
 	Offers   []Offer       `json:"offers,omitempty"`
 	Releases []FeedRelease `json:"releases,omitempty"`
 	// Feed is what a read renders from Releases; Put ignores it.
-	Feed        []FeedOffering `json:"-"`
-	Scope       Scope          `json:"scope,omitzero"`
-	Holds       Holds          `json:"holds,omitzero"`
-	StaleInputs store.Millis   `json:"stale_inputs,omitempty"`
+	Feed  []FeedOffering `json:"-"`
+	Scope Scope          `json:"scope,omitzero"`
+	Holds Holds          `json:"holds,omitzero"`
+	// HiddenAnimeBytes counts the bests left out of Offers while AnimeBytes is off.
+	HiddenAnimeBytes int `json:"hidden_animebytes,omitempty"`
+	// SeriesAniListIDs are Sonarr's ids for the series of a copy they exclude.
+	SeriesAniListIDs []int        `json:"series_anilist_ids,omitempty"`
+	StaleInputs      store.Millis `json:"stale_inputs,omitempty"`
 	// BySize marks a verdict the exact file sizes gave, not the groups' names.
 	BySize bool `json:"by_size,omitempty"`
 }
