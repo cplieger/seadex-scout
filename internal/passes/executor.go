@@ -76,6 +76,8 @@ type Executor struct {
 	beat     func()
 	fullDue  func() (due, repeat bool)
 	clock    Clock
+	// notBegun tells of passes whose start could not be saved, once an hour.
+	notBegun *slogx.Limited
 
 	// current is the running pass; its ref is nil while none runs.
 	current Request
@@ -124,6 +126,8 @@ func NewExecutor(run RunFunc, db *store.Store, runs *Tables, opts ...Option) *Ex
 		runs:    runs,
 		clock:   WallClock{},
 		fullDue: func() (due, repeat bool) { return false, false },
+
+		notBegun: slogx.NewLimited(time.Hour, 1),
 	}
 	for _, o := range opts {
 		o(e)
@@ -585,11 +589,11 @@ func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request], req Re
 		e.finish(req, &Finish{At: e.clock.Now(), Result: ResultInterrupted})
 		return ranOutcome{started: rec.Started, Reason: trigger.CancelledReason}
 	}
-	if store.NoSaves(err) {
-		return e.notRun(ctx, req, rec.Started)
-	}
 	if err != nil {
-		slog.Warn("run row not written", "run", rec.ID, "phase", PhaseStarted, "error", err)
+		if !store.NoSaves(err) {
+			e.notBegun.Log(ctx, slog.Default(), slog.LevelWarn, "", "no check begins while its start cannot be saved", "kind", req.Kind, "error", err)
+		}
+		return e.notRun(ctx, req, rec.Started)
 	}
 	out := guarded(req.Kind, func() Outcome { return e.run(runContext(pass, rec.ID), req) })
 	finished, took := e.clock.Now(), time.Since(ran)
@@ -614,8 +618,7 @@ func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request], req Re
 // notSaving is why a pass that was asked for did not run while the store takes no saves.
 const notSaving = "store-not-saving"
 
-// notRun ends req, whose pass would fetch everything and could save none of it. The store says
-// why, so no line does.
+// notRun ends req, whose pass would fetch everything and could save none of it.
 func (e *Executor) notRun(ctx context.Context, req Request, started time.Time) ranOutcome {
 	e.ended(ctx, req)
 	e.mu.Lock()

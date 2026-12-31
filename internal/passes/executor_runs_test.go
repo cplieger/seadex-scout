@@ -524,6 +524,41 @@ func TestExecutor_NoPassWhileNothingCanBeSaved(t *testing.T) {
 	}
 }
 
+// TestExecutor_NoPassWhoseStartCannotBeSaved: whatever keeps the first row from being written,
+// the pass would fetch everything for nothing. One line an hour says so, and the next one runs
+// once saves work.
+func TestExecutor_NoPassWhoseStartCannotBeSaved(t *testing.T) {
+	for name, cause := range map[string]error{"damage": sqlitestore.ErrDamaged, "anything else": errors.New("made-up")} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rec, ran := capture.Default(t), 0
+				var db *sqlitestore.DB
+				ex := openRuns(t, storetest.File(&db)).executor(t, func(context.Context, passes.Request) passes.Outcome {
+					ran++
+					return passes.Outcome{OK: true}
+				})
+				undo := sqlitetest.RefuseSaves(t, db, cause)
+				for range 3 {
+					tk := submit(t, ex, passes.KindFull)
+					synctest.Wait()
+					if r := result(t, tk); r.OK || r.Reason != "store-not-saving" {
+						t.Errorf("a pass whose start cannot be saved = %+v, want it refused", r)
+					}
+				}
+				if n := rec.CountLevel(slog.LevelWarn, ""); ran != 0 || n != 1 {
+					t.Errorf("%d passes ran and %d WARN lines, want none and one: %v", ran, n, rec.Messages())
+				}
+				undo()
+				tk := submit(t, ex, passes.KindFull)
+				synctest.Wait()
+				if r := result(t, tk); !r.OK || ran != 1 {
+					t.Errorf("once saves work a pass = %+v, and %d ran; want it to run", r, ran)
+				}
+			})
+		})
+	}
+}
+
 // A restart counts from the last finish runs_latest holds, not from the start.
 func TestExecutor_LoadsRunsLatest(t *testing.T) {
 	f := openRuns(t)
