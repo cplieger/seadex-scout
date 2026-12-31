@@ -118,6 +118,10 @@ func bestGroups(c *wire.Copy) []*wire.SeaDexRelease {
 	return out
 }
 
+func anyNote(bests []*wire.SeaDexRelease) bool {
+	return slices.ContainsFunc(bests, func(b *wire.SeaDexRelease) bool { return len(b.Notes) > 0 })
+}
+
 // linkedBests is each page of a release SeaDex recommends that has no note, once.
 func linkedBests(c *wire.Copy) []*wire.SeaDexRelease {
 	var out []*wire.SeaDexRelease
@@ -180,9 +184,12 @@ func csvCells(r *exportRow) []string {
 		hidden = strconv.FormatInt(int64(r.HiddenAnimeBytes), 10)
 	}
 	plain := func(s string) string { return strings.ReplaceAll(s, ";", ",") } // a cell separates by ;
-	notes := joined(bests, "; ", func(b *wire.SeaDexRelease) string {
-		return cmp.Or(joined(b.Notes, ", ", func(n wire.ReleaseNote) string { return string(n) }), "-")
-	})
+	notes := ""
+	if anyNote(bests) {
+		notes = joined(bests, "; ", func(b *wire.SeaDexRelease) string {
+			return cmp.Or(joined(b.Notes, ", ", func(n wire.ReleaseNote) string { return string(n) }), "none")
+		})
+	}
 	return []string{
 		strconv.FormatInt(int64(r.ALID), 10), string(r.Arr), r.Title, string(r.Verdict), string(r.Action),
 		string(r.HiddenReason), yesNoOf(r.Monitored), yesNo(r.Special), string(r.LastChange),
@@ -331,7 +338,7 @@ func notesCell(r *exportRow, bests []*wire.SeaDexRelease) string {
 		return fmt.Sprintf("Sonarr links this series to AniList %s, not to this entry's %d, so it is not compared.", ids, r.ALID)
 	case r.PlaceCause.Order():
 		return "Sonarr numbers this series in " + cmp.Or(r.OrderName, "another order") + ", where this entry's episodes are not found."
-	case !slices.ContainsFunc(bests, func(b *wire.SeaDexRelease) bool { return len(b.Notes) > 0 }):
+	case !anyNote(bests):
 		return "-"
 	}
 	return joined(bests, "; ", func(b *wire.SeaDexRelease) string { return cmp.Or(joined(b.Notes, ", ", wire.ReleaseNote.Label), "-") })

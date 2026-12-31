@@ -82,7 +82,7 @@ func TestExportCSV(t *testing.T) {
 		"1": {
 			"al_id": "1", "arr": "sonarr", "title": "'=HYPERLINK(1)", "verdict": "have_alt", "action": "better_release", "monitored": "yes",
 			"special": "no", "change": "added", "scope": "S01E01-E02, S02E01", "missing": "S01E02", "groups": "'-A|B; C,D",
-			"seadex_best": "SEV, PMR (broken); Cut", "notes": "'-; broken, filtered", "hidden_animebytes": "2", "matched_by": "mapping",
+			"seadex_best": "SEV, PMR (broken); Cut", "notes": "none; broken, filtered", "hidden_animebytes": "2", "matched_by": "mapping",
 			"by_size": "yes", "arr_url": "https://sonarr.example/series/a_(b)|c", "seadex_url": "https://seadex.moe/1/",
 			"release_urls": "https://nyaa.si/view/2 https://nyaa.si/view/3",
 		},
@@ -99,8 +99,8 @@ func TestExportCSV(t *testing.T) {
 			t.Errorf("row %s =\n%v\nwant\n%v", id, byID[id], want)
 		}
 	}
-	if got := byID["2"]["revision"] + " " + byID["2"]["newest_revision"]; got != "v1 v2" {
-		t.Errorf("row 2's revisions = %q, want v1 v2", got)
+	if two := byID["2"]; two["revision"] != "v1" || two["newest_revision"] != "v2" || two["seadex_best"] != "Best" || two["notes"] != "" {
+		t.Errorf("row 2 = %v, want v1, v2 and a best one without a note", two)
 	}
 }
 

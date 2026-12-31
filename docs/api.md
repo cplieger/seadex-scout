@@ -118,7 +118,7 @@ The activity log's `kind` takes `pass` or `grab`, one `kind=` per kind, in any o
 `GET /api/library/export` answers every copy the query matches, in its order, as one file download. It takes the query with `sort` but no `limit` or `cursor`, and `format`, required: `csv` (codes), `md` (a Markdown table in the on-screen words) or `json`. `with_hidden=1` adds, after them, the copies `hidden=1` lists under the same query, each with its `hidden_reason`.
 
 - `json` is `{"copies": [...], "schema_version": 2}`. Each copy has the fields `GET /api/library` answers for it, without `id`, `version`, `state_seq`, `grab`, `offers` and `new`. It adds `special`, `arr_url`, the title's page in Sonarr or Radarr, and `seadex_url`, the entry's page on SeaDex.
-- `csv` has one line for each copy, with the same codes. `seadex_best` lists the groups SeaDex recommends and `notes` what is wrong with each of them, both in the same order and separated by `;`. `reason` says why a copy was not compared or not announced. A cell that a spreadsheet would run as a formula begins with `'`.
+- `csv` has one line for each copy, with the same codes. `seadex_best` lists the groups SeaDex recommends and `notes` what is wrong with each of them, both in the same order and separated by `;`. A group whose release has no note reads `none`, and `notes` is empty when no group has one. `reason` says why a copy was not compared or not announced. A cell that a spreadsheet would run as a formula begins with `'`.
 - `md` has a table for each judgement, the one with the most to do first, and explains its words at the end.
 
 ```json
