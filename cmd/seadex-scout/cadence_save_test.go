@@ -326,12 +326,13 @@ func TestOneSectionHealsWhileAnotherBreaks(t *testing.T) {
 		if err := p.c.TakeOver(t.Context()); err != nil {
 			t.Fatal(err)
 		}
+		// Both before the loop runs, or it can find nothing broken between the two.
+		set(settings.SectionChecks, bodies[settings.SectionChecks])
+		set(settings.SectionFilters, "[1]")
 		ctx, stop := context.WithCancel(t.Context())
 		var loop sync.WaitGroup
 		loop.Go(func() { runFeedWatch(ctx, p.c) })
 		t.Cleanup(func() { stop(); loop.Wait() })
-		set(settings.SectionChecks, bodies[settings.SectionChecks])
-		set(settings.SectionFilters, "[1]")
 		minutes(3, func(int) {})
 		if got := p.c.cadence.Load(); got != passes.Scheduled(15*time.Minute) {
 			t.Errorf("the cadence after its section healed = %v, want the saved 15 minutes", got)
