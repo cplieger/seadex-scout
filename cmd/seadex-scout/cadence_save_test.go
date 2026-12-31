@@ -144,20 +144,18 @@ func TestCadenceSaveMovesTimerAndDeadline(t *testing.T) {
 			p.firstFinish(t)
 			minutes(5*60, func(m int) { p.wantUnmarked(t, "before the save") })
 
+			before := p.latest(t).FinishedRun
 			p.saveSettings(t, &settings.Checks{QuickIntervalMinutes: 15})
 			saved := time.Now()
 			if got, want := p.c.ex.Deadline(p.c.cadence), saved.Add(3*time.Hour); !got.Equal(want) {
 				t.Errorf("Deadline right after the save = %v, want %v (the save + 3h)", got, want)
 			}
-			var quick time.Time
-			minutes(int(quickBound/time.Minute)+1, func(m int) {
-				p.wantUnmarked(t, "after the save")
-				if f := p.latest(t).Finished; quick.IsZero() && f.After(saved) {
-					quick = f
-				}
-			})
-			if quick.IsZero() || quick.Sub(saved) > quickBound {
-				t.Fatalf("first pass after the save finished at %v, want within %v of the save at %v", quick, quickBound, saved)
+			minutes(int(quickBound/time.Minute)+1, func(m int) { p.wantUnmarked(t, "after the save") })
+			// A full check follows within the minute, since SeaDex answered the quick one.
+			first := p.runByID(t, before+1)
+			if first.Kind != passes.KindQuick || first.At.IsZero() || first.At.Sub(saved) > quickBound {
+				t.Fatalf("first pass after the save = %s, finished at %v, want a quick check within %v of the save at %v",
+					first.Kind, first.At, quickBound, saved)
 			}
 			minutes(3*60, func(m int) { p.wantUnmarked(t, "on the 15-minute cadence") })
 		})
