@@ -182,7 +182,8 @@ func (u *upstream) fetchAndParse(ctx context.Context, reqURL string) ([]item, er
 		httpclient.WithMaxAttempts(1),
 		httpclient.WithHeaders(u.setHeaders),
 		httpclient.WithMaxBodyBytes(upstreamMaxBytes),
-		httpclient.WithLogger(u.log))
+		// Its line about a slow answer names the server, which both trackers share.
+		httpclient.WithLogger(u.log.With("upstream", u.name)))
 	if err != nil {
 		return nil, attemptError(err)
 	}

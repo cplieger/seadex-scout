@@ -856,7 +856,8 @@ func TestServeNeverLogsTheFeedAPIKey(t *testing.T) {
 }
 
 // TestServeLogsNoTextOfTheCaller: the feed's own lines name the tracker, the
-// function and the numbers a request asks for, and none of its text.
+// function, the numbers and the words of the search a request asks for, and none of its
+// text.
 func TestServeLogsNoTextOfTheCaller(t *testing.T) {
 	const text = "sentinel"
 	log, rec := capture.New()
@@ -866,7 +867,7 @@ func TestServeLogsNoTextOfTheCaller(t *testing.T) {
 		"/" + text + "?t=caps&apikey=k",
 		"/nyaa?t=search&apikey=k&limit=" + text + "&offset=" + text,
 		"/nyaa?t=search&apikey=k&cat=" + text,
-		"/ab?t=tvsearch&apikey=k&season=2&q=" + text + "&ep=" + text + "&cat=5070," + text,
+		"/ab?t=tvsearch&apikey=k&season=2&q=Frieren:%0A+level%3DERROR+http://x.example/%E2%80%AE2&ep=" + text + "&cat=5070," + text,
 	} {
 		r := httptest.NewRequest(http.MethodGet, target, nil)
 		r.Host = text + ".example"
@@ -875,7 +876,7 @@ func TestServeLogsNoTextOfTheCaller(t *testing.T) {
 	if rec.Contains(text) || rec.AttrContains("", "", text) {
 		t.Errorf("a line holds the caller's text: %v", rec.Records())
 	}
-	for key, want := range map[capture.AttrName]string{"season": "2", "has_q": "true", "ep": logattr.NotShown} {
+	for key, want := range map[capture.AttrName]string{"season": "2", "has_q": "true", "ep": logattr.NotShown, "q": "frieren level error http x example 2"} {
 		if !rec.HasAttr("indexer request", key, want) {
 			t.Errorf("no request line has %s = %s: %v", key, want, rec.Records())
 		}

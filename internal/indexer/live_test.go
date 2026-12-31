@@ -35,7 +35,7 @@ func plainRedact(s string, extra ...string) string {
 // newUpstream is one upstream as wiring.upstream builds it, with no gate.
 func newUpstream(client *http.Client, log *slog.Logger, now func() time.Time, name, feed, apiKey string, calls *ScopeCalls) *upstream {
 	return &upstream{
-		http: client, log: log, now: now, name: name, feed: feed, apiKey: apiKey, calls: calls,
+		http: client, log: cmp.Or(log, slog.Default()), now: now, name: name, feed: feed, apiKey: apiKey, calls: calls,
 		class: callgate.Background, warns: &scopeWarns{}, redact: plainRedact,
 	}
 }

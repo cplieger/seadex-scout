@@ -7,12 +7,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/seadex-scout/internal/logattr"
 )
 
 // envKeyID is the id envKey verifies its key as.
@@ -144,29 +146,40 @@ func TestFactsNil(t *testing.T) {
 	}
 }
 
-// TestRequestLineAtDebug pins the request line's level.
-func TestRequestLineAtDebug(t *testing.T) {
-	for name, query := range map[string]string{"caps": "t=caps", "rss": "cat=5070", "search": "t=tvsearch&q=Frieren"} {
+// TestRequestLineLevels: a search and a read of the RSS feed are one INFO line each, and
+// caps, which Prowlarr asks for all the time, one DEBUG line.
+func TestRequestLineLevels(t *testing.T) {
+	for name, tc := range map[string]struct {
+		query string
+		want  slog.Level
+	}{
+		"caps": {"t=caps", slog.LevelDebug}, "rss": {"t=search&cat=5070", slog.LevelInfo}, "search": {"t=tvsearch&q=Frieren", slog.LevelInfo},
+	} {
 		t.Run(name, func(t *testing.T) {
 			log, rec := capture.New()
 			ix := freshNyaaIndexer(t, &Config{}, log)
-			if _, code := serveRaw(ix, "/nyaa", query); code != http.StatusOK {
-				t.Fatalf("GET /nyaa?%s = %d, want 200", query, code)
+			if _, code := serveRaw(ix, "/nyaa", tc.query); code != http.StatusOK {
+				t.Fatalf("GET /nyaa?%s = %d, want 200", tc.query, code)
 			}
-			var debug, other int
+			var got []slog.Level
 			for _, r := range rec.Records() {
-				if r.Message != "indexer request" {
-					continue
-				}
-				if r.Level == slog.LevelDebug {
-					debug++
-				} else {
-					other++
+				if r.Message == "indexer request" {
+					got = append(got, r.Level)
 				}
 			}
-			if debug != 1 || other != 0 {
-				t.Errorf("indexer request lines: %d at DEBUG, %d at another level; want one at DEBUG", debug, other)
+			if !slices.Equal(got, []slog.Level{tc.want}) {
+				t.Errorf("indexer request lines at %v, want one at %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestShownWordsAreCut(t *testing.T) {
+	got := shownWords(strings.Repeat("Sousou no ", 40) + "Frieren 葬送のフリーレン")
+	if len(got) > maxShownWords+len(logattr.TruncMarker) || !strings.HasSuffix(got, logattr.TruncMarker) {
+		t.Errorf("shownWords of a long search = %q (%d bytes), want it cut and marked", got, len(got))
+	}
+	if got := shownWords("葬送の・フリーレン 2"); got != "葬送の フリーレン 2" {
+		t.Errorf("shownWords = %q, want the Japanese words kept", got)
 	}
 }

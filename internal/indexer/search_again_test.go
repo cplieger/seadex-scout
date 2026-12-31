@@ -2,6 +2,7 @@ package indexer
 
 import (
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -272,5 +273,31 @@ func TestAFailedHarvestIsSentAgain(t *testing.T) {
 	}
 	if got := readSnapshotFile(t, path).Titles["nyaa:500"]; got != "Show S01 1080p WEB-DL [G]" || sent.Load() != 2 {
 		t.Errorf("sent %d times and kept the title %q, want the second answer's", sent.Load(), got)
+	}
+}
+
+// TestASlowAnswerIsNamed: each answer that took more than ten seconds is one WARN with the
+// tracker and the time, and a quicker one none.
+func TestASlowAnswerIsNamed(t *testing.T) {
+	for took, slow := range map[time.Duration]bool{9 * time.Second: false, 12 * time.Second: true} {
+		t.Run(took.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				answers := 0
+				rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					answers++
+					time.Sleep(took)
+					return answer(r, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, emptyTorznab()) }), nil
+				})
+				log, rec := capture.New()
+				ix := New(&Config{Feed: servedEmpty(), Keys: envKey("k"), Upstreams: on(UpstreamConfig{NyaaTorznabURL: "http://prowlarr.test/1/api"})}, log, &http.Client{Transport: rt})
+				serveRaw(ix, "/nyaa", "t=tvsearch&q=Frieren&cat=5070")
+				if n := rec.CountLevel(slog.LevelWarn, "slow upstream response"); answers == 0 || n != 0 && !slow || n != answers && slow {
+					t.Errorf("%d lines about %d answers after %v, want one for each: %t", n, answers, took, slow)
+				}
+				if slow && (!rec.HasAttr("slow upstream response", "upstream", "nyaa") || !rec.HasAttr("slow upstream response", "duration", "12s")) {
+					t.Errorf("the line does not name the tracker and the 12 seconds: %v", rec.Records())
+				}
+			})
+		})
 	}
 }

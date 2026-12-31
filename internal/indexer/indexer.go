@@ -185,7 +185,7 @@ type wiring struct {
 }
 
 func newWiring(client *http.Client, log *slog.Logger, now func() time.Time, ups *Upstreams, class callgate.Class) *wiring {
-	return &wiring{client: client, log: log, now: now, ups: *ups, class: class, warns: newScopeWarns()}
+	return &wiring{client: client, log: cmp.Or(log, slog.Default()), now: now, ups: *ups, class: class, warns: newScopeWarns()}
 }
 
 // upstream is scope's upstream under cfg, nil while the scope is off or no

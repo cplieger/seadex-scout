@@ -11,8 +11,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
@@ -42,6 +44,17 @@ func unusableABPasskey(passkey string) bool { return passkey == "" }
 // limitReached is the limiters' description, the one the arrs' Newznab parsers
 // read as a request limit.
 const limitReached = "Request limit reached"
+
+// shownWords is a search's s for a log line: its words in lower case and nothing between
+// them, so no text of a caller can look like another field, an address or a new line.
+func shownWords(s string) string {
+	words := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	text, _ := textsafe.SanitizeSingleLineCapped(strings.Join(words, " "), maxShownWords, logattr.TruncMarker)
+	return text
+}
+
+// maxShownWords is longer than any title an arr searches for but the longest few.
+const maxShownWords = 120
 
 // shownNumber is a request's s for a log line, which names the tracker, the
 // function and the numbers a caller asks for and none of its text.
@@ -267,7 +280,7 @@ func (ix *Indexer) rejectMissingABPasskey(w http.ResponseWriter, q url.Values, s
 
 // serveQuery runs the tracker query and renders the feed, translating the two
 // local-fault outcomes (snapshot unavailable, total upstream failure) into Torznab
-// errors, then logs the one DEBUG line per request and notes the read.
+// errors, then logs the one INFO line per request and notes the read.
 func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Values, scope string, cfg *UpstreamConfig) {
 	items, stats, fault := ix.query(r.Context(), q, scope, cfg)
 	// A request that could not answer with a feed at all arrives as a fault carrying
@@ -322,9 +335,10 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 	if err == nil && stats.answered && cfg.Enabled(scope) {
 		ix.facts.read(requesterOf(q).class(), ix.now())
 	}
-	ix.log.Debug("indexer request",
+	ix.log.Info("indexer request",
 		"scope", scope,
 		"t", tFunction(q),
+		"q", shownWords(q.Get("q")),
 		"has_q", strings.TrimSpace(q.Get("q")) != "",
 		"season", shownNumber(q.Get("season")),
 		"ep", shownNumber(q.Get("ep")),
