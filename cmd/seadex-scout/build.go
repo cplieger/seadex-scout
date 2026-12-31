@@ -271,16 +271,17 @@ func daemonClock() passes.Clock {
 // caller runs server with the indexer's request sink (startListener, which
 // owns indexer.cleanup) and runs ex, which runs pass at cadence.
 type composed struct {
-	// started is when this process was composed, and quietUntil the time before which no
-	// full check begins by itself (passes.HoldOff). It is set before the loops start.
-	started, quietUntil time.Time
-	clock               passes.Clock
-	ex                  *passes.Executor
-	scout               *scout.Scout
-	server              *server.Server
-	reads               *server.Reads
-	pass                passes.RunFunc
-	cleanup             func()
+	// started is when this process was composed.
+	started time.Time
+	// round is when the arr watch's last whole round began.
+	round   atomic.Pointer[time.Time]
+	clock   passes.Clock
+	ex      *passes.Executor
+	scout   *scout.Scout
+	server  *server.Server
+	reads   *server.Reads
+	pass    passes.RunFunc
+	cleanup func()
 	// metrics is /metrics' registry, which the store's writes, the
 	// executor's finishes and the problem loop move.
 	metrics *obs.Metrics
@@ -506,6 +507,10 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	reads := newReads(&d.schema, db.db, &readSources{
 		feed: bi.feed, requests: bi.facts, held: secrets, deadline: deadline, work: ex.Work, gates: gr.read, now: d.clock.Now, build: d.open.Build,
 	})
+	reads.NextFull = func(r *store.ReadTx) (passes.Next, error) {
+		_, scheduled := cadence.Load().Interval()
+		return c.nextFull(r, scheduled)
+	}
 	reads.History = func(ctx context.Context, arr string, item int) ([]grablog.Download, error) {
 		return c.watch.ItemHistory(ctx, fetch.watched(), arr, item)
 	}
@@ -668,45 +673,80 @@ func closeKeyFile(kf *sealed.KeyFile) {
 	}
 }
 
-// startFacts are the facts of the first pass after this start: whether the
-// store holds no catalogue, as after a restore, whether another build judged
-// the copies and whether the last full check was whole. Unreadable, they say none of it.
-func startFacts(ctx context.Context, db *store.Store, s *storeSchema, now, completedFull time.Time, build string) passes.StartFacts {
-	f := passes.StartFacts{Now: now, CompletedFull: completedFull}
-	err := db.View(ctx, func(r *store.ReadTx) error {
-		fetched, err := s.inputs.CatalogueFetchedAt(r)
-		if err != nil {
-			return err
-		}
-		m, err := s.view.Meta(r)
-		if err != nil {
-			return err
-		}
-		f.NoCatalogue, f.BuildChanged = fetched.IsZero() && !completedFull.IsZero(), m.Build != "" && m.Build != build
-		fulls, err := s.runs.LastFulls(r)
-		if err != nil {
-			return err
-		}
-		f.Whole = len(fulls) > 0 && fulls[0].Result == passes.ResultOK
-		f.CutShort, err = s.runs.CutShort(r)
-		return err
-	})
-	if err != nil {
-		slog.Warn("the store's start facts are unreadable; the first pass goes by the clock alone", "error", err)
-	}
-	return f
+// nextFull is when the next full check comes by itself, as passes.NextFull tells it from the
+// stored checks and from what answered since the last of them.
+func (c *composed) nextFull(r *store.ReadTx, repeats bool) (passes.Next, error) {
+	f, err := c.fullFacts(r)
+	return passes.NextFull(&f, repeats), err
 }
 
-// firstPass is the first pass after this start, which build makes. Before a quick check the
-// scout takes the stored library for read, and after full checks that were cut short none
-// begins by itself for a while (quietUntil).
+func (c *composed) fullFacts(r *store.ReadTx) (passes.Facts, error) {
+	f := passes.Facts{Heard: map[string]time.Time{}, Saved: c.fetch.fullAskedAt()}
+	if round := c.round.Load(); round != nil {
+		f.Round = *round
+	}
+	for _, arr := range []string{library.ArrSonarr, library.ArrRadarr} {
+		facts, known, err := c.schema.health.ArrWatchFacts(r, arr)
+		if err != nil {
+			return f, err
+		}
+		if known && facts.Failure == nil {
+			f.Heard[arr] = facts.AnswersSince
+		}
+	}
+	var err error
+	if f.Fulls, err = c.schema.runs.Fulls(r); err != nil || len(f.Fulls) == 0 {
+		return f, err
+	}
+	f.SeaDexAnswered, err = c.schema.runs.SeaDexAnswered(r, f.Fulls[0].At)
+	return f, err
+}
+
+// fullDue reports whether a full check is due now, and whether it is one for what the last
+// could not read, which it never is with repeats false. A check that was asked for is a full
+// one as soon as a save owes one.
+func (c *composed) fullDue(repeats, asked bool) (due, repeat bool) {
+	var next passes.Next
+	if err := c.db.db.View(context.Background(), func(r *store.ReadTx) (err error) {
+		next, err = c.nextFull(r, repeats)
+		return err
+	}); err != nil {
+		slog.Warn("could not tell whether a full check is due", "error", err)
+		return false, false
+	}
+	return asked && next.Owed || !c.clock.Now().Before(next.At), next.Repeat
+}
+
+// firstPass is the first pass after this start, which build makes. Before any but a full
+// check the scout goes on with the stored library when a full check read it in the last day.
 func (c *composed) firstPass(ctx context.Context, build string) passes.Kind {
-	facts := startFacts(ctx, c.db.db, &c.schema, c.clock.Now(), c.ex.LastCompletedFull(), build)
-	facts.Whole = facts.Whole && !c.fetch.fullCheckOwed(facts.CompletedFull)
-	c.quietUntil = facts.Now.Add(passes.HoldOff(facts))
-	first := passes.FirstPass(facts)
-	if first == passes.KindQuick {
-		c.scout.Resume()
+	now, first := c.clock.Now(), passes.KindFull
+	err := c.db.db.View(ctx, func(r *store.ReadTx) error {
+		f, err := c.fullFacts(r)
+		if err != nil {
+			return err
+		}
+		fetched, err := c.schema.inputs.CatalogueFetchedAt(r)
+		if err != nil {
+			return err
+		}
+		m, err := c.schema.view.Meta(r)
+		if err != nil {
+			return err
+		}
+		if first = passes.FirstPass(&f, now, fetched.IsZero(), m.Build != "" && m.Build != build); first == passes.KindFull {
+			return nil
+		}
+		if i := slices.IndexFunc(f.Fulls, func(r passes.Record) bool { return r.Compared }); i >= 0 && now.Sub(f.Fulls[i].At) < passes.FullCheckInterval {
+			c.scout.Resume()
+		}
+		if next := passes.NextFull(&f, true); f.Fulls[0].Result == passes.ResultInterrupted {
+			slog.Warn("the end of seadex-scout cut the last full checks short; the next one waits, and anybody can start one before", "until", next.At)
+		}
+		return nil
+	})
+	if err != nil {
+		slog.Warn("the store's start facts are unreadable; seadex-scout begins with a full check", "error", err)
 	}
 	return first
 }
@@ -733,7 +773,8 @@ func (c *composed) observeSchedule() {
 // passes loop.
 func newPassExecutor(c *composed, cadence *passes.CadenceSource, progress func()) *passes.Executor {
 	ex := passes.NewExecutor(c.pass, c.db.db, c.schema.runs,
-		passes.WithClock(c.clock), passes.WithProgress(progress), passes.WithBeat(c.loops.passes.Beat))
+		passes.WithClock(c.clock), passes.WithProgress(progress), passes.WithBeat(c.loops.passes.Beat),
+		passes.WithFullDue(func() (due, repeat bool) { return c.fullDue(true, true) }))
 	ex.OnFinish(observeFinish(c.schema.health, c.scout, ex, cadence, c.metrics, c.started))
 	return ex
 }
@@ -942,9 +983,9 @@ func runPass(report func(context.Context, passes.Request) scout.Report) passes.R
 // outcomeOf is rep as the executor reads it.
 func outcomeOf(rep *scout.Report) passes.Outcome {
 	if rep.Failed {
-		return passes.Outcome{Reason: cmp.Or(rep.Reason, failedPassReason)}
+		return passes.Outcome{Reason: cmp.Or(rep.Reason, failedPassReason), Missing: rep.Missing}
 	}
-	return passes.Outcome{OK: true, Reason: rep.Degraded, Reevaluate: rep.Reevaluate}
+	return passes.Outcome{OK: true, Reason: rep.Degraded, Missing: rep.Missing, Reevaluate: rep.Reevaluate}
 }
 
 // indexerLogger scopes a logger to the Torznab feed, so every feed-owned record
@@ -1482,133 +1523,12 @@ func keyRank(c callgate.StateCode) int {
 	}
 }
 
-// waitQuiet waits until c.quietUntil, and reports whether ctx still lives.
-func (c *composed) waitQuiet(ctx context.Context) bool {
-	wait := c.quietUntil.Sub(c.clock.Now())
-	if wait <= 0 {
-		return ctx.Err() == nil
-	}
-	slog.Warn("the last two full checks were cut short by the end of seadex-scout; the next one waits, and anybody can start one before",
-		"until", c.quietUntil)
-	t := time.NewTimer(wait)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-t.C:
-		return true
-	}
-}
-
-// runTimer waits out quietUntil and then submits the timer's passes until ctx ends, first
-// the start's. When somebody ran a full check meanwhile, the start's own is not needed.
+// runTimer submits the timer's passes until ctx ends, first the start's.
 func (c *composed) runTimer(ctx context.Context, first passes.Kind) {
-	before := c.ex.LastFullFinished()
-	if !c.waitQuiet(ctx) {
-		return
-	}
-	passes.RunTimer(ctx, c.cadence, c.ex, c.fullDue, func() passes.Kind {
-		if first == passes.KindFull && c.ex.LastFullFinished().After(before) {
-			return passes.KindQuick
-		}
-		return first
-	})
-}
-
-// fullDue reports whether the timer's next pass is a full check: a day has
-// passed since the last one, less after one that failed (passes.FullCheckDue), or a save
-// owes one.
-func (c *composed) fullDue(now time.Time) bool {
-	last := c.ex.LastFullFinished()
-	return passes.FullCheckDue(last, now, c.ex.FailedFulls()) || c.fetch.fullCheckOwed(last)
-}
-
-// backAsks is how often askWhenBack asked for one arr since its library was last read,
-// and when it last did.
-type backAsks struct {
-	at time.Time
-	n  int
-}
-
-// maxBackAsks bounds backAsks.n: each full check fetches all of SeaDex, and an arr whose
-// list always fails while its queue answers now and then would ask for one all day
-// (scout's reconcileRetryLatch).
-const maxBackAsks = 4
-
-// askWhenBack asks for a full check once an arr answers again whose library the last one
-// could not read, for one arr at most every passes.MinInterval, however often it comes
-// and goes, and at most maxBackAsks times until its library was read. began is when the
-// watch's round just over began.
-func (c *composed) askWhenBack(ctx context.Context, began time.Time, asked map[string]backAsks) {
-	back, unread, err := c.arrsBack(ctx, began)
-	if err != nil {
-		if ctx.Err() == nil {
-			slog.Warn("could not tell whether a full check is due early", "error", err)
-		}
-		return
-	}
-	for arr, a := range asked {
-		if !slices.Contains(unread, arr) {
-			asked[arr] = backAsks{at: a.at}
-		}
-	}
-	now := c.clock.Now()
-	if now.Before(c.quietUntil) {
-		return
-	}
-	back = slices.DeleteFunc(back, func(arr string) bool {
-		return now.Sub(asked[arr].at) < passes.MinInterval || asked[arr].n >= maxBackAsks
-	})
-	if w := c.ex.Work(); len(back) == 0 || w.Running != nil || len(w.Queued) > 0 {
-		return
-	}
-	if _, err := c.ex.Submit(passes.Request{Kind: passes.KindFull, Source: passes.SourceTimer}); err != nil {
-		slog.Warn("could not queue a full check for an arr that answers again", "reason", err)
-		return
-	}
-	for _, arr := range back {
-		asked[arr] = backAsks{at: now, n: asked[arr].n + 1}
-	}
-}
-
-// arrsBack are, of the arrs whose library read failed in the last full check (unread),
-// those that the arr watch hears now: it heard one come back since that check began, or
-// that read was the first to fail and the round that began at began hears the arr. So a
-// library that cannot be read while its arr answers is read once more and then waits for
-// the daily check.
-func (c *composed) arrsBack(ctx context.Context, began time.Time) (back, unread []string, err error) {
-	err = c.db.db.View(ctx, func(r *store.ReadTx) error {
-		back, unread = nil, nil
-		fulls, rerr := c.schema.runs.LastFulls(r)
-		if rerr != nil || len(fulls) == 0 {
-			return rerr
-		}
-		last := &fulls[0]
-		unread = unreadArrs(last)
-		for _, arr := range unread {
-			f, known, rerr := c.schema.health.ArrWatchFacts(r, arr)
-			if rerr != nil {
-				return rerr
-			}
-			first := len(fulls) == 1 || !slices.Contains(unreadArrs(&fulls[1]), arr)
-			if known && f.Failure == nil && (f.AnswersSince.After(last.Started) || first && began.After(last.At)) {
-				back = append(back, arr)
-			}
-		}
-		return nil
-	})
-	return back, unread, err
-}
-
-// unreadArrs are the arrs whose library the full check rec failed to read.
-func unreadArrs(rec *passes.Record) []string {
-	var out []string
-	for i := range rec.Skipped {
-		if s := &rec.Skipped[i]; s.Reason == string(scout.SkipWalkFailed) {
-			out = append(out, s.Arr)
-		}
-	}
-	return out
+	passes.RunTimer(ctx, c.cadence, c.ex, func() (due, repeat bool) {
+		_, scheduled := c.cadence.Load().Interval()
+		return c.fullDue(scheduled, false)
+	}, first)
 }
 
 // runWatch runs c's arr watch on its loop's 60-second beat tick over the
@@ -1619,10 +1539,9 @@ func runWatch(ctx context.Context, c *composed) {
 
 // watchLoop is c's arr watch loop on ticks, beating c's watch loop.
 func watchLoop(c *composed, ticks <-chan time.Time) arrwatch.Loop {
-	asked := map[string]backAsks{}
 	return arrwatch.Loop{
 		Ticks: ticks, Beat: c.loops.watch.Beat, Targets: c.fetch.watched,
-		After: func(ctx context.Context, began time.Time) { c.askWhenBack(ctx, began, asked) },
+		After: func(_ context.Context, began time.Time) { c.round.Store(&began) },
 	}
 }
 

@@ -620,7 +620,7 @@ func TestASaveThatIsTakenBackLeavesNothing(t *testing.T) {
 	if n := rec.CountExact("settings saved"); n != 0 {
 		t.Errorf("the save that was taken back is in the log %d times", n)
 	}
-	owed := p.c.fetch.fullCheckOwed(p.clock.now().Add(-time.Second))
+	owed := p.c.fetch.fullAskedAt().After(p.clock.now().Add(-time.Second))
 	if got := section[settings.Filters](t, p, c, settings.SectionFilters); got.Tag != before.Tag || owed || len(p.c.fetch.arrs.tags.exclude) != 0 {
 		t.Errorf("after it the section is %+v, a full check owed %t, the tags %v; want all as before", got, owed, p.c.fetch.arrs.tags.exclude)
 	}

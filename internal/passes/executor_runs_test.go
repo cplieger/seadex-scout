@@ -498,49 +498,6 @@ func TestExecutor_LoadsRunsLatest(t *testing.T) {
 	})
 }
 
-func TestFirstPass(t *testing.T) {
-	now := time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)
-	for name, tc := range map[string]struct {
-		facts passes.StartFacts
-		want  passes.Kind
-	}{
-		"a new file":                            {passes.StartFacts{Now: now, NoCatalogue: true}, passes.KindFull},
-		"no completed full check yet":           {passes.StartFacts{Now: now}, passes.KindFull},
-		"no catalogue with a recent full":       {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Minute), NoCatalogue: true}, passes.KindFull},
-		"a completed full check 15 minutes old": {passes.StartFacts{Now: now, CompletedFull: now.Add(-15 * time.Minute)}, passes.KindFull},
-		"an older full check and a new build":   {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Hour), BuildChanged: true}, passes.KindFull},
-		"a younger full check":                  {passes.StartFacts{Now: now, CompletedFull: now.Add(-15*time.Minute + time.Millisecond), Whole: true}, passes.KindQuick},
-		"a younger one that read not all":       {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Minute)}, passes.KindFull},
-		"a younger full check and a new build":  {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Minute), BuildChanged: true, Whole: true}, passes.KindReevaluate},
-		"one that read not all and a new build": {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Minute), BuildChanged: true}, passes.KindFull},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got := passes.FirstPass(tc.facts); got != tc.want {
-				t.Errorf("FirstPass(%+v) = %s, want %s", tc.facts, got, tc.want)
-			}
-		})
-	}
-}
-
-func TestHoldOff(t *testing.T) {
-	now := time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)
-	for name, tc := range map[string]struct {
-		facts passes.StartFacts
-		want  time.Duration
-	}{
-		"no two were cut short":         {passes.StartFacts{Now: now, NoCatalogue: true}, 0},
-		"the older began 4 minutes ago": {passes.StartFacts{Now: now, NoCatalogue: true, CutShort: now.Add(-4 * time.Minute)}, 11 * time.Minute},
-		"the older began long ago":      {passes.StartFacts{Now: now, CutShort: now.Add(-time.Hour)}, 0},
-		"no full check comes first":     {passes.StartFacts{Now: now, CutShort: now.Add(-time.Minute), CompletedFull: now.Add(-5 * time.Minute), Whole: true}, 0},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got := passes.HoldOff(tc.facts); got != tc.want {
-				t.Errorf("HoldOff(%+v) = %v, want %v", tc.facts, got, tc.want)
-			}
-		})
-	}
-}
-
 func TestRunTimer_FirstPass(t *testing.T) {
 	for name, tc := range map[string]struct {
 		cadence passes.Cadence
@@ -565,7 +522,7 @@ func TestRunTimer_FirstPass(t *testing.T) {
 				done := make(chan struct{})
 				go func() {
 					defer close(done)
-					passes.RunTimer(ctx, passes.NewCadenceSource(tc.cadence, time.Time{}), ex, func(time.Time) bool { return false }, func() passes.Kind { return tc.first })
+					passes.RunTimer(ctx, passes.NewCadenceSource(tc.cadence, time.Time{}), ex, func() (due, repeat bool) { return false, false }, tc.first)
 				}()
 				time.Sleep(time.Minute)
 				cancel()

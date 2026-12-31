@@ -26,8 +26,7 @@ const (
 )
 
 // BeatLease is the executor loop's health lease: the daily full check, which
-// the timer asks for every MinInterval on either cadence, plus the time a cold
-// one may take. No cadence leaves a longer gap between finished passes.
+// the timer looks for on either cadence, plus the time a cold one may take. No cadence leaves a longer gap between finished passes.
 var BeatLease = health.Lease{Interval: FullCheckInterval, Cycles: 1, Timeout: coldReconcileAllowance, Attempts: 1}
 
 // Cadence is how quick checks are scheduled: on an interval (Scheduled) or only
@@ -85,20 +84,4 @@ func deadline(c Cadence, lastFinished, lastFullFinished time.Time) time.Time {
 		return full
 	}
 	return quick
-}
-
-// retryWaits are the waits after a full check that was not whole, by how many before it were
-// not either: four short ones for an upstream that is away for a moment, then longer ones,
-// since each check fetches all of SeaDex, and then FullCheckInterval as ever.
-var retryWaits = []time.Duration{MinInterval, MinInterval, MinInterval, MinInterval, time.Hour, 4 * time.Hour}
-
-// FullCheckDue reports whether a full check is due at now, given when the last
-// one ended and how many ended failed or degraded since the last whole or Known one; a zero lastFull
-// (none yet) is due.
-func FullCheckDue(lastFull, now time.Time, failed int) bool {
-	wait := FullCheckInterval
-	if failed > 0 && failed <= len(retryWaits) {
-		wait = retryWaits[failed-1]
-	}
-	return lastFull.IsZero() || now.Sub(lastFull) >= wait
 }

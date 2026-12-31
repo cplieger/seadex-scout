@@ -177,9 +177,8 @@ type Scout struct {
 	calls ScopeCallSource
 	// skipped are the arrs the running full check skipped, which Run reports.
 	skipped []skippedArr
-	// unreadKnown says that the full check before could not read the series either that
-	// the running one could not.
-	unreadKnown bool
+	// missing is what the running pass could not read.
+	missing []passes.Missing
 	// pollInterval is the running pass's quick-check interval.
 	pollInterval time.Duration
 	// connections and filters are the running pass's Fetch tags.
@@ -191,9 +190,6 @@ type Scout struct {
 	unreachableRun int
 	// unreachableCall is why the last of unreachableRun's reads failed.
 	unreachableCall callfail.Failure
-	// reconcileRetries bounds how hard the loop tries to establish the finding
-	// set (see reconcileRetryLatch and ready).
-	reconcileRetries int
 	// ready reports whether a full check has published since this process
 	// started, or shortly before (Resume). Until one has, a tick judges against a
 	// library nobody read lately, so it publishes nothing.
@@ -202,34 +198,8 @@ type Scout struct {
 	overtaken bool
 }
 
-// reconcileRetryLatch bounds the immediate retry of a reconcile that did not
-// establish a finding set. A failed or gated startup reconcile leaves the
-// copies unjudged, so waiting for the next daily full check means up to 24h in
-// which the app knows nothing and says nothing. It is BOUNDED because the retry
-// is a full catalogue fetch plus a full arr walk: retrying forever against a
-// condition that will not clear is 1.67 GiB/day against a community-run
-// upstream. 4 attempts is ~1h at the default interval.
-const reconcileRetryLatch = 4
-
-// reconcileCounted runs a reconcile and charges one that did not establish the
-// finding set against the retry budget.
-func (s *Scout) reconcileCounted(ctx context.Context) bool {
-	healthy := s.reconcile(ctx)
-	if !s.ready {
-		s.reconcileRetries++
-	}
-	return healthy
-}
-
-// reconcileRetryDue reports whether a reconcile should run in place of a tick
-// because no complete pass has succeeded yet in this process. See
-// reconcileRetryLatch.
-func (s *Scout) reconcileRetryDue() bool {
-	return !s.ready && s.reconcileRetries < reconcileRetryLatch
-}
-
 // Resume takes the stored library for one that a full check of this process read, for a
-// start right after such a check. Call it before the first Run.
+// start that begins without one. Call it before the first Run.
 func (s *Scout) Resume() { s.ready = true }
 
 // degrade sets the running pass's degraded reason, which its pass finished
@@ -319,6 +289,12 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 	s.req.Reached(passes.PhaseFetchingCatalogue)
 	entries, seaErr := s.seadex.FetchEntries(ctx, seadexapi.Options{Mode: seadexapi.FetchFull})
 	s.warnCatalogueLinkQuality(entries)
+	if mapErr != nil {
+		s.missing = append(s.missing, passes.MissingMap)
+	}
+	if seaErr != nil || len(entries) == 0 {
+		s.missing = append(s.missing, passes.MissingSeaDex)
+	}
 	if seaErr == nil {
 		st.Catalogue = &CatalogueFetch{FetchedAt: s.now(), Entries: entries}
 	}
@@ -441,13 +417,19 @@ func (s *Scout) skipArrs(ctx context.Context, st *State, snap *library.Snapshot,
 		case i >= 0:
 			class, _ := arrwalk.Classify(failures[i].Err)
 			s.skipped = append(s.skipped, skippedArr{Arr: arr, Reason: SkipWalkFailed, Failure: class})
+			s.missing = append(s.missing, passes.MissingLibrary(arr))
 			s.log.Warn("library walk failed; that arr's library stays as last read", walkFailureAttrs(arr, failures[i].Err)...)
 		case counts[arr] == 0:
 			s.skipped = append(s.skipped, skippedArr{Arr: arr, Reason: skipWalkEmpty})
+			s.missing = append(s.missing, passes.MissingTitle(arr, 0))
 			s.log.Warn("library walk listed no item; that arr's library stays as last read", "arr", arr)
 		}
 	}
-	s.unreadKnown = knownUnread(snap.FetchFailures, st.Arrs)
+	for i := range snap.FetchFailures {
+		if f := &snap.FetchFailures[i]; !slices.ContainsFunc(s.skipped, func(sk skippedArr) bool { return sk.Arr == f.Arr }) {
+			s.missing = append(s.missing, passes.MissingTitle(f.Arr, f.ArrID))
+		}
+	}
 	observeWalks(st, snap, enabled, s.skipped)
 	if len(enabled) > 0 && len(s.skipped) == len(enabled) {
 		reason := skipWalkEmpty
@@ -508,13 +490,6 @@ func observeWalks(st *State, snap *library.Snapshot, enabled []string, skipped [
 	}
 }
 
-// knownUnread reports whether each of failures is among the unread series of before.
-func knownUnread(failures []library.FetchFailure, before map[string]healthstate.ArrFacts) bool {
-	return !slices.ContainsFunc(failures, func(f library.FetchFailure) bool {
-		return !slices.ContainsFunc(before[f.Arr].Unread, func(u healthstate.SeriesFailure) bool { return u.ArrID == f.ArrID })
-	})
-}
-
 func unreadSeries(failures []library.FetchFailure, arr string) []healthstate.SeriesFailure {
 	var out []healthstate.SeriesFailure
 	for i := range failures {
@@ -547,9 +522,9 @@ func runSkips(skipped []skippedArr) []passes.Skip {
 	return out
 }
 
-// finishOf is a finish with result and its one reason, "" for none.
-func (*Scout) finishOf(result passes.Result, reason string) *passes.Finish {
-	f := &passes.Finish{Result: result}
+// finishOf is a finish with result, its one reason, "" for none, and what the pass missed.
+func (s *Scout) finishOf(result passes.Result, reason string) *passes.Finish {
+	f := &passes.Finish{Result: result, Missing: s.missing}
 	if reason != "" {
 		f.Reasons = []string{reason}
 	}
@@ -712,6 +687,9 @@ func (s *Scout) finishCompletedCycle(ctx context.Context, p *completedPass) bool
 	}
 
 	s.recordAniListDegradation(st, result)
+	if result.Degraded {
+		s.missing = append(s.missing, passes.MissingAniList)
+	}
 	reason := completionReason(p.staleAt, snap, result, p.mapErr, s.skipped)
 	st.Finish = s.fullFinish(reason, p, failedByArr(result.Matches))
 	st.Library, st.Mapping, st.Memo = *snap, *p.mapCache, result.Memo
@@ -780,7 +758,6 @@ func (s *Scout) fullFinish(reason string, p *completedPass, partial map[string]i
 		f.Result = passes.ResultDegraded
 	}
 	f.Skipped, f.Partial, f.Compared = runSkips(s.skipped), partial, true
-	f.Known = reason == reasonPartialWalk && s.unreadKnown && !p.result.Degraded && p.mapErr == nil
 	f.Counts = passes.Counts{Items: len(p.snap.Items), Specials: specialsUnread(p.snap.Items)}
 	return f
 }

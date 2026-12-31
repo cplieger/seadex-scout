@@ -237,7 +237,7 @@ var goldens = map[string]any{
 		},
 		Work: wire.Work{
 			Running: &wire.RunningPass{Started: at2, Kind: wire.PassReconcile, Phase: wire.PhaseWalkingRadarr, ID: 41, Step: 3, Steps: 8},
-			Queued:  []wire.QueuedPass{{Kind: wire.PassTick, ID: 42}},
+			Queued:  []wire.QueuedPass{{Kind: wire.PassTick, ID: 42}}, NextFullCheck: &at2,
 		},
 	},
 	"tags": wire.Tags{

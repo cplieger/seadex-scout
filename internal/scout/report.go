@@ -36,6 +36,8 @@ type Report struct {
 	// writes only when the pass stored no finish of its own; "" for a clean
 	// pass.
 	Degraded string
+	// Missing is what the pass could not read.
+	Missing []passes.Missing
 	// Failed reports an unhealthy pass; the executor answers it as not OK.
 	Failed bool
 	// Reevaluate reports a pass a settings save overtook (State.Overtaken):
@@ -43,13 +45,12 @@ type Report struct {
 	Reevaluate bool
 }
 
-// Run runs one pass of req's kind; its publish writes req's finish. Until a full check has published in this
-// process, a quick check runs a full check in its place, at most
-// reconcileRetryLatch times: a quick check judges against a stored library
-// only a full check's walk refreshes, and publishes nothing before one.
+// Run runs one pass of req's kind; its publish writes req's finish. Until a full check has
+// published in this process, a quick check publishes nothing, since it judges against a
+// stored library only a full check's walk refreshes.
 func (s *Scout) Run(ctx context.Context, req passes.Request) Report {
 	s.beginFetch()
-	s.req, s.saveErr, s.degraded, s.overtaken = req, nil, "", false
+	s.req, s.saveErr, s.degraded, s.overtaken, s.missing = req, nil, "", false, nil
 	defer func() { s.req = passes.Request{} }()
 	kind := req.Kind
 	s.fetchAt = time.Time{}
@@ -64,14 +65,15 @@ func (s *Scout) Run(ctx context.Context, req passes.Request) Report {
 	case kind == passes.KindEntry:
 		req.Follow(passes.PipelineEntry)
 		rep.Failed = !s.recheck(ctx, req.AniListIDs)
-	case kind == passes.KindQuick && !s.reconcileRetryDue():
+	case kind == passes.KindQuick:
 		req.Follow(passes.PipelineQuick)
 		rep.Failed = !s.tick(ctx)
 	default:
 		req.Follow(passes.PipelineFull)
 		s.skipped = nil
-		rep.Failed = !s.reconcileCounted(ctx)
+		rep.Failed = !s.reconcile(ctx)
 	}
+	rep.Missing = s.missing
 	switch {
 	case s.overtaken:
 		rep.Degraded, rep.Reevaluate = passes.ReasonSettingsChanged, true

@@ -22,8 +22,8 @@ import (
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
-// TestFailedSaveIsNotReady runs a full check whose publish fails: the pass
-// is not ready, so the next quick check runs a full check again.
+// TestFailedSaveIsNotReady runs a full check whose publish fails: nothing is judged until
+// the next one.
 func TestFailedSaveIsNotReady(t *testing.T) {
 	sea := &fakeSeaDex{entries: []seadex.Entry{placedOVAEntry()}}
 	deps := placedOVADeps(scoutTestLogger(), placedOVASonarr(), sea, 96)
@@ -36,10 +36,7 @@ func TestFailedSaveIsNotReady(t *testing.T) {
 	}
 
 	st.saveErr = nil
-	s.Run(t.Context(), passes.Request{Kind: passes.KindQuick})
-	if full, _ := countWindowModes(sea); full != 2 {
-		t.Errorf("full fetches = %d, want 2 (the quick check runs the full check the failed save did not establish)", full)
-	}
+	s.Run(t.Context(), passes.Request{Kind: passes.KindFull})
 	if got := judgedFindings(st.st.Judgement); len(got) == 0 {
 		t.Error("the committed full check judged no finding; the fixture must judge one")
 	}

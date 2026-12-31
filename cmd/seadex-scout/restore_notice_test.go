@@ -69,8 +69,8 @@ func TestRestoreNotice(t *testing.T) {
 // one.
 func wantFullFirstPass(t *testing.T, p *passHarness, after string) {
 	t.Helper()
-	if got := passes.FirstPass(passes.StartFacts{Now: p.c.clock.Now(), CompletedFull: p.c.ex.LastCompletedFull(), Whole: true}); got != passes.KindQuick {
-		t.Fatalf("first pass by time alone = %q, want quick: the full check before the restart is not recent", got)
+	if last := p.c.ex.LastCompletedFull(); p.c.clock.Now().Sub(last) >= passes.MinInterval {
+		t.Fatalf("the full check before the restart ended %v, want it recent enough for a quick one", last)
 	}
 	if got := p.c.firstPass(t.Context(), p.deps.open.Build); got != passes.KindFull {
 		t.Errorf("first pass after %s = %q, want full", after, got)

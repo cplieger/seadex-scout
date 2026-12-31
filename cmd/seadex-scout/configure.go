@@ -617,12 +617,15 @@ func (f *fetchConfig) forget(old, now *configured) {
 // upstream is the live Indexer configuration.
 func (f *fetchConfig) upstream() *indexer.UpstreamConfig { return f.live.Load() }
 
-// fullCheckOwed reports whether the connections were saved, or the arr tags changed, since
-// the last full check that ran, at lastFull: only a full check reads what counts now.
-func (f *fetchConfig) fullCheckOwed(lastFull time.Time) bool {
+// fullAskedAt is when a save last changed the connections or the arr tags: only a full check
+// reads what counts since then.
+func (f *fetchConfig) fullAskedAt() time.Time {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.applied.connectionsAt.After(lastFull) || f.applied.arrTagsAt.After(lastFull)
+	if at := f.applied.arrTagsAt; at.After(f.applied.connectionsAt) {
+		return at
+	}
+	return f.applied.connectionsAt
 }
 
 // key is the key name's connection sends now.

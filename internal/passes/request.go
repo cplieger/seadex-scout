@@ -57,6 +57,8 @@ type Request struct {
 	Kind       Kind   `json:"kind"`
 	Source     Source `json:"-"`
 	AniListIDs []int  `json:"-"`
+	// Repeat is a full check's that the timer begins for what the last one could not read.
+	Repeat bool `json:"-"`
 }
 
 // UnmarshalJSON decodes a trigger socket frame.
@@ -104,15 +106,6 @@ type runRef struct {
 	stored bool
 	// closed: the executor wrote, or failed to write, its finish.
 	closed bool
-}
-
-// runs is the kind of check r is: a quick check can run a full one in its place,
-// and is recorded as that.
-func (r Request) runs() Kind {
-	if r.ref != nil && r.ref.pipeline == PipelineFull {
-		return KindFull
-	}
-	return r.Kind
 }
 
 // Follow names the pipeline whose steps the pass runs, so each phase it

@@ -15,7 +15,7 @@ You can take all settings away as one file and bring them into another installat
 A save takes effect without a restart:
 
 - A Filters save judges every copy again in the same write, so the library never shows a new filter beside a verdict made under the old one.
-- A save of Sonarr or Radarr, or a change to the arr tags, applies from the next scheduled check, which is a full one. It starts within 15 minutes when no other check runs. A save that turns an arr on or off judges every copy again in the same write, so a turned-off arr's copies go at once; its stored library goes when the next full check that walks an arr finishes.
+- A save of Sonarr or Radarr, or a change to the arr tags, applies from the next check, whoever starts it, which is a full one. It starts by itself within about a minute, or 15 minutes after the last full check began when that is later. A save that turns an arr on or off judges every copy again in the same write, so a turned-off arr's copies go at once; its stored library goes when the next full check that walks an arr finishes.
 - A check that is running when Filters, Sonarr, Radarr or an override is saved stores nothing it fetched. It finishes `skipped` with the reason `settings-changed`, and a re-evaluate follows at once, judging the stored library and catalogue under the saved settings without calling an arr or SeaDex. The next scheduled check fetches again, and it is a full check when the skipped one was.
 - A Checks save moves the schedule, and the check deadline the alert rules read, at once. A restart keeps both.
 - A new Sonarr or Radarr API key applies from the next check.
@@ -133,7 +133,7 @@ seadex-scout sends a call only under the address you entered. With the `url` of 
 
 By default, seadex-scout runs its own schedule. `quick_interval_minutes` sets how often it checks SeaDex for changes, 15 minutes by default and at least 15. At each start, and once a day after that, it also runs a full pass that rereads the whole SeaDex list and your library. That daily pass is fixed and is not a setting. [How seadex-scout works](how-it-works.md#checks-and-full-passes) explains the two kinds of pass.
 
-To run each check from an outside scheduler instead, turn on `trigger_only` in Checks. The container keeps running and still runs the daily full pass itself, and the scheduler runs the `poll` subcommand in it for each check. `poll` asks the running container to run the check, waits for it, and exits with `0` when the check succeeded or `1` when it failed. `poll --full` asks for a full pass instead. With no running container, `poll` exits with `1` and logs that no seadex-scout daemon is listening. With [Ofelia](https://github.com/mcuadros/ofelia), label the service:
+To run each check from an outside scheduler instead, turn on `trigger_only` in Checks. The container keeps running and still runs the daily full pass itself, but repeats none that could not read everything. A `poll` that comes when one is due runs it. The scheduler runs the `poll` subcommand in it for each check. `poll` asks the running container to run the check, waits for it, and exits with `0` when the check succeeded or `1` when it failed. `poll --full` asks for a full pass instead. With no running container, `poll` exits with `1` and logs that no seadex-scout daemon is listening. With [Ofelia](https://github.com/mcuadros/ofelia), label the service:
 
 ```yaml
     labels:

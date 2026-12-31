@@ -97,9 +97,8 @@ type Finish struct {
 	Counts      Counts                  `json:"counts,omitzero"`
 	Compared    bool                    `json:"compared,omitempty"`
 	Baseline    bool                    `json:"baseline,omitempty"`
-	// Known says that a degraded full check lacks nothing but series that the one before
-	// could not read either, so another soon would find no more.
-	Known bool `json:"known,omitempty"`
+	// Missing is what the check could not read.
+	Missing []Missing `json:"missing,omitempty"`
 }
 
 // Record is one stored run. Finish.At is zero while the run is open;
@@ -113,11 +112,12 @@ type Record struct {
 	Finish  `json:"finish"`
 	Step    Step   `json:"step,omitzero"`
 	ID      uint64 `json:"-"`
+	// Repeat says that it began for what the full check before could not read.
+	Repeat bool `json:"repeat,omitempty"`
 }
 
 // Latest is the last pass of any kind that ended, the last full check that
-// ended, the last completed (ok or degraded) full check, and how many ended failed or
-// degraded since the last one that was whole or Known. A cancelled or
+// ended and the last completed (ok or degraded) full check. A cancelled or
 // interrupted pass did not finish its work and one that never started did
 // none, so none of those counts: a deadline goes on from the pass before.
 type Latest struct {
@@ -125,7 +125,6 @@ type Latest struct {
 	Full          time.Time
 	CompletedFull time.Time
 	FinishedRun   uint64
-	FailedFulls   int
 }
 
 var latestKinds = []Kind{KindQuick, KindFull, KindReevaluate, KindEntry}
@@ -237,22 +236,23 @@ func (*Tables) Latest(r *store.ReadTx) (Latest, error) {
 		return Latest{}, err
 	}
 	l.CompletedFull = at.TimeOrZero()
-	l.FailedFulls, err = store.Value[int](r, "select count(*) from runs "+lastOfKind+
-		"and result in ('failed', 'degraded') and id > coalesce((select max(id) from runs where kind = ? and (result = 'ok' or body ->> '$.finish.known')), 0)",
-		string(KindFull), string(KindFull))
-	return l, err
+	return l, nil
 }
 
-// LastFulls are the last two full checks that ran, the newest first.
-func (*Tables) LastFulls(r *store.ReadTx) ([]Record, error) {
-	return store.All(r, scanRun, selectRuns+lastOfKind+ended+"and result <> 'skipped' order by finished_at desc, id desc limit 2", string(KindFull))
+// Fulls are the last full checks that began and ended, the newest first.
+func (*Tables) Fulls(r *store.ReadTx) ([]Record, error) {
+	return store.All(r, scanRun, selectRuns+lastOfKind+"order by finished_at desc, id desc limit ?", string(KindFull), fullsRead)
 }
 
-// CutShort is when the older of the last two full checks that began did so, zero unless
-// both ended interrupted.
-func (*Tables) CutShort(r *store.ReadTx) (time.Time, error) {
-	at, err := store.Value[store.Millis](r, `select iif(count(*) = 2 and min(result = 'interrupted'), min(started_at), 0)
-		from (select result, started_at from runs where kind = ? and started_at > 0 order by id desc limit 2)`, string(KindFull))
+// fullsRead bounds Fulls by about three months of daily full checks.
+const fullsRead = 100
+
+// SeaDexAnswered is when a quick check that ended after since last reached SeaDex, zero for
+// none.
+func (*Tables) SeaDexAnswered(r *store.ReadTx, since time.Time) (time.Time, error) {
+	at, err := store.Value[store.Millis](r, "select coalesce(max(finished_at), 0) from runs "+lastOfKind+completed+
+		"and finished_at > ? and not exists (select 1 from json_each(body, '$.finish.missing') where value = ?)",
+		string(KindQuick), store.MillisOf(since), string(MissingSeaDex))
 	return at.TimeOrZero(), err
 }
 

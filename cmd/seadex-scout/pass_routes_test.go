@@ -236,8 +236,9 @@ func routeHarness(t *testing.T) (*passHarness, *libraryFixture, credential) {
 	t.Helper()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	f := skipFixture()
-	firstFullCheck(t, p, &f)
+	f.serve(t, p.up, p.clock.now())
 	p.runComposedExecutor(t)
+	submit(t, p.c.ex, passes.KindFull)
 	return p, &f, p.ownerSession(t, time.Now())
 }
 

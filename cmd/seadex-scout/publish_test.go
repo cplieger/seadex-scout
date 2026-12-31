@@ -691,47 +691,27 @@ func TestPublishWritesViewMeta(t *testing.T) {
 	}
 }
 
-// TestQuickCheckRetriesTheFirstFullCheck: a first full check that cannot
-// fetch SeaDex establishes nothing, so the next quick check runs a full
-// check, which publishes; and after the bounded retries spend themselves,
-// quick checks stop running full checks.
-func TestQuickCheckRetriesTheFirstFullCheck(t *testing.T) {
+// TestNothingIsJudgedBeforeSeaDexWasRead: a first full check that cannot fetch SeaDex judges
+// nothing, nor does a quick check after it, and the next full check does.
+func TestNothingIsJudgedBeforeSeaDexWasRead(t *testing.T) {
 	t.Parallel()
-	t.Run("the retry publishes", func(t *testing.T) {
-		up := newUpstreamFakes(t)
-		p := newPassHarness(t, up, harnessOptions{})
-		f := skipFixture()
-		f.serve(t, up, p.clock.now())
-		up.failLists(http.StatusServiceUnavailable, 0, 0)
-		p.run(t.Context(), passes.KindFull)
-		if got := p.copies(t); len(got) != 0 {
-			t.Fatalf("the full check with SeaDex down and no stored catalogue judged %v, want nothing", got)
-		}
-		up.failLists(0, 0, 0)
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{})
+	f := skipFixture()
+	f.serve(t, up, p.clock.now())
+	up.failLists(http.StatusServiceUnavailable, 0, 0)
+	p.run(t.Context(), passes.KindFull)
+	up.failLists(0, 0, 0)
+	for _, step := range []struct {
+		kind passes.Kind
+		want int
+	}{{passes.KindQuick, 0}, {passes.KindFull, len(f.copies)}} {
 		p.clock.advance(time.Hour)
-		p.run(t.Context(), passes.KindQuick)
-		if got := p.copies(t); len(got) != len(f.copies) {
-			t.Errorf("the quick check after it judged %d copies, want the full check's %d", len(got), len(f.copies))
+		p.run(t.Context(), step.kind)
+		if got := p.copies(t); len(got) != step.want {
+			t.Errorf("after the %s check %d copies are judged, want %d", step.kind, len(got), step.want)
 		}
-	})
-	t.Run("the retries are bounded", func(t *testing.T) {
-		up := newUpstreamFakes(t)
-		p := newPassHarness(t, up, harnessOptions{})
-		f := skipFixture()
-		f.serve(t, up, p.clock.now())
-		up.failLists(http.StatusServiceUnavailable, 0, 0)
-		p.run(t.Context(), passes.KindFull)
-		for range firstCheckRetries - 1 {
-			p.clock.advance(time.Hour)
-			p.run(t.Context(), passes.KindQuick)
-		}
-		up.failLists(0, 0, 0)
-		p.clock.advance(time.Hour)
-		p.run(t.Context(), passes.KindQuick)
-		if got := p.copies(t); len(got) != 0 {
-			t.Errorf("a quick check after %d failed full checks judged %v, want it to run no full check", firstCheckRetries, got)
-		}
-	})
+	}
 }
 
 // TestReevaluateRebuildsTheFeedFromStoredInputs runs a re-evaluate after

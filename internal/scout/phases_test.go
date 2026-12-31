@@ -335,17 +335,6 @@ func TestPassPhases(t *testing.T) {
 		})
 	})
 
-	t.Run("a quick check that runs a full check in its place follows the full check", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			capture.Default(t)
-			f := newPhaseFixture(t)
-			_, rec := f.pass(t, passes.KindQuick)
-			if got := phasesOf(&rec); !slices.Equal(got, fullPhases) || rec.Step.Of != 8 {
-				t.Errorf("phases = %v at %v, want the full check's %v of 8", got, rec.Step, fullPhases)
-			}
-		})
-	})
-
 	walked := []passes.Phase{passes.PhaseStarted, passes.PhaseWalkingSonarr, passes.PhaseWalkingRadarr}
 
 	t.Run("a full check cancelled during its walk records the phase it reached and no later one", func(t *testing.T) {

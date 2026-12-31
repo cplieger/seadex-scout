@@ -30,8 +30,9 @@ func newVerifyHarness(t *testing.T) *verifyHarness {
 		copies:  []fixtureCopy{{ID: 1, Group: otherGroup, Size: gib}, {ID: 1001, Group: otherGroup, Size: gib}},
 		entries: map[int]int64{1: gib, 1001: gib},
 	}
-	firstFullCheck(t, p, &f)
+	f.serve(t, p.up, p.clock.now())
 	p.runComposedExecutor(t)
+	submit(t, p.c.ex, passes.KindFull)
 	return &verifyHarness{passHarness: p, owner: p.ownerSession(t, time.Now()), f: f}
 }
 

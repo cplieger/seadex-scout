@@ -70,6 +70,8 @@ type Reads struct {
 	// Work reads the executor's in-memory queue and running pass; nil
 	// answers no work.
 	Work func() passes.Work
+	// NextFull is when the next full check comes by itself; nil leaves it out.
+	NextFull func(r *store.ReadTx) (passes.Next, error)
 	// Gates reads the upstream gates' states, which live in memory only,
 	// outside any read transaction; nil answers no gate.
 	Gates func(context.Context) *healthstate.GateReads

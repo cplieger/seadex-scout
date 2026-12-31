@@ -65,8 +65,8 @@ func (p *passHarness) wantKnown(t *testing.T, what, arr string, want known) {
 }
 
 // TestCheckWithoutKeysKeepsWhatIsKnown: an arr that is turned on and whose API
-// key cannot be read answers nothing, so a check deletes nothing of it, and the
-// first check with the key reads it again.
+// key cannot be read answers nothing, so a check deletes nothing of it, and it is read
+// again as soon as it answers with the key.
 func TestCheckWithoutKeysKeepsWhatIsKnown(t *testing.T) {
 	t.Parallel()
 	p, want := knownLibrary(t)
@@ -96,8 +96,12 @@ func TestCheckWithoutKeysKeepsWhatIsKnown(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.compose(t, harnessOptions{})
-	if got := p.c.firstPass(t.Context(), p.deps.open.Build); got != passes.KindFull {
-		t.Errorf("first pass once the key file is back = %q, want full", got)
+	p.clock.advance(time.Minute)
+	began := p.clock.now()
+	p.watchRound(t)
+	watchLoop(p.c, nil).After(t.Context(), began)
+	if due, _ := p.c.fullDue(true, false); !due {
+		t.Error("no full check is due once the key file is back and the arrs answer")
 	}
 }
 

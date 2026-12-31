@@ -216,7 +216,7 @@ var wallClockAllowed = map[string]string{
 	"internal/anilist/anilist.go:resetWait":                   "the wait until AniList's rate-limit reset header",
 	"internal/server/server.go:(*Server).split":               "a response's write deadline",
 	"internal/server/data.go:(*dataRoutes).backup":            "the download's write deadline",
-	"internal/passes/timer.go:runTimerLoop":                   "when a timer that waits first began, by the clock its scheduler goes by",
+	"internal/passes/timer.go:RunTimer":                       "when a timer that waits first began, by the clock its scheduler goes by",
 	"internal/arrwalk/connection.go:check":                    "a connection test's deadline",
 	"internal/arrwalk/arrwalk.go:NewWalker":                   "Config.Now's nil default; the root passes the daemon's clock",
 	"internal/mapping/mapping.go:NewLoader":                   "WithClock's default; the root passes the daemon's clock",

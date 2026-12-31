@@ -563,9 +563,6 @@ type passModel struct {
 	// or no row; a full check clears it before its publish, and only its
 	// sweep reads it.
 	kept map[view.Key]bool
-	// retries is how many full checks have run without publishing before one
-	// did.
-	retries int
 	// stale says the last full check's SeaDex fetch failed.
 	stale bool
 	// ready says a full check has published in this process; the restart
@@ -676,10 +673,6 @@ func (m *passModel) recheck(now time.Time, id int, served map[int]int64, listed 
 	}
 	return changed, began
 }
-
-// firstCheckRetries is how many full checks the quick checks run in their
-// place until one publishes (scout's reconcileRetryLatch).
-const firstCheckRetries = 4
 
 // fullCheck applies a full check that ran to its end: SeaDex serves
 // entries, the arrs list copies with each walk answering as outcomes says,
@@ -1153,11 +1146,8 @@ func TestPassesAgainstModel(t *testing.T) {
 						rt.Fatalf("%s: a full check with SeaDex down failed (%+v), want it published on the stored catalogue", label, rep)
 					}
 				}
-				if !m.ready {
-					m.retries++
-				}
 				if step == "fault" {
-					m.ready, m.retries = false, 0
+					m.ready = false
 				}
 			case "quick":
 				window := rapid.SliceOfDistinct(rapid.SampledFrom(entryIDs), rapid.ID).Draw(rt, label+" window")
@@ -1169,16 +1159,8 @@ func TestPassesAgainstModel(t *testing.T) {
 				}
 				up.setTaggedEntries(served, updated, split, broken)
 				p.run(rt.Context(), passes.KindQuick)
-				switch {
-				case !m.ready && m.retries < firstCheckRetries:
-					// Until a full check has published, a quick check runs one in its
-					// place, over the lists the arrs now answer whole.
-					all := map[string]arrOutcome{library.ArrSonarr: walkList, library.ArrRadarr: walkList}
-					changed, began = m.fullCheck(now, served, listed, all, nil)
-					if !m.ready {
-						m.retries++
-					}
-				case m.ready:
+				// Until a full check has published, a quick check publishes nothing.
+				if m.ready {
 					inWindow := map[int]bool{}
 					for id, at := range updated {
 						if now.Sub(at) < 48*time.Hour {

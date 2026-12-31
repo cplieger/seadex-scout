@@ -60,12 +60,6 @@ func (s *Scout) latchTicks() int {
 // It costs one ~88-byte probe plus one small window fetch, walks no arr, touches
 // no search curation index, and ADVANCES the feed rather than rebuilding it.
 func (s *Scout) tick(ctx context.Context) bool {
-	if !s.ready {
-		// No full check has judged the library in this process yet, so a tick
-		// publishes nothing until one has.
-		s.degrade("awaiting-first-reconcile")
-		return true
-	}
 	since := s.now().Add(-changeWindow)
 	s.req.Reached(passes.PhaseProbing)
 	count, err := s.seadex.CountWindow(ctx, since)
@@ -78,6 +72,13 @@ func (s *Scout) tick(ctx context.Context) bool {
 		// A failed probe is a failed tick, and the fault is the upstream's.
 		return s.tickUnreadableUpstream(ctx,
 			"change probe failed; skipping tick", "probe-failed", err, nil, nil)
+	}
+	if !s.ready {
+		// No full check has judged the library in this process yet, so a tick
+		// publishes nothing. The probe tells the next full check that SeaDex answers.
+		s.resetUnreachable()
+		s.degrade("awaiting-first-reconcile")
+		return true
 	}
 	switch {
 	case count == 0:
@@ -114,6 +115,7 @@ func (s *Scout) tickInterrupted(ctx context.Context, stage string) bool {
 // streak), persists what the pass had learned, and degrades the pass.
 func (s *Scout) tickUnreadableUpstream(ctx context.Context, msg, reason string, err error, st *State, mapCache *mapping.Cache) bool {
 	s.unreachableRun++
+	s.missing = append(s.missing, passes.MissingSeaDex)
 	s.unreachableCall = callfail.Of(err)
 	s.warnUnreachableUpstream(msg, err)
 	return s.closeDegradedTick(ctx, reason, st, mapCache)

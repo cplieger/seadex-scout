@@ -105,7 +105,7 @@ func TestAFullCheckThatCouldNotReadTheArrLosesNoImport(t *testing.T) {
 // TestAnotherRadarrErasesNothingBeforeAFullCheck: the address was changed to a
 // Radarr without the film. An entry check finds it missing there, which says
 // nothing of the film, and the timer owes a full check that will. A quick check
-// in between lists nothing of that Radarr and changes nothing about it.
+// at work meanwhile lists nothing of that Radarr and changes nothing about it.
 func TestAnotherRadarrErasesNothingBeforeAFullCheck(t *testing.T) {
 	t.Parallel()
 	h := newImportHarness(t)
@@ -113,7 +113,7 @@ func TestAnotherRadarrErasesNothingBeforeAFullCheck(t *testing.T) {
 	if w := h.dismiss(t, owner, h.film, h.copies(t)[h.film].Judged.ReleaseKey); w.Code != http.StatusOK {
 		t.Fatalf("dismissing the finding = %d %s", w.Code, w.Body)
 	}
-	if h.c.fetch.fullCheckOwed(h.c.ex.LastFullFinished()) {
+	if h.c.fetch.fullAskedAt().After(h.c.ex.LastFullFinished()) {
 		t.Fatal("a full check is owed right after one")
 	}
 	h.clock.advance(time.Minute)
@@ -121,16 +121,15 @@ func TestAnotherRadarrErasesNothingBeforeAFullCheck(t *testing.T) {
 		Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(h.up.sonarr.URL)},
 		Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(strings.Replace(h.up.radarr.URL, "127.0.0.1", "localhost", 1))},
 	})
-	if !h.c.fetch.fullCheckOwed(h.c.ex.LastFullFinished()) {
+	if !h.c.fetch.fullAskedAt().After(h.c.ex.LastFullFinished()) {
 		t.Error("no full check is owed after the address changed")
 	}
 	kept := h.lib
 	h.lib.copies = h.lib.copies[1:]
 	h.lib.serve(t, h.up, h.clock.now())
 	h.lib = kept
-	submit(t, h.c.ex, passes.KindQuick)
-	if last := h.lastRun(t); last.Kind != passes.KindQuick || last.Result != passes.ResultOK {
-		t.Fatalf("the quick check ended %s %q %v, want a quick check that is ok", last.Kind, last.Result, last.Reasons)
+	if rep := h.run(t.Context(), passes.KindQuick); rep.Failed || rep.Degraded != "" {
+		t.Fatalf("the quick check = %+v, want it ok", rep)
 	}
 	submitAny(t, h.c.ex, passes.Request{Kind: passes.KindEntry, Source: passes.SourceTimer, AniListIDs: []int{h.film.AniListID}})
 	if _, ok := h.copies(t)[h.film]; !ok {
@@ -156,7 +155,7 @@ func TestASaveSentAgainOwesNoOtherFullCheck(t *testing.T) {
 	if err := h.c.TakeOver(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if h.c.fetch.fullCheckOwed(h.c.ex.LastFullFinished()) {
+	if h.c.fetch.fullAskedAt().After(h.c.ex.LastFullFinished()) {
 		t.Error("another full check is owed")
 	}
 }
@@ -185,26 +184,22 @@ func TestATitleNeverReadWholeGoesWithItsArrsWord(t *testing.T) {
 	}
 }
 
-// watchAsks makes rounds of the daemon's own watch loop and tells how many full checks a
-// round asked for, each run to its end.
+// watchAsks makes rounds of the daemon's own watch loop and tells how many full checks the
+// timer asks for after each, run to its end.
 func (h *importHarness) watchAsks(t *testing.T) func() int {
 	t.Helper()
 	loop := watchLoop(h.c, nil)
 	return func() int {
 		t.Helper()
-		before, began := len(h.runRows(t)), h.clock.now()
+		began := h.clock.now()
 		h.watchRound(t)
 		loop.After(t.Context(), began)
-		runs := h.waitRuns(t, func(runs []passes.Record) bool {
-			w := h.c.ex.Work()
-			return w.Running == nil && len(w.Queued) == 0 && !runs[len(runs)-1].At.IsZero()
-		})
-		for _, r := range runs[before:] {
-			if r.Kind != passes.KindFull {
-				t.Errorf("the round asked for a %s check, want full ones alone", r.Kind)
-			}
+		due, repeat := h.c.fullDue(true, false)
+		if !due {
+			return 0
 		}
-		return len(runs) - before
+		submitAny(t, h.c.ex, passes.Request{Kind: passes.KindFull, Source: passes.SourceTimer, Repeat: repeat})
+		return 1
 	}
 }
 
@@ -282,21 +277,8 @@ func TestAnArrThatComesAndGoesAsksFourTimes(t *testing.T) {
 	h.up.failLists(0, 0, http.StatusInternalServerError)
 	h.clock.advance(time.Minute)
 	submit(t, h.c.ex, passes.KindFull)
-	if n := asks(7); n != maxBackAsks {
-		t.Errorf("asked for %d full checks in seven returns, want %d", n, maxBackAsks)
-	}
-}
-
-// TestALibraryThatWasReadEndsTheCount: the four asks of before say nothing of the next
-// time Radarr goes.
-func TestALibraryThatWasReadEndsTheCount(t *testing.T) {
-	t.Parallel()
-	h := newImportHarness(t)
-	at := h.clock.now()
-	asked := map[string]backAsks{library.ArrRadarr: {at: at, n: maxBackAsks}}
-	h.c.askWhenBack(t.Context(), at, asked)
-	if got := asked[library.ArrRadarr]; got != (backAsks{at: at}) {
-		t.Errorf("after a full check that read Radarr the count is %+v, want none, and the time of the last ask", got)
+	if n := asks(7); n != 4 {
+		t.Errorf("asked for %d full checks in seven returns, want 4", n)
 	}
 }
 
@@ -327,20 +309,18 @@ func TestAnArrThatCameBackDuringTheCheckIsRead(t *testing.T) {
 	}
 }
 
-// TestAQuickCheckThatRanAFullOneCountsAsOne: the first check after a restart is a
-// quick one that walks the library in its place. When Radarr was still starting then,
-// the next full check comes as soon as it answers.
+// TestAQuickCheckThatRanAFullOneCountsAsOne: a quick check that somebody asks for once a
+// full one is due is that full one. When Radarr was still starting then, the next comes as
+// soon as it answers.
 func TestAQuickCheckThatRanAFullOneCountsAsOne(t *testing.T) {
 	t.Parallel()
 	h := newImportHarness(t)
-	h.reopen(t, harnessOptions{})
-	h.runComposedExecutor(t)
-	h.clock.advance(time.Hour)
+	h.clock.advance(24 * time.Hour)
 	h.up.failLists(0, 0, http.StatusInternalServerError)
 	submit(t, h.c.ex, passes.KindQuick)
 	runs := h.runRows(t)
-	if last := runs[len(runs)-1]; last.Kind != passes.KindFull || !slices.Equal(unreadArrs(&last), []string{"radarr"}) {
-		t.Fatalf("the first check after the restart is recorded as %s with %v skipped, want a full one that could not read Radarr", last.Kind, last.Skipped)
+	if last := runs[len(runs)-1]; last.Kind != passes.KindFull || !slices.Contains(last.Missing, passes.MissingLibrary(library.ArrRadarr)) {
+		t.Fatalf("the check that was asked for a day later is recorded as %s with %v skipped, want a full one that could not read Radarr", last.Kind, last.Skipped)
 	}
 	h.clock.advance(time.Minute)
 	h.up.failLists(0, 0, 0)

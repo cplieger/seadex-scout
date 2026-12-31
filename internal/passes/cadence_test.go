@@ -15,6 +15,8 @@ import (
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/passes"
+	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 func finishPass(t *testing.T, ex *passes.Executor, kind passes.Kind) time.Time {
@@ -98,36 +100,6 @@ func TestDeadline_BeforeAnyPassCountsFromTheStart(t *testing.T) {
 	})
 }
 
-func TestFullCheckDue(t *testing.T) {
-	last := time.Date(2026, 11, 4, 3, 0, 0, 0, time.UTC)
-	for name, tc := range map[string]struct {
-		last   time.Time
-		now    time.Time
-		failed int
-		want   bool
-	}{
-		"no full check yet":                 {time.Time{}, last, 0, true},
-		"one minute short of a day":         {last, last.Add(24*time.Hour - time.Minute), 0, false},
-		"a day after the last":              {last, last.Add(24 * time.Hour), 0, true},
-		"well past a day after it":          {last, last.Add(30 * time.Hour), 0, true},
-		"14 minutes after the first failed": {last, last.Add(14 * time.Minute), 1, false},
-		"15 minutes after the first failed": {last, last.Add(15 * time.Minute), 1, true},
-		"15 minutes after the fourth":       {last, last.Add(15 * time.Minute), 4, true},
-		"59 minutes after the fifth":        {last, last.Add(59 * time.Minute), 5, false},
-		"an hour after the fifth":           {last, last.Add(time.Hour), 5, true},
-		"3 hours after the sixth":           {last, last.Add(3 * time.Hour), 6, false},
-		"4 hours after the sixth":           {last, last.Add(4 * time.Hour), 6, true},
-		"23 hours after the seventh":        {last, last.Add(23 * time.Hour), 7, false},
-		"a day after the hundredth":         {last, last.Add(24 * time.Hour), 100, true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got := passes.FullCheckDue(tc.last, tc.now, tc.failed); got != tc.want {
-				t.Errorf("FullCheckDue(%v, %v, %d) = %t, want %t", tc.last, tc.now, tc.failed, got, tc.want)
-			}
-		})
-	}
-}
-
 func TestGuaranteedInterval(t *testing.T) {
 	for name, tc := range map[string]struct {
 		quick time.Duration
@@ -148,7 +120,7 @@ func TestGuaranteedInterval(t *testing.T) {
 
 // daemon runs an executor, its timer and the health owner with the
 // executor's per-pass loop inside a synctest bubble until stop is called.
-// fullDue is the timer's due rule.
+// fullDue is the timer's due rule, given what NextFull says of the checks that ran.
 type daemon struct {
 	ex      *passes.Executor
 	cadence *passes.CadenceSource
@@ -191,7 +163,7 @@ const passesSentence = "the pass executor has stopped finishing passes"
 const unreadableSentence = "the store cannot be opened (store_unreadable); stop the container and run " +
 	"seadex-scout store restore <backup> or seadex-scout store reset seadex-scout"
 
-func startDaemon(t *testing.T, c passes.Cadence, passTime map[passes.Kind]time.Duration, fullDue func(*passes.Executor, time.Time) bool, out passes.Outcome) *daemon {
+func startDaemon(t *testing.T, c passes.Cadence, passTime map[passes.Kind]time.Duration, fullDue func(passes.Next) bool, out passes.Outcome) *daemon {
 	t.Helper()
 	d := &daemon{log: &runLog{}, cadence: passes.NewCadenceSource(c, time.Time{})}
 	d.marks = healthmark.New()
@@ -216,12 +188,19 @@ func startDaemon(t *testing.T, c passes.Cadence, passTime map[passes.Kind]time.D
 		defer close(ran)
 		d.ex.Run(ctx)
 	}()
+	due := func() (due, repeat bool) {
+		var facts passes.Facts
+		storetest.Read(t, f.st, func(r *store.ReadTx) (err error) { facts.Fulls, err = f.runs.Fulls(r); return err })
+		_, scheduled := c.Interval()
+		next := passes.NextFull(&facts, scheduled)
+		return fullDue(next), next.Repeat
+	}
 	// The start's choice asks the test's fullDue, as every later wake does.
 	first := passes.KindQuick
-	if fullDue(d.ex, time.Now()) {
+	if full, _ := due(); full {
 		first = passes.KindFull
 	}
-	go passes.RunTimer(ctx, d.cadence, d.ex, func(now time.Time) bool { return fullDue(d.ex, now) }, func() passes.Kind { return first })
+	go passes.RunTimer(ctx, d.cadence, d.ex, due, first)
 	// A pass mid-sleep is durably blocked, so synctest.Wait alone can return
 	// before Run does and leave the bubble with a goroutine still asleep.
 	d.stop = func() {
@@ -234,14 +213,12 @@ func startDaemon(t *testing.T, c passes.Cadence, passTime map[passes.Kind]time.D
 	return d
 }
 
-func dueByAge(ex *passes.Executor, now time.Time) bool {
-	return passes.FullCheckDue(ex.LastFullFinished(), now, ex.FailedFulls())
-}
+func dueByRule(next passes.Next) bool { return !time.Now().Before(next.At) }
 
 func TestTriggerOnly_DailyFullChecksKeepTheContainerHealthy(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rec := capture.Default(t)
-		d := startDaemon(t, passes.TriggerOnly(), map[passes.Kind]time.Duration{passes.KindFull: 50 * time.Second}, dueByAge, passed)
+		d := startDaemon(t, passes.TriggerOnly(), map[passes.Kind]time.Duration{passes.KindFull: 50 * time.Second}, dueByRule, passed)
 		for minute := range 72 * 60 {
 			time.Sleep(time.Minute)
 			if !d.healthy() {
@@ -277,11 +254,11 @@ func TestTriggerOnly_AWithheldFullCheckMarksUnhealthyAt27Hours(t *testing.T) {
 		var fulls atomic.Int32
 		const fullTime = 50 * time.Second
 		d := startDaemon(t, passes.TriggerOnly(), map[passes.Kind]time.Duration{passes.KindFull: fullTime},
-			func(ex *passes.Executor, now time.Time) bool {
+			func(next passes.Next) bool {
 				if fulls.Load() > 0 {
 					return false
 				}
-				if dueByAge(ex, now) {
+				if dueByRule(next) {
 					fulls.Add(1)
 					return true
 				}
@@ -316,7 +293,7 @@ func TestPassesLoop_ClearsOnlyItsOwnSentence(t *testing.T) {
 		capture.Default(t)
 		const fullTime = time.Minute
 		d := startDaemon(t, passes.TriggerOnly(), map[passes.Kind]time.Duration{passes.KindFull: fullTime},
-			func(*passes.Executor, time.Time) bool { return false }, passed)
+			func(passes.Next) bool { return false }, passed)
 		time.Sleep(27*time.Hour + 2*time.Minute)
 		if got, want := d.failing(), []string{passesSentence}; !slices.Equal(got, want) {
 			t.Fatalf("failing checks 27h2m into a trigger-only run with no pass finished = %v, want %v", got, want)
@@ -344,7 +321,7 @@ func TestWedgedExecutorFailsOnceItsLeasePasses(t *testing.T) {
 		capture.Default(t)
 		d := startDaemon(t, passes.Scheduled(15*time.Minute), map[passes.Kind]time.Duration{
 			passes.KindFull: 1000 * time.Hour,
-		}, dueByAge, passed)
+		}, dueByRule, passed)
 		boot := time.Now()
 		time.Sleep(passes.BeatLease.Duration() - time.Minute)
 		if !d.healthy() {
@@ -363,7 +340,7 @@ func TestWedgedExecutorFailsOnceItsLeasePasses(t *testing.T) {
 func TestTriggerOnly_FailingFullChecksKeepTheContainerHealthy(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		capture.Default(t)
-		d := startDaemon(t, passes.TriggerOnly(), map[passes.Kind]time.Duration{passes.KindFull: time.Second}, dueByAge, refused)
+		d := startDaemon(t, passes.TriggerOnly(), map[passes.Kind]time.Duration{passes.KindFull: time.Second}, dueByRule, refused)
 		for minute := range 72 * 60 {
 			time.Sleep(time.Minute)
 			if !d.healthy() {
@@ -373,8 +350,8 @@ func TestTriggerOnly_FailingFullChecksKeepTheContainerHealthy(t *testing.T) {
 		}
 		d.stop()
 
-		if n := countKind(d.log.kinds(), passes.KindFull); n != 9 {
-			t.Errorf("%d full checks in 72 hours, want 9: seven in the first hours, then one a day", n)
+		if n := countKind(d.log.kinds(), passes.KindFull); n != 3 {
+			t.Errorf("%d full checks in 72 hours, want one a day: nothing repeats by itself", n)
 		}
 	})
 }
@@ -385,7 +362,7 @@ func TestScheduled_FailingPassesKeepTheContainerHealthy(t *testing.T) {
 		d := startDaemon(t, passes.Scheduled(15*time.Minute), map[passes.Kind]time.Duration{
 			passes.KindFull:  time.Minute,
 			passes.KindQuick: time.Second,
-		}, dueByAge, refused)
+		}, dueByRule, refused)
 		for minute := range 25 * 60 {
 			time.Sleep(time.Minute)
 			if !d.healthy() {
@@ -395,8 +372,8 @@ func TestScheduled_FailingPassesKeepTheContainerHealthy(t *testing.T) {
 		}
 		d.stop()
 
-		if n := countKind(d.log.kinds(), passes.KindFull); n != 7 {
-			t.Errorf("%d full checks in 25 hours, want 7 with growing waits between them", n)
+		if n := countKind(d.log.kinds(), passes.KindFull); n != 4 {
+			t.Errorf("%d full checks in 25 hours, want 4 with growing waits between them", n)
 		}
 	})
 }
@@ -408,7 +385,7 @@ func TestScheduled_TimerSubmitsQuickChecksAndADailyFullCheck(t *testing.T) {
 		d := startDaemon(t, cadence, map[passes.Kind]time.Duration{
 			passes.KindFull:  20 * time.Minute,
 			passes.KindQuick: time.Minute,
-		}, dueByAge, passed)
+		}, dueByRule, passed)
 		time.Sleep(25 * time.Hour)
 		if !d.healthy() {
 			t.Error("container unhealthy on a schedule whose passes all finish")
@@ -444,7 +421,7 @@ func TestScheduled_LongIntervalsKeepADailyFullCheck(t *testing.T) {
 				d := startDaemon(t, passes.Scheduled(tc.interval), map[passes.Kind]time.Duration{
 					passes.KindFull:  tc.fullTime,
 					passes.KindQuick: time.Minute,
-				}, dueByAge, passed)
+				}, dueByRule, passed)
 				const days = 6
 				for minute := range days * 24 * 60 {
 					time.Sleep(time.Minute)

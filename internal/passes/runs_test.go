@@ -255,9 +255,6 @@ func TestLatest(t *testing.T) {
 			f := openRuns(t)
 			id := f.ran(t, passes.KindFull, res, t0)
 			want := passes.Latest{Finished: t0, FinishedRun: id, Full: t0, CompletedFull: t0}
-			if res == passes.ResultDegraded {
-				want.FailedFulls = 1
-			}
 			if l := f.latest(t); l != want {
 				t.Errorf("latest = %+v, want %+v", l, want)
 			}
@@ -280,24 +277,9 @@ func TestLatest(t *testing.T) {
 		f.ran(t, passes.KindFull, passes.ResultOK, t0)
 		day := t0.Add(24 * time.Hour)
 		failed := f.ran(t, passes.KindFull, passes.ResultFailed, day)
-		want := passes.Latest{Finished: day, FinishedRun: failed, Full: day, CompletedFull: t0, FailedFulls: 1}
+		want := passes.Latest{Finished: day, FinishedRun: failed, Full: day, CompletedFull: t0}
 		if l := f.latest(t); l != want {
 			t.Errorf("latest = %+v, want %+v", l, want)
-		}
-	})
-
-	t.Run("a known fault asks for no repeat, and one after it counts from there", func(t *testing.T) {
-		f := openRuns(t)
-		for n, tc := range []struct {
-			known bool
-			want  int
-		}{{false, 1}, {false, 2}, {true, 0}, {true, 0}, {false, 1}, {false, 2}} {
-			at := t0.Add(time.Duration(n) * time.Hour)
-			id := f.open(t, passes.KindFull, at, at)
-			f.finish(t, id, &passes.Finish{At: at.Add(time.Minute), Result: passes.ResultDegraded, Known: tc.known})
-			if l := f.latest(t); l.FailedFulls != tc.want {
-				t.Errorf("after check %d FailedFulls = %d, want %d", n+1, l.FailedFulls, tc.want)
-			}
 		}
 	})
 
@@ -344,80 +326,6 @@ func TestLatest(t *testing.T) {
 			t.Errorf("Finish returned %+v, want %+v", got, want)
 		}
 	})
-}
-
-// TestLastFulls: another kind of pass, one cut short and one that never ran are no
-// full checks that ran.
-func TestLastFulls(t *testing.T) {
-	f := openRuns(t)
-	at, ran := t0, []uint64{}
-	for _, p := range []struct {
-		kind passes.Kind
-		res  passes.Result
-		full bool
-	}{
-		{passes.KindFull, passes.ResultOK, true},
-		{passes.KindFull, passes.ResultDegraded, true},
-		{passes.KindQuick, passes.ResultOK, false},
-		{passes.KindFull, passes.ResultInterrupted, false},
-		{passes.KindFull, passes.ResultOK, true},
-		{passes.KindFull, passes.ResultSkipped, false},
-	} {
-		at = at.Add(time.Hour)
-		if id := f.ran(t, p.kind, p.res, at); p.full {
-			ran = append(ran, id)
-		}
-	}
-	storetest.Read(t, f.st, func(r *store.ReadTx) error {
-		got, err := f.runs.LastFulls(r)
-		if len(got) != 2 || got[0].ID != ran[2] || got[1].ID != ran[1] {
-			t.Errorf("the last full checks %+v, want runs %d and %d", got, ran[2], ran[1])
-		}
-		return err
-	})
-}
-
-func TestCutShort(t *testing.T) {
-	full, quick := passes.KindFull, passes.KindQuick
-	cut, ok := passes.ResultInterrupted, passes.ResultOK
-	type run struct {
-		kind passes.Kind
-		res  passes.Result
-	}
-	for name, tc := range map[string]struct {
-		ran []run
-		of  int // the run whose begin is answered, from the end, 0 for none
-	}{
-		"none":                    {nil, 0},
-		"one":                     {[]run{{full, cut}}, 0},
-		"two":                     {[]run{{full, cut}, {full, cut}}, 2},
-		"three":                   {[]run{{full, cut}, {full, cut}, {full, cut}}, 2},
-		"quick checks between":    {[]run{{full, cut}, {quick, cut}, {full, cut}, {quick, ok}}, 4},
-		"the last one ended":      {[]run{{full, cut}, {full, cut}, {full, ok}}, 0},
-		"the one before ended":    {[]run{{full, ok}, {full, cut}}, 0},
-		"a person cancelled one":  {[]run{{full, passes.ResultCancelled}, {full, cut}}, 0},
-		"only quick were cut off": {[]run{{quick, cut}, {quick, cut}}, 0},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := openRuns(t)
-			var began []time.Time
-			for i, r := range tc.ran {
-				id := f.ran(t, r.kind, r.res, t0.Add(time.Duration(i)*time.Hour))
-				began = append(began, f.record(t, id).Started)
-			}
-			var want time.Time
-			if tc.of > 0 {
-				want = began[len(began)-tc.of]
-			}
-			storetest.Read(t, f.st, func(r *store.ReadTx) error {
-				got, err := f.runs.CutShort(r)
-				if !got.Equal(want) {
-					t.Errorf("CutShort = %v, want %v", got, want)
-				}
-				return err
-			})
-		})
-	}
 }
 
 // TestRunPlaces: the activity log walks the finished runs from any place, by

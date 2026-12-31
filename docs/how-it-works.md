@@ -4,7 +4,11 @@ This page explains how seadex-scout checks your library, matches shows to SeaDex
 
 ## Checks and full passes
 
-seadex-scout runs one full pass when it starts and every 24 hours after that. After one that could not read everything, for example because SeaDex did not answer, the next one comes sooner: four times after 15 minutes, then after 1 hour, then after 4 hours. After that they come daily again. A pass that reads everything starts the count over. So does one that lacks only series the pass before could not read either, because another pass soon would find nothing new. To read everything anew, restart the container. When the last full pass ended less than 15 minutes before the start and read everything, a quick check runs instead, so a container that restarts in a loop does not download the whole SeaDex list each time. For the same reason, when the end of seadex-scout cut two full passes in a row short, the next one begins 15 minutes after the older of them began. You can start one yourself before that. A full pass has four steps:
+seadex-scout runs one full pass when it starts and every 24 hours after that. When a full pass could not read Sonarr, Radarr or SeaDex, the next one comes as soon as that service answers again, at most four times until it was read. When something else was missing, such as the ID map, AniList or one series, the next one comes after 15 minutes, then after 1 hour, then after 4 hours, and a series that is missing a second time waits for the daily pass.
+
+To read everything anew, restart the container. When the last full pass ended less than 15 minutes before the start, a quick check runs instead, so a container that restarts in a loop does not download the whole SeaDex list each time. For the same reason, when seadex-scout ended in the middle of three or more full passes in a row, the next one waits 15 minutes, then 1 hour, then 4 hours, then a day. You can start one yourself at any time.
+
+A full pass has four steps:
 
 1. It reads the Sonarr and Radarr anime library, honouring the `arr_tags` include and exclude lists, and records each item's current release. That record holds the release group, resolution, codec, whether it is a remux or an encode, and whether it has dual audio. For each Sonarr series it also reads the episode list, one extra request per series. That list says which file holds each episode, for an upgrade's size, and which episodes each season has, for an entry that is part of a season.
 2. It matches each SeaDex entry to a library item by AniList ID, through the [animap](https://github.com/cplieger/animap) ID map. Entries that do not map fall back to an AniList title match.
@@ -13,8 +17,8 @@ seadex-scout runs one full pass when it starts and every 24 hours after that. Af
 
 Between two full passes, a quick check runs at the Checks interval, 15 minutes by default. It asks SeaDex what changed in the last 48 hours and compares only those entries against the library the last full pass read. The load on SeaDex therefore follows how often SeaDex changes, not how often you check. Quick checks keep the findings and the indexer fresh within minutes. The full pass catches what a 48-hour window cannot see, such as a release SeaDex removed. When nothing has read SeaDex for longer than that window, quick checks still compare what changed, but the indexer waits for the next full pass. The 24-hour cadence is fixed and is not a setting. A full pass runs early in two cases:
 
-- You saved Sonarr or Radarr in Settings. The next check is then a full pass.
-- The last full pass could not read Sonarr or Radarr. One more full pass runs within about a minute after that app answers again, or within 15 minutes after a long outage, because an app that keeps failing is asked less often. An app that comes and goes gets one such pass every 15 minutes at most.
+- You saved Sonarr, Radarr or the arr tags in Settings. The next check is then a full pass.
+- The last full pass could not read something, as described above. Sonarr and Radarr are asked every minute whether they answer again, and SeaDex at each quick check. With `trigger_only` turned on, no full pass is repeated by itself: the first check you ask for once one is due is a full pass.
 
 While Sonarr or Radarr cannot be read, everything the report knows of it stays as it was, with your dismissals. The same holds while the API key of an app you turned on is missing or cannot be read.
 

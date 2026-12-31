@@ -103,10 +103,13 @@ type Health struct {
 }
 
 // Work is what the executor runs now, read from its memory: Running is
-// absent while no pass runs, and Queued is in queue order.
+// absent while no pass runs, and Queued is in queue order. NextFullCheck is when the
+// next full check comes by itself, absent while one is due: after a check that could
+// not read Sonarr, Radarr or SeaDex it comes sooner, once they answer again.
 type Work struct {
-	Running *RunningPass `json:"running,omitempty"`
-	Queued  []QueuedPass `json:"queued"`
+	Running       *RunningPass `json:"running,omitempty"`
+	NextFullCheck *time.Time   `json:"next_full_check,omitempty"`
+	Queued        []QueuedPass `json:"queued"`
 }
 
 // RunningPass is the running pass: its run id, kind, the phase it reached

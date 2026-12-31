@@ -1,0 +1,194 @@
+package main
+
+import (
+	"net/http"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/cplieger/seadex-scout/internal/library"
+	"github.com/cplieger/seadex-scout/internal/passes"
+	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store"
+)
+
+// lived is what a daemon asked of SeaDex: when each full check began, counted from the
+// start, and how many requests the full and the quick checks made.
+type lived struct {
+	fulls       []time.Duration
+	full, quick int
+}
+
+// life drives the composed daemon minute by minute as its timer and its arr watch do, with a
+// quick check every quarter of an hour.
+type life struct {
+	*passHarness
+	t     *testing.T
+	began time.Time
+	lived
+}
+
+func newLife(t *testing.T) *life {
+	t.Helper()
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	f := skipFixture()
+	f.serve(t, p.up, p.clock.now())
+	return &life{passHarness: p, t: t, began: p.clock.now()}
+}
+
+func (l *life) check(kind passes.Kind, repeat bool) {
+	l.t.Helper()
+	before := l.up.fakeCalls(fakeSeaDex)
+	at := l.clock.now().Sub(l.began)
+	submitAny(l.t, l.c.ex, passes.Request{Kind: kind, Source: passes.SourceTimer, Repeat: repeat})
+	asked := l.up.fakeCalls(fakeSeaDex) - before
+	if l.lastRun(l.t).Kind == passes.KindFull {
+		l.fulls, l.full = append(l.fulls, at), l.full+asked
+		return
+	}
+	l.quick += asked
+}
+
+// start is a start of the daemon now, with its first pass.
+func (l *life) start() {
+	l.t.Helper()
+	l.runComposedExecutor(l.t)
+	l.c.round.Store(nil)
+	l.check(l.c.firstPass(l.t.Context(), l.deps.open.Build), false)
+}
+
+// minutes lives n minutes. Each says whether the arrs answer otherwise in this one, which
+// only a real round of the watch hears.
+func (l *life) minutes(n int, each func(minute int) (changed bool)) {
+	l.t.Helper()
+	loop := watchLoop(l.c, nil)
+	for m := 1; m <= n; m++ {
+		l.clock.advance(time.Minute)
+		if each != nil && each(m) || m == 1 {
+			l.watchRound(l.t)
+		}
+		loop.After(l.t.Context(), l.clock.now())
+		if due, repeat := l.c.fullDue(true, false); due {
+			l.clock.advance(time.Second) // a check ends after it began
+			l.check(passes.KindFull, repeat)
+			l.clock.advance(-time.Second)
+		} else if m%15 == 0 {
+			l.check(passes.KindQuick, false)
+		}
+	}
+}
+
+// TestHowOftenSeaDexIsAsked lives through the outages the rule of the full checks is made
+// for (passes.NextFull). Each full check fetches all of SeaDex, one page here.
+func TestHowOftenSeaDexIsAsked(t *testing.T) {
+	t.Parallel()
+	const hour = 60
+	at := func(hours, minutes int) time.Duration {
+		return time.Duration(hours)*time.Hour + time.Duration(minutes)*time.Minute
+	}
+	for name, tc := range map[string]struct {
+		live  func(l *life)
+		fulls []time.Duration
+	}{
+		"nothing fails for two days": {
+			live:  func(l *life) { l.start(); l.minutes(49*hour, nil) },
+			fulls: []time.Duration{0, at(24, 0), at(48, 0)},
+		},
+		"Sonarr is away for the first hour": {
+			live: func(l *life) {
+				l.up.failLists(0, http.StatusInternalServerError, 0)
+				l.up.goesAway(library.ArrSonarr)
+				l.start()
+				l.minutes(24*hour, func(m int) bool {
+					if m == hour {
+						l.up.goesAway("")
+						l.up.failLists(0, 0, 0)
+					}
+					return m == hour
+				})
+			},
+			fulls: []time.Duration{0, at(1, 0)},
+		},
+		"SeaDex is away for a day": {
+			live: func(l *life) {
+				l.start()
+				l.minutes(72*hour, func(m int) bool {
+					switch m {
+					case 20 * hour:
+						l.up.failLists(http.StatusForbidden, 0, 0)
+					case 44 * hour:
+						l.up.failLists(0, 0, 0)
+					}
+					return false
+				})
+			},
+			fulls: []time.Duration{0, at(24, 0), at(44, 1), at(68, 1)},
+		},
+		"one series never answers": {
+			live: func(l *life) {
+				l.up.failEpisodes(http.StatusInternalServerError, 2)
+				l.start()
+				l.minutes(48*hour, nil)
+			},
+			fulls: []time.Duration{0, at(0, 15), at(24, 15)},
+		},
+		"an empty Radarr, and SeaDex away over the daily check": {
+			live: func(l *life) {
+				l.up.setMovies()
+				l.start()
+				l.minutes(48*hour, func(m int) bool {
+					switch m {
+					case 23 * hour:
+						l.up.failLists(http.StatusForbidden, 0, 0)
+					case 25 * hour:
+						l.up.failLists(0, 0, 0)
+					}
+					return false
+				})
+			},
+			fulls: []time.Duration{0, at(0, 15), at(24, 15), at(25, 1)},
+		},
+		"the container ends four minutes into each full check": {
+			live: func(l *life) {
+				for l.clock.now().Sub(l.began) < 24*time.Hour {
+					if l.c.firstPass(l.t.Context(), l.deps.open.Build) != passes.KindFull {
+						l.clock.advance(time.Minute)
+						continue
+					}
+					now := l.clock.now()
+					l.fulls = append(l.fulls, now.Sub(l.began))
+					l.write(l.t, func(tx *store.Tx) error {
+						return l.deps.schema.runs.Begin(tx, startedRun(passes.KindFull, passes.SourceTimer, now))
+					})
+					l.clock.advance(4 * time.Minute)
+					l.reopen(l.t, harnessOptions{noSeed: true})
+				}
+			},
+			fulls: []time.Duration{0, at(0, 4), at(0, 8), at(0, 23), at(1, 23), at(5, 23)},
+		},
+		"another arr tag is saved, then two restarts": {
+			live: func(l *life) {
+				l.start()
+				l.minutes(2*hour, nil)
+				l.saveSettings(l.t, &settings.Filters{ArrTagsExclude: []settings.ArrTag{"4k"}})
+				for range 2 {
+					l.clock.advance(time.Minute)
+					l.reopen(l.t, harnessOptions{noSeed: true})
+					l.start()
+				}
+				l.minutes(5*hour, nil)
+			},
+			fulls: []time.Duration{0, at(2, 1)},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newLife(t)
+			tc.live(l)
+			if !slices.EqualFunc(l.fulls, tc.fulls, func(got, want time.Duration) bool { return (got - want).Abs() < 3*time.Minute }) {
+				t.Errorf("full checks began at %v, want %v", l.fulls, tc.fulls)
+			}
+			t.Logf("%d full checks asked SeaDex %d times, the quick ones %d times", len(l.fulls), l.full, l.quick)
+		})
+	}
+}

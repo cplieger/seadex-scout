@@ -9,84 +9,60 @@ import (
 	"github.com/cplieger/go/scheduler/v3"
 )
 
-// timerJitter spreads each scheduled wake across ±10% of the interval.
-const timerJitter = 0.10
+const (
+	// timerJitter spreads each scheduled quick check across ±10% of the interval.
+	timerJitter = 0.10
+	// fullLook is how often RunTimer looks whether a full check is due.
+	fullLook = time.Minute
+)
 
-// RunTimer submits the timer's passes to ex until ctx is done: at start what first answers
-// then (FirstPass's choice), then a full check when fullDue says one is due, asked
-// every MinInterval on either cadence, and on a Scheduled cadence a quick
-// check at each interval wake when no full check is due; a TriggerOnly start
-// whose first is a quick check submits nothing. A wake while ex is busy
-// submits nothing, so a long pass is never queued twice. A change in src
-// restarts the wait from the change on the new cadence, with no fire at the
-// change itself.
-func RunTimer(ctx context.Context, src *CadenceSource, ex *Executor, fullDue func(now time.Time) bool, first func() Kind) {
-	fireOnStart, firstPending := true, true
-	pick := func(scheduled bool) (Kind, bool) {
-		switch {
-		case firstPending:
-			firstPending = false
-			kind := first()
-			return kind, kind != KindQuick || scheduled
-		case fullDue(ex.clock.Now()):
-			return KindFull, true
-		default:
-			return KindQuick, scheduled
+// RunTimer submits the timer's passes to ex until ctx is done: at once first, unless that is
+// a quick check and the cadence is TriggerOnly, then a full check whenever due answers so,
+// asked every fullLook, and on a Scheduled cadence a quick check at each interval. A wake
+// while ex is busy submits nothing, so a long pass is never queued twice. A change in src
+// restarts the wait of the quick checks on the new cadence, with none at the change itself.
+func RunTimer(ctx context.Context, src *CadenceSource, ex *Executor, due func() (due, repeat bool), first Kind) {
+	var mu sync.Mutex
+	submit := func(kind Kind, repeat bool) {
+		if _, err := ex.Submit(Request{Kind: kind, Source: SourceTimer, Repeat: repeat}); err != nil {
+			slog.Warn("timer could not queue a pass", "kind", kind, "reason", err)
 		}
 	}
-	for ctx.Err() == nil {
-		c, _, changed := src.watch()
-		loopCtx, cancel := context.WithCancel(ctx)
-		go func() {
-			select {
-			case <-changed:
-				cancel()
-			case <-loopCtx.Done():
-			}
-		}()
-		runTimerLoop(loopCtx, c, ex, pick, fireOnStart)
-		cancel()
-		fireOnStart = false
-	}
-}
-
-// runTimerLoop runs the MinInterval full-check wake and, on a Scheduled
-// cadence, the interval wake beside it. The interval wake alone would leave an
-// interval over a day without its daily full check, and the executor's loop
-// past BeatLease.
-func runTimerLoop(ctx context.Context, c Cadence, ex *Executor, pick func(scheduled bool) (Kind, bool), fireOnStart bool) {
-	interval, scheduled := c.Interval()
-	var mu sync.Mutex
-	wake := func(scheduledWake bool) func(context.Context) {
-		return func(context.Context) {
+	wakes := func(ctx context.Context, every time.Duration, jitter float64, wake func()) {
+		scheduler.RunLoop(ctx, func(context.Context) {
 			mu.Lock()
 			defer mu.Unlock()
-			if ex.busy() {
-				return
+			if !ex.busy() {
+				wake()
 			}
-			kind, submit := pick(scheduledWake)
-			if !submit {
-				return
-			}
-			if _, err := ex.Submit(Request{Kind: kind, Source: SourceTimer}); err != nil {
-				slog.Warn("timer could not queue a pass", "kind", kind, "reason", err)
-			}
-		}
+		}, scheduler.LoopOptions{Cadence: scheduler.Scheduled(every), Last: time.Now(), Jitter: jitter})
 	}
-	// A loop with no last run runs at once.
-	var last time.Time
-	if !fireOnStart {
-		last = time.Now()
-	}
-	hourly := scheduler.Scheduled(MinInterval)
-	if !scheduled {
-		scheduler.RunLoop(ctx, wake(false), scheduler.LoopOptions{Cadence: hourly, Last: last})
-		return
+	if _, scheduled := src.Load().Interval(); scheduled || first != KindQuick {
+		submit(first, false)
 	}
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		scheduler.RunLoop(ctx, wake(false), scheduler.LoopOptions{Cadence: hourly, Last: time.Now()})
+		wakes(ctx, fullLook, 0, func() {
+			if ok, repeat := due(); ok {
+				submit(KindFull, repeat)
+			}
+		})
 	})
-	scheduler.RunLoop(ctx, wake(true), scheduler.LoopOptions{Cadence: scheduler.Scheduled(interval), Last: last, Jitter: timerJitter})
+	for ctx.Err() == nil {
+		c, _, changed := src.watch()
+		loop, cancel := context.WithCancel(ctx)
+		wg.Go(func() {
+			select {
+			case <-changed:
+				cancel()
+			case <-loop.Done():
+			}
+		})
+		if interval, scheduled := c.Interval(); scheduled {
+			wakes(loop, interval, timerJitter, func() { submit(KindQuick, false) })
+		}
+		<-loop.Done()
+		cancel()
+	}
 	wg.Wait()
 }

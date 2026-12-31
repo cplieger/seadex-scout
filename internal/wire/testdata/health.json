@@ -68,6 +68,7 @@
       "step": 3,
       "steps": 8
     },
+    "next_full_check": "2026-11-09T14:30:00Z",
     "queued": [
       {
         "kind": "tick",

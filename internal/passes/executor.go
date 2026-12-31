@@ -28,9 +28,10 @@ const coveredReason = "covered"
 // Reason names what went wrong or the caveat on an OK pass. Reevaluate asks
 // for a re-evaluate after the pass: the executor queues one from the pass's
 // source before it answers, unless a re-evaluate no full check covers is
-// queued already.
+// queued already. Missing is what it could not read.
 type Outcome struct {
 	Reason     string
+	Missing    []Missing
 	OK         bool
 	Reevaluate bool
 }
@@ -73,6 +74,7 @@ type Executor struct {
 	onFinish FinishHook
 	progress func()
 	beat     func()
+	fullDue  func() (due, repeat bool)
 	clock    Clock
 
 	// current is the running pass; its ref is nil while none runs.
@@ -104,17 +106,24 @@ func WithProgress(f func()) Option { return func(e *Executor) { e.progress = f }
 // health beat; a pass cut short never calls it.
 func WithBeat(f func()) Option { return func(e *Executor) { e.beat = f } }
 
+// WithFullDue sets the rule by which a full check runs in place of a quick one, asked as the
+// quick one's turn comes.
+func WithFullDue(f func() (due, repeat bool)) Option {
+	return func(e *Executor) { e.fullDue = f }
+}
+
 // NewExecutor builds an executor running each pass through run and writing
 // its run rows to runs on db, with runs_latest and the last run id as db
 // holds them. A read failure is logged and the executor starts as on a new
 // file. Start it with Run.
 func NewExecutor(run RunFunc, db *store.Store, runs *Tables, opts ...Option) *Executor {
 	e := &Executor{
-		run:   run,
-		queue: trigger.NewQueue[Request](QueueCapacity),
-		db:    db,
-		runs:  runs,
-		clock: WallClock{},
+		run:     run,
+		queue:   trigger.NewQueue[Request](QueueCapacity),
+		db:      db,
+		runs:    runs,
+		clock:   WallClock{},
+		fullDue: func() (due, repeat bool) { return false, false },
 	}
 	for _, o := range opts {
 		o(e)
@@ -182,7 +191,7 @@ type Work struct {
 
 func runningOf(req *Request) *Running {
 	ref := req.ref
-	return &Running{Started: ref.started, Kind: req.runs(), Phase: ref.phase, Step: ref.step, ID: ref.id}
+	return &Running{Started: ref.started, Kind: req.Kind, Phase: ref.phase, Step: ref.step, ID: ref.id}
 }
 
 // Work answers what runs and what waits now.
@@ -378,14 +387,6 @@ func (e *Executor) LastFullFinished() time.Time {
 	return e.latest.Full
 }
 
-// FailedFulls is how many full checks ended failed or degraded since the last whole or Known one,
-// as runs_latest holds it.
-func (e *Executor) FailedFulls() int {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.latest.FailedFulls
-}
-
 // LastCompletedFull is when the last full check that ended ok or degraded
 // finished, as runs_latest holds it; zero before the first.
 func (e *Executor) LastCompletedFull() time.Time {
@@ -482,6 +483,11 @@ func (e *Executor) dispatch(ctx context.Context, job *trigger.Job[Request], cove
 	covered := cover.remaining > 0
 	if covered {
 		cover.remaining--
+	} else if req.Kind == KindQuick {
+		if due, repeat := e.fullDue(); due {
+			req.Kind, req.Repeat = KindFull, repeat
+			job.Payload = req
+		}
 	}
 	pass, stop := context.WithCancel(ctx)
 	defer stop()
@@ -646,7 +652,7 @@ func (e *Executor) ended(ctx context.Context, req Request) ending {
 }
 
 func finishOf(out Outcome, at time.Time) *Finish {
-	f := &Finish{At: at, Result: resultOf(out)}
+	f := &Finish{At: at, Result: resultOf(out), Missing: out.Missing}
 	if out.Reason != "" {
 		f.Reasons = []string{out.Reason}
 	}
@@ -695,8 +701,8 @@ func (e *Executor) write(run uint64, op store.Op, fn func(tx *store.Tx) error) e
 func (*Executor) record(req Request, f *Finish) Record {
 	ref := req.ref
 	rec := Record{
-		Queued: ref.queued, Started: ref.started, Kind: req.runs(), Trigger: req.Source,
-		Phase: ref.phase, Step: ref.step, ID: ref.id,
+		Queued: ref.queued, Started: ref.started, Kind: req.Kind, Trigger: req.Source,
+		Phase: ref.phase, Step: ref.step, ID: ref.id, Repeat: req.Repeat,
 	}
 	if rec.Phase == "" {
 		rec.Phase = PhaseQueued

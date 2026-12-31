@@ -37,7 +37,14 @@ func (rd *Reads) HealthList(ctx context.Context, _ httpwire.Call[none, none, non
 		}
 		out.Components = append(out.Components, rd.storeComponent(), rd.accessComponent())
 		rd.storeNotices(&out)
-		return nil
+		if rd.NextFull == nil {
+			return nil
+		}
+		next, err := rd.NextFull(r)
+		if next.At.After(rd.now()) {
+			out.Work.NextFullCheck = &next.At
+		}
+		return err
 	})
 	return out, err
 }

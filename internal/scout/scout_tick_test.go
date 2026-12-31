@@ -824,74 +824,38 @@ func TestEveryTickExitReportsItsOutcome(t *testing.T) {
 	}
 }
 
-// TestCycleRetriesReconcileUntilReadyThenGivesUp pins the readiness gate and its
-// bounded retry. A tick judges against the library a full check's walk read, so
-// while no full check has published in this process the loop RETRIES the
-// reconcile instead of ticking, and a tick that does run publishes nothing. The retry is bounded because a full catalogue fetch
-// plus a full arr walk every 15 minutes against a community-run upstream is the
-// traffic this design exists to remove.
-func TestCycleRetriesReconcileUntilReadyThenGivesUp(t *testing.T) {
-	logger := scoutTestLogger()
-	// A SeaDex fetch failure gates the reconcile before it can report: healthy,
-	// degraded, and no finding set established.
-	sea := &fakeSeaDex{
-		err:           errors.New("seadex boom"),
-		entries:       seadexFrierenEntry(),
-		windowEntries: []seadex.Entry{windowEntry(1001, 501)},
-	}
-	// An every wide enough that the retries are visibly OUT of cadence (only
-	// iteration 0 is due), and narrow enough that the test can then walk to the
-	// next scheduled reconcile.
-	const every = reconcileRetryLatch + 4
-	s, store := newTickScout(logger, sea, &fakeFeed{}, every)
-
-	for i := 1; i <= reconcileRetryLatch; i++ {
-		if healthy := timerPass(t.Context(), s); !healthy {
-			t.Fatalf("iteration %d healthy=false, want true (a gated upstream is degraded, not unhealthy)", i)
+// TestAQuickCheckBeforeTheFirstPublishOnlyAsksSeaDex: a tick judges against the library a
+// full check's walk read, so until one has published in this process it publishes nothing.
+// It still asks SeaDex, which tells the timer when to read the whole of it again.
+func TestAQuickCheckBeforeTheFirstPublishOnlyAsksSeaDex(t *testing.T) {
+	sea := &fakeSeaDex{err: errors.New("seadex boom"), entries: seadexFrierenEntry(), windowEntries: []seadex.Entry{windowEntry(1001, 501)}}
+	s, store := newTickScout(scoutTestLogger(), sea, &fakeFeed{}, 96)
+	pass := func(kind passes.Kind, missing ...passes.Missing) Report {
+		t.Helper()
+		rep := s.Run(t.Context(), passes.Request{Kind: kind})
+		if rep.Failed || !slices.Equal(rep.Missing, missing) {
+			t.Errorf("the %s check = %+v, want it degraded for lack of %v", kind, rep, missing)
 		}
-		if s.ready {
-			t.Fatalf("ready=true after %d gated reconciles, want false (none of them reported a finding set)", i)
-		}
-		if full, _ := countWindowModes(sea); full != i {
-			t.Errorf("after %d iterations full fetches = %d, want %d (a reconcile that established nothing must be retried, not deferred a day)", i, full, i)
-		}
+		return rep
 	}
-
-	// The budget is spent: the loop stops retrying out of cadence and ticks
-	// instead, and that tick publishes nothing.
-	savesBefore := store.saves
-	if healthy := timerPass(t.Context(), s); !healthy {
-		t.Fatal("post-budget iteration healthy=false, want true")
+	pass(passes.KindFull, passes.MissingSeaDex)
+	if s.ready {
+		t.Fatal("ready after a full check that published no judgement")
 	}
-	if full, _ := countWindowModes(sea); full != reconcileRetryLatch {
-		t.Errorf("full fetches = %d, want %d (the retry must be bounded: an unbounded one runs a full pass every interval)", full, reconcileRetryLatch)
+	saves := store.saves
+	down := sea.err
+	sea.countFn = func(context.Context, time.Time) (int, error) { return 0, down }
+	pass(passes.KindQuick, passes.MissingSeaDex)
+	sea.err, sea.countFn = nil, nil
+	if rep := pass(passes.KindQuick); rep.Degraded != "awaiting-first-reconcile" {
+		t.Errorf("the quick check that reached SeaDex is degraded %q, want awaiting-first-reconcile", rep.Degraded)
 	}
-	if _, window := countWindowModes(sea); window != 0 {
-		t.Errorf("window fetches = %d, want 0 (a tick with no established finding set must not compare, let alone publish)", window)
+	if _, window := countWindowModes(sea); window != 0 || len(sea.countSince) != 2 || store.saves != saves {
+		t.Errorf("%d windows, %d probes and %d saves of quick checks, want 0, 2 and 0", window, len(sea.countSince), store.saves-saves)
 	}
-	if probes := len(sea.countSince); probes != 0 {
-		t.Errorf("probes = %d, want 0 (a tick before the first reconcile reads nothing)", probes)
-	}
-	if store.saves != savesBefore {
-		t.Errorf("saves = %d, want the pre-tick %d (a tick before the first full check publishes nothing)", store.saves, savesBefore)
-	}
-	if got := lastReport(t, s).Degraded; got != "awaiting-first-reconcile" {
-		t.Errorf("tick Report.Degraded = %q, want awaiting-first-reconcile", got)
-	}
-
-	// A reconcile that DOES report flips the gate. It arrives on the normal
-	// cadence rather than immediately, which is the bound's whole point.
-	sea.err = nil
-	for range every {
-		if s.ready {
-			break
-		}
-		if healthy := timerPass(t.Context(), s); !healthy {
-			t.Fatal("recovering iteration healthy=false, want true")
-		}
-	}
+	pass(passes.KindFull)
 	if !s.ready {
-		t.Fatalf("ready=false after %d further iterations, want true (the scheduled reconcile must still run and open the gate)", every)
+		t.Error("not ready after a full check that published")
 	}
 }
 
@@ -912,9 +876,6 @@ func TestCycleReadyGateOpensOnlyOnAReconcileThatReported(t *testing.T) {
 	}
 	if !s.ready {
 		t.Error("ready=false after a completed reconcile, want true (its Report established the whole-catalogue set)")
-	}
-	if s.reconcileRetries != 0 {
-		t.Errorf("reconcileRetries = %d, want 0 (a reconcile that reported spends no retry budget)", s.reconcileRetries)
 	}
 }
 

@@ -38,7 +38,7 @@ func TestCadenceSwapMovesTimerAndDeadline(t *testing.T) {
 		d := startDaemon(t, passes.Scheduled(6*time.Hour), map[passes.Kind]time.Duration{
 			passes.KindFull:  time.Minute,
 			passes.KindQuick: time.Minute,
-		}, dueByAge, passed)
+		}, dueByRule, passed)
 		time.Sleep(4 * time.Hour)
 		if n := len(quickTimes(d)); n != 0 {
 			t.Fatalf("%d quick checks in the first 4 hours of a 6-hour cadence, want 0", n)
@@ -75,7 +75,7 @@ func TestCadenceStoreOfTheSameCadenceKeepsTheWait(t *testing.T) {
 		d := startDaemon(t, cadence, map[passes.Kind]time.Duration{
 			passes.KindFull:  time.Minute,
 			passes.KindQuick: time.Minute,
-		}, dueByAge, passed)
+		}, dueByRule, passed)
 		for range 30 {
 			time.Sleep(10 * time.Minute)
 			d.cadence.Store(cadence, time.Now())
@@ -93,7 +93,7 @@ func TestCadenceSwapFromTriggerOnlyStartsQuickChecks(t *testing.T) {
 		d := startDaemon(t, passes.TriggerOnly(), map[passes.Kind]time.Duration{
 			passes.KindFull:  time.Minute,
 			passes.KindQuick: time.Minute,
-		}, dueByAge, passed)
+		}, dueByRule, passed)
 		time.Sleep(2 * time.Hour)
 		if n := len(quickTimes(d)); n != 0 {
 			t.Fatalf("%d quick checks while trigger-only, want 0", n)
