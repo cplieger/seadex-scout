@@ -64,7 +64,7 @@ An import takes the values of the file in the place of those that are there. The
 
 Fewer `keep_days` delete the older finished checks, so such a save takes a person who has signed in or confirmed it a moment ago. An API key is refused with `person_required`, and `fields` names `value.keep_days`. A key may keep them for a longer time. `POST /api/settings/checks/check` says before the save what goes, as the warning `save_deletes` with a `count` and the oldest in `oldest_at`. The first of them goes a day after the save, so a mistyped number can be set right.
 
-After a restore, and after an update that goes by a new number of days, seadex-scout deletes no finished check and no old backup before you have confirmed the settings, and for a day after that. Read `GET /api/settings/sections`, look at the values, then send its `tag` in `If-Match` to `POST /api/settings/confirm`. Beside each section that deletes, `deletes` in that list says how many things go and how old the oldest is. When a value has changed since that list, the answer is `stale_version` and nothing is confirmed.
+After a restore, in a new seadex-scout that finds backups, and after an update that goes by a new number of days, seadex-scout deletes no finished check and no old backup before you have confirmed the settings, and for a day after that. Read `GET /api/settings/sections`, look at the values, then send its `tag` in `If-Match` to `POST /api/settings/confirm`. Beside each section that deletes, `deletes` in that list says how many things go and how old the oldest is. When a value has changed since that list, the answer is `stale_version` and nothing is confirmed.
 
 ## The settings of the sign-in
 

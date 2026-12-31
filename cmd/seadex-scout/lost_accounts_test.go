@@ -29,10 +29,12 @@ func (p *passHarness) unhealthy() (reasons []string) {
 
 // TestNothingGoesWhileTheAccountsAreLost: the good accounts are then only in the old backups,
 // and nobody can sign in to change how long something stays. So neither a finished check nor
-// a backup goes, and the container is unhealthy.
+// a backup goes, and the container is unhealthy. Nothing goes either after a start that could
+// not look whether somebody has confirmed the settings.
 func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
-	for name, how := range map[string]struct{ lost, running bool }{
+	for name, how := range map[string]struct{ lost, running, notLooked bool }{
 		"with the accounts": {}, "without them": {lost: true}, "taken away while it runs": {lost: true, running: true},
+		"after a start that could not look": {notLooked: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			lost := how.lost
@@ -49,6 +51,11 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 				}
 				rec := passes.Record{ID: 1, Kind: passes.KindQuick, Trigger: passes.SourceTimer, Started: old}
 				rec.At, rec.Result = old, passes.ResultOK
+				if how.notLooked {
+					if _, err := tx.Exec("create trigger refused before update on settingsapi_confirmed begin select raise(abort, 'made-up'); end"); err != nil {
+						return err
+					}
+				}
 				_, err := p.deps.schema.runs.Finish(tx, &rec)
 				return err
 			})
@@ -85,7 +92,7 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 					backups++
 				}
 			}
-			if want := map[bool][2]int{false: {0, 1}, true: {1, 3}}[lost]; runs != want[0] || backups != want[1] {
+			if want := map[bool][2]int{false: {0, 1}, true: {1, 3}}[lost || how.notLooked]; runs != want[0] || backups != want[1] {
 				t.Errorf("%d finished checks and %d backups are left, want %v", runs, backups, want)
 			}
 			if hour, _ := p.c.copies.calls.Night(); hour != 4 {

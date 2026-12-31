@@ -148,11 +148,12 @@ func startTransaction(ctx context.Context, st *store.Store, s *storeSchema, c *c
 	if err != nil {
 		return err
 	}
+	var old bool
+	if err := st.View(ctx, func(r *store.ReadTx) (err error) { old, err = s.runs.Any(r); return err }); err != nil {
+		return err
+	}
+	old = old || c.older(ctx, st)
 	return st.Start(store.WithActor(ctx, store.ActorScout), func(tx *store.Tx) error {
-		old, err := s.runs.Any(tx.Read())
-		if err != nil {
-			return err
-		}
 		sctx, sq := tx.Read().SQL()
 		return set.Begin(sctx, sq, old)
 	}, s.runs.CloseInterrupted)
@@ -576,7 +577,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 		return fail(err)
 	}
 	c.copies.begin(ctx, db.db, re, inForce.general.TimeZone)
-	db.db.Retain("runs", passes.Prune(oldChecks(d.schema.settings, re.accountsLost)))
+	db.db.Retain("runs", passes.Prune(oldChecks(d.schema.settings, func() bool { return !c.copies.begun || re.accountsLost() })))
 	c.reach, reads.Access, tables.Access, tables.PublicURL = re, re.conditions, re.conditions, re.openedAt
 	c.checks = c.checksOver(d)
 	c.cleanup = func() {
@@ -649,7 +650,9 @@ func openStore(ctx context.Context, d *composeDeps) (openedStore, error) {
 		return openedStore{}, err
 	}
 	if err := startTransaction(ctx, db, s, c); err != nil {
-		slog.Warn("start transaction failed; the next start closes what it left open", "error", err)
+		slog.Warn("start transaction failed; until the next start no finished check and no backup is deleted, and what the last one left open stays open", "error", err)
+	} else {
+		c.begun = true
 	}
 	state := scout.NewStoreState(db, scout.StoreTables{
 		Inputs: s.inputs, View: s.view, Health: s.health, Runs: s.runs, Triage: s.triage,
@@ -669,11 +672,11 @@ func leadsNowhere(path string) bool {
 
 // oldChecks answers from when to when the finished checks ended that are too old, by the
 // settings of s as the deletion itself finds them: none while nobody has confirmed them, and
-// for a day after a save of fewer days none from before it. While the accounts are lost none
-// goes: nobody can sign in to change that number.
-func oldChecks(s *settings.Sections, accountsLost func() bool) store.Expired {
+// for a day after a save of fewer days none from before it. While allStay none goes: nobody can
+// sign in to change that number, or the start could not look whether somebody has confirmed it.
+func oldChecks(s *settings.Sections, allStay func() bool) store.Expired {
 	return func(r *store.ReadTx, now time.Time) (from, to time.Time, err error) {
-		if accountsLost() {
+		if allStay() {
 			return from, to, nil
 		}
 		ctx, sq := r.SQL()

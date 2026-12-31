@@ -35,6 +35,8 @@ type copies struct {
 	people atomic.Pointer[signin.Service]
 	// zone is that of the settings, nil for the clock of the container.
 	zone atomic.Pointer[time.Location]
+	// begun is that the start could look whether somebody has confirmed the settings.
+	begun bool
 }
 
 // newCopies answers the backups of files.
@@ -109,11 +111,22 @@ func (c *copies) note(ctx context.Context, a backupapi.Act) error { //nolint:goc
 // mostKept is how many backups stay of each kind while none is to be removed.
 const mostKept = 1000
 
+// older reports that something lies beside the store st that its settings could delete and that
+// no finished check tells of: a backup, or what a restore brought back.
+func (c *copies) older(ctx context.Context, st *store.Store) bool {
+	if st.Lost() || st.BroughtBack() {
+		return true
+	}
+	own, err := c.files.Backups.List(ctx)
+	return err != nil || len(own.Backups) > 0 || c.calls.Found(ctx)
+}
+
 // keep has as many backups stay as the settings say. While the accounts are lost all of them
-// stay: the good accounts are then only in the old ones.
+// stay: the good accounts are then only in the old ones. So they do after a start that is not
+// begun.
 func (c *copies) keep(ctx context.Context, accountsLost bool) error {
 	err := c.calls.Apply(ctx)
-	if !accountsLost {
+	if !accountsLost && c.begun {
 		return err
 	}
 	all := map[string]backup.Keep{}
