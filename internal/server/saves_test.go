@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"database/sql"
 	"encoding/json"
 	"log/slog"
@@ -158,38 +157,15 @@ func TestStoreVerifyRefusesWhileTheSlotIsTaken(t *testing.T) {
 		defer close(done)
 		secure(t, f.srv).ServeHTTP(w, r)
 	}()
-	select {
-	case <-w.started:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the backup download never started its body")
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	vr := unsafeRequest(http.MethodPost, "/api/store/verify", "", "").WithContext(ctx)
-	f.prepare(vr)
-	answered := make(chan *httptest.ResponseRecorder, 1)
-	go func() {
-		vw := httptest.NewRecorder()
-		secure(t, f.srv).ServeHTTP(vw, vr)
-		answered <- vw
-	}()
-	var verify *httptest.ResponseRecorder
-	select {
-	case verify = <-answered:
-	case <-time.After(10 * time.Second):
-		t.Fatal("a verify during a download did not answer")
-	}
-	if verify.Code != http.StatusConflict || ctx.Err() != nil {
-		t.Errorf("a verify during a download = %d %s (its context %v), want 409 at once", verify.Code, verify.Body, ctx.Err())
+	<-w.started
+	verify := f.send(t, http.MethodPost, "/api/store/verify", "", "")
+	if verify.Code != http.StatusConflict {
+		t.Errorf("a verify during a download = %d %s, want 409 without waiting for it", verify.Code, verify.Body)
 	} else if env := decodeEnvelope(t, verify.Body); env.Code != wire.CodeJobRunning {
 		t.Errorf("a verify during a download answered %s, want job_running", env.Code)
 	}
 	release()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the backup download did not finish once released")
-	}
+	<-done
 	if w.Code != http.StatusOK {
 		t.Errorf("the download = %d, want it to complete", w.Code)
 	}

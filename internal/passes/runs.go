@@ -317,7 +317,7 @@ func (t *Tables) CloseInterrupted(tx *store.Tx) error {
 
 // Prune deletes the runs that finished longer ago than kept says; an open one has no finish.
 func Prune(kept func(*store.ReadTx) (time.Duration, error)) store.RetainFunc {
-	return store.PruneBy("delete from runs where id in (select id from runs where finished_at > 0 and finished_at < ? limit ?)", kept, store.TopicRuns)
+	return store.Prune("delete from runs where id in (select id from runs where finished_at > 0 and finished_at < ? limit ?)", kept, store.TopicRuns)
 }
 
 // NoteCadence says that a save gave the quick checks other times at at.

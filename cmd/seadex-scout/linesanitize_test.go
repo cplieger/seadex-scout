@@ -36,8 +36,6 @@ var (
 	hostileTitle     = hostileMark + " title\nlevel=ERROR msg=forged \u202Eevil"
 	hostileBestGroup = hostileMark + " best " + strings.Repeat("G", 600)
 	hostileHeldGroup = hostileMark + " held\n\u202E" + strings.Repeat("H", 600)
-	hostileTorrent   = hostileMark + " torrent\r\n\u2066" + strings.Repeat("T", 600)
-	hostileIndexer   = hostileMark + " indexer\n\u202D"
 	hostileKeyName   = hostileMark + " key\n\u202Eevil"
 )
 

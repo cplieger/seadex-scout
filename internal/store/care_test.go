@@ -22,7 +22,8 @@ func TestCare(t *testing.T) {
 	})
 	beats := 0
 	st.Retain("broken", func(*store.Tx, time.Time) (bool, error) { return true, errors.New("mine") })
-	st.Retain("runs", store.Prune("delete from runs where id in (select id from runs where finished_at < ? limit ?)", 0))
+	st.Retain("runs", store.Prune("delete from runs where id in (select id from runs where finished_at < ? limit ?)",
+		func(*store.ReadTx) (time.Duration, error) { return 0, nil }))
 	st.RunCare(t.Context(), time.UnixMilli(2401), func() { beats++ })
 	if n := storetest.Count(t, st, "runs", ""); n != 100 || beats != 1+3 {
 		t.Errorf("%d runs left after %d writes, want 100 after 4", n, beats)
