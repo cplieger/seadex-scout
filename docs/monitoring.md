@@ -109,6 +109,7 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 - `slow upstream response`, at `warn`, when Prowlarr took more than 10 seconds to answer for a tracker, with the tracker in `upstream` and the time in `duration`.
 - `the stored SeaDex list is older than the quick check's window reaches`, at `warn`, when no check has read SeaDex for about two days. The indexer stays as it is until the next full pass, because changes in between could be missing.
 - `problem started` and `problem ended` frame each problem of a `component`.
+- `backup.made`, `backup.removed` and `backup.failed` name each file of the [backups](../README.md#backups). `somebody acts on the backups` says who brings one back, deletes one or chooses their folder, with the act in `act`. After a restore was asked for, `seadex-scout ends now, and its next start brings the backup back` follows, and the next start says `store restored`.
 - `release finding exported` and `release finding resolved` carry the series' `class`, `al_id`, `arr`, `season` and `finding`.
 
 ## Alerting

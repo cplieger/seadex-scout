@@ -92,7 +92,7 @@ func (f *readsFixture) SettingsSaved(ctx context.Context, tx *sqlitestore.Tx, se
 	})
 }
 
-func (f *readsFixture) SettingsLosses(ctx context.Context, q sqlitestore.Queryer, kept time.Duration) (loss settingsapi.Loss, err error) {
+func (*readsFixture) SettingsLosses(ctx context.Context, q sqlitestore.Queryer, kept time.Duration) (loss settingsapi.Loss, err error) {
 	loss.Count, loss.OldestAt, err = passes.Old(ctx, q, readsT0.Add(-kept))
 	return loss, err
 }

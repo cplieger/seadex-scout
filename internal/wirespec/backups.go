@@ -16,8 +16,8 @@ import (
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
-// ListBackups moves with the backups, their folder and what is wrong with them.
-const ListBackups = "backups"
+// listBackups moves with the backups, their folder and what is wrong with them.
+const listBackups = "backups"
 
 // replacing is who may bring a backup back, delete one, and say where they lie and how many
 // stay: the owner who has just signed in in full, and no API key.
@@ -53,7 +53,7 @@ func Backups(b *BackupsBehind) (*backupapi.Calls, error) {
 	}
 	return backupapi.New(backupapi.Config{
 		Backups: b.Files.Backups, Open: b.Files.Set, Store: b.Files.Config(), Section: b.Section, SettingsFile: store.FileName, Place: b.Place,
-		Who: b.Who, Before: b.Before, Restart: b.Restart, Zone: b.Zone, Counts: counts, Changes: ListBackups,
+		Who: b.Who, Before: b.Before, Restart: b.Restart, Zone: b.Zone, Counts: counts, Changes: listBackups,
 		Read: configure, Make: configure, Settings: replacing, Restore: replacing,
 	})
 }

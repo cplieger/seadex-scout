@@ -297,7 +297,10 @@ func run(dir string) (err error) {
 		return err
 	}
 	unknownCommit := stopOnUnknownCommit(&deps, cancel)
-	deps.again = func() { cancel(errAgain) }
+	deps.again = func() {
+		slog.Info("seadex-scout ends now, and its next start brings the backup back; the container needs a restart policy for it")
+		cancel(errAgain)
+	}
 	c, held, err := compose(ctx, &deps)
 	if err != nil {
 		sockets.close()

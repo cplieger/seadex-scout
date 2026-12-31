@@ -22,8 +22,8 @@ const (
 	NotConfigured State = "not_configured"
 )
 
-// Problem reports whether s is a trouble.
-func (s State) Problem() bool { return s == Degraded || s == Failing }
+// problem reports whether s is a trouble.
+func (s State) problem() bool { return s == Degraded || s == Failing }
 
 // Kind is a component's kind, the first part of its id.
 type Kind string

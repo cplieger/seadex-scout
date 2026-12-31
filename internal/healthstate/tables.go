@@ -137,7 +137,7 @@ func observe(tx *store.Tx, id string, f facts, now time.Time) error {
 		}
 		next.told = j.State
 		problemLine(tx, msg, id, &j)
-	case !j.State.Problem():
+	case !j.State.problem():
 		old.ended(tx, &was, now)
 		next.told, next.toldAt = "", time.Time{}
 	}

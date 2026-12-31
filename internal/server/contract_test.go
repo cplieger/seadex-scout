@@ -116,9 +116,6 @@ const radarrKey = "0123456789abcdef0123456789abcdef"
 // removed is the entry whose override the contract takes away.
 const removed = 77
 
-// codeSessionRequired is access's refusal of a key on a row for people alone.
-const codeSessionRequired errcode.Code = "person_required"
-
 // contractAPI is the product API over every handler, on the reads
 // fixture's store with its library seeded, each writer committing through
 // the store's tables; dropped is the id of a queued pass the cases cancel.
