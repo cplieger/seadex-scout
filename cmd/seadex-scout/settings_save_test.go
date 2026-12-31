@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"maps"
 	"net/http"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/scheduler/v3/trigger"
 	"github.com/cplieger/seadex-scout/internal/gates"
@@ -18,6 +21,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/scout"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -479,5 +483,118 @@ func TestACorrectedAddressForgetsTheRefusal(t *testing.T) {
 	})
 	if v := p.keyVerdict(t, owner, settings.SecretSonarrAPIKey); v.Verdict != wire.KeyAccepted {
 		t.Errorf("Sonarr's key at the corrected address = %+v, want accepted", v)
+	}
+}
+
+// TestACrashAfterACorrectedAddressForgetsTheRefusal: the save is on the disk, and the
+// process ends before it is in force. The next start sends the key to the new address.
+func TestACrashAfterACorrectedAddressForgetsTheRefusal(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		gate   string
+		key    func() masked.Secret
+		moved  func(up *upstreamFakes) any
+		second bool
+	}{
+		"an arr": {gates.Sonarr, func() masked.Secret { return harnessKeys.outbound().sonarr }, func(up *upstreamFakes) any {
+			return &settings.Connections{
+				Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL + "/sonarr")},
+				Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.radarr.URL)},
+			}
+		}, false},
+		"a tracker": {gates.ProwlarrNyaa, func() masked.Secret { return harnessKeys.outbound().prowlarr }, func(up *upstreamFakes) any {
+			return &settings.Indexer{NyaaTorznabURL: settings.TorznabAddress(up.prowlarr.URL + "/7/api")}
+		}, false},
+		"an arr that stays": {gates.Sonarr, func() masked.Secret { return harnessKeys.outbound().sonarr }, func(up *upstreamFakes) any {
+			return &settings.Connections{Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL)}}
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			up := newUpstreamFakes(t)
+			p := newPassHarness(t, up, harnessOptions{feed: true})
+			sum := sha256.Sum256([]byte(tc.key().Reveal()))
+			p.write(t, func(tx *store.Tx) error {
+				_, err := tx.Exec("insert into gate_disables (gate, fingerprint, reason, status, at) values (?, ?, 1, 401, 1)", tc.gate, hex.EncodeToString(sum[:]))
+				return err
+			})
+			if _, err := p.commitSettings(t.Context(), tc.moved(up)); err != nil {
+				t.Fatal(err)
+			}
+			p.reopen(t, harnessOptions{feed: true, noSeed: true})
+			at, err := p.c.gates.DisabledAt(t.Context(), tc.gate, tc.key())
+			if err != nil || at.IsZero() == tc.second {
+				t.Errorf("the key's disable record after the start = %v, %v; want it kept: %t", at, err, tc.second)
+			}
+		})
+	}
+}
+
+// TestANewKeyIsRedactedBeforeItIsSent: when the new clients are made, the log and the
+// answers already know the key as a secret.
+func TestANewKeyIsRedactedBeforeItIsSent(t *testing.T) {
+	t.Parallel()
+	const fresh = "a-made-up-new-sonarr-key"
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{})
+	asked := 0
+	p.c.fetch.now = func() time.Time {
+		asked++
+		if got := p.c.secrets.text("Sonarr said " + fresh); strings.Contains(got, fresh) {
+			t.Errorf("while the clients are made the new key still reads %q", got)
+		}
+		return p.clock.now()
+	}
+	p.saveSettings(t, &settings.Connections{
+		Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL)},
+		Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.radarr.URL)},
+	}, string(settings.SecretSonarrAPIKey), fresh)
+	if asked == 0 {
+		t.Fatal("nothing asked the clock while the save was taken over, so nothing was looked at")
+	}
+}
+
+// TestKeepDaysDecideWhatGoes: a finished check goes by the setting. One that is out of its
+// range or cannot be read deletes nothing, and the start says so.
+func TestKeepDaysDecideWhatGoes(t *testing.T) {
+	const day = 24 * time.Hour
+	for name, tc := range map[string]struct {
+		body   string
+		left   int
+		unread bool
+	}{
+		"seven days":     {`{"quick_interval_minutes":15,"keep_days":7,"trigger_only":false}`, 1, false},
+		"three years":    {`{"quick_interval_minutes":15,"keep_days":1096,"trigger_only":false}`, 3, false},
+		"the first 90":   {`{}`, 2, false},
+		"no days":        {`{"keep_days":0}`, 3, true},
+		"no interval":    {`{"quick_interval_minutes":0}`, 3, true},
+		"no form at all": {`[1]`, 3, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+			p.saveSettings(t, &settings.Checks{QuickIntervalMinutes: 30})
+			now := p.clock.now()
+			p.write(t, func(tx *store.Tx) error {
+				_, err := tx.Exec("update settings_sections set body = ? where name = ?", tc.body, settings.SectionChecks)
+				for i, age := range []time.Duration{day, 30 * day, 400 * day} {
+					rec := passes.Record{ID: uint64(i + 1), Kind: passes.KindQuick, Trigger: passes.SourceTimer, Queued: now.Add(-age), Started: now.Add(-age)}
+					rec.At, rec.Result = now.Add(-age), passes.ResultOK
+					_, ferr := p.deps.schema.runs.Finish(tx, &rec)
+					err = errors.Join(err, ferr)
+				}
+				return err
+			})
+			p.c.db.db.RunCare(t.Context(), now, func() {})
+			if got := len(p.runRows(t)); got != tc.left {
+				t.Errorf("%d finished checks left, want %d", got, tc.left)
+			}
+			rec := capture.Default(t)
+			p.reopen(t, harnessOptions{noSeed: true})
+			if n := rec.Count("settings unreadable; the default schedule applies and no finished check is deleted until they are saved again"); (n == 1) != tc.unread {
+				t.Errorf("the start said %d times that the section is unreadable, want it said: %t", n, tc.unread)
+			}
+			if got := p.c.cadence.Load(); tc.unread && got != passes.Scheduled(15*time.Minute) {
+				t.Errorf("the cadence beside an unreadable section = %v, want the default", got)
+			}
+		})
 	}
 }

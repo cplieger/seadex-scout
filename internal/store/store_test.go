@@ -363,3 +363,44 @@ func TestJSONColumn(t *testing.T) {
 		return nil
 	})
 }
+
+// TestAJoinedSaveThatWasTakenBackIsNeverSettled: what it left is not done, not by the
+// Settle after it and not by that of the next save, which gets its number.
+func TestAJoinedSaveThatWasTakenBackIsNeverSettled(t *testing.T) {
+	lines := capture.Default(t)
+	var file *sqlitestore.DB
+	st := storetest.Open(t, storetest.File(&file))
+	var done []string
+	save := func(name string, end error) error {
+		return file.Save(t.Context(), func(ctx context.Context, sq *sqlitestore.Tx) error {
+			err := st.Join(ctx, sq, store.OpSettings, func(tx *store.Tx) error {
+				tx.Line(slog.LevelInfo, "settings saved", "section", name)
+				tx.AfterCommit(func() { done = append(done, name) })
+				return nil
+			})
+			return errors.Join(err, end)
+		})
+	}
+	settle := func(want ...string) {
+		t.Helper()
+		if err := st.Settle(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(done, want) {
+			t.Errorf("done %q, want %q", done, want)
+		}
+		if got := lines.AttrValuesExact("settings saved", "section"); !slices.Equal(got, want) {
+			t.Errorf("lines of the saves %q, want %q", got, want)
+		}
+	}
+	if err := save("taken back", errTakenBack); !errors.Is(err, errTakenBack) {
+		t.Fatalf("the save = %v, want it taken back", err)
+	}
+	settle()
+	if err := save("kept", nil); err != nil {
+		t.Fatal(err)
+	}
+	settle("kept")
+}
+
+var errTakenBack = errors.New("the disk is full")
