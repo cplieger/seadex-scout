@@ -1984,6 +1984,9 @@ func TestWalkFailsOnlyTheSideAReadStops(t *testing.T) {
 		away[id] = readBoom
 		budgetList = append(budgetList, sonarr.Series{ID: id, Title: "Aired", IDs: sonarr.ExternalIDs{TVDB: 9000 + id}})
 	}
+	// Code Geass, whose read stays pending, has its place from the start, and every other
+	// read fails: one that came back between them would keep the walk from stopping.
+	pendingList := append([]sonarr.Series{codeGeass}, budgetList[len(list):]...)
 	// Only Code Geass is kept, so its one failed read is every kept read.
 	skipped := func(s sonarr.Series) sonarr.Series { s.Tags = []int{5}; return s }
 	oneKept := []sonarr.Series{skipped(book), skipped(airedFirefly), codeGeass}
@@ -2019,7 +2022,7 @@ func TestWalkFailsOnlyTheSideAReadStops(t *testing.T) {
 			return onePass{&fakeSonarr{series: oneKept, tags: skipTag, epErr: failing(changed, 33)}}
 		}, wantErr: true, wantArr: library.ArrSonarr},
 		{name: "the failure budget trips while a read meets another sonarr version", sonarr: func() SonarrClient {
-			return onePass{lateVersionChange{fakeSonarr: &fakeSonarr{series: budgetList, epErr: away}, late: 33, started: make(chan struct{})}}
+			return onePass{lateVersionChange{fakeSonarr: &fakeSonarr{series: pendingList, epErr: away}, late: 33, started: make(chan struct{})}}
 		}, wantErr: true, wantArr: library.ArrSonarr},
 		{name: "the radarr read fails", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list}} }, radarr: &fakeRadarr{listErr: errors.New("radarr down")}, wantErr: true, wantArr: library.ArrRadarr},
 		{name: "the walk is cancelled after the list", ctx: cancelled, sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list}} }, wantErr: true, wantArr: library.ArrSonarr},

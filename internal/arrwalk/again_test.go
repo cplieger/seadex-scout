@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -240,9 +241,9 @@ func TestFaultsAmongManyReads(t *testing.T) {
 		"a limit":               {"", http.StatusTooManyRequests, episodeConcurrency},
 	} {
 		t.Run(name, func(t *testing.T) {
-			n := 0
+			var n atomic.Int64 // a read that the end of the walk cuts off is still counted by the server
 			w, _ := manySeries(t, 300, func(w http.ResponseWriter, uri string) bool {
-				n++
+				n.Add(1)
 				if !strings.Contains(uri, tc.only) {
 					return false
 				}
@@ -250,8 +251,8 @@ func TestFaultsAmongManyReads(t *testing.T) {
 				return true
 			})
 			_, failures, err := w.WalkSides(t.Context(), nil)
-			if err != nil || len(failures) != 1 || n > tc.most {
-				t.Fatalf("the walk = %v, %v after %d reads; want Sonarr failed after %d at most", failures, err, n, tc.most)
+			if reads := n.Load(); err != nil || len(failures) != 1 || reads > int64(tc.most) {
+				t.Fatalf("the walk = %v, %v after %d reads; want Sonarr failed after %d at most", failures, err, reads, tc.most)
 			}
 			var budget *EpisodeBudgetError
 			if errors.As(failures[0].Err, &budget) != (tc.status == http.StatusServiceUnavailable) {
