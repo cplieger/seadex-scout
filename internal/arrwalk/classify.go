@@ -33,29 +33,32 @@ const (
 	FailureNotSent        FailureCode = "arr_not_sent"
 )
 
-// ArrFailure is a classified arr failure. Status is set for
-// FailureUnauthorized and FailureStatus, Transient for FailureStatus, Cause
-// (httpclient's cause name) for FailureUnreachable, Reason with App, Version and
-// Current for FailureUnsupported, Reason and Until for FailureNotSent, Failed
-// and Kept for FailureEpisodesFailed, and Detail, the arr's own message with the API key redacted
-// (TestClassifyDetailHoldsNoKey), for a 403 and FailureStatus, or the scheme and
-// host a refused redirect leads to. DeadlineMS is the caller's to set on a FailureTimeout when
-// its own deadline passed. MayHaveRun is set by ClassifyCommand only.
+// ArrFailure is a classified arr failure. Status is set for FailureUnauthorized and
+// FailureStatus, Transient for FailureStatus, Cause (httpclient's cause name) for
+// FailureUnreachable, Reason with App, Version and Current for FailureUnsupported, Reason
+// and Until for FailureNotSent, and Failed and Kept for FailureEpisodesFailed. DeadlineMS
+// is the caller's to set on a FailureTimeout when its own deadline passed. MayHaveRun is
+// set by ClassifyCommand only.
 type ArrFailure struct {
-	Until      time.Time   `json:"until,omitzero"`
-	Code       FailureCode `json:"code"`
-	Reason     string      `json:"reason,omitempty"`
-	App        string      `json:"app,omitempty"`
-	Version    string      `json:"version,omitempty"`
-	Current    string      `json:"current,omitempty"`
-	Detail     string      `json:"detail,omitempty"`
-	Cause      string      `json:"cause,omitempty"`
-	Status     int         `json:"status,omitempty"`
-	DeadlineMS int64       `json:"deadline_ms,omitempty"`
-	Failed     int         `json:"failed,omitempty"`
-	Kept       int         `json:"kept,omitempty"`
-	Transient  bool        `json:"transient,omitempty"`
-	MayHaveRun bool        `json:"may_have_run,omitempty"`
+	Until   time.Time   `json:"until,omitzero"`
+	Code    FailureCode `json:"code"`
+	Reason  string      `json:"reason,omitempty"`
+	App     string      `json:"app,omitempty"`
+	Version string      `json:"version,omitempty"`
+	Current string      `json:"current,omitempty"`
+	// Detail is the arr's own message with the API key redacted
+	// (TestClassifyDetailHoldsNoKey), for a 403 and FailureStatus, or the scheme and host
+	// a refused redirect leads to.
+	Detail string `json:"detail,omitempty"`
+	Cause  string `json:"cause,omitempty"`
+	// Sentence is httpclient's where it says more than the other fields do (Says).
+	Sentence   string `json:"sentence,omitempty"`
+	Status     int    `json:"status,omitempty"`
+	DeadlineMS int64  `json:"deadline_ms,omitempty"`
+	Failed     int    `json:"failed,omitempty"`
+	Kept       int    `json:"kept,omitempty"`
+	Transient  bool   `json:"transient,omitempty"`
+	MayHaveRun bool   `json:"may_have_run,omitempty"`
 }
 
 // Redact makes arr-written text fit to store. The composition root hands
@@ -85,11 +88,33 @@ func (f *ArrFailure) Redacted(redact Redact) ArrFailure {
 	return g
 }
 
-// SameClass reports whether f and g are one kind of failure: a new Detail or
+// Says is httpclient's sentence for the failure, "" for one that is not of the call
+// itself, such as an arr whose version is not supported.
+func (f *ArrFailure) Says() string {
+	switch {
+	case f.Sentence != "":
+		return f.Sentence
+	case f.Code == FailureUnauthorized, f.Code == FailureStatus:
+		return httpclient.NewStatusError(f.Status, 0).Describe()
+	case f.Code == FailureTimeout:
+		return httpclient.CauseTimeout.Describe()
+	case f.Code != FailureUnreachable:
+		return ""
+	case f.Cause == causeRedirect:
+		return httpclient.RedirectNotAllowed.Describe()
+	}
+	var c httpclient.Cause
+	if err := c.UnmarshalText([]byte(f.Cause)); err != nil {
+		c = httpclient.CauseUnknown
+	}
+	return c.Describe()
+}
+
+// SameClass reports whether f and g are one kind of failure: a new Detail, Sentence or
 // Until alone is not a change.
 func (f *ArrFailure) SameClass(g *ArrFailure) bool {
 	a, b := *f, *g
-	a.Detail, b.Detail, a.Until, b.Until = "", "", time.Time{}, time.Time{}
+	a.Detail, b.Detail, a.Sentence, b.Sentence, a.Until, b.Until = "", "", "", "", time.Time{}, time.Time{}
 	return a == b
 }
 
@@ -121,8 +146,11 @@ func LogAttrs(f ArrFailure, ok bool) []any { //nolint:gocritic // by value, so L
 	if f.Status != 0 {
 		attrs = append(attrs, "status", f.Status)
 	}
-	if f.Cause != "" {
+	switch {
+	case f.Cause != "":
 		attrs = append(attrs, "cause", f.Cause)
+	case f.Code == FailureTimeout:
+		attrs = append(attrs, "cause", httpclient.CauseTimeout.String())
 	}
 	if f.Cause == causeRedirect {
 		attrs = append(attrs, "leads_to", logattr.Text(f.Detail))
@@ -235,7 +263,7 @@ func classifyArrapi(err error) (ArrFailure, bool) {
 		return ArrFailure{Code: FailureBadAnswer}, true
 	}
 	if _, ok := errors.AsType[*arrapi.ResponseTooLargeError](err); ok {
-		return ArrFailure{Code: FailureBadAnswer}, true
+		return ArrFailure{Code: FailureBadAnswer, Sentence: httpclient.CauseTooLarge.Describe()}, true
 	}
 	if e, ok := errors.AsType[*arrapi.RedirectRefusedError](err); ok {
 		return ArrFailure{Code: FailureUnreachable, Cause: causeRedirect, Detail: e.Origin}, true
@@ -246,14 +274,17 @@ func classifyArrapi(err error) (ArrFailure, bool) {
 // classifyTransport names an error arrapi did not type by its httpclient cause. A
 // capped body is a bad answer, as arrapi's own ResponseTooLargeError is.
 func classifyTransport(err error) ArrFailure {
-	switch cause := httpclient.CauseOf(err); cause {
-	case httpclient.CauseTimeout:
-		return ArrFailure{Code: FailureTimeout}
-	case httpclient.CauseTooLarge:
-		return ArrFailure{Code: FailureBadAnswer}
-	default:
-		return ArrFailure{Code: FailureUnreachable, Cause: cause.String()}
+	cause, says := httpclient.CauseOf(err), httpclient.Describe(err)
+	if cause == httpclient.CauseTooLarge {
+		return ArrFailure{Code: FailureBadAnswer, Sentence: says}
 	}
+	if says == cause.Describe() {
+		says = ""
+	}
+	if cause == httpclient.CauseTimeout {
+		return ArrFailure{Code: FailureTimeout, Sentence: says}
+	}
+	return ArrFailure{Code: FailureUnreachable, Cause: cause.String(), Sentence: says}
 }
 
 // ClassifyCommand names a failed arr command from the Result of the arr

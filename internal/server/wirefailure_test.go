@@ -61,6 +61,7 @@ func TestWireFailure(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			tc.want.Sentence = tc.in.Says() // arrwalk's TestSays holds its words
 			got, ok := wireFailure(r, &tc.in)
 			if ok != tc.ok {
 				t.Errorf("wireFailure(%+v) ok = %v, want %v", tc.in, ok, tc.ok)

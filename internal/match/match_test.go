@@ -268,6 +268,9 @@ func TestMatchAniListTransientErrorDegrades(t *testing.T) {
 	if !res.Degraded {
 		t.Error("Degraded = false, want true when a needed AniList lookup fails transiently")
 	}
+	if res.LookupErr == nil {
+		t.Error("LookupErr = nil, want why the lookup failed")
+	}
 	if got := res.Coverage.Unmapped[arrUnknown]; got != 1 {
 		t.Errorf("coverage unmapped[unknown] = %d, want 1 for the failed no-record fallback", got)
 	}

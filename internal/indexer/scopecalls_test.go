@@ -14,6 +14,7 @@ import (
 
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/seadex-scout/internal/callfail"
 )
 
 const scopeCallsKey = "prowlarr-key-0123456789abcdef"
@@ -59,6 +60,9 @@ func TestScopeCallsCountARefusedKey(t *testing.T) {
 	}
 	if !got.LastAt.Equal(sent) || got.LastError == "" || strings.Contains(got.LastError, scopeCallsKey) {
 		t.Errorf("last at %v, error %q: want the send time %v on the daemon's clock and a redacted error", got.LastAt, got.LastError, sent)
+	}
+	if want := (callfail.Failure{Sentence: "The server does not accept the key or the sign-in."}); got.Call != want {
+		t.Errorf("the call failed with %+v, want %+v", got.Call, want)
 	}
 	if got.Latency <= 0 {
 		t.Errorf("latency %v on a clock that never moves, want the call's measured time", got.Latency)

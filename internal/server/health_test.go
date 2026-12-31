@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/seadex-scout/internal/callfail"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -42,7 +44,11 @@ func seedHealth(t *testing.T, f *readsFixture) {
 	})
 	f.indexer(t, "http://prowlarr:9696/1/api", "")
 	f.write(t, func(tx *store.Tx) error {
-		return f.rd.Health.ObserveIndexer(tx, healthstate.IndexerFacts{}, readsT0)
+		return errors.Join(
+			f.rd.Health.ObserveIndexer(tx, healthstate.IndexerFacts{}, readsT0),
+			f.rd.Health.ObserveSeaDex(tx, healthstate.SeaDexFacts{Observed: true, Unreachable: true, Call: callfail.Of(context.DeadlineExceeded)}, readsT0),
+			f.rd.Health.ObserveAniList(tx, healthstate.AniListFacts{Observed: true}, readsT0),
+		)
 	})
 }
 
@@ -87,6 +93,15 @@ func TestHealthRead(t *testing.T) {
 	t.Run("an OK component has no failure", func(t *testing.T) {
 		if c := componentByID(got.Components, "arr:radarr"); c == nil || c.State != wire.HealthOK || c.Failure != nil {
 			t.Errorf("radarr = %+v", c)
+		}
+	})
+	t.Run("why the last call to SeaDex failed, and nothing for AniList, which answers", func(t *testing.T) {
+		c, want := componentByID(got.Components, "seadex"), wire.CallFailure{Cause: wire.CallTimeout, Sentence: "No answer came in time."}
+		if c == nil || c.State != wire.HealthDegraded || c.Call == nil || *c.Call != want {
+			t.Errorf("seadex = %+v, want a failed call %+v", c, want)
+		}
+		if c := componentByID(got.Components, "anilist"); c == nil || c.State != wire.HealthOK || c.Call != nil {
+			t.Errorf("anilist = %+v, want ok and no failed call", c)
 		}
 	})
 	t.Run("the store from its in-memory facts", func(t *testing.T) {

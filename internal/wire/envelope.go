@@ -31,7 +31,9 @@ func NewEnvelope(seq uint64, build string) Envelope {
 // carries; wirespec declares it a union on Code, so a field of another class
 // is refused by the decoders. MayHaveRun is set only on a command's
 // arr_status that may have reached the arr. Detail is the arr's own message, or
-// the scheme and host a redirect leads to. Until is when an arr_not_sent
+// the scheme and host a redirect leads to. Sentence says why the call failed in one
+// fixed sentence for a person, absent for a failure that is not of the call itself.
+// Until is when an arr_not_sent
 // refusal ends, absent when the gate named no end.
 type ArrFailure struct {
 	Until      time.Time        `json:"until,omitzero"`
@@ -41,6 +43,7 @@ type ArrFailure struct {
 	Version    string           `json:"version,omitzero"`
 	Current    string           `json:"current,omitzero"`
 	Cause      UnreachableCause `json:"cause,omitzero"`
+	Sentence   string           `json:"sentence,omitzero"`
 	Detail     string           `json:"detail,omitzero"`
 	DeadlineMS Millis           `json:"deadline_ms,omitzero"`
 	Status     SafeInt          `json:"status,omitzero"`
@@ -48,6 +51,13 @@ type ArrFailure struct {
 	Kept       Count            `json:"kept,omitzero"`
 	Transient  bool             `json:"transient,omitzero"`
 	MayHaveRun bool             `json:"may_have_run,omitzero"`
+}
+
+// CallFailure is why the last call to a service failed: one fixed sentence for a person,
+// beside the name of its cause where one is known.
+type CallFailure struct {
+	Cause    CallCause `json:"cause,omitzero"`
+	Sentence string    `json:"sentence"`
 }
 
 // The members each ArrFailure class carries besides its code.
@@ -59,21 +69,28 @@ type (
 		Current string           `json:"current,omitzero"`
 	}
 	arrUnauthorizedCase struct {
-		Detail string  `json:"detail,omitzero"`
-		Status SafeInt `json:"status,omitzero"`
+		Sentence string  `json:"sentence,omitzero"`
+		Detail   string  `json:"detail,omitzero"`
+		Status   SafeInt `json:"status,omitzero"`
 	}
 	arrStatusCase struct {
+		Sentence   string  `json:"sentence,omitzero"`
 		Detail     string  `json:"detail,omitzero"`
 		Status     SafeInt `json:"status,omitzero"`
 		Transient  bool    `json:"transient,omitzero"`
 		MayHaveRun bool    `json:"may_have_run,omitzero"`
 	}
+	arrBadAnswerCase struct {
+		Sentence string `json:"sentence,omitzero"`
+	}
 	arrTimeoutCase struct {
+		Sentence   string `json:"sentence,omitzero"`
 		DeadlineMS Millis `json:"deadline_ms,omitzero"`
 	}
 	arrUnreachableCase struct {
-		Cause  UnreachableCause `json:"cause,omitzero"`
-		Detail string           `json:"detail,omitzero"`
+		Cause    UnreachableCause `json:"cause,omitzero"`
+		Sentence string           `json:"sentence,omitzero"`
+		Detail   string           `json:"detail,omitzero"`
 	}
 	arrEpisodesFailedCase struct {
 		Failed Count `json:"failed,omitzero"`
@@ -92,7 +109,7 @@ func (ArrFailure) Cases() (tag string, cases map[string]reflect.Type) {
 		string(ArrUnsupported):    reflect.TypeFor[arrUnsupportedCase](),
 		string(ArrUnauthorized):   reflect.TypeFor[arrUnauthorizedCase](),
 		string(ArrStatus):         reflect.TypeFor[arrStatusCase](),
-		string(ArrBadAnswer):      reflect.TypeFor[struct{}](),
+		string(ArrBadAnswer):      reflect.TypeFor[arrBadAnswerCase](),
 		string(ArrTimeout):        reflect.TypeFor[arrTimeoutCase](),
 		string(ArrUnreachable):    reflect.TypeFor[arrUnreachableCase](),
 		string(ArrEpisodesFailed): reflect.TypeFor[arrEpisodesFailedCase](),

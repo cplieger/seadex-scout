@@ -1,4 +1,5 @@
 {
   "code": "arr_unauthorized",
+  "sentence": "The server does not accept the key or the sign-in.",
   "status": 401
 }

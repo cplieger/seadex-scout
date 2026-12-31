@@ -8,9 +8,10 @@ type IndexerCheck struct {
 	Checks []TrackerCheck `json:"checks"`
 }
 
-// TrackerCheck is one of them: Class says why it failed, and Status is the HTTP
+// TrackerCheck is one of them: Class and Call say why it failed, and Status is the HTTP
 // status Prowlarr answered, where there was one.
 type TrackerCheck struct {
+	Call    *CallFailure      `json:"call,omitempty"`
 	Tracker TrackerFilter     `json:"tracker"`
 	Outcome ConnectionOutcome `json:"outcome"`
 	Class   ProwlarrClass     `json:"class,omitzero"`

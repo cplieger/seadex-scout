@@ -60,7 +60,9 @@ func setupLogging(out io.Writer) {
 // errorKindHandler replaces every error-valued attribute, inside a group
 // too, with <key>_kind naming the error by errorKind, so no line carries an
 // error's text: that text holds operands such as a path, a URL
-// with its query or stored bytes.
+// with its query or stored bytes. A failed call's "error" also gives the line its
+// cause, as slogx.Options.Cause would, which can only stand behind this handler, where
+// no error is left.
 type errorKindHandler struct{ inner slog.Handler }
 
 func (h errorKindHandler) Enabled(ctx context.Context, l slog.Level) bool {
@@ -69,10 +71,18 @@ func (h errorKindHandler) Enabled(ctx context.Context, l slog.Level) bool {
 
 func (h errorKindHandler) Handle(ctx context.Context, r slog.Record) error { //nolint:gocritic // hugeParam: slog.Handler's signature
 	out := slog.NewRecord(r.Time, r.Level, r.Message, r.PC)
+	cause, told := "", false
 	r.Attrs(func(a slog.Attr) bool {
+		if err, ok := a.Value.Resolve().Any().(error); ok && a.Key == "error" {
+			cause = httpclient.CauseWord(err)
+		}
+		told = told || a.Key == "cause"
 		out.AddAttrs(kindAttr(a))
 		return true
 	})
+	if cause != "" && !told {
+		out.AddAttrs(slog.String("cause", cause))
+	}
 	return h.inner.Handle(ctx, out)
 }
 

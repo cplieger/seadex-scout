@@ -2215,6 +2215,116 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CallCause"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbCallCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CallCause"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CallCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CallDNS"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CallCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CallFailure"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbCallFailure"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CallFailure"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeCallFailure"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CallFailure"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CallFailure"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CallRefused"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CallCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CallReset"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CallCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CallTLS"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CallCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CallTimeout"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CallCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CallTooLarge"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CallCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "CancelDropped"
       },
       "ts": {

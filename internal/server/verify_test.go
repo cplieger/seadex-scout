@@ -222,7 +222,7 @@ func TestEntryVerifyAnswers(t *testing.T) {
 	}
 	t.Run("an error carries its wire failure", func(t *testing.T) {
 		c := got.Copies[0]
-		want := wire.ArrFailure{Code: wire.ArrTimeout, DeadlineMS: 10_000}
+		want := wire.ArrFailure{Code: wire.ArrTimeout, Sentence: "No answer came in time.", DeadlineMS: 10_000}
 		if c.Answer != wire.CheckError || c.Arr != wire.ArrRadarr || c.Failure == nil || *c.Failure != want {
 			t.Errorf("error answer %+v, want radarr's arr_timeout of 10000 ms", c)
 		}

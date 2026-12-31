@@ -3,6 +3,7 @@ package scout
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -12,8 +13,10 @@ import (
 	"github.com/cplieger/arrapi/v4"
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
+	"github.com/cplieger/seadex-scout/internal/callfail"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/library"
@@ -1462,14 +1465,31 @@ func TestLoadMappingCountsDailyRefreshesOnALongInterval(t *testing.T) {
 }
 
 // TestSeaDexFactsMarkAFailedFetch pins that a pass's SeaDex facts say whether
-// its catalogue fetch failed, beside the streak.
+// its catalogue fetch failed and why, beside the streak.
 func TestSeaDexFactsMarkAFailedFetch(t *testing.T) {
 	s := newScout(&Deps{Logger: scoutTestLogger(), Store: &fakeStore{}, Feed: &fakeFeed{}})
-	for name, err := range map[string]error{"a fetched catalogue": nil, "a failed fetch": errors.New("seadex down")} {
+	for name, err := range map[string]error{"a fetched catalogue": nil, "a failed fetch": fmt.Errorf("seadex: %w", context.DeadlineExceeded)} {
 		var st State
 		s.recordSeaDexFetch(t.Context(), &st, cycleOutcomes{seadex: err}, true)
-		if got := st.Observed.SeaDex; got == nil || got.LastFailed != (err != nil) {
-			t.Errorf("%s: SeaDex facts = %+v, want LastFailed %t", name, got, err != nil)
+		if got := st.Observed.SeaDex; got == nil || got.LastFailed != (err != nil) || got.Call != callfail.Of(err) {
+			t.Errorf("%s: SeaDex facts = %+v, want LastFailed %t with why", name, got, err != nil)
 		}
+	}
+}
+
+// TestSeaDexFactsTellTheLastFailedCall: a quick check that cannot reach SeaDex says why
+// in place of an older failure, and once SeaDex answers again nothing is left of it.
+func TestSeaDexFactsTellTheLastFailedCall(t *testing.T) {
+	s := newScout(&Deps{Logger: scoutTestLogger(), Store: &fakeStore{}, Feed: &fakeFeed{}})
+	older := callfail.Of(httpclient.NewStatusError(503, 0))
+	s.unreachableRun, s.unreachableCall = 1, callfail.Of(context.DeadlineExceeded)
+	stored := s.SeaDexLatches(healthstate.SeaDexFacts{LastFailed: true, CatalogueFailures: 1, Call: older})
+	if stored.Call != s.unreachableCall {
+		t.Errorf("while unreachable the facts tell %+v, want %+v", stored.Call, s.unreachableCall)
+	}
+	s.resetUnreachable()
+	stored.LastFailed, stored.CatalogueFailures = false, 0
+	if got := s.SeaDexLatches(stored); got.Call != (callfail.Failure{}) {
+		t.Errorf("once SeaDex answers the facts tell %+v, want nothing", got.Call)
 	}
 }

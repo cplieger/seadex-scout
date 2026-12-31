@@ -197,6 +197,9 @@ func TestMatchTotalBatchOutageSkipsPerIDFallback(t *testing.T) {
 	if !res.Degraded {
 		t.Error("Degraded = false, want true: pending ids failed against the outage")
 	}
+	if res.LookupErr == nil {
+		t.Error("LookupErr = nil, want why the batch failed")
+	}
 	if len(res.Matches) != 2 {
 		t.Fatalf("matches = %d, want 2", len(res.Matches))
 	}

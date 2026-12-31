@@ -175,7 +175,7 @@ func (cr *connectionRoutes) testIndexer(ctx context.Context, c httpwire.Call[non
 			found, errs[i] = cr.tester.TestProwlarr(ctx, string(out.Checks[i].Tracker), lines[i].Value.String(), key)
 			if found.Class != "" {
 				out.Checks[i].Outcome, out.Checks[i].Class = wire.ConnectionFailed, wire.ProwlarrClass(found.Class)
-				out.Checks[i].Status = wire.SafeInt(found.Status)
+				out.Checks[i].Status, out.Checks[i].Call = wire.SafeInt(found.Status), callPtr(found.Call)
 			}
 		})
 	}

@@ -12,7 +12,7 @@ import (
 // field added later counts as the arr's text until it is named here.
 func TestRedactedTakesEveryArrText(t *testing.T) {
 	const quoted = "arr-text-sentinel"
-	own := map[string]bool{"Code": true, "Reason": true, "Cause": true}
+	own := map[string]bool{"Code": true, "Reason": true, "Cause": true, "Sentence": true}
 	var f ArrFailure
 	for _, field := range reflect.ValueOf(&f).Elem().Fields() {
 		if field.Kind() == reflect.String {

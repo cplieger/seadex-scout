@@ -5,6 +5,9 @@
       "outcome": "connected"
     },
     {
+      "call": {
+        "sentence": "The server does not accept the key or the sign-in."
+      },
       "tracker": "ab",
       "outcome": "failed",
       "class": "credentials",

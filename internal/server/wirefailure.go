@@ -22,17 +22,17 @@ func wireFailure(r *arrtext.Redactor, f *arrwalk.ArrFailure) (wire.ArrFailure, b
 			Version: r.Text(f.Version), Current: r.Text(f.Current),
 		}, true
 	case arrwalk.FailureUnauthorized:
-		return wire.ArrFailure{Code: wire.ArrUnauthorized, Status: wire.SafeInt(f.Status), Detail: r.Text(f.Detail)}, true
+		return wire.ArrFailure{Code: wire.ArrUnauthorized, Sentence: f.Says(), Status: wire.SafeInt(f.Status), Detail: r.Text(f.Detail)}, true
 	case arrwalk.FailureStatus:
 		return wire.ArrFailure{
-			Code: wire.ArrStatus, Status: wire.SafeInt(f.Status), Transient: f.Transient, MayHaveRun: f.MayHaveRun, Detail: r.Text(f.Detail),
+			Code: wire.ArrStatus, Sentence: f.Says(), Status: wire.SafeInt(f.Status), Transient: f.Transient, MayHaveRun: f.MayHaveRun, Detail: r.Text(f.Detail),
 		}, true
 	case arrwalk.FailureBadAnswer:
-		return wire.ArrFailure{Code: wire.ArrBadAnswer}, true
+		return wire.ArrFailure{Code: wire.ArrBadAnswer, Sentence: f.Says()}, true
 	case arrwalk.FailureTimeout:
-		return wire.ArrFailure{Code: wire.ArrTimeout, DeadlineMS: wire.Millis(f.DeadlineMS)}, true
+		return wire.ArrFailure{Code: wire.ArrTimeout, Sentence: f.Says(), DeadlineMS: wire.Millis(f.DeadlineMS)}, true
 	case arrwalk.FailureUnreachable:
-		return wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.UnreachableCause(f.Cause), Detail: r.Text(f.Detail)}, true
+		return wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.UnreachableCause(f.Cause), Sentence: f.Says(), Detail: r.Text(f.Detail)}, true
 	case arrwalk.FailureEpisodesFailed:
 		return wire.ArrFailure{Code: wire.ArrEpisodesFailed, Failed: wire.Count(f.Failed), Kept: wire.Count(f.Kept)}, true
 	case arrwalk.FailureNotSent:

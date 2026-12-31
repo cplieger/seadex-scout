@@ -237,29 +237,29 @@ func notFoundEntry(expiry time.Time) MemoEntry {
 // consult but has no live (unexpired) entry for, so a cold cycle costs a
 // handful of batched AniList requests instead of one request per id-less entry
 // — and an expired entry renews through the same batch, since pendingAniListIDs
-// counts it as pending.
-func (m *Matcher) prefetch(ctx context.Context, entries []seadex.Entry, idx *mapping.Index, memo *Memo, now time.Time) map[int]struct{} {
+// counts it as pending. It returns the ids a total failure leaves unasked, and that failure.
+func (m *Matcher) prefetch(ctx context.Context, entries []seadex.Entry, idx *mapping.Index, memo *Memo, now time.Time) (outage map[int]struct{}, err error) {
 	if ctx.Err() != nil {
 		// Mirror the per-entry loop's cancellation guard: a batch issued on an
 		// already-cancelled cycle can only fail with context.Canceled, and the
 		// loop below breaks (and flags the cycle degraded) before using it.
-		return nil
+		return nil, nil
 	}
 	pending := pendingAniListIDs(entries, idx, memo, now)
 	if len(pending) == 0 {
-		return nil
+		return nil, nil
 	}
 	for {
 		res := m.prefetchPass(ctx, pending, memo, now)
 		if res.outage != nil {
-			return res.outage
+			return res.outage, res.err
 		}
 		// A CANCELLATION is not an upstream abort, and the ids no request
 		// covered would only be refused by the same done context - so
 		// re-batching buys one doomed request and its WARN would blame
 		// AniList for a routine redeploy.
 		if errors.Is(res.err, context.Canceled) {
-			return nil
+			return nil, nil
 		}
 		// A shrinking worklist means the pass abandoned chunks it never asked:
 		// re-batch exactly those.
@@ -274,7 +274,7 @@ func (m *Matcher) prefetch(ctx context.Context, entries []seadex.Entry, idx *map
 			m.log.Warn("anilist batch prefetch incomplete; remaining ids fall back to per-id fetch",
 				"requested", len(pending), "fetched", res.fetched, "error", res.err)
 		}
-		return nil
+		return nil, nil
 	}
 }
 
@@ -474,6 +474,7 @@ func (r *matchRun) handleLookupFailure(aniListID int, err error) (transient bool
 		r.m.log.Debug("anilist fallback cancelled", "al_id", aniListID)
 		return true
 	}
+	r.failed = err
 	r.m.log.Warn("anilist fallback failed", "al_id", aniListID, "error", err)
 	if r.gate.recordFailure() {
 		r.m.log.Warn("anilist fallback failing repeatedly; failing remaining lookups fast this cycle",

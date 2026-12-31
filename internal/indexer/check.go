@@ -12,11 +12,13 @@ import (
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/seadex-scout/internal/callfail"
 )
 
 // Checked is what a check of an address found: the failure class, "" where Prowlarr
-// answered, and its HTTP status where there was one.
+// answered, httpclient's words for it, and Prowlarr's HTTP status where there was one.
 type Checked struct {
+	Call   callfail.Failure
 	Class  string
 	Status int
 }
@@ -41,7 +43,7 @@ func Check(ctx context.Context, g *callgate.Gate, client *http.Client, scope, ad
 		return Checked{}, err
 	}
 	status, _ := statusOf(err)
-	return Checked{Class: callClass(err), Status: status}, nil
+	return Checked{Class: callClass(err), Call: callfail.Of(err), Status: status}, nil
 }
 
 func isRefused(err error) bool {

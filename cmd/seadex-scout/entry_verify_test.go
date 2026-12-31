@@ -193,7 +193,7 @@ func TestEntryVerifyRoute(t *testing.T) {
 		h := newVerifyHarness(t)
 		refusePort(t, h.up.radarr)
 		got := h.checked(t, 1001)
-		if got.Answer != wire.CheckError || got.Failure == nil || *got.Failure != (wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused}) {
+		if got.Answer != wire.CheckError || got.Failure == nil || *got.Failure != (wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused, Sentence: "Nothing answers at the server's address and port."}) {
 			t.Errorf("answer %+v (failure %+v), want error arr_unreachable refused", got, got.Failure)
 		}
 		if w := h.c.ex.Work(); len(w.Queued) != 0 || w.Running != nil {

@@ -15,7 +15,8 @@
     "since": "2026-11-09T12:00:00Z",
     "failure": {
       "code": "arr_unreachable",
-      "cause": "refused"
+      "cause": "refused",
+      "sentence": "Nothing answers at the server's address and port."
     },
     "id": "arr:sonarr",
     "kind": "arr",

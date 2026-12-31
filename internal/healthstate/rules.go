@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
+	"github.com/cplieger/seadex-scout/internal/callfail"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 )
 
@@ -144,13 +145,15 @@ func escalated(reached bool, reason string, c degradation.Condition) Verdict {
 // checks whose catalogue fetch failed; the two latches and whether each has
 // outlasted its tolerance are the quick check's.
 type SeaDexFacts struct {
-	CatalogueFailures    int  `json:"catalogue_failures,omitempty"`
-	Observed             bool `json:"observed,omitempty"`
-	LastFailed           bool `json:"last_failed,omitempty"`
-	Unreachable          bool `json:"unreachable,omitempty"`
-	UnreachableEscalated bool `json:"unreachable_escalated,omitempty"`
-	Oversize             bool `json:"oversize,omitempty"`
-	OversizeEscalated    bool `json:"oversize_escalated,omitempty"`
+	// Call is why the last failed call did, in these facts and in the two below.
+	Call                 callfail.Failure `json:"call,omitzero"`
+	CatalogueFailures    int              `json:"catalogue_failures,omitempty"`
+	Observed             bool             `json:"observed,omitempty"`
+	LastFailed           bool             `json:"last_failed,omitempty"`
+	Unreachable          bool             `json:"unreachable,omitempty"`
+	UnreachableEscalated bool             `json:"unreachable_escalated,omitempty"`
+	Oversize             bool             `json:"oversize,omitempty"`
+	OversizeEscalated    bool             `json:"oversize_escalated,omitempty"`
 }
 
 // SeaDex is SeaDex's rule.
@@ -178,10 +181,11 @@ func SeaDex(f *SeaDexFacts) Verdict {
 // AniListFacts are AniList's facts. DegradedStreak counts consecutive full
 // checks whose matching left lookups incomplete.
 type AniListFacts struct {
-	DegradedStreak int  `json:"degraded_streak,omitempty"`
-	Observed       bool `json:"observed,omitempty"`
-	PassDegraded   bool `json:"pass_degraded,omitempty"`
-	PenaltyActive  bool `json:"penalty_active,omitempty"`
+	Call           callfail.Failure `json:"call,omitzero"`
+	DegradedStreak int              `json:"degraded_streak,omitempty"`
+	Observed       bool             `json:"observed,omitempty"`
+	PassDegraded   bool             `json:"pass_degraded,omitempty"`
+	PenaltyActive  bool             `json:"penalty_active,omitempty"`
 }
 
 // AniList is AniList's rule.
@@ -208,11 +212,12 @@ func AniList(f *AniListFacts) Verdict {
 // degradation.TickEscalationThreshold pass intervals, so a quiet stretch
 // with no load never counts.
 type MappingFacts struct {
-	LastGood     time.Time     `json:"last_good,omitzero"`
-	RunStart     time.Time     `json:"run_start,omitzero"`
-	PassInterval time.Duration `json:"pass_interval_ns"`
-	Observed     bool          `json:"observed,omitempty"`
-	Refused      bool          `json:"refused,omitempty"`
+	LastGood     time.Time        `json:"last_good,omitzero"`
+	RunStart     time.Time        `json:"run_start,omitzero"`
+	Call         callfail.Failure `json:"call,omitzero"`
+	PassInterval time.Duration    `json:"pass_interval_ns"`
+	Observed     bool             `json:"observed,omitempty"`
+	Refused      bool             `json:"refused,omitempty"`
 }
 
 // Mapping is the animap mapping's rule at now. The time it returns is when
@@ -262,19 +267,21 @@ func Indexer(f *IndexerFacts) Verdict {
 
 // ProwlarrFacts are one Prowlarr scope's facts as its calls left them:
 // LastClass is the last call's failure class, "" when it succeeded;
-// LastError its text (indexer.ScopeFacts owns its redaction); Failures counts the failed calls by class;
+// LastError its text (indexer.ScopeFacts owns its redaction) and Call httpclient's
+// words for it; Failures counts the failed calls by class;
 // HarvestLatch names the latch the last harvest run set on the scope, ""
 // for none. The key's state is the scope's gate's (GateReads).
 type ProwlarrFacts struct {
-	LastAt       time.Time      `json:"last_at,omitzero"`
-	Failures     map[string]int `json:"failures,omitempty"`
-	LastClass    string         `json:"last_class,omitempty"`
-	LastError    string         `json:"last_error,omitempty"`
-	HarvestLatch string         `json:"harvest_latch,omitempty"`
-	Successes    int            `json:"successes,omitempty"`
-	Latency      time.Duration  `json:"latency_ns,omitempty"`
-	Configured   bool           `json:"configured,omitempty"`
-	Observed     bool           `json:"observed,omitempty"`
+	LastAt       time.Time        `json:"last_at,omitzero"`
+	Failures     map[string]int   `json:"failures,omitempty"`
+	LastClass    string           `json:"last_class,omitempty"`
+	LastError    string           `json:"last_error,omitempty"`
+	Call         callfail.Failure `json:"call,omitzero"`
+	HarvestLatch string           `json:"harvest_latch,omitempty"`
+	Successes    int              `json:"successes,omitempty"`
+	Latency      time.Duration    `json:"latency_ns,omitempty"`
+	Configured   bool             `json:"configured,omitempty"`
+	Observed     bool             `json:"observed,omitempty"`
 }
 
 // Prowlarr is a Prowlarr scope's rule.

@@ -50,6 +50,9 @@ func TestErrorAttrIsKind(t *testing.T) {
 		kind string
 	}{
 		{"an upstream URL error names its cause", func(l *slog.Logger) { l.Warn("probe", "error", refused) }, "error_kind", "upstream_refused"},
+		{"a failed call has its cause beside it", func(l *slog.Logger) { l.Warn("probe", "error", refused) }, "cause", "refused"},
+		{"a cause of the line's own stands", func(l *slog.Logger) { l.Warn("probe", "error", refused, "cause", "own") }, "cause", "own"},
+		{"an error that is no failed call has none", func(l *slog.Logger) { l.Error("probe", "error", pathErr) }, "cause", ""},
 		{"a path error names its op and errno", func(l *slog.Logger) { l.Error("probe", "error", pathErr) }, "error_kind", "open: permission denied"},
 		{"stored bytes around ErrFull name the store's sentinel", func(l *slog.Logger) {
 			l.Error("probe", "error", fmt.Errorf("put row %q at /data/seadex-scout.db: %w", "stored-bytes-SECRET", store.ErrFull))

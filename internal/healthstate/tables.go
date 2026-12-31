@@ -5,18 +5,21 @@ import (
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
+	"github.com/cplieger/seadex-scout/internal/callfail"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // Condition is a component's state as its facts give it at one moment.
-// Failure is the arr failure behind it, for an arr component.
+// Failure is the arr failure behind it, for an arr component, and Call why the last call
+// failed, for another service's.
 type Condition struct {
 	Since   time.Time
 	ID      string
 	Arr     string
 	Verdict Verdict
+	Call    callfail.Failure
 	Failure arrwalk.ArrFailure
 }
 
@@ -68,7 +71,7 @@ func factsOf[F any](r *store.ReadTx, id string) (F, error) {
 // condition is what w's facts give at now.
 func (w *row) condition(now time.Time) Condition {
 	j := w.facts.judge(now)
-	c := Condition{Since: w.since, ID: w.id, Verdict: j.Verdict, Arr: arrOf(w.id)}
+	c := Condition{Since: w.since, ID: w.id, Verdict: j.Verdict, Arr: arrOf(w.id), Call: j.call}
 	if !j.since.IsZero() {
 		c.Since = j.since
 	}

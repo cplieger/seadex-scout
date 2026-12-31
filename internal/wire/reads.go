@@ -137,11 +137,12 @@ type Notice struct {
 
 // Component is one health component's state. ID is the string a client
 // passes back to GET /api/health/{component}. Failure is the arr
-// failure behind an arr's state, Gate the state of the upstream gate its
-// calls go through, read when the answer is built.
+// failure behind an arr's state, Call why the last call to another service failed, Gate
+// the state of the upstream gate its calls go through, read when the answer is built.
 type Component struct {
 	Since     *time.Time    `json:"since,omitempty"`
 	Failure   *ArrFailure   `json:"failure,omitempty"`
+	Call      *CallFailure  `json:"call,omitempty"`
 	Gate      *GateState    `json:"gate,omitempty"`
 	ID        string        `json:"id"`
 	Kind      ComponentKind `json:"kind"`

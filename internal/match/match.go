@@ -158,6 +158,8 @@ type Result struct {
 	Hidden   []HiddenCopy
 	Matches  []Match
 	Degraded bool
+	// LookupErr is why the last AniList lookup that failed did, nil when none did.
+	LookupErr error
 }
 
 // HiddenReason is why the matcher leaves an in-library copy unjudged.
@@ -264,15 +266,16 @@ func (m *Matcher) Match(ctx context.Context, entries []seadex.Entry, snap *libra
 	now := m.now()
 	m.restampSkewedExpiries(&memo, now)
 	cov := coverage{Hits: make(map[string]int), Unmapped: make(map[string]int)}
-	outage := m.prefetch(ctx, entries, idx, &memo, now)
+	outage, failed := m.prefetch(ctx, entries, idx, &memo, now)
 	run := &matchRun{
-		m:    m,
-		lib:  lib,
-		idx:  idx,
-		memo: &memo,
-		cov:  &cov,
-		now:  now,
-		gate: &lookupGate{outage: outage},
+		m:      m,
+		lib:    lib,
+		idx:    idx,
+		memo:   &memo,
+		cov:    &cov,
+		now:    now,
+		gate:   &lookupGate{outage: outage},
+		failed: failed,
 	}
 	matches := make([]Match, 0, len(entries))
 	for i := range entries {
@@ -293,7 +296,7 @@ func (m *Matcher) Match(ctx context.Context, entries []seadex.Entry, snap *libra
 		run.degraded = true
 	}
 	// Match does NOT prune the memo.
-	return Result{at: now, Coverage: cov, Memo: memo, Matches: matches, Degraded: run.degraded, IncompleteIDs: run.incomplete, Hidden: run.hidden}
+	return Result{at: now, Coverage: cov, Memo: memo, Matches: matches, Degraded: run.degraded, IncompleteIDs: run.incomplete, Hidden: run.hidden, LookupErr: run.failed}
 }
 
 // PruneMemo garbage-collects res.Memo against the WHOLE SeaDex catalogue,
@@ -343,6 +346,8 @@ type matchRun struct {
 	// completed because of a transient/upstream error; Match surfaces it as
 	// Result.Degraded.
 	degraded bool
+	// failed is Result.LookupErr.
+	failed error
 }
 
 // aniListNeed classifies an entry's AniList-lookup need - the ONE definition

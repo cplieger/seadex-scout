@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="document-digest" content="14ab4afb9e0a3677">
+<meta name="document-digest" content="8b27f18e1fbb6d99">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 1.0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -335,6 +335,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeAuthenticatorAssertionResponseJSON">Shape <code>AuthenticatorAssertionResponseJSON</code></a></li>
 <li><a href="#shapeAuthenticatorAttestationResponseJSON">Shape <code>AuthenticatorAttestationResponseJSON</code></a></li>
 <li><a href="#shapeBootstrap">Shape <code>Bootstrap</code></a></li>
+<li><a href="#shapeCallCause">Shape <code>CallCause</code></a></li>
+<li><a href="#shapeCallFailure">Shape <code>CallFailure</code></a></li>
 <li><a href="#shapeCancelState">Shape <code>CancelState</code></a></li>
 <li><a href="#shapeCeremonyResponse">Shape <code>CeremonyResponse</code></a></li>
 <li><a href="#shapeChange">Shape <code>Change</code></a></li>
@@ -7829,6 +7831,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </thead>
 <tbody>
 <tr><td><code>code</code></td><td><code>&#34;arr_bad_answer&#34;</code></td><td>yes</td><td></td></tr>
+<tr><td><code>sentence</code></td><td>string</td><td>no</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeArrFailureArrChanged">Shape <code>ArrFailure.arr_changed</code></h3>
@@ -7879,6 +7882,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>code</code></td><td><code>&#34;arr_status&#34;</code></td><td>yes</td><td></td></tr>
 <tr><td><code>detail</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>may_have_run</code></td><td>boolean</td><td>no</td><td></td></tr>
+<tr><td><code>sentence</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>status</code></td><td>integer</td><td>no</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>transient</code></td><td>boolean</td><td>no</td><td></td></tr>
 </tbody>
@@ -7893,6 +7897,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>code</code></td><td><code>&#34;arr_timeout&#34;</code></td><td>yes</td><td></td></tr>
 <tr><td><code>deadline_ms</code></td><td>integer</td><td>no</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>sentence</code></td><td>string</td><td>no</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeArrFailureArrUnauthorized">Shape <code>ArrFailure.arr_unauthorized</code></h3>
@@ -7905,6 +7910,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>code</code></td><td><code>&#34;arr_unauthorized&#34;</code></td><td>yes</td><td></td></tr>
 <tr><td><code>detail</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>sentence</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>status</code></td><td>integer</td><td>no</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
 </table>
@@ -7919,6 +7925,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>cause</code></td><td><a href="#shapeUnreachableCause"><code>UnreachableCause</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>code</code></td><td><code>&#34;arr_unreachable&#34;</code></td><td>yes</td><td></td></tr>
 <tr><td><code>detail</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>sentence</code></td><td>string</td><td>no</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeArrFailureArrUnsupported">Shape <code>ArrFailure.arr_unsupported</code></h3>
@@ -8072,6 +8079,20 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
 </table>
+<h3 id="shapeCallCause">Shape <code>CallCause</code></h3>
+<p>Type: one of <code>&#34;dns&#34;</code>, <code>&#34;refused&#34;</code>, <code>&#34;reset&#34;</code>, <code>&#34;timeout&#34;</code>, <code>&#34;tls&#34;</code>, <code>&#34;too_large&#34;</code></p>
+<h3 id="shapeCallFailure">Shape <code>CallFailure</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of CallFailure</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>cause</code></td><td><a href="#shapeCallCause"><code>CallCause</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>sentence</code></td><td>string</td><td>yes</td><td></td></tr>
+</tbody>
+</table>
 <h3 id="shapeCancelState">Shape <code>CancelState</code></h3>
 <p>Type: one of <code>&#34;dropped&#34;</code>, <code>&#34;stopping&#34;</code></p>
 <h3 id="shapeCeremonyResponse">Shape <code>CeremonyResponse</code></h3>
@@ -8200,6 +8221,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </thead>
 <tbody>
 <tr><td><code>arr</code></td><td><a href="#shapeArr"><code>Arr</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>call</code></td><td><a href="#shapeCallFailure"><code>CallFailure</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>condition</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>failure</code></td><td><a href="#shapeArrFailure"><code>ArrFailure</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>gate</code></td><td><a href="#shapeGateState"><code>GateState</code></a></td><td>no</td><td></td></tr>
@@ -10637,6 +10659,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
 </thead>
 <tbody>
+<tr><td><code>call</code></td><td><a href="#shapeCallFailure"><code>CallFailure</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>class</code></td><td><a href="#shapeProwlarrClass"><code>ProwlarrClass</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>outcome</code></td><td><a href="#shapeConnectionOutcome"><code>ConnectionOutcome</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>status</code></td><td>integer</td><td>no</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>

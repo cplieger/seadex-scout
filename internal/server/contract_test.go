@@ -17,10 +17,12 @@ import (
 	"github.com/cplieger/go/core/keylock"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/httpwire/httpwiretest"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
+	"github.com/cplieger/seadex-scout/internal/callfail"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/overrides"
@@ -99,7 +101,7 @@ func (connectedTester) TestArr(context.Context, ArrTarget, time.Duration) (arrwa
 
 func (connectedTester) TestProwlarr(_ context.Context, tracker, _ string, _ masked.Secret) (indexer.Checked, error) {
 	if tracker == "ab" {
-		return indexer.Checked{Class: indexer.ClassCredentials, Status: 401}, nil
+		return indexer.Checked{Class: indexer.ClassCredentials, Status: 401, Call: callfail.Of(httpclient.NewStatusError(401, 0))}, nil
 	}
 	return indexer.Checked{}, nil
 }

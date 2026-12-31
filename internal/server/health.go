@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/go/httpwire"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/go/storewire/settingsapi"
+	"github.com/cplieger/seadex-scout/internal/callfail"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -141,8 +142,16 @@ func (rd *Reads) component(c *healthstate.Condition, g *healthstate.GateReads) (
 	return wire.Component{
 		Since: since, ID: c.ID, Kind: wire.ComponentKind(kind), Arr: wire.Arr(c.Arr),
 		State: wire.HealthState(v.State), Reason: v.Reason, Condition: string(v.Condition),
-		Failure: failurePtr(rd.redactor(), &c.Failure), Gate: gateState(kind, c.ID, g),
+		Failure: failurePtr(rd.redactor(), &c.Failure), Call: callPtr(c.Call), Gate: gateState(kind, c.ID, g),
 	}, nil
+}
+
+// callPtr is f as an answer carries it, nil for none.
+func callPtr(f callfail.Failure) *wire.CallFailure {
+	if f.Sentence == "" {
+		return nil
+	}
+	return &wire.CallFailure{Cause: wire.CallCause(f.Cause), Sentence: f.Sentence}
 }
 
 // gateState is id's gate's state in g, nil for a component no gate serves,

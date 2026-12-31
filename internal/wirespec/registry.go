@@ -58,6 +58,7 @@ func Enums() []reflect.Type {
 		reflect.TypeFor[wire.HarvestLatch](),
 		reflect.TypeFor[wire.ArrFailureCode](),
 		reflect.TypeFor[wire.UnreachableCause](),
+		reflect.TypeFor[wire.CallCause](),
 		reflect.TypeFor[wire.ArrFailureReason](),
 		reflect.TypeFor[wire.GateHealth](),
 		reflect.TypeFor[wire.GateCode](),
@@ -126,18 +127,18 @@ func copyCheckedUnion() Union {
 
 // arrFailureUnion lets each arr failure class carry only its own fields.
 func arrFailureUnion() Union {
-	const detail = "detail"
+	const detail, sentence = "detail", "sentence"
 	return Union{
 		Type: reflect.TypeFor[wire.ArrFailure](),
 		Tag:  "code",
 		Cases: map[string][]string{
 			string(wire.ArrChanged):        {},
 			string(wire.ArrUnsupported):    {"reason", "app", "version", "current"},
-			string(wire.ArrUnauthorized):   {"status", detail},
-			string(wire.ArrStatus):         {"status", "transient", "may_have_run", detail},
-			string(wire.ArrBadAnswer):      {},
-			string(wire.ArrTimeout):        {"deadline_ms"},
-			string(wire.ArrUnreachable):    {"cause", detail},
+			string(wire.ArrUnauthorized):   {"status", detail, sentence},
+			string(wire.ArrStatus):         {"status", "transient", "may_have_run", detail, sentence},
+			string(wire.ArrBadAnswer):      {sentence},
+			string(wire.ArrTimeout):        {"deadline_ms", sentence},
+			string(wire.ArrUnreachable):    {"cause", detail, sentence},
 			string(wire.ArrEpisodesFailed): {"failed", "kept"},
 			string(wire.ArrNotSent):        {"reason", "until"},
 		},

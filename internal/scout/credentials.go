@@ -21,7 +21,7 @@ func (s *StoreState) observeProwlarr(tx *store.Tx, on indexer.Switches, calls ma
 		}
 		f := calls[scope]
 		err := s.t.Health.ObserveProwlarr(tx, scope, &healthstate.ProwlarrFacts{
-			LastAt: f.LastAt, Failures: f.Failures, LastClass: f.LastClass, LastError: f.LastError,
+			LastAt: f.LastAt, Failures: f.Failures, LastClass: f.LastClass, LastError: f.LastError, Call: f.Call,
 			HarvestLatch: f.HarvestLatch, Successes: f.Successes, Latency: f.Latency,
 			Configured: scope != feedscope.AB || on.Passkey, Observed: f.Observed,
 		}, now)

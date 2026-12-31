@@ -360,7 +360,7 @@ func TestProjectGrabArrText(t *testing.T) {
 			}},
 		},
 	})
-	want := wire.ArrFailure{Code: wire.ArrStatus, Status: 500, Detail: "boom at https://tracker.example…"}
+	want := wire.ArrFailure{Code: wire.ArrStatus, Status: 500, Sentence: "The server reported a fault of its own.", Detail: "boom at https://tracker.example…"}
 	if got.Failure == nil || *got.Failure != want {
 		t.Errorf("failure = %+v, want %+v", got.Failure, want)
 	}

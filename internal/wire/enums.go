@@ -643,6 +643,26 @@ func (UnreachableCause) Values() []string {
 	}
 }
 
+// CallCause is why a call failed below HTTP.
+type CallCause string
+
+// CallCause values.
+const (
+	CallDNS      CallCause = "dns"
+	CallRefused  CallCause = "refused"
+	CallReset    CallCause = "reset"
+	CallTimeout  CallCause = "timeout"
+	CallTLS      CallCause = "tls"
+	CallTooLarge CallCause = "too_large"
+)
+
+// Values lists the CallCause members in wire order.
+func (CallCause) Values() []string {
+	return []string{
+		string(CallDNS), string(CallRefused), string(CallReset), string(CallTimeout), string(CallTLS), string(CallTooLarge),
+	}
+}
+
 // ArrFailureReason is the reason an arr_unsupported or an arr_not_sent
 // failure carries. For arr_unsupported it is why the arr's API cannot be
 // read; for arr_not_sent it is the code the arr's gate refused the call with,

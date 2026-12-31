@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/cplieger/seadex-scout/internal/callfail"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadexapi"
@@ -109,6 +110,7 @@ func (s *Scout) tickInterrupted(ctx context.Context, stage string) bool {
 // streak), persists what the pass had learned, and degrades the pass.
 func (s *Scout) tickUnreadableUpstream(ctx context.Context, msg, reason string, err error, st *State, mapCache *mapping.Cache) bool {
 	s.unreachableRun++
+	s.unreachableCall = callfail.Of(err)
 	s.warnUnreachableUpstream(msg, err)
 	return s.closeDegradedTick(ctx, reason, st, mapCache)
 }

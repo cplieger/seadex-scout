@@ -23,7 +23,7 @@ The owner may do everything. An API key has the rights ticked for it and no othe
 
 | Right | Routes |
 | --- | --- |
-| `view` | every read, an override preview, the last-visit mark and the live lists |
+| `view` | every read but those of the settings, an override preview, the last-visit mark and the live lists |
 | `triage` | starting and cancelling checks, checking an entry again, dismissing, hiding, saving, removing and importing overrides |
 | `settings` | reading and saving the sections `checks`, `filters`, `display` and `log`, the history and the file of the settings, and the check of the store |
 | `connections` | reading and saving the sections `sonarr`, `radarr` and `indexer`, their connection tests and the feed keys |
@@ -143,6 +143,10 @@ A write may name the API version it was built against in `Wire-Version`. A write
 
 Verifying an entry (`POST /api/entries/{al_id}/verify`) only reads. It asks the arrs for each of the entry's items and stores nothing. When an item changed or is gone, it queues the entry's re-check, and that pass stores the change. If that re-check or a full check is already waiting or running, nothing new is queued and the answer is still `200`; open the entry again once a running check ends.
 
+## Calls that failed
+
+A failed call to Sonarr or Radarr is a `failure` with its `code` and, where the call itself failed, a `sentence` you can show as it is, such as `Nothing answers at the server's address and port.` It holds no address, no name and no key. Its words can change in any release, so let a program read `code`, `cause` and `status`. `GET /api/health` tells the last failed call to Prowlarr, SeaDex, AniList and animap the same way in `call`, with a `sentence` and, where it is known, the `cause`.
+
 ## Testing a connection
 
 `POST /api/settings/sonarr/test`, `/api/settings/radarr/test` and `/api/settings/indexer/test` take what a save of the section takes, and save nothing. A key you leave out is the stored one, also for another address, because whoever may test may save that address too. A test with no address or no key gets `400` `invalid_body`, naming the field.
@@ -151,6 +155,6 @@ Each test writes one log line before anything is sent, whatever the log level. I
 
 For Sonarr and Radarr, the `outcome` is `connected`, with the `version`, the API generation and the size of the library in `items` (or `list_failure` when the list call failed), or `failed`, with the `failure` and, when the check named one, the `reason` that says what to fix: `key`, `base_path`, `url`, `wrong_app`, `unsupported`, `not_arr_api` or `server`. The detection and the list stop at a deadline 25 seconds after the check starts. The wait for the connection slot, and the attempt to clear the key's records after a pass, stop 27 seconds after it.
 
-For the indexer, `checks` has one entry for each address you sent, with its `outcome` and, when it failed, a `class` (`credentials`, `rate_limited`, `malformed`, `rejected` or `unavailable`) and the HTTP `status`. The test asks Prowlarr what the indexer can do, which asks no tracker.
+For the indexer, `checks` has one entry for each address you sent, with its `outcome` and, when it failed, a `class` (`credentials`, `rate_limited`, `malformed`, `rejected` or `unavailable`), the HTTP `status` and why the call failed in `call`. The test asks Prowlarr what the indexer can do, which asks no tracker.
 
 A passing test of exactly what is saved also clears a key seadex-scout had stopped sending after it was refused, unless the arr's list call still has the key refused. A test of anything else keeps nothing it learned.

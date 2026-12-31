@@ -83,15 +83,15 @@ func TestClassify(t *testing.T) {
 		{name: "404 status", err: &arrapi.StatusError{Code: 404}, want: ArrFailure{Code: FailureStatus, Status: 404}},
 		{name: "wrapped status", err: fmt.Errorf("walking sonarr: %w", &arrapi.StatusError{Code: 502}), want: ArrFailure{Code: FailureStatus, Status: 502, Transient: true}},
 		{name: "decode error", err: &arrapi.DecodeError{Path: "series"}, want: ArrFailure{Code: FailureBadAnswer}},
-		{name: "response too large", err: &arrapi.ResponseTooLargeError{Path: "series", Limit: 1}, want: ArrFailure{Code: FailureBadAnswer}},
-		{name: "too large outside arrapi", err: &http.MaxBytesError{Limit: 1}, want: ArrFailure{Code: FailureBadAnswer}},
+		{name: "response too large", err: &arrapi.ResponseTooLargeError{Path: "series", Limit: 1}, want: ArrFailure{Code: FailureBadAnswer, Sentence: "The answer is larger than allowed."}},
+		{name: "too large outside arrapi", err: &http.MaxBytesError{Limit: 1}, want: ArrFailure{Code: FailureBadAnswer, Sentence: "The answer is larger than allowed."}},
 		{name: "net timeout", err: &net.OpError{Op: "read", Err: netTimeout{}}, want: ArrFailure{Code: FailureTimeout}},
 		{name: "deadline passed", err: fmt.Errorf("read: %w", context.DeadlineExceeded), want: ArrFailure{Code: FailureTimeout}},
-		{name: "dns", err: dnsErr(), want: ArrFailure{Code: FailureUnreachable, Cause: "dns"}},
+		{name: "dns", err: dnsErr(), want: ArrFailure{Code: FailureUnreachable, Cause: "dns", Sentence: "The server's name leads to no address."}},
 		{name: "refused", err: refusedErr(), want: ArrFailure{Code: FailureUnreachable, Cause: "refused"}},
 		{name: "reset", err: resetErr(), want: ArrFailure{Code: FailureUnreachable, Cause: "reset"}},
 		{name: "unexpected eof", err: io.ErrUnexpectedEOF, want: ArrFailure{Code: FailureUnreachable, Cause: "reset"}},
-		{name: "tls", err: tlsErr(), want: ArrFailure{Code: FailureUnreachable, Cause: "tls"}},
+		{name: "tls", err: tlsErr(), want: ArrFailure{Code: FailureUnreachable, Cause: "tls", Sentence: "The server's certificate comes from an authority that this app does not trust."}},
 		{name: "a sign-in page in front", err: &arrapi.RedirectRefusedError{Path: "/api", Origin: "https://auth.example", Reason: arrapi.RedirectOtherOrigin}, want: ArrFailure{Code: FailureUnreachable, Cause: "redirect", Detail: "https://auth.example"}},
 		{name: "other", err: errors.New("boom"), want: ArrFailure{Code: FailureUnreachable, Cause: "unknown"}},
 		{name: "episode budget", err: &EpisodeBudgetError{Failed: 5, Kept: 40}, want: ArrFailure{Code: FailureEpisodesFailed, Failed: 5, Kept: 40}},
@@ -346,7 +346,7 @@ func TestLogAttrs(t *testing.T) {
 		{name: "a refused dial with userinfo", got: LogAttrs(Classify(userinfoErr)), want: []any{"class", "arr_unreachable", "cause", "refused"}},
 		{name: "an unsupported API", got: LogAttrs(Classify(&arrapi.UnsupportedAPIError{Reason: arrapi.ReasonWrongApp, App: "Radarr", Version: sentinel})), want: []any{"class", "arr_unsupported", "reason", "wrong_app"}},
 		{name: "an episode budget", got: LogAttrs(Classify(&EpisodeBudgetError{Failed: 5, Kept: 40})), want: []any{"class", "arr_episodes_failed", "failed", 5, "kept", 40}},
-		{name: "a command's timeout after its request", got: LogAttrs(ClassifyCommand(rescanResult(t, newArrGate(t), &cmdSonarr{answer: hangs}, 50*time.Millisecond))), want: []any{"class", "arr_timeout", "may_have_run", true}},
+		{name: "a command's timeout after its request", got: LogAttrs(ClassifyCommand(rescanResult(t, newArrGate(t), &cmdSonarr{answer: hangs}, 50*time.Millisecond))), want: []any{"class", "arr_timeout", "cause", "timeout", "may_have_run", true}},
 		{name: "a command's reset after its request", got: LogAttrs(ClassifyCommand(rescanResult(t, newArrGate(t), &cmdSonarr{answer: resets}, 0))), want: []any{"class", "arr_unreachable", "cause", "reset", "may_have_run", true}},
 		{name: "a command's header-less 503", got: LogAttrs(ClassifyCommand(rescanResult(t, newArrGate(t), &cmdSonarr{answer: answers(503, "")}, 0))), want: []any{"class", "arr_status", "status", 503, "may_have_run", true}},
 		{name: "a cancelled call", got: LogAttrs(Classify(fmt.Errorf("series: %w", context.Canceled))), want: nil},
@@ -371,5 +371,31 @@ func TestLogAttrsOfARedirect(t *testing.T) {
 	got := LogAttrs(Classify(&arrapi.RedirectRefusedError{Origin: "https://auth.example", Reason: arrapi.RedirectOtherOrigin}))
 	if want := []any{"class", "arr_unreachable", "cause", "redirect", "leads_to", "https://auth.example"}; !slices.Equal(got, want) {
 		t.Errorf("LogAttrs = %v, want %v", got, want)
+	}
+}
+
+// TestSays: every failure of the call itself has httpclient's sentence, also one stored
+// without a sentence of its own, and a failure that is not of the call has none.
+func TestSays(t *testing.T) {
+	for name, tc := range map[string]struct {
+		f    ArrFailure
+		want string
+	}{
+		"its own sentence": {ArrFailure{Code: FailureUnreachable, Cause: "tls", Sentence: "expired"}, "expired"},
+		"a cause":          {ArrFailure{Code: FailureUnreachable, Cause: "refused"}, "Nothing answers at the server's address and port."},
+		"no known cause":   {ArrFailure{Code: FailureUnreachable, Cause: "unknown"}, "The request failed, and the cause is not known."},
+		"a redirect":       {ArrFailure{Code: FailureUnreachable, Cause: causeRedirect}, "The server points to another address, and this app follows none."},
+		"a timeout":        {ArrFailure{Code: FailureTimeout}, "No answer came in time."},
+		"a refused key":    {ArrFailure{Code: FailureUnauthorized, Status: 401}, "The server does not accept the key or the sign-in."},
+		"a status":         {ArrFailure{Code: FailureStatus, Status: 503}, "The server is not available at the moment."},
+		"an old version":   {ArrFailure{Code: FailureUnsupported, Reason: "unsupported_version"}, ""},
+		"a call not sent":  {ArrFailure{Code: FailureNotSent, Reason: "upstream_held"}, ""},
+		"an unread answer": {ArrFailure{Code: FailureBadAnswer}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := tc.f.Says(); got != tc.want {
+				t.Errorf("Says() = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

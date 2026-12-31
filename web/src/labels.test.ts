@@ -36,7 +36,6 @@ import {
   searchNoteLabel,
   secretStateLabel,
   tagStateLabel,
-  unreachableCauseWords,
   verdictLabel,
   VERDICTS,
 } from "./labels.js";
@@ -82,11 +81,12 @@ const LABELLED: Record<string, (v: never) => string> = {
   SearchNote: searchNoteLabel,
   SecretState: secretStateLabel,
   TagState: tagStateLabel,
-  UnreachableCause: unreachableCauseWords,
   Verdict: verdictLabel,
 };
 const UNLABELLED = new Map([
   ["ArrFailureCode", "worded by arrFailureText"],
+  ["UnreachableCause", "the server's sentence beside it says it"],
+  ["CallCause", "the server's sentence beside it says it"],
   ["ArrFailureReason", "worded by arrFailureText"],
   ["GateHealth", "its words need the upstream's name and the gate's end: the status blocks"],
   [
@@ -203,20 +203,22 @@ describe("labels", () => {
 describe("arrFailureText", () => {
   const sonarr = (f: ArrFailure): string => arrFailureText("sonarr", f);
 
-  it("words a 401 as a rejected key and a 403 as refused access, never as a key", () => {
-    expect(sonarr({ code: "arr_unauthorized", status: 401 })).toBe(
-      "Sonarr rejected the API key (401)",
-    );
-    const forbidden = sonarr({
-      code: "arr_unauthorized",
-      status: 403,
-      detail: "blocked by proxy rule",
-    });
-    expect(forbidden).toBe("Sonarr refused access (403): blocked by proxy rule");
-    expect(forbidden).not.toContain("API key");
-    expect(arrFailureText("radarr", { code: "arr_unauthorized", status: 401 })).toBe(
-      "Radarr rejected the API key (401)",
-    );
+  it("says a 401 and a 403 in the server's sentence, with the arr's text of a 403", () => {
+    expect(
+      sonarr({
+        code: "arr_unauthorized",
+        status: 401,
+        sentence: "The server does not accept the key or the sign-in.",
+      }),
+    ).toBe("Sonarr answered 401. The server does not accept the key or the sign-in.");
+    expect(
+      arrFailureText("radarr", {
+        code: "arr_unauthorized",
+        status: 403,
+        sentence: "The server does not allow this.",
+        detail: "blocked by proxy rule",
+      }),
+    ).toBe("Radarr answered 403. The server does not allow this: blocked by proxy rule");
   });
 
   it("words each unsupported reason as a clause of its own, naming no library", () => {
@@ -263,41 +265,41 @@ describe("arrFailureText", () => {
     );
   });
 
-  it("words each unreachable cause", () => {
-    expect(sonarr({ code: "arr_unreachable", cause: "refused" })).toBe(
-      "Sonarr could not be reached: connection refused",
-    );
-    expect(sonarr({ code: "arr_unreachable", cause: "dns" })).toBe(
-      "Sonarr could not be reached: host name not found",
-    );
-    expect(sonarr({ code: "arr_unreachable", cause: "reset" })).toBe(
-      "Sonarr could not be reached: connection reset",
-    );
-    expect(sonarr({ code: "arr_unreachable", cause: "tls" })).toBe(
-      "Sonarr could not be reached: TLS handshake failed",
-    );
+  it("says a call that failed in the server's sentence", () => {
     expect(
-      sonarr({ code: "arr_unreachable", cause: "redirect", detail: "https://auth.example" }),
+      sonarr({
+        code: "arr_unreachable",
+        cause: "refused",
+        sentence: "Nothing answers at the server's address and port.",
+      }),
+    ).toBe("The call to Sonarr failed. Nothing answers at the server's address and port.");
+    expect(
+      sonarr({
+        code: "arr_unreachable",
+        cause: "redirect",
+        sentence: "The server points to another address, and this app follows none.",
+        detail: "https://auth.example",
+      }),
     ).toBe(
-      "Sonarr could not be reached: its address leads to another one, which is not followed: https://auth.example",
-    );
-    expect(sonarr({ code: "arr_unreachable", cause: "unknown" })).toBe(
-      "Sonarr could not be reached: network error",
+      "The call to Sonarr failed. The server points to another address, and this app follows none: https://auth.example",
     );
   });
 
   it("names the caller's deadline when it passed", () => {
-    expect(sonarr({ code: "arr_timeout", deadline_ms: 10_000 })).toContain("no answer within 10 s");
-    expect(sonarr({ code: "arr_timeout", deadline_ms: 180_000 })).toContain(
-      "no answer within 180 s",
+    const sentence = "No answer came in time.";
+    expect(sonarr({ code: "arr_timeout", sentence, deadline_ms: 10_000 })).toBe(
+      "The call to Sonarr failed. No answer came in time: the limit was 10 s",
     );
-    expect(sonarr({ code: "arr_timeout" })).toBe("Sonarr did not answer in time");
+    expect(sonarr({ code: "arr_timeout", sentence })).toBe(
+      "The call to Sonarr failed. No answer came in time.",
+    );
   });
 
-  it("words a status by whether it is temporary", () => {
-    expect(sonarr({ code: "arr_status", status: 503, transient: true })).toBe(
-      "Sonarr answered 503, a temporary error",
-    );
+  it("gives the arr's text of a status that is not temporary", () => {
+    const sentence = "The server is not available at the moment.";
+    expect(
+      sonarr({ code: "arr_status", status: 503, transient: true, sentence, detail: "x" }),
+    ).toBe("Sonarr answered 503. The server is not available at the moment.");
     expect(sonarr({ code: "arr_status", status: 400, transient: false, detail: "bad id" })).toBe(
       "Sonarr answered 400: bad id",
     );
@@ -308,6 +310,9 @@ describe("arrFailureText", () => {
       "Sonarr changed version during the read; the next read detects it again",
     );
     expect(sonarr({ code: "arr_bad_answer" })).toBe("Sonarr's answer could not be read");
+    expect(sonarr({ code: "arr_bad_answer", sentence: "The answer is larger than allowed." })).toBe(
+      "Sonarr's answer could not be read. The answer is larger than allowed.",
+    );
   });
 
   it("words a walk's episode budget with its own counts", () => {

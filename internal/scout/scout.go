@@ -19,6 +19,7 @@ import (
 
 	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
+	"github.com/cplieger/seadex-scout/internal/callfail"
 	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
@@ -185,6 +186,8 @@ type Scout struct {
 	// fast path; a productive tick resets both.
 	oversizeRun    int
 	unreachableRun int
+	// unreachableCall is why the last of unreachableRun's reads failed.
+	unreachableCall callfail.Failure
 	// reconcileRetries bounds how hard the loop tries to establish the finding
 	// set (see reconcileRetryLatch and ready).
 	reconcileRetries int
@@ -581,8 +584,17 @@ func logSafeUpstreamError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return errors.New(textsafe.SanitizeSingleLineBounded(err.Error(), maxLoggedErrorBytes))
+	return &safeError{error: err, text: textsafe.SanitizeSingleLineBounded(err.Error(), maxLoggedErrorBytes)}
 }
+
+// safeError is an error with a text that a log line can hold.
+type safeError struct {
+	error
+	text string
+}
+
+func (e *safeError) Error() string { return e.text }
+func (e *safeError) Unwrap() error { return e.error }
 
 // loadMapping refreshes the mapping from the persisted cache, logging a
 // degraded load once at WARN. A cancelled load is the shutdown, not a
@@ -592,7 +604,7 @@ func (s *Scout) loadMapping(ctx context.Context, st *State) (mapping.Cache, *map
 	if ctx.Err() == nil {
 		st.Observed.Mapping = &healthstate.MappingFacts{
 			LastGood: mapCache.FetchedAt, PassInterval: passes.GuaranteedInterval(s.pollInterval),
-			Observed: true, Refused: mapErr != nil,
+			Observed: true, Refused: mapErr != nil, Call: callfail.Of(mapErr),
 		}
 	}
 	if mapErr == nil {
@@ -714,7 +726,7 @@ func standSet(arrs []string) map[string]bool {
 // sustained AniList outage still turns AniList Failing.
 func (s *Scout) recordAniListDegradation(st *State, result *match.Result) {
 	degradation.Advance(&st.AniListDegraded, result.Degraded)
-	st.Observed.AniList = &healthstate.AniListFacts{DegradedStreak: st.AniListDegraded, Observed: true, PassDegraded: result.Degraded}
+	st.Observed.AniList = &healthstate.AniListFacts{DegradedStreak: st.AniListDegraded, Observed: true, PassDegraded: result.Degraded, Call: callfail.Of(result.LookupErr)}
 }
 
 // Reasons a completed full check is degraded by, beside the skip reasons.
@@ -884,13 +896,13 @@ func (s *Scout) recordSeaDexFetch(ctx context.Context, st *State, errs cycleOutc
 		// A full catalogue read is also a successful SeaDex read, so it ends the
 		// fast path's unreachability as surely as a tick read would.
 		s.resetUnreachable()
-		st.Observed.SeaDex = s.seadexFacts(st, false)
+		st.Observed.SeaDex = s.seadexFacts(st, nil)
 		return
 	}
 	if ctx.Err() != nil {
 		return
 	}
-	defer func() { st.Observed.SeaDex = s.seadexFacts(st, true) }()
+	defer func() { st.Observed.SeaDex = s.seadexFacts(st, seaErr) }()
 	st.SeadexFailures++
 	effect := "skipping comparison, copies kept as stored"
 	if compares {
@@ -900,11 +912,11 @@ func (s *Scout) recordSeaDexFetch(ctx context.Context, st *State, errs cycleOutc
 		attrError, logSafeUpstreamError(seaErr), "consecutive_seadex_failures", st.SeadexFailures)
 }
 
-// seadexFacts is SeaDex's facts: st's catalogue streak, whether this
-// pass's catalogue fetch failed, and the quick check's two latches, each
+// seadexFacts is SeaDex's facts: st's catalogue streak, how this pass's catalogue
+// fetch failed, nil for one that did not, and the quick check's two latches, each
 // escalated once it spans latchTicks.
-func (s *Scout) seadexFacts(st *State, failed bool) *healthstate.SeaDexFacts {
-	f := s.SeaDexLatches(healthstate.SeaDexFacts{CatalogueFailures: st.SeadexFailures, LastFailed: failed})
+func (s *Scout) seadexFacts(st *State, failed error) *healthstate.SeaDexFacts {
+	f := s.SeaDexLatches(healthstate.SeaDexFacts{CatalogueFailures: st.SeadexFailures, LastFailed: failed != nil, Call: callfail.Of(failed)})
 	return &f
 }
 
@@ -915,6 +927,12 @@ func (s *Scout) SeaDexLatches(f healthstate.SeaDexFacts) healthstate.SeaDexFacts
 	f.Observed = true
 	f.Unreachable, f.UnreachableEscalated = s.unreachableRun > 0, s.unreachableRun >= n
 	f.Oversize, f.OversizeEscalated = s.oversizeRun > 0, s.oversizeRun >= n
+	switch {
+	case f.Unreachable:
+		f.Call = s.unreachableCall
+	case !f.LastFailed && f.CatalogueFailures == 0:
+		f.Call = callfail.Failure{}
+	}
 	return f
 }
 

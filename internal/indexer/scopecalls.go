@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/seadex-scout/internal/callfail"
 )
 
 // The failure classes a Prowlarr call is counted under.
@@ -37,13 +38,14 @@ const (
 // started and, since ScopeCalls.Bind, the last call and the latch. LastAt is
 // when that call was sent, LastClass its failure class ("" when it succeeded)
 // and LastError its text through the upstream's text rule
-// (TestScopeCallsRedactTheRecordedError); HarvestLatch is the latch the
+// (TestScopeCallsRedactTheRecordedError), Call httpclient's words for it; HarvestLatch is the latch the
 // last harvest run that queried the scope left on it, "" for none.
 type ScopeFacts struct {
 	LastAt       time.Time
 	Failures     map[string]int
 	LastClass    string
 	LastError    string
+	Call         callfail.Failure
 	HarvestLatch string
 	Successes    int
 	Latency      time.Duration
@@ -107,18 +109,22 @@ func (c *ScopeCalls) Bind(scope string, b *callgate.Binding) {
 	s.bind, s.facts = b, ScopeFacts{Failures: s.facts.Failures, Successes: s.facts.Successes}
 }
 
-// call records one call of u sent at sent that took latency; redacted is
-// the error text record redacted.
-func (c *ScopeCalls) call(u *upstream, sent time.Time, latency time.Duration, class, redacted string) {
+// call records one call of u sent at sent that took latency and failed with err, whose
+// text u redacts, or succeeded with nil.
+func (c *ScopeCalls) call(u *upstream, sent time.Time, latency time.Duration, err error) {
 	if c == nil {
 		return
+	}
+	var class, text string
+	if err != nil {
+		class, text = callClass(err), u.text(err.Error())
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.state(u.name)
 	f := &s.facts
 	if s.bind == u.bind {
-		f.Observed, f.LastAt, f.Latency, f.LastClass, f.LastError = true, sent, latency, class, redacted
+		f.Observed, f.LastAt, f.Latency, f.LastClass, f.LastError, f.Call = true, sent, latency, class, text, callfail.Of(err)
 	}
 	if class == "" {
 		f.Successes++
@@ -189,9 +195,5 @@ func (u *upstream) record(sent time.Time, latency time.Duration, err error, aban
 	if u.calls == nil || abandoned || errors.Is(err, callgate.ErrReleased) {
 		return
 	}
-	if err == nil {
-		u.calls.call(u, sent, latency, "", "")
-		return
-	}
-	u.calls.call(u, sent, latency, callClass(err), u.text(err.Error()))
+	u.calls.call(u, sent, latency, err)
 }

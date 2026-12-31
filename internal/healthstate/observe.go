@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
+	"github.com/cplieger/seadex-scout/internal/callfail"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
@@ -18,9 +19,11 @@ type Facts interface {
 }
 
 // judged is a rule's answer over stored facts: its verdict, when that state
-// began where the facts tell it, and the arr failure behind it.
+// began where the facts tell it, and the failure behind it: an arr's, or that of the last
+// call to another service.
 type judged struct {
 	since   time.Time
+	call    callfail.Failure
 	failure *arrwalk.ArrFailure
 	Verdict
 }
@@ -54,18 +57,18 @@ func (f *ArrWatchFacts) judge(time.Time) judged {
 	return j
 }
 
-func (f *SeaDexFacts) judge(time.Time) judged { return judged{Verdict: SeaDex(f)} }
+func (f *SeaDexFacts) judge(time.Time) judged { return judged{Verdict: SeaDex(f), call: f.Call} }
 
-func (f *AniListFacts) judge(time.Time) judged { return judged{Verdict: AniList(f)} }
+func (f *AniListFacts) judge(time.Time) judged { return judged{Verdict: AniList(f), call: f.Call} }
 
 func (f *MappingFacts) judge(now time.Time) judged {
 	v, since := Mapping(f, now)
-	return judged{Verdict: v, since: since}
+	return judged{Verdict: v, since: since, call: f.Call}
 }
 
 func (f *IndexerFacts) judge(time.Time) judged { return judged{Verdict: Indexer(f)} }
 
-func (f *ProwlarrFacts) judge(time.Time) judged { return judged{Verdict: Prowlarr(f)} }
+func (f *ProwlarrFacts) judge(time.Time) judged { return judged{Verdict: Prowlarr(f), call: f.Call} }
 
 func (f *CredentialsFacts) judge(time.Time) judged { return judged{Verdict: Credentials(f)} }
 

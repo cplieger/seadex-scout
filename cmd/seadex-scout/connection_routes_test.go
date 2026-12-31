@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"log/slog"
 	"net/http"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -232,11 +232,12 @@ func TestIndexerTest(t *testing.T) {
 	at := p.c.inForce.indexer
 	w := p.gated(t, owner, http.MethodPost, "/api/settings/indexer/test", sectionBody(t, at, "prowlarr_key", "made-up-key"), http.Header{"Content-Type": {"application/json"}})
 	got := decodeAnswer[wire.IndexerCheck](t, "the test", w, http.StatusOK)
+	says := &wire.CallFailure{Sentence: "The server does not accept the key or the sign-in."}
 	want := []wire.TrackerCheck{
-		{Tracker: wire.TrackerNyaa, Outcome: wire.ConnectionFailed, Class: wire.ProwlarrCredentials, Status: http.StatusUnauthorized},
-		{Tracker: wire.TrackerAB, Outcome: wire.ConnectionFailed, Class: wire.ProwlarrCredentials, Status: http.StatusUnauthorized},
+		{Tracker: wire.TrackerNyaa, Outcome: wire.ConnectionFailed, Class: wire.ProwlarrCredentials, Status: http.StatusUnauthorized, Call: says},
+		{Tracker: wire.TrackerAB, Outcome: wire.ConnectionFailed, Class: wire.ProwlarrCredentials, Status: http.StatusUnauthorized, Call: says},
 	}
-	if !slices.Equal(got.Checks, want) {
+	if !reflect.DeepEqual(got.Checks, want) {
 		t.Errorf("the test of a wrong key = %+v, want %+v", got.Checks, want)
 	}
 	up.mu.Lock()

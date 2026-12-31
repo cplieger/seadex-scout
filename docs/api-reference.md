@@ -198,6 +198,8 @@ Version\: `1.0`
   - [Shape `AuthenticatorAssertionResponseJSON`](#shape-authenticatorassertionresponsejson)
   - [Shape `AuthenticatorAttestationResponseJSON`](#shape-authenticatorattestationresponsejson)
   - [Shape `Bootstrap`](#shape-bootstrap)
+  - [Shape `CallCause`](#shape-callcause)
+  - [Shape `CallFailure`](#shape-callfailure)
   - [Shape `CancelState`](#shape-cancelstate)
   - [Shape `CeremonyResponse`](#shape-ceremonyresponse)
   - [Shape `Change`](#shape-change)
@@ -6709,6 +6711,7 @@ Members of ArrFailure.arr\_bad\_answer
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
 | `code` | `"arr_bad_answer"` | yes | |
+| `sentence` | string | no | |
 
 ### Shape `ArrFailure.arr_changed`
 
@@ -6755,6 +6758,7 @@ Members of ArrFailure.arr\_status
 | `code` | `"arr_status"` | yes | |
 | `detail` | string | no | |
 | `may_have_run` | boolean | no | |
+| `sentence` | string | no | |
 | `status` | integer | no | `-9007199254740991` to `9007199254740991` |
 | `transient` | boolean | no | |
 
@@ -6768,6 +6772,7 @@ Members of ArrFailure.arr\_timeout
 | --- | --- | --- | --- |
 | `code` | `"arr_timeout"` | yes | |
 | `deadline_ms` | integer | no | `0` to `9007199254740991` |
+| `sentence` | string | no | |
 
 ### Shape `ArrFailure.arr_unauthorized`
 
@@ -6779,6 +6784,7 @@ Members of ArrFailure.arr\_unauthorized
 | --- | --- | --- | --- |
 | `code` | `"arr_unauthorized"` | yes | |
 | `detail` | string | no | |
+| `sentence` | string | no | |
 | `status` | integer | no | `-9007199254740991` to `9007199254740991` |
 
 ### Shape `ArrFailure.arr_unreachable`
@@ -6792,6 +6798,7 @@ Members of ArrFailure.arr\_unreachable
 | `cause` | [`UnreachableCause`](#shape-unreachablecause) | no | |
 | `code` | `"arr_unreachable"` | yes | |
 | `detail` | string | no | |
+| `sentence` | string | no | |
 
 ### Shape `ArrFailure.arr_unsupported`
 
@@ -6938,6 +6945,21 @@ Members of Bootstrap
 | `seq` | integer | yes | `0` to `9007199254740991` |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 
+### Shape `CallCause`
+
+Type\: one of `"dns"`, `"refused"`, `"reset"`, `"timeout"`, `"tls"`, `"too_large"`
+
+### Shape `CallFailure`
+
+An answer may carry members not listed here; a client ignores them.
+
+Members of CallFailure
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `cause` | [`CallCause`](#shape-callcause) | no | |
+| `sentence` | string | yes | |
+
 ### Shape `CancelState`
 
 Type\: one of `"dropped"`, `"stopping"`
@@ -7061,6 +7083,7 @@ Members of Component
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
 | `arr` | [`Arr`](#shape-arr) | no | |
+| `call` | [`CallFailure`](#shape-callfailure) | no | |
 | `condition` | string | no | |
 | `failure` | [`ArrFailure`](#shape-arrfailure) | no | |
 | `gate` | [`GateState`](#shape-gatestate) | no | |
@@ -9436,6 +9459,7 @@ Members of TrackerCheck
 
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
+| `call` | [`CallFailure`](#shape-callfailure) | no | |
 | `class` | [`ProwlarrClass`](#shape-prowlarrclass) | no | |
 | `outcome` | [`ConnectionOutcome`](#shape-connectionoutcome) | yes | |
 | `status` | integer | no | `-9007199254740991` to `9007199254740991` |

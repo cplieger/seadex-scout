@@ -14,6 +14,8 @@ export type ArrFailureCode = "arr_changed" | "arr_unsupported" | "arr_unauthoriz
 
 export type ArrFailureReason = "v5_unreachable" | "unsupported_version" | "unknown_generation" | "wrong_app" | "not_api" | "no_version_header" | "unknown" | "upstream_held" | "upstream_cooling" | "upstream_credential_wait" | "upstream_credential_disabled" | "destination_refused" | "key_missing";
 
+export type CallCause = "dns" | "refused" | "reset" | "timeout" | "tls" | "too_large";
+
 export type CancelState = "dropped" | "stopping";
 
 export type Column = "action" | "arr" | "group" | "monitored" | "scope" | "since" | "size" | "title" | "verdict";
@@ -122,6 +124,7 @@ export const ENUM_VALUES = {
   ArrAPI: ["v3", "v5"],
   ArrFailureCode: ["arr_changed", "arr_unsupported", "arr_unauthorized", "arr_status", "arr_bad_answer", "arr_timeout", "arr_unreachable", "arr_episodes_failed", "arr_not_sent"],
   ArrFailureReason: ["v5_unreachable", "unsupported_version", "unknown_generation", "wrong_app", "not_api", "no_version_header", "unknown", "upstream_held", "upstream_cooling", "upstream_credential_wait", "upstream_credential_disabled", "destination_refused", "key_missing"],
+  CallCause: ["dns", "refused", "reset", "timeout", "tls", "too_large"],
   CancelState: ["dropped", "stopping"],
   Column: ["action", "arr", "group", "monitored", "scope", "since", "size", "title", "verdict"],
   ComponentKind: ["scout", "arr", "arr_watch", "seadex", "anilist", "mapping", "indexer", "prowlarr", "store", "credentials", "access"],
@@ -179,7 +182,9 @@ export const ENUM_VALUES = {
  * carries; wirespec declares it a union on Code, so a field of another class
  * is refused by the decoders. MayHaveRun is set only on a command's
  * arr_status that may have reached the arr. Detail is the arr's own message, or
- * the scheme and host a redirect leads to. Until is when an arr_not_sent
+ * the scheme and host a redirect leads to. Sentence says why the call failed in one
+ * fixed sentence for a person, absent for a failure that is not of the call itself.
+ * Until is when an arr_not_sent
  * refusal ends, absent when the gate named no end.
  */
 export type ArrFailure =
@@ -195,11 +200,13 @@ export type ArrFailure =
     }
   | {
       code: "arr_unauthorized";
+      sentence?: string;
       detail?: string;
       status?: number;
     }
   | {
       code: "arr_status";
+      sentence?: string;
       detail?: string;
       status?: number;
       transient?: boolean;
@@ -207,14 +214,17 @@ export type ArrFailure =
     }
   | {
       code: "arr_bad_answer";
+      sentence?: string;
     }
   | {
       code: "arr_timeout";
+      sentence?: string;
       deadline_ms?: number;
     }
   | {
       code: "arr_unreachable";
       cause?: UnreachableCause;
+      sentence?: string;
       detail?: string;
     }
   | {
@@ -411,6 +421,15 @@ export interface Bootstrap {
   wire: number;
 }
 
+/**
+ * CallFailure is why the last call to a service failed: one fixed sentence for a person,
+ * beside the name of its cause where one is known.
+ */
+export interface CallFailure {
+  cause?: CallCause;
+  sentence: string;
+}
+
 /** Change is a line of the history. It never has a value. */
 export interface Change {
   at: string;
@@ -487,12 +506,13 @@ export interface ClosedValue {
 /**
  * Component is one health component's state. ID is the string a client
  * passes back to GET /api/health/{component}. Failure is the arr
- * failure behind an arr's state, Gate the state of the upstream gate its
- * calls go through, read when the answer is built.
+ * failure behind an arr's state, Call why the last call to another service failed, Gate
+ * the state of the upstream gate its calls go through, read when the answer is built.
  */
 export interface Component {
   since?: string;
   failure?: ArrFailure;
+  call?: CallFailure;
   gate?: GateState;
   id: string;
   kind: ComponentKind;
@@ -1853,10 +1873,11 @@ export interface Tags {
 }
 
 /**
- * TrackerCheck is one of them: Class says why it failed, and Status is the HTTP
+ * TrackerCheck is one of them: Class and Call say why it failed, and Status is the HTTP
  * status Prowlarr answered, where there was one.
  */
 export interface TrackerCheck {
+  call?: CallFailure;
   tracker: TrackerFilter;
   outcome: ConnectionOutcome;
   class?: ProwlarrClass;

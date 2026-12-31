@@ -28,7 +28,6 @@ import type {
   SearchNote,
   SecretState,
   TagState,
-  UnreachableCause,
   Verdict,
 } from "./api/types.gen.js";
 import type { ERROR_CODES } from "./api/client.gen.js";
@@ -347,16 +346,6 @@ const TAG_STATE: Labels<TagState> = {
 };
 export const tagStateLabel = (v: TagState): string => TAG_STATE[v];
 
-const UNREACHABLE_CAUSE: Labels<UnreachableCause> = {
-  dns: "host name not found",
-  refused: "connection refused",
-  reset: "connection reset",
-  tls: "TLS handshake failed",
-  redirect: "its address leads to another one, which is not followed",
-  unknown: "network error",
-};
-export const unreachableCauseWords = (v: UnreachableCause): string => UNREACHABLE_CAUSE[v];
-
 type Unsupported = Extract<ArrFailure, { code: "arr_unsupported" }>;
 type NotSent = Extract<ArrFailure, { code: "arr_not_sent" }>;
 
@@ -418,8 +407,11 @@ function notSentText(arr: Arr, f: NotSent): string {
   }
 }
 
-const withDetail = (head: string, detail: string | undefined): string =>
-  detail === undefined || detail === "" ? head : `${head}: ${detail}`;
+/** The server's sentence of a failed call after what failed, then the detail there is. */
+function told(head: string, f: { sentence?: string }, detail?: string): string {
+  const words = f.sentence === undefined ? head : `${head}. ${f.sentence}`;
+  return detail === undefined || detail === "" ? words : `${words.replace(/\.$/, "")}: ${detail}`;
+}
 
 /** The one wording of an arr failure; the arr's own text appears only through `detail`. */
 export function arrFailureText(arr: Arr, f: ArrFailure): string {
@@ -430,28 +422,25 @@ export function arrFailureText(arr: Arr, f: ArrFailure): string {
     case "arr_unsupported":
       return `${name} cannot be read: ${unsupportedClause(arr, f)}`;
     case "arr_unauthorized":
-      // A reverse proxy's access rule answers 403 too, so a 403 is never called a key rejection.
-      return f.status === 403
-        ? withDetail(`${name} refused access (403)`, f.detail)
-        : `${name} rejected the API key (401)`;
     case "arr_status": {
       const head =
         f.status === undefined
           ? `${name} answered with an error`
           : `${name} answered ${String(f.status)}`;
-      return f.transient === true ? `${head}, a temporary error` : withDetail(head, f.detail);
+      return told(head, f, f.code === "arr_status" && f.transient === true ? undefined : f.detail);
     }
     case "arr_bad_answer":
-      return `${name}'s answer could not be read`;
+      return told(`${name}'s answer could not be read`, f);
     case "arr_timeout":
-      return f.deadline_ms === undefined
-        ? `${name} did not answer in time`
-        : `${name} gave no answer within ${String(Math.round(f.deadline_ms / 1000))} s`;
-    case "arr_unreachable":
-      return withDetail(
-        `${name} could not be reached: ${unreachableCauseWords(f.cause ?? "unknown")}`,
-        f.detail,
+      return told(
+        `The call to ${name} failed`,
+        f,
+        f.deadline_ms === undefined
+          ? undefined
+          : `the limit was ${String(Math.round(f.deadline_ms / 1000))} s`,
       );
+    case "arr_unreachable":
+      return told(`The call to ${name} failed`, f, f.detail);
     case "arr_episodes_failed":
       return f.failed === undefined || f.kept === undefined
         ? `${name}'s episode reads failed, so this read was not used`

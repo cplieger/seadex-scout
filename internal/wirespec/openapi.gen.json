@@ -298,6 +298,9 @@
         "properties": {
           "code": {
             "const": "arr_bad_answer"
+          },
+          "sentence": {
+            "type": "string"
           }
         },
         "required": [
@@ -372,6 +375,9 @@
           "may_have_run": {
             "type": "boolean"
           },
+          "sentence": {
+            "type": "string"
+          },
           "status": {
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
@@ -396,6 +402,9 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "sentence": {
+            "type": "string"
           }
         },
         "required": [
@@ -410,6 +419,9 @@
             "const": "arr_unauthorized"
           },
           "detail": {
+            "type": "string"
+          },
+          "sentence": {
             "type": "string"
           },
           "status": {
@@ -433,6 +445,9 @@
             "const": "arr_unreachable"
           },
           "detail": {
+            "type": "string"
+          },
+          "sentence": {
             "type": "string"
           }
         },
@@ -784,6 +799,32 @@
         ],
         "type": "object"
       },
+      "CallCause": {
+        "enum": [
+          "dns",
+          "refused",
+          "reset",
+          "timeout",
+          "tls",
+          "too_large"
+        ],
+        "type": "string"
+      },
+      "CallFailure": {
+        "additionalProperties": true,
+        "properties": {
+          "cause": {
+            "$ref": "#/components/schemas/CallCause"
+          },
+          "sentence": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sentence"
+        ],
+        "type": "object"
+      },
       "CancelState": {
         "enum": [
           "dropped",
@@ -1005,6 +1046,9 @@
         "properties": {
           "arr": {
             "$ref": "#/components/schemas/Arr"
+          },
+          "call": {
+            "$ref": "#/components/schemas/CallFailure"
           },
           "condition": {
             "type": "string"
@@ -6522,6 +6566,9 @@
       "TrackerCheck": {
         "additionalProperties": true,
         "properties": {
+          "call": {
+            "$ref": "#/components/schemas/CallFailure"
+          },
           "class": {
             "$ref": "#/components/schemas/ProwlarrClass"
           },

@@ -67,7 +67,8 @@ var (
 	}
 	sonarrWalk = wire.Component{
 		Since: &at1, ID: "arr:sonarr", Kind: wire.ComponentArr, Arr: wire.ArrSonarr, State: wire.HealthFailing,
-		Reason: "walk_failed", Failure: &wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused},
+		Reason:  "walk_failed",
+		Failure: &wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused, Sentence: "Nothing answers at the server's address and port."},
 	}
 	hiddenCopy = wire.Copy{
 		ID: "2:radarr", Arr: wire.ArrRadarr, ALID: 2, Item: 77, Title: "A special", Shape: wire.ShapeHidden,
@@ -105,13 +106,13 @@ var goldens = map[string]any{
 	"arr_failure_changed":             wire.ArrFailure{Code: wire.ArrChanged},
 	"arr_failure_unsupported":         wire.ArrFailure{Code: wire.ArrUnsupported, Reason: wire.ReasonWrongApp, App: "Radarr", Version: "5.14.0.9383"},
 	"arr_failure_unsupported_v5":      wire.ArrFailure{Code: wire.ArrUnsupported, Reason: wire.ReasonV5Unreachable, App: "Sonarr", Version: "5.0.1.2780", Current: "v5"},
-	"arr_failure_unauthorized":        wire.ArrFailure{Code: wire.ArrUnauthorized, Status: 401},
+	"arr_failure_unauthorized":        wire.ArrFailure{Code: wire.ArrUnauthorized, Status: 401, Sentence: "The server does not accept the key or the sign-in."},
 	"arr_failure_status":              wire.ArrFailure{Code: wire.ArrStatus, Status: 503, Transient: true, Detail: "Service Unavailable"},
 	"arr_failure_status_may_have_run": wire.ArrFailure{Code: wire.ArrStatus, Status: 500, Transient: true, MayHaveRun: true, Detail: "database is locked"},
 	"arr_failure_bad_answer":          wire.ArrFailure{Code: wire.ArrBadAnswer},
 	"arr_failure_timeout":             wire.ArrFailure{Code: wire.ArrTimeout, DeadlineMS: 10000},
 	"arr_failure_timeout_plain":       wire.ArrFailure{Code: wire.ArrTimeout},
-	"arr_failure_unreachable":         wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused},
+	"arr_failure_unreachable":         wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused, Sentence: "Nothing answers at the server's address and port."},
 	"arr_failure_redirect":            wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRedirect, Detail: "https://auth.example"},
 	"arr_failure_episodes_failed":     wire.ArrFailure{Code: wire.ArrEpisodesFailed, Failed: 5, Kept: 40},
 	"bootstrap": wire.Bootstrap{
@@ -366,7 +367,7 @@ var goldens = map[string]any{
 	"overrides_imported": wire.OverridesImported{Added: 2, Updated: 1, Unchanged: 40, Removed: 3, Changed: 5, Seq: rejudgeSeq},
 	"indexer_checked": wire.IndexerCheck{Checks: []wire.TrackerCheck{
 		{Tracker: wire.TrackerNyaa, Outcome: wire.ConnectionConnected},
-		{Tracker: wire.TrackerAB, Outcome: wire.ConnectionFailed, Class: wire.ProwlarrCredentials, Status: 401},
+		{Tracker: wire.TrackerAB, Outcome: wire.ConnectionFailed, Class: wire.ProwlarrCredentials, Status: 401, Call: &wire.CallFailure{Sentence: "The server does not accept the key or the sign-in."}},
 	}},
 	"store_verify": wire.StoreVerify{Faults: []string{"row 3 missing from index copies_by_item"}},
 }
