@@ -256,6 +256,22 @@ func TestReadListenEnv(t *testing.T) {
 	}
 }
 
+// TestAnUnsetListIsNoFault: a start without ALLOWED_HOSTS and TRUSTED_PROXIES logs no
+// ERROR, and nothing is wrong with how people reach the app.
+func TestAnUnsetListIsNoFault(t *testing.T) {
+	t.Setenv(wire.AllowedHostsVar, "")
+	t.Setenv(envTrustedProxies.String(), "")
+	rec := capture.Default(t)
+	env := readListenEnv()
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{hosts: env.hosts, trustedProxies: env.proxies})
+	if n := rec.CountLevel(slog.LevelError, ""); n != 0 {
+		t.Errorf("%d ERROR lines, want none: %v", n, rec.Messages())
+	}
+	if got := p.c.reach.conditions(); len(got) != 0 {
+		t.Errorf("the conditions of the ways in = %+v, want none", got)
+	}
+}
+
 // TestBadListEntriesAreNamedByPlace: an entry of either list that cannot be
 // used is dropped with one ERROR naming the variable and its place, never its
 // text, since a credential miswired into the variable would reach the log. The

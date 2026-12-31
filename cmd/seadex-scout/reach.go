@@ -73,7 +73,9 @@ func openReach(ctx context.Context, d *composeDeps, in *reachInputs) (r *reach, 
 	}
 	aliases := make([]string, len(d.listen.hosts))
 	for i, h := range d.listen.hosts {
-		aliases[i] = "https://" + h
+		if h != "" { // what a variable that is not set reads as
+			aliases[i] = "https://" + h
+		}
 	}
 	authorities, names := httpserver.NewAuthorities(nil, aliases)
 	r.names = names
