@@ -153,7 +153,7 @@ func TestRequestLineLevels(t *testing.T) {
 		query string
 		want  slog.Level
 	}{
-		"caps": {"t=caps", slog.LevelDebug}, "rss": {"t=search&cat=5070", slog.LevelInfo}, "search": {"t=tvsearch&q=Frieren", slog.LevelInfo},
+		"caps": {"t=caps", slog.LevelInfo}, "rss": {"t=search&cat=5070", slog.LevelInfo}, "search": {"t=tvsearch&q=Frieren", slog.LevelInfo},
 	} {
 		t.Run(name, func(t *testing.T) {
 			log, rec := capture.New()

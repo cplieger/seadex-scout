@@ -90,7 +90,7 @@ seadex-scout has one account, that of its owner, with a mail address as the user
 
 ### The first account
 
-A new seadex-scout has no account, and whoever sets it up owns it. Somebody in your home network who opens the IP address, such as `https://192.0.2.10:9119`, sets it up at once. Everybody else is asked for a setup code: through a reverse proxy, by a name, from outside, and on Docker setups that hide where a caller comes from, such as Docker Desktop. seadex-scout also asks for the code when it already holds what somebody made, or finds a backup in its folder. The code proves that you run the server. This command prints one, which works for a day:
+A new seadex-scout has no account, and whoever sets it up owns it. Somebody in your home network who opens the IP address, such as `https://192.0.2.10:9119`, sets it up at once. Everybody else is asked for a setup code: through a reverse proxy, by a name, from outside, and on Docker setups that hide where a caller comes from, such as Docker Desktop. seadex-scout also asks for the code when it finds a backup in its folder or in one below `/backups`. The code proves that you run the server. This command prints one, which works for a day:
 
 ```sh
 docker exec seadex-scout /seadex-scout admin setup-token
@@ -108,7 +108,7 @@ A program signs in with an API key, sent as `Authorization: Bearer <key>` over H
 | --- | --- |
 | `view` | See the library, what SeaDex recommends for it, the feed and how seadex-scout is doing. |
 | `triage` | Start and stop checks, dismiss a finding, hide an entry, and correct which show or film an entry belongs to. |
-| `settings` | Change how often seadex-scout checks, how long it keeps what it checked, what it leaves out, what it shows and what it logs, and check its data. |
+| `settings` | Change how often seadex-scout checks, how long it keeps what it checked, what it leaves out, what it shows and what it logs, check its data, and make backups. |
 | `connections` | Set the addresses and API keys of Sonarr, Radarr and Prowlarr, and make the keys that open the feed. |
 | `api_keys` | Make API keys with at most the same rights. |
 
@@ -126,9 +126,9 @@ Whoever runs the server can always let you back in. The commands talk to the run
 
 `docker exec seadex-scout /seadex-scout admin help` lists every command. The secret alone goes to standard output and every other word to standard error. The exit code is `1` for a refusal and `2` for a command that does not exist. The log says that a command ran, never what it printed.
 
-If `/data/sqlite-live/accounts.db` cannot be read, nobody can sign in and no API key works, but the checks and the feed go on. The log and the alert `SeadexScoutAccessFault` say so. Restore the newest `seadex-scout-accounts-` file as [Backups](../README.md#backups) shows. Add `--without-today=accounts` when the damaged file is still there. Your account comes back without a password, so set it up again with the code that `admin setup-token` prints. Without a backup, `docker compose run --rm seadex-scout store reset accounts` makes a new, empty file, and you set up a new account the same way.
+If `/data/sqlite-live/accounts.db` cannot be read, nobody can sign in and no API key works, but the checks and the feed go on. The container is unhealthy, and the log and the alert `SeadexScoutAccessFault` say so. Meanwhile seadex-scout deletes no finished check and no old backup, because the good accounts are then only in those. Restore the newest `seadex-scout-accounts-` file as [Backups](../README.md#backups) shows. Add `--without-today=accounts` when the damaged file is still there. Your account comes back without a password, so set it up again with the code that `admin setup-token` prints. Without a backup, `docker compose run --rm seadex-scout store reset accounts` makes a new, empty file, and you set up a new account the same way.
 
-If the store of the findings cannot be opened, you can still sign in. Everything that needs that store answers `503` with the command that helps.
+If the store of the findings cannot be opened, you can still sign in, see the backups and bring one back over [the API](api.md#the-backups). Everything that needs that store answers `503` with the command that helps.
 
 ## Credentials on disk and in logs
 
@@ -140,7 +140,7 @@ The indexer keeps its feed in the store. It stores the items without their downl
 
 The key file at `KEY_PATH` (default `/data/keys/seadex-scout.key`) seals the secrets in both files of `/data/sqlite-live`, so nothing secret in them opens without it. The first start makes the `keys` folder inside `/data` at mode 0700 and writes the key file in it at mode 0600, then logs its path. If others can read or change the key file, the store or the certificate's folder, seadex-scout goes on and logs one warning for each at the start. Many a NAS gives every file such rights, and who may open your folders is yours to decide.
 
-A copy of `/data` carries the key with the values it seals, so encrypt it. The [backups](../README.md#backups) seadex-scout makes in `/data/backups` hold none of these values, only that each was set. They do hold your settings with the addresses of your services, the hash of each feed key, and your user name. An older copy of the store needs the key that sealed it, so keep a protected copy of the key, apart from that store copy, after the first start and after every rotation. Losing every copy loses every stored secret, because the app never makes a new key for a store that holds sealed values.
+A copy of `/data` carries the key with the values it seals, so encrypt it. The [backups](../README.md#backups) seadex-scout makes hold none of these values, only that each was set. They do hold your settings with the addresses of your services, the hash of each feed key, and your user name. An older copy of the store needs the key that sealed it, so keep a protected copy of the key, apart from that store copy, after the first start and after every rotation. Losing every copy loses every stored secret, because the app never makes a new key for a store that holds sealed values.
 
 A start that finds no key file beside something sealed, in the store or in the accounts, makes no new one. It logs an error naming the path, sign-in answers `503`, and the Torznab feed keeps serving. Put your copy back at the path and restart.
 

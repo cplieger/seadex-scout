@@ -11,6 +11,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -35,6 +36,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/server"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/shutdown"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
@@ -295,6 +297,7 @@ func run(dir string) (err error) {
 		return err
 	}
 	unknownCommit := stopOnUnknownCommit(&deps, cancel)
+	deps.again = func() { cancel(errAgain) }
 	c, held, err := compose(ctx, &deps)
 	if err != nil {
 		sockets.close()
@@ -347,7 +350,7 @@ func run(dir string) (err error) {
 	marks.Ready()
 	slog.Info("seadex-scout started", "cadence", cadenceLabel(cadence.Load()), "indexer", c.fetch.upstream().Configured())
 	c.sayInForce(ctx)
-	c.reach.sayHowToSetUp(ctx)
+	c.reach.sayHowToSetUp(ctx, c.db.db.Lost())
 
 	executorDone := make(chan struct{})
 	go func() {
@@ -357,7 +360,7 @@ func run(dir string) (err error) {
 	var loops sync.WaitGroup
 	loops.Go(func() { c.runTimer(ctx, first) })
 	loops.Go(func() { runCare(ctx, c) })
-	loops.Go(func() { c.db.db.Backups().Nights(ctx, backupHour) })
+	loops.Go(func() { c.runNights(ctx) })
 	loops.Go(func() { runWatch(ctx, c) })
 	loops.Go(func() { runFeedWatch(ctx, c) })
 
@@ -536,6 +539,9 @@ func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	o := store.Options{Build: buildName()}
+	if key, err := readKeyPath(dir); err == nil {
+		o.Signs = []string{key}
+	}
 	code := storecmd.Run(ctx, store.BackupConfig(dir, &o), args, out, errs)
 	if code != storecmd.Done || len(args) == 0 || args[0] != "restore" && args[0] != "reset" {
 		return code
@@ -548,5 +554,38 @@ func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 	for _, name := range made {
 		fmt.Fprintf(out, "There was no %s.db, so a new, empty one was made. If you have a backup of it, take that back as well.\n", name)
 	}
+	if args[0] == "restore" {
+		if err := tellSettings(ctx, dir, &o, out); err != nil {
+			fmt.Fprintf(errs, "the settings that count now could not be read: %v\n", err)
+			return storecmd.Failed
+		}
+	}
 	return storecmd.Done
+}
+
+// tellSettings writes the settings that count after a restore into out: the numbers in them
+// can be older than what somebody has chosen since.
+func tellSettings(ctx context.Context, dir string, o *store.Options, out io.Writer) error {
+	st, err := store.Open(ctx, dir, *o)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+	sections := settings.New(nil)
+	var values map[string]any
+	if err := st.View(ctx, func(r *store.ReadTx) (err error) {
+		values, err = sections.Values(r.SQL())
+		return err
+	}); err != nil {
+		return err
+	}
+	fmt.Fprintln(out, "\nThese settings count now. Look at them and confirm them in Settings: until then seadex-scout deletes no old check and no old backup.\nYou change each in Settings, or with PUT /api/settings/<section>.")
+	for _, name := range sections.All.Names() {
+		text, err := json.Marshal(values[name])
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "  %-8s %s\n", name, text)
+	}
+	return nil
 }

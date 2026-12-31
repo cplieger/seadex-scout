@@ -72,7 +72,8 @@ export type ErrorCode = keyof typeof ERROR_CODES;
 const ERROR_CODE: Labels<ErrorCode> = {
   outcome_unknown:
     "It may have been saved. seadex-scout is restarting: check the result once it is back before you send it again.",
-  store_unavailable: "seadex-scout is restarting. Try again once it is back.",
+  store_unavailable:
+    "seadex-scout cannot reach its data right now. Try again in a moment. If it lasts, the status says why.",
   store_damaged: "seadex-scout's store is damaged",
   store_full: "The disk is full, so nothing was saved. Free some space, then try again.",
   stale_version: "This changed since you loaded it. Reload to see the current version.",
@@ -137,6 +138,16 @@ const ERROR_CODE: Labels<ErrorCode> = {
   address_query: "The address must not hold a ? or a #",
   address_path: "The address must not hold a part that is . or .., a backslash or %2F",
   address_torznab_query: "Behind the ? there must be no key, no passkey, no space and no #",
+  backup_running: "A backup is being made or brought back right now. Try again when it is done.",
+  backup_recent: "An API key made a backup less than 5 minutes ago",
+  backup_unknown: "This backup is not there any more. Reload the list.",
+  backup_folder_gone: "The folder for the backups is not there or does not answer",
+  backup_folder_closed: "seadex-scout cannot write into this folder",
+  backup_newer: "A newer seadex-scout made this backup. Update this one first.",
+  backup_older: "Only the seadex-scout from before the update can go back to this",
+  backup_damaged: "This backup cannot be read. Choose another one.",
+  backup_other_app: "Another app made this backup",
+  backup_not_agreed: "Say first that you agree to what goes with it",
   secret_in_the_open: "This would keep a secret as plain text",
   settings_file_foreign: "This is no file of seadex-scout's settings",
   settings_file_newer: "A newer seadex-scout wrote this file. Update this one first.",

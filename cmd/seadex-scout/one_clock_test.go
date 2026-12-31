@@ -66,7 +66,11 @@ func TestDaemonDepsOneClock(t *testing.T) {
 	if got := d.clock.Now(); !got.Equal(far) {
 		t.Fatalf("composeDeps.clock reads %v, want %v", got, far)
 	}
-	db, err := store.Open(t.Context(), t.TempDir(), store.Options{Build: "test"})
+	c, err := openCopies(&d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := c.files.Open(t.Context(), c.calls.Found)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +82,7 @@ func TestDaemonDepsOneClock(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := startTransaction(t.Context(), db, &d.schema); err != nil {
+	if err := startTransaction(t.Context(), db, &d.schema, c); err != nil {
 		t.Fatal(err)
 	}
 	var rec passes.Record
@@ -215,7 +219,6 @@ var wallClockAllowed = map[string]string{
 	"internal/anilist/anilist.go:(*throttle).penalize":        "the rate limiter's 429 back-off, held in memory",
 	"internal/anilist/anilist.go:resetWait":                   "the wait until AniList's rate-limit reset header",
 	"internal/server/server.go:(*Server).split":               "a response's write deadline",
-	"internal/server/data.go:(*dataRoutes).backup":            "the download's write deadline",
 	"internal/passes/timer.go:RunTimer":                       "when a timer that waits first began, by the clock its scheduler goes by",
 	"internal/arrwalk/connection.go:check":                    "a connection test's deadline",
 	"internal/arrwalk/arrwalk.go:NewWalker":                   "Config.Now's nil default; the root passes the daemon's clock",

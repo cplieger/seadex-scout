@@ -82,6 +82,15 @@ func rules(o *Options) account.Rules {
 type Service struct {
 	*account.Service
 	limiter *ratelimit.Limiter
+	people  account.Store
+}
+
+// Note writes into the security log that p does what kind says, "backup.restore", to detail.
+func (s *Service) Note(ctx context.Context, p access.Principal, kind, detail string) error { //nolint:gocritic // hugeParam: access gives a Principal by value
+	return s.people.Update(ctx, func(tx account.Tx) error {
+		_, err := s.AppendLog(ctx, tx, account.AppEntry{Kind: kind, Detail: detail, Actor: account.As(p)})
+		return err
+	})
 }
 
 // Open answers the people of o.DB. Close ends it.
@@ -121,7 +130,7 @@ func Open(ctx context.Context, o *Options) (*Service, error) {
 	if err != nil {
 		return nil, errors.Join(err, limiter.Shutdown(ctx))
 	}
-	return &Service{Service: s, limiter: limiter}, nil
+	return &Service{Service: s, limiter: limiter, people: people}, nil
 }
 
 // Close ends what Open started.

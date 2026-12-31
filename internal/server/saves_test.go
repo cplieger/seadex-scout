@@ -2,22 +2,16 @@ package server
 
 import (
 	"bytes"
-	"database/sql"
-	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path"
-	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
-	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -93,7 +87,6 @@ func TestWrongMethodBesideAWildcard(t *testing.T) {
 	}{
 		{http.MethodPut, "/api/settings/sonarr/test", "POST"},
 		{http.MethodDelete, "/api/settings/checks", "GET, HEAD, PUT"},
-		{http.MethodPost, "/api/store/backup", "GET, HEAD"},
 	}
 	for _, c := range cases {
 		t.Run(c.method+" "+c.target, func(t *testing.T) {
@@ -121,118 +114,18 @@ func TestStoreVerifyRepairsNothing(t *testing.T) {
 	}
 }
 
-// blockedWriter holds a response's first body write until release closes,
-// telling started once the handler reaches it.
-type blockedWriter struct {
-	*httptest.ResponseRecorder
-	started chan struct{}
-	release chan struct{}
-	once    sync.Once
-}
-
-func (w *blockedWriter) Write(b []byte) (int, error) {
-	w.once.Do(func() { close(w.started) })
-	<-w.release
-	return w.ResponseRecorder.Write(b)
-}
-
-func (w *blockedWriter) WriteString(s string) (int, error) { return w.Write([]byte(s)) }
-
-// TestStoreVerifyRefusesWhileTheSlotIsTaken: over the mounted routes, a
-// verify sent while a backup download streams answers 409 job_running at
-// once and runs nothing, and the download still completes; once the slot
-// is free a verify answers.
-func TestStoreVerifyRefusesWhileTheSlotIsTaken(t *testing.T) {
+// TestOneVerifyAtATime: a second one is refused at once and changes nothing, and the next
+// answers again.
+func TestOneVerifyAtATime(t *testing.T) {
 	f := newSavesFixture(t)
-	f.as, _ = f.creds.newSession(t, time.Now(), time.Time{})
-	r := httptest.NewRequest(http.MethodGet, "/api/store/backup", nil)
-	r.Host = "192.0.2.10:9119"
-	f.prepare(r)
-	w := &blockedWriter{ResponseRecorder: httptest.NewRecorder(), started: make(chan struct{}), release: make(chan struct{})}
-	var unblock sync.Once
-	release := func() { unblock.Do(func() { close(w.release) }) }
-	t.Cleanup(release)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		secure(t, f.srv).ServeHTTP(w, r)
-	}()
-	<-w.started
-	verify := f.send(t, http.MethodPost, "/api/store/verify", "", "")
-	if verify.Code != http.StatusConflict {
-		t.Errorf("a verify during a download = %d %s, want 409 without waiting for it", verify.Code, verify.Body)
-	} else if env := decodeEnvelope(t, verify.Body); env.Code != wire.CodeJobRunning {
-		t.Errorf("a verify during a download answered %s, want job_running", env.Code)
+	v := &verifyStore{rd: f.rd}
+	v.one.Lock()
+	_, err := v.run(t.Context(), httpwire.Call[none, none, none, none]{})
+	if e, is := errors.AsType[*httpwire.Error](err); !is || e.Code != wire.CodeJobRunning {
+		t.Errorf("a verify while one runs = %v, want job_running", err)
 	}
-	release()
-	<-done
-	if w.Code != http.StatusOK {
-		t.Errorf("the download = %d, want it to complete", w.Code)
+	v.one.Unlock()
+	if out, err := v.run(t.Context(), httpwire.Call[none, none, none, none]{}); err != nil || len(out.Faults) != 0 {
+		t.Errorf("a verify after it = %+v, %v; want a sound store", out, err)
 	}
-	if again := f.send(t, http.MethodPost, "/api/store/verify", "", ""); again.Code != http.StatusOK {
-		t.Errorf("a verify once the slot is free = %d %s, want its report", again.Code, again.Body)
-	}
-}
-
-func TestStoreBackupDownload(t *testing.T) {
-	f := newSavesFixture(t)
-	f.save(t, "checks", checksBody(60))
-	storetest.Save(t, f.st, f.rd.Settings.Sonarr, settings.ArrConnection{}, "api_key", keySentinel)
-	var sessionID string
-	f.as, sessionID = f.creds.newSession(t, time.Now(), time.Time{})
-	r := httptest.NewRequest(http.MethodGet, "/api/store/backup", nil)
-	r.Host = "192.0.2.10:9119"
-	w := f.serve(t, r)
-	if w.Code != http.StatusOK {
-		t.Fatalf("backup = %d %s", w.Code, w.Body)
-	}
-	if got, want := w.Header().Get("Content-Disposition"), regexp.MustCompile(`^attachment; filename="seadex-scout-\d{8}T\d{6}Z\.db"$`); !want.MatchString(got) {
-		t.Errorf("Content-Disposition = %q, want a match of %s", got, want)
-	}
-	if w.Body.Len() == 0 || w.Header().Get("Content-Length") != strconv.Itoa(w.Body.Len()) {
-		t.Errorf("body %d bytes, Content-Length %q", w.Body.Len(), w.Header().Get("Content-Length"))
-	}
-	t.Run("the download is the store", func(t *testing.T) {
-		file := filepath.Join(t.TempDir(), "download.db")
-		if err := os.WriteFile(file, w.Body.Bytes(), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		dl, err := sql.Open("sqlite", file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = dl.Close() }()
-		var body string
-		var sealed int
-		if err := dl.QueryRowContext(t.Context(), `select (select body from settings_sections where name = 'checks'),
-			(select count(*) from settings_secrets where text is not null)`).Scan(&body, &sealed); err != nil {
-			t.Fatalf("the download does not open: %v", err)
-		}
-		var c settings.Checks
-		if err := json.Unmarshal([]byte(body), &c); err != nil || c.QuickIntervalMinutes != 60 {
-			t.Errorf("the download's checks = %s, %v; want the saved 60 minutes", body, err)
-		}
-		if sealed != 0 {
-			t.Errorf("the download holds %d stored secrets, want none", sealed)
-		}
-	})
-	t.Run("an INFO line names the session", func(t *testing.T) {
-		want := "level=INFO msg=\"store backup download\" by=" + ownerName + " session_id=" + sessionID
-		if !strings.Contains(f.logs.String(), want) {
-			t.Errorf("the log lacks %q:\n%s", want, f.logs)
-		}
-	})
-	t.Run("it leaves no file and no backup outcome", func(t *testing.T) {
-		b := f.st.Backups()
-		kept, err := b.List(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if left, err := os.ReadDir(kept.Dir); err != nil || len(left) != 0 {
-			t.Errorf("the backups' folder holds %v after the download, %v", left, err)
-		}
-		if s := b.State(time.Now()); len(s.Files) != 0 || len(s.Conditions) != 0 {
-			t.Errorf("the backups stand at %+v, want none made", s)
-		}
-	})
 }

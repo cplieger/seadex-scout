@@ -19,7 +19,17 @@ import (
 // over a new store in dir, which is closed again before Product returns.
 func Product(ctx context.Context, dir string) (d *httpwire.Table, err error) {
 	silent := slog.New(slog.DiscardHandler)
-	st, err := store.Open(ctx, dir, store.Options{Build: "wirespec"})
+	files, err := store.NewFiles(dir, store.Options{Build: "wirespec"})
+	if err != nil {
+		return nil, err
+	}
+	nobody := func(context.Context) string { return "" }
+	sections := settings.New(sealed.NewEphemeral())
+	backups, err := Backups(&BackupsBehind{Files: files, Section: sections.Backups, Place: dir, Who: nobody, Restart: func() {}})
+	if err != nil {
+		return nil, err
+	}
+	st, err := files.Open(ctx, backups.Found)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +52,7 @@ func Product(ctx context.Context, dir string) (d *httpwire.Table, err error) {
 		return nil, err
 	}
 	t, err := Table(guard, rate, &SettingsBehind{
-		Sections: settings.New(sealed.NewEphemeral()), File: st.File, Who: func(context.Context) string { return "" },
+		Sections: sections, File: st.File, Who: nobody, Backups: backups,
 	})
 	if err != nil {
 		return nil, err

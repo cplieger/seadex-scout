@@ -14,6 +14,10 @@ export type ArrFailureCode = "arr_changed" | "arr_unsupported" | "arr_unauthoriz
 
 export type ArrFailureReason = "v5_unreachable" | "unsupported_version" | "unknown_generation" | "wrong_app" | "not_api" | "no_version_header" | "unknown" | "upstream_held" | "upstream_cooling" | "upstream_credential_wait" | "upstream_credential_disabled" | "destination_refused" | "key_missing";
 
+export type BackupCondition = "backup_folder_gone" | "backup_failed" | "backup_late" | "backup_old_stay";
+
+export type BackupOutcome = "too_late" | "cut_short" | "unknown" | "newer" | "older" | "damaged" | "foreign" | "today_unreadable" | "no_room" | "folder_gone" | "withdrawn" | "failed";
+
 export type CallCause = "dns" | "refused" | "reset" | "timeout" | "tls" | "too_large";
 
 export type CancelState = "dropped" | "stopping";
@@ -88,9 +92,13 @@ export type ProwlarrClass = "credentials" | "rate_limited" | "malformed" | "reje
 
 export type RangeUnit = "value" | "characters" | "bytes" | "items";
 
+export type Refused = "backup_newer" | "backup_older" | "backup_damaged" | "backup_other_app";
+
 export type ReleaseNote = "broken" | "incomplete" | "url_error" | "unknown_tracker" | "unobtainable" | "filtered";
 
 export type ReleaseStatus = "not_grabbed" | "grabbed" | "downloading" | "downloaded" | "import_blocked" | "download_failed" | "not_in_queue" | "imported" | "failed" | "ignored" | "unknown";
+
+export type Replacer = "update" | "restore" | "back" | "reset";
 
 export type RunOutcome = "ok" | "degraded" | "failed" | "cancelled" | "skipped" | "interrupted";
 
@@ -112,9 +120,13 @@ export type TagState = "in_use" | "not_in_seadex";
 
 export type TrackerFilter = "nyaa" | "ab";
 
+export type Trouble = "running" | "not_kept" | "folder_gone" | "no_room" | "damaged" | "refused" | "unknown" | "failed";
+
 export type UnreachableCause = "dns" | "refused" | "reset" | "tls" | "redirect" | "unknown";
 
 export type Verdict = "have_best" | "have_alt" | "have_older_revision" | "have_unlisted" | "unverified" | "unattributed" | "withheld" | "no_file" | "not_on_seadex";
+
+export type Why = "nightly" | "by_hand" | "by_key" | "unknown";
 
 export const ENUM_VALUES = {
   Action: ["better_release", "newer_revision", "mixed_group_manual", "unverifiable", "incomplete", "theoretical_best", "none_at_best", "none_filtered", "none_unobtainable", "none_not_judged"],
@@ -124,6 +136,8 @@ export const ENUM_VALUES = {
   ArrAPI: ["v3", "v5"],
   ArrFailureCode: ["arr_changed", "arr_unsupported", "arr_unauthorized", "arr_status", "arr_bad_answer", "arr_timeout", "arr_unreachable", "arr_episodes_failed", "arr_not_sent"],
   ArrFailureReason: ["v5_unreachable", "unsupported_version", "unknown_generation", "wrong_app", "not_api", "no_version_header", "unknown", "upstream_held", "upstream_cooling", "upstream_credential_wait", "upstream_credential_disabled", "destination_refused", "key_missing"],
+  BackupCondition: ["backup_folder_gone", "backup_failed", "backup_late", "backup_old_stay"],
+  BackupOutcome: ["too_late", "cut_short", "unknown", "newer", "older", "damaged", "foreign", "today_unreadable", "no_room", "folder_gone", "withdrawn", "failed"],
   CallCause: ["dns", "refused", "reset", "timeout", "tls", "too_large"],
   CancelState: ["dropped", "stopping"],
   Column: ["action", "arr", "group", "monitored", "scope", "since", "size", "title", "verdict"],
@@ -161,8 +175,10 @@ export const ENUM_VALUES = {
   PlaceCause: ["not_placed", "order_no_mapping_id", "order_no_sonarr_id", "order_not_in_order"],
   ProwlarrClass: ["credentials", "rate_limited", "malformed", "rejected", "unavailable"],
   RangeUnit: ["value", "characters", "bytes", "items"],
+  Refused: ["backup_newer", "backup_older", "backup_damaged", "backup_other_app"],
   ReleaseNote: ["broken", "incomplete", "url_error", "unknown_tracker", "unobtainable", "filtered"],
   ReleaseStatus: ["not_grabbed", "grabbed", "downloading", "downloaded", "import_blocked", "download_failed", "not_in_queue", "imported", "failed", "ignored", "unknown"],
+  Replacer: ["update", "restore", "back", "reset"],
   RunOutcome: ["ok", "degraded", "failed", "cancelled", "skipped", "interrupted"],
   Scope: ["season", "episodes", "series", "movie", "offered"],
   SeaDexFilter: ["best", "alt"],
@@ -173,8 +189,10 @@ export const ENUM_VALUES = {
   Surface: ["findings", "report", "feed"],
   TagState: ["in_use", "not_in_seadex"],
   TrackerFilter: ["nyaa", "ab"],
+  Trouble: ["running", "not_kept", "folder_gone", "no_room", "damaged", "refused", "unknown", "failed"],
   UnreachableCause: ["dns", "refused", "reset", "tls", "redirect", "unknown"],
   Verdict: ["have_best", "have_alt", "have_older_revision", "have_unlisted", "unverified", "unattributed", "withheld", "no_file", "not_on_seadex"],
+  Why: ["nightly", "by_hand", "by_key", "unknown"],
 } as const;
 
 /**
@@ -401,6 +419,135 @@ export interface ArrTags {
 export interface ArrWalkDetail {
   unread: UnreadSeries[];
   unread_more: number;
+}
+
+/**
+ * Asked is the answer to a wish. The app starts again now, and the change with
+ * this time in the state of the backups says how it went.
+ */
+export interface Asked {
+  asked: string;
+}
+
+/**
+ * Attempt is a backup that somebody has asked for, or the settings of one on their way
+ * back. The app knows the last twenty until it ends.
+ */
+export interface Attempt {
+  began: string;
+  /** Ended is left out while it runs. */
+  ended?: string;
+  attempt: string;
+  /**
+   * Run is what it made, and beside Failed it lacks a file. For settings it is the backup
+   * they come from.
+   */
+  run?: string;
+  failed?: Trouble;
+  /**
+   * Settings is what came back. Beside Failed they are saved, but the app has not taken
+   * over all of them. It does at its next start, or when somebody saves a setting.
+   */
+  settings?: Imported;
+  /**
+   * Fields are what the app does not take of the settings, by section, such as mail.port.
+   * Failed is then refused, and nothing is saved.
+   */
+  fields?: Fault[];
+}
+
+/** Back says to which earlier state the app goes back. */
+export interface Back {
+  state: string;
+  agreed?: string[] | null;
+  wish?: string;
+}
+
+/** Change is what a person wanted back. */
+export interface BackupChange {
+  /** Asked is when, and what the call answered. Ended is left out until it is over. */
+  asked: string;
+  ended?: string;
+  by: string;
+  /** Run is the backup, while the list has it, and State the earlier state. */
+  run?: string;
+  state?: string;
+  /** Refused is left out when it was done. Otherwise nothing has changed. */
+  refused?: BackupOutcome;
+  /** File is the file that a refusal is about, where it is about one. */
+  file?: string;
+  /** Wish is the name that came with it, if one did. */
+  wish?: string;
+}
+
+/** Run is one backup of the app: the files that were made together. */
+export interface BackupRun {
+  /**
+   * Made is when. Nothing has changed in it since UnchangedSince: the nights between
+   * made the same one.
+   */
+  made: string;
+  unchanged_since: string;
+  /** Counts are how many of each thing are in it, by the app's own words. */
+  counts: { [key: string]: number };
+  run: string;
+  why: Why;
+  /** By is who made it, empty for a nightly one. */
+  by: string;
+  /** Version is that of the app that made it. */
+  version: string;
+  /** Refused is left out when this version can take it back. */
+  refused?: Refused;
+  files: File[];
+  /** Without is what no backup holds, such as "sessions" or "connections.token". */
+  without: string[];
+  /** Missing are files of the app that this run does not have. */
+  missing: string[];
+  /**
+   * Asks is what a person has to agree to before it is brought back. With other_store
+   * in it, deleting it can take the backup of another server away.
+   */
+  asks: string[];
+}
+
+/**
+ * Settings are what a person sets for the backups. Their folder is none of them:
+ * the store remembers it itself, so that it is still known when the store is lost.
+ */
+export interface BackupSettings {
+  hour: number;
+  /** Nightly, ByHand and ByKey say how many of each kind stay. With 0 none is made. */
+  nightly: number;
+  by_hand: number;
+  by_key: number;
+}
+
+/** State is how the backups stand. */
+export interface BackupState {
+  /**
+   * LastGood is when the last whole backup was made, and LastFailed when the last try
+   * has failed. Each is left out when there was none.
+   */
+  last_good?: string;
+  last_failed?: string;
+  /**
+   * Running is when the backup began that is being made now, or the attempt that brings
+   * the settings of one back.
+   */
+  running?: string;
+  /** Change is what a person wanted back last, and how it went. */
+  change?: BackupChange;
+  /** Counts are how many of each thing there are now, by the words of a run's. */
+  counts: { [key: string]: number };
+  /** Conditions are what is wrong, the one that says most first. */
+  conditions: BackupCondition[];
+  /** RestartNote is the app's own sentence on what a restart cuts now. */
+  restart_note?: string;
+  /**
+   * TimeZone is the one that the hour in the settings is in, such as Europe/Paris. It is
+   * left out where the container's is used and has no name.
+   */
+  time_zone?: string;
 }
 
 /**
@@ -1008,6 +1155,17 @@ export interface FeedScope {
   configured: boolean;
 }
 
+/** File is one file of a run. */
+export interface File {
+  /**
+   * File is the file of the app, empty when the backup cannot be read, and Name what
+   * it is called in the folder.
+   */
+  file: string;
+  name: string;
+  bytes: number;
+}
+
 /** Filters is what counts, for every judgement. */
 export interface Filters {
   /** ExcludeTags are SeaDex tags with the places their releases are left out of. */
@@ -1078,6 +1236,26 @@ export interface FindingParams {
   finding: string;
 }
 
+/** Folder is one of them. */
+export interface Folder {
+  /** Folder is its name, "." for the place itself. */
+  folder: string;
+  /** SameDisk says that it lies on the disk of the data. */
+  same_disk: boolean;
+}
+
+/** Folders are those a person can choose from. */
+export interface Folders {
+  /**
+   * Chosen is the one the backups go to. It is left out when it is none of them, or
+   * did not answer.
+   */
+  chosen?: string;
+  folders: Folder[];
+  /** Gone says that the chosen one is not there, or does not answer. */
+  gone: boolean;
+}
+
 /**
  * GatePool is the figures an upstream last reported for its rate limit:
  * the calls Remaining of Limit until Reset. Reported is false before its
@@ -1103,6 +1281,11 @@ export interface GateState {
   code?: GateCode;
   disable?: GateDisable;
   status?: number;
+}
+
+/** GeneralSettings is the section "general" of an app that has nothing of its own in it. */
+export interface GeneralSettings {
+  time_zone: string;
 }
 
 /**
@@ -1453,6 +1636,11 @@ export interface Mapping {
   season_tvdb?: number;
 }
 
+/** Move names the folder for the backups from now on. */
+export interface Move {
+  folder: string;
+}
+
 /** NoSecrets is the S of a section that has none. */
 export interface NoSecrets {
 }
@@ -1589,6 +1777,19 @@ export interface PassStarted {
   position: number;
 }
 
+/** Past is what a change has replaced. */
+export interface Past {
+  at: string;
+  /** Until is how long it is kept. */
+  until: string;
+  state: string;
+  /** By is what has replaced it. */
+  by: Replacer;
+  files: string[];
+  /** Refused is left out when this version can go back to it. */
+  refused?: Refused;
+}
+
 /** PhaseDuration is the time a run spent in one phase. */
 export interface PhaseDuration {
   phase: PassPhase;
@@ -1681,6 +1882,23 @@ export interface ReleasesQuery {
   limit?: number;
 }
 
+/** Replaced are the earlier states, the newest first. */
+export interface Replaced {
+  states: Past[];
+  /** Unread says that there is one more that cannot be read. */
+  unread: boolean;
+}
+
+/** Restore says what comes back. */
+export interface Restore {
+  run: string;
+  /** Files are the files of the app that come back, all of the run when it is left out. */
+  files?: string[];
+  /** Agreed is what the person has agreed to. */
+  agreed?: string[] | null;
+  wish?: string;
+}
+
 /** RestoreItem is one copy of a bulk Show again. */
 export interface RestoreItem {
   arr: Arr;
@@ -1731,6 +1949,23 @@ export interface RunningPass {
   steps?: number;
 }
 
+/** Runs are the backups, the newest first. */
+export interface Runs {
+  runs: BackupRun[];
+  /**
+   * SameDisk says that they lie on the disk of the data, so one broken disk takes
+   * both.
+   */
+  same_disk: boolean;
+  /**
+   * OthersCanChange and OthersCanRead say that somebody else than the app can do that
+   * with one of them, or that this cannot be told. They stop nothing: who may do it is
+   * the owner's choice.
+   */
+  others_can_change: boolean;
+  others_can_read: boolean;
+}
+
 /**
  * Save is a section as a save sends it, whole. S is a struct with one
  * [httpwire.Secret] for each secret of the section, or [NoSecrets].
@@ -1739,6 +1974,18 @@ export interface Save_ArrConnection_ArrSecrets {
   value: ArrConnection;
   /** Secrets are the ones to change. One that is left out or empty stays. */
   secrets?: ArrSecrets;
+  /** Clear names the secrets to remove. */
+  clear?: string[] | null;
+}
+
+/**
+ * Save is a section as a save sends it, whole. S is a struct with one
+ * [httpwire.Secret] for each secret of the section, or [NoSecrets].
+ */
+export interface Save_BackupSettings_NoSecrets {
+  value: BackupSettings;
+  /** Secrets are the ones to change. One that is left out or empty stays. */
+  secrets?: NoSecrets;
   /** Clear names the secrets to remove. */
   clear?: string[] | null;
 }
@@ -1773,6 +2020,18 @@ export interface Save_Display_NoSecrets {
  */
 export interface Save_Filters_NoSecrets {
   value: FiltersInput;
+  /** Secrets are the ones to change. One that is left out or empty stays. */
+  secrets?: NoSecrets;
+  /** Clear names the secrets to remove. */
+  clear?: string[] | null;
+}
+
+/**
+ * Save is a section as a save sends it, whole. S is a struct with one
+ * [httpwire.Secret] for each secret of the section, or [NoSecrets].
+ */
+export interface Save_GeneralSettings_NoSecrets {
+  value: GeneralSettings;
   /** Secrets are the ones to change. One that is left out or empty stays. */
   secrets?: NoSecrets;
   /** Clear names the secrets to remove. */
@@ -1909,6 +2168,13 @@ export interface Sections {
   tag?: string;
 }
 
+/** SettingsOf says whose settings come back. */
+export interface SettingsOf {
+  run: string;
+  /** Agreed is what the person has agreed to. */
+  agreed?: string[] | null;
+}
+
 /**
  * SkippedArr is one arr a pass skipped, with its reason and, for a failed
  * walk, the failure.
@@ -2026,6 +2292,31 @@ export interface View_ArrConnection {
 }
 
 /** View is a section as its calls answer it. */
+export interface View_BackupSettings {
+  /**
+   * Value is what the app works with now. A field that has another type in this
+   * version stands there with its default, and Invalid names it.
+   */
+  value: BackupSettings;
+  /** Tag comes back with a save, in If-Match. There is one before the first save too. */
+  tag: string;
+  /** Secrets says of each secret how it is, never what it is. */
+  secrets: { [key: string]: SecretState };
+  /** Saved is left out before the first save. */
+  saved?: Saved;
+  /**
+   * Offered is what a backup or a file says of a section that belongs to this
+   * installation. It has no effect until a person saves it.
+   */
+  offered?: BackupSettings;
+  /**
+   * Invalid is what this version no longer takes of what is stored. It has to be
+   * put right with the next save where it is the field's type that refuses it.
+   */
+  invalid?: Fault[];
+}
+
+/** View is a section as its calls answer it. */
 export interface View_Checks {
   /**
    * Value is what the app works with now. A field that has another type in this
@@ -2101,6 +2392,31 @@ export interface View_Filters {
 }
 
 /** View is a section as its calls answer it. */
+export interface View_GeneralSettings {
+  /**
+   * Value is what the app works with now. A field that has another type in this
+   * version stands there with its default, and Invalid names it.
+   */
+  value: GeneralSettings;
+  /** Tag comes back with a save, in If-Match. There is one before the first save too. */
+  tag: string;
+  /** Secrets says of each secret how it is, never what it is. */
+  secrets: { [key: string]: SecretState };
+  /** Saved is left out before the first save. */
+  saved?: Saved;
+  /**
+   * Offered is what a backup or a file says of a section that belongs to this
+   * installation. It has no effect until a person saves it.
+   */
+  offered?: GeneralSettings;
+  /**
+   * Invalid is what this version no longer takes of what is stored. It has to be
+   * put right with the next save where it is the field's type that refuses it.
+   */
+  invalid?: Fault[];
+}
+
+/** View is a section as its calls answer it. */
 export interface View_Indexer {
   /**
    * Value is what the app works with now. A field that has another type in this
@@ -2150,6 +2466,11 @@ export interface View_Log {
   invalid?: Fault[];
 }
 
+/** Withdraw names what is taken back, by the time that the call answered. */
+export interface Withdraw {
+  asked: string;
+}
+
 /**
  * Work is what the executor runs now, read from its memory: Running is
  * absent while no pass runs, and Queued is in queue order. NextFullCheck is when the
@@ -2162,8 +2483,16 @@ export interface Work {
   queued: QueuedPass[];
 }
 
+export interface attemptRef {
+  attempt: string;
+}
+
 export interface listsQuery {
   /** Kind is the kinds to tell of, as x-changes and List-Version name them. */
   kind: string[];
+}
+
+export interface runRef {
+  run: string;
 }
 

@@ -261,7 +261,7 @@ func (s *Scout) loadWith(ctx context.Context, read func(context.Context) (State,
 // arr or upstream failure returns true but degraded.
 func (s *Scout) reconcile(ctx context.Context) bool {
 	start := time.Now()
-	s.log.Debug("reconcile started")
+	s.log.Info("reconcile started", "interval", passes.FullCheckInterval.String())
 	st, ok := s.stateRead(ctx, s.store.LoadBare)
 	if !ok {
 		return false

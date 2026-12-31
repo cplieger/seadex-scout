@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/sqlitestore"
 	libtest "github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -66,17 +67,55 @@ func TestOpen(t *testing.T) {
 			t.Error("two openings have one word")
 		}
 	})
-	t.Run("a store that is gone beside its backups is no first start", func(t *testing.T) {
-		dir := t.TempDir()
-		st := open(t, dir, store.Options{})
-		storetest.Backup(t, st)
-		if err := errors.Join(st.Close(), os.RemoveAll(store.LiveDir(dir))); err != nil {
-			t.Fatal(err)
-		}
-		oerr := held(t, dir, store.Options{}, store.ReasonUnreadable)
-		defer func() { _ = oerr.Release() }()
-		if !errors.Is(oerr, sqlitestore.ErrMissing) {
-			t.Errorf("Open = %v, want ErrMissing", oerr)
+	t.Run("a store that is made in the place of one that is gone says so until it is settled", func(t *testing.T) {
+		key := filepath.Join(t.TempDir(), "app.key")
+		for what, tc := range map[string]struct {
+			leave func(t *testing.T, dir string)
+			found bool
+			want  bool
+		}{
+			"nothing": {},
+			"backups elsewhere, which only the caller finds": {found: true, want: true},
+			"its backups": {want: true, leave: func(t *testing.T, dir string) {
+				t.Helper()
+				st := open(t, dir, store.Options{})
+				storetest.Backup(t, st)
+				if err := errors.Join(st.Close(), os.RemoveAll(store.LiveDir(dir))); err != nil {
+					t.Fatal(err)
+				}
+			}},
+			"its key file": {want: true, leave: func(t *testing.T, _ string) {
+				t.Helper()
+				if err := os.WriteFile(key, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}},
+		} {
+			t.Run(what, func(t *testing.T) {
+				dir := t.TempDir()
+				if tc.leave != nil {
+					tc.leave(t, dir)
+				}
+				f, err := store.NewFiles(dir, store.Options{Signs: []string{key}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				st, err := f.Open(t.Context(), func(context.Context) bool { return tc.found })
+				if err != nil {
+					t.Fatalf("Open: %v", err)
+				}
+				defer func() { _ = st.Close() }()
+				lost := func() bool {
+					return slices.ContainsFunc(st.Conditions(t.Context()), func(c health.Condition) bool { return c.Code == store.CondLost })
+				}
+				if st.Lost() != tc.want || lost() != tc.want {
+					t.Errorf("lost: %t, and the condition: %t; want %t", st.Lost(), lost(), tc.want)
+				}
+				if st.SetLost(false); st.Lost() || lost() {
+					t.Error("after somebody has set the app up the store still counts as lost")
+				}
+			})
+			_ = os.Remove(key)
 		}
 	})
 	t.Run("a file that is gone beside that of the people is no first start, and the people's still opens", func(t *testing.T) {

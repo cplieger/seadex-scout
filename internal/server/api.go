@@ -61,7 +61,7 @@ func newAPI(cfg *Config, log *slog.Logger) (*httpwire.API, httpserver.Credential
 // answers that the store cannot be opened.
 func settingsBehind(cfg *Config) *wirespec.SettingsBehind {
 	b := &wirespec.SettingsBehind{
-		Sections: cfg.Sections, Who: actorOf,
+		Sections: cfg.Sections, Who: Who, Backups: cfg.Backups,
 		File: func() (*sqlitestore.DB, error) { return nil, holdRefusal(cfg.Hold) },
 	}
 	if cfg.Hold != "" {
@@ -69,7 +69,7 @@ func settingsBehind(cfg *Config) *wirespec.SettingsBehind {
 	}
 	b.File, b.Landed, b.Losses = cfg.File, cfg.Deps.Settings.TakeOver, cfg.Deps.Settings.SettingsLosses
 	b.Saved = func(ctx context.Context, tx *sqlitestore.Tx, section string, changed []string, f *settings.Follows) error {
-		return cfg.Deps.Settings.SettingsSaved(store.WithActor(ctx, actorOf(ctx)), tx, section, changed, f)
+		return cfg.Deps.Settings.SettingsSaved(store.WithActor(ctx, Who(ctx)), tx, section, changed, f)
 	}
 	return b
 }
@@ -114,7 +114,7 @@ func bindJSON[P, Q, B, R any](b *binder, name string, h httpwire.Handler[P, Q, B
 			return zero, holdRefusal(b.hold)
 		}
 		if ep.Method != http.MethodGet {
-			ctx = store.WithActor(ctx, actorOf(ctx))
+			ctx = store.WithActor(ctx, Who(ctx))
 		}
 		resp, err := h(ctx, c)
 		if fields := refusalFields(err); len(fields) > 0 {

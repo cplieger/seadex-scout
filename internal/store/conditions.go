@@ -15,10 +15,17 @@ import (
 	"github.com/cplieger/go/storewire/settingsapi"
 )
 
+// CondLost is a new store in the place of one that is gone, while nobody has set the app up in
+// it: a backup, or the key file of the one before, is still there.
+const CondLost = "store_lost"
+
 // ConditionCodes are what can be wrong with the store's files, with their backups and with
 // the settings in them.
 func ConditionCodes() health.Codes {
-	return slices.Concat(sqlitestore.ConditionCodes(), backup.ConditionCodes(), settingsapi.ConditionCodes())
+	return slices.Concat(health.Codes{{
+		Name: CondLost, Level: health.LevelProblem, Urgent: true,
+		Meaning: "the store is gone, and a backup or the key file of it is still there",
+	}}, sqlitestore.ConditionCodes(), backup.ConditionCodes(), settingsapi.ConditionCodes())
 }
 
 // lastConditions are what the last call of Conditions answered.
@@ -36,11 +43,15 @@ var unasked = slogx.NewLimited(time.Hour, 4)
 func (st *Store) Conditions(ctx context.Context) []health.Condition {
 	st.last.mu.Lock()
 	defer st.last.mu.Unlock()
-	all := append(st.ofFile(ctx, FileName), st.ofFile(ctx, peopleName)...)
+	var all []health.Condition
+	if at := st.lostAt.Load(); at != nil {
+		all = append(all, health.Condition{Code: CondLost, Level: health.LevelProblem, Since: at.UTC().Truncate(time.Second)})
+	}
+	all = append(all, slices.Concat(st.ofFile(ctx, FileName), st.ofFile(ctx, peopleName))...)
 	if at := st.damagedAt.Load(); at != nil && !slices.ContainsFunc(all, isDamage) {
 		all = append(all, health.Condition{Code: sqlitestore.CondDamaged, ID: FileName, Level: health.LevelProblem, Since: at.UTC().Truncate(time.Second)})
 	}
-	all = append(all, st.backups.State(time.Now()).Conditions...)
+	all = append(all, st.files.Backups.State(time.Now()).Conditions...)
 	err := st.View(ctx, func(r *ReadTx) error {
 		wait, err := settingsapi.Conditions(r.ctx, r.tx)
 		all = append(all, wait...)
@@ -57,7 +68,7 @@ func isDamage(c health.Condition) bool { return c.Code == sqlitestore.CondDamage
 
 // ofFile are those of the file name, none for one that is not open: the sign-in tells that.
 func (st *Store) ofFile(ctx context.Context, name string) []health.Condition {
-	db, err := st.set.DB(name)
+	db, err := st.files.Set().DB(name)
 	if err != nil {
 		return nil
 	}

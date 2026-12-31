@@ -534,6 +534,796 @@
     },
     {
       "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Asked"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbAsked"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Asked"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeAsked"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Asked"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Asked"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Attempt"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbAttempt"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Attempt"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "backupsMakeEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Attempt"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeAttempt"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Attempt"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Attempt"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Back"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbBack"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Back"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Back"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Change"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbBackupChange"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Change"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeBackupChange"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Change"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "BackupChange"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Condition"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbBackupCondition"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Condition"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "BackupCondition"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "File"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbFile"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "File"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeFile"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "File"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "File"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Folder"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbFolder"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Folder"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeFolder"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Folder"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Folder"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Folders"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbFolders"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Folders"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "backupsFoldersEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Folders"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeFolders"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Folders"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Folders"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Move"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbMove"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Move"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "backupsMoveEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Move"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Move"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Outcome"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbBackupOutcome"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Outcome"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "BackupOutcome"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Past"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbPast"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Past"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodePast"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Past"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Past"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Refused"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbRefused"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Refused"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Refused"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Replaced"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbReplaced"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Replaced"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "backupsReplacedEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Replaced"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeReplaced"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Replaced"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Replaced"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Replacer"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbReplacer"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Replacer"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Replacer"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Restore"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbRestore"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Restore"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Restore"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Run"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbBackupRun"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Run"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeBackupRun"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Run"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "BackupRun"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Runs"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbRuns"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Runs"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "backupsRunsEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Runs"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeRuns"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Runs"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Runs"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Settings"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbBackupSettings"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Settings"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeBackupSettings"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Settings"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "BackupSettings"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "SettingsOf"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbSettingsOf"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "SettingsOf"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "SettingsOf"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "State"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbBackupState"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "State"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "backupsStateEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "State"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeBackupState"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "State"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "BackupState"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Trouble"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbTrouble"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Trouble"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Trouble"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "TroubleDamaged"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Trouble"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "TroubleFailed"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Trouble"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "TroubleFolderGone"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Trouble"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "TroubleNoRoom"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Trouble"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "TroubleNotKept"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Trouble"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "TroubleRefused"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Trouble"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "TroubleRunning"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Trouble"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "TroubleUnknown"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Trouble"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Why"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbWhy"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Why"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Why"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Withdraw"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbWithdraw"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Withdraw"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "backupsWithdrawEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Withdraw"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Withdraw"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "attemptRef"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbattemptRef"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "attemptRef"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "attemptRef"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "runRef"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbrunRef"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "runRef"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "backupsRunsDeleteEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "runRef"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "runRef"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "unread"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Why"
+      }
+    },
+    {
+      "go": {
         "package": "github.com/cplieger/go/storewire/settingsapi",
         "name": "Change"
       },
@@ -645,6 +1435,36 @@
     {
       "go": {
         "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "GeneralSettings"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbGeneralSettings"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "GeneralSettings"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeGeneralSettings"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "GeneralSettings"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "GeneralSettings"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
         "name": "Imported"
       },
       "ts": {
@@ -719,6 +1539,16 @@
       },
       "ts": {
         "file": "arbitraries.gen.ts",
+        "export": "arbSave_BackupSettings_NoSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
         "export": "arbSave_Checks_NoSecrets"
       }
     },
@@ -740,6 +1570,16 @@
       "ts": {
         "file": "arbitraries.gen.ts",
         "export": "arbSave_Filters_NoSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbSave_GeneralSettings_NoSecrets"
       }
     },
     {
@@ -779,6 +1619,16 @@
       },
       "ts": {
         "file": "types.gen.ts",
+        "export": "Save_BackupSettings_NoSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "types.gen.ts",
         "export": "Save_Checks_NoSecrets"
       }
     },
@@ -800,6 +1650,16 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "Save_Filters_NoSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Save_GeneralSettings_NoSecrets"
       }
     },
     {
@@ -1049,6 +1909,16 @@
       },
       "ts": {
         "file": "arbitraries.gen.ts",
+        "export": "arbView_BackupSettings"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
         "export": "arbView_Checks"
       }
     },
@@ -1079,6 +1949,16 @@
       },
       "ts": {
         "file": "arbitraries.gen.ts",
+        "export": "arbView_GeneralSettings"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
         "export": "arbView_Indexer"
       }
     },
@@ -1090,6 +1970,16 @@
       "ts": {
         "file": "arbitraries.gen.ts",
         "export": "arbView_Log"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "settingsBackupsGetEndpoint"
       }
     },
     {
@@ -1120,6 +2010,16 @@
       "ts": {
         "file": "client.gen.ts",
         "export": "settingsFiltersGetEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "settingsGeneralGetEndpoint"
       }
     },
     {
@@ -1179,6 +2079,16 @@
       },
       "ts": {
         "file": "decoders.gen.ts",
+        "export": "decodeView_BackupSettings"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
         "export": "decodeView_Checks"
       }
     },
@@ -1200,6 +2110,16 @@
       "ts": {
         "file": "decoders.gen.ts",
         "export": "decodeView_Filters"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeView_GeneralSettings"
       }
     },
     {
@@ -1239,6 +2159,16 @@
       },
       "ts": {
         "file": "types.gen.ts",
+        "export": "View_BackupSettings"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "types.gen.ts",
         "export": "View_Checks"
       }
     },
@@ -1260,6 +2190,16 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "View_Filters"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "View_GeneralSettings"
       }
     },
     {

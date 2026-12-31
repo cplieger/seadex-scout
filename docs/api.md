@@ -25,15 +25,15 @@ The owner may do everything. An API key has the rights ticked for it and no othe
 | --- | --- |
 | `view` | every read but those of the settings, an override preview and the live lists. A key reads the last-visit mark in `GET /api/bootstrap`, and only a person sets it |
 | `triage` | starting and cancelling checks, checking an entry again, dismissing, hiding, saving, removing and importing overrides |
-| `settings` | reading and saving the sections `checks`, `filters`, `display` and `log`, the history and the file of the settings, and the check of the store |
+| `settings` | reading and saving the sections `checks`, `filters`, `display`, `log` and `general`, reading the section `backups`, the history and the file of the settings, the check of the store, the list and the state of the backups, and making one |
 | `connections` | reading and saving the sections `sonarr`, `radarr` and `indexer`, their connection tests and the feed keys |
 | `api_keys` | listing, making, renaming and deleting API keys |
 
-A request without the right gets `403` with the code `auth_right_required`, which names the right. A right that is taken away counts from the next request. The download of a backup takes the owner, who signed in or confirmed it a moment ago, and never a key. The same goes for the owner's own account, such as the password, the sessions and the security log.
+A request without the right gets `403` with the code `auth_right_required`, which names the right. A right that is taken away counts from the next request. Bringing a backup back, deleting one, choosing their folder, saving the section `backups` and confirming the settings take the owner, who signed in a moment ago, and never a key. The same goes for the owner's own account, such as the password, the sessions and the security log.
 
 ## The settings
 
-The settings are seven sections: `sonarr`, `radarr`, `indexer`, `checks`, `filters`, `display` and `log`. [Configuration](configuration.md#every-setting) lists their fields.
+The settings are nine sections: `sonarr`, `radarr`, `indexer`, `checks`, `filters`, `display`, `log`, `general` and `backups`. [Configuration](configuration.md#every-setting) lists their fields.
 
 | Call | What it does |
 | --- | --- |
@@ -42,7 +42,7 @@ The settings are seven sections: `sonarr`, `radarr`, `indexer`, `checks`, `filte
 | `POST /api/settings/{section}/check` | Says what the save would refuse, and saves nothing |
 | `POST /api/settings/{section}/test` | For `sonarr`, `radarr` and `indexer`: tests the connection as the save would leave it ([Testing a connection](#testing-a-connection)) |
 | `GET /api/settings/sections` | Lists the sections that were saved, and in `missing` what seadex-scout cannot work without: one of `sonarr` and `radarr`. `confirmed` is `false` while somebody has to confirm the settings |
-| `POST /api/settings/confirm` | Says that the settings are right, under the `tag` of that list. It asks for both `settings` and `connections` |
+| `POST /api/settings/confirm` | Says that the settings are right, under the `tag` of that list. Only the owner can, signed in a moment ago |
 | `GET /api/settings/changes` | Answers who changed which fields and when, newest first, the last 1,000 changes. It never has a value |
 | `GET /api/settings/export` | Answers all sections as one JSON file, with no secret in it. It asks for both `settings` and `connections` |
 | `POST /api/settings/import` | Takes such a file, all of it or nothing. It asks for both rights too |
@@ -60,11 +60,36 @@ A secret never comes back in an answer. `secrets` says how each one is: `not_set
 
 A field that is refused is named in `fields` with its path and a code, such as `value.url` with `address_user_info` for an address with a user name in it.
 
-An import takes the values of the file in the place of those that are there. The section `log` belongs to the installation, so an import leaves it as it is and offers the file's values: `GET /api/settings/log` answers them as `offered` until the next save. The file says which secrets there were, and the answer lists in `secrets_missing` those you have to type. The version of seadex-scout that wrote it takes it, and so does every newer one. A file of a newer version is refused with `settings_file_newer`.
+An import takes the values of the file in the place of those that are there. The sections `log` and `backups` belong to the installation, so an import leaves them as they are and offers the file's values: `GET /api/settings/log` answers them as `offered` until the next save. The file says which secrets there were, and the answer lists in `secrets_missing` those you have to type. The version of seadex-scout that wrote it takes it, and so does every newer one. A file of a newer version is refused with `settings_file_newer`.
 
 Fewer `keep_days` delete the older finished checks, so such a save takes a person who has signed in or confirmed it a moment ago. An API key is refused with `person_required`, and `fields` names `value.keep_days`. A key may keep them for a longer time. `POST /api/settings/checks/check` says before the save what goes, as the warning `save_deletes` with a `count` and the oldest in `oldest_at`. The first of them goes a day after the save, so a mistyped number can be set right.
 
-After a restore, and after an update that goes by a new number of days, seadex-scout deletes no finished check before somebody has confirmed the settings. Read `GET /api/settings/sections`, look at the values, then send its `tag` in `If-Match` to `POST /api/settings/confirm`. When a value has changed since that list, the answer is `stale_version` and nothing is confirmed.
+After a restore, and after an update that goes by a new number of days, seadex-scout deletes no finished check and no old backup before you have confirmed the settings. Read `GET /api/settings/sections`, look at the values, then send its `tag` in `If-Match` to `POST /api/settings/confirm`. Beside each section that deletes, `deletes` in that list says how many things go and how old the oldest is. When a value has changed since that list, the answer is `stale_version` and nothing is confirmed.
+
+## The backups
+
+| Call | What it does |
+| --- | --- |
+| `GET /api/backups/runs` | Lists the backups, the newest first, with what is in each, what no backup holds, and in `asks` what you have to agree to before it comes back |
+| `GET /api/backups/state` | Says when the last good one was made, what is wrong, and in `change` how the last restore went |
+| `POST /api/backups/make` | Begins a backup and answers the name of the attempt. An API key makes one in 5 minutes |
+| `GET /api/backups/attempts/{attempt}` | Says whether that backup is made |
+| `POST /api/backups/restore` | Brings a backup back |
+| `POST /api/backups/settings` | Brings only the settings of a backup back. The rest stays, and nothing restarts |
+| `GET /api/backups/replaced` and `POST /api/backups/back` | List what an update, a restore or a reset has replaced, and go back to it |
+| `POST /api/backups/withdraw` | Takes a restore back that still waits for the restart |
+| `DELETE /api/backups/runs/{run}` | Deletes a backup |
+| `GET /api/backups/folders` and `POST /api/backups/move` | List the folders below `/backups`, and choose one for the backups |
+
+A script makes a backup before an update with a key that has the right `settings`, and reads the attempt until it has `ended`:
+
+```sh
+curl --cacert bundle.pem -H "Authorization: Bearer $KEY" -X POST https://192.0.2.10:9119/api/backups/make
+```
+
+A restore replaces what was saved since the backup, as the README's [Backups](../README.md#backups) lists. Send the `run` of the list and a random `wish` of 16 to 64 characters. The answer is `202` with the time in `asked`. seadex-scout then ends, and its next start brings the backup back before it opens the store, so the container needs a restart policy. After that `change` in the state has your `wish` and an `ended`. With `refused` nothing has changed, and the word says why. `today_unreadable` asks whether what only the damaged store of today holds may go: send the call again with a new `wish` and `today_unreadable:seadex-scout` in `agreed`.
+
+The calls work while the store of the findings cannot be opened, too, so you can bring a backup back then without the command on the server.
 
 ## Refusals
 

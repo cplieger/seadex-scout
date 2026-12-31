@@ -55,7 +55,21 @@ func TestConditionsStayWhileNobodyCanTell(t *testing.T) {
 // TestConditionsNameSettingsNobodyConfirmed: data from before the settings waits for a yes.
 func TestConditionsNameSettingsNobodyConfirmed(t *testing.T) {
 	st := storetest.Open(t)
-	set := wirespec.SettingsSet(&wirespec.SettingsBehind{Sections: settings.New(nil)})
+	files, err := store.NewFiles(t.TempDir(), store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sections := settings.New(nil)
+	backups, err := wirespec.Backups(&wirespec.BackupsBehind{
+		Files: files, Section: sections.Backups, Who: func(context.Context) string { return "" }, Restart: func() {},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := wirespec.SettingsSet(&wirespec.SettingsBehind{Sections: sections, Backups: backups})
+	if err != nil {
+		t.Fatal(err)
+	}
 	storetest.Write(t, st, func(tx *store.Tx) error {
 		ctx, sq := tx.Read().SQL()
 		return set.Begin(ctx, sq, true)

@@ -61,6 +61,7 @@ var errorLines = map[string]string{
 	"func finishLine":                                  "pass_failed",
 	"the product table does not bind":                  ends,
 	"the store is damaged; stop the container":         "store_damaged",
+	"the store is gone, and a backup or the key file":  "store_lost",
 	"store write failed":                               ends,
 	"the store has no room to save; nothing was saved": "pass_failed", // the next check fails for the same reason
 }

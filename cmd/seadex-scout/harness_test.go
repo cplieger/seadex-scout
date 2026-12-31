@@ -175,6 +175,7 @@ func storeDeps(t testing.TB, dir string, marks *healthmark.Status) composeDeps {
 		dir:      dir,
 		keyPath:  filepath.Join(dir, "keys", "seadex-scout.key"),
 		open:     store.Options{Build: "harness"},
+		again:    func() {},
 		upstream: upstreams{mapping: mapread.Source{Repo: mapping.DefaultRepo}},
 	}
 }
@@ -370,6 +371,8 @@ type passHarness struct {
 	feedFault atomic.Bool
 	// executing counts the passes the composed executor is running.
 	executing atomic.Int32
+	// again counts how often the app was asked to end and start again.
+	again atomic.Int32
 	// parked, while set, holds each pass of the composed executor after its
 	// pass function returns until the channel closes (parkReturns).
 	parked atomic.Pointer[chan struct{}]
@@ -526,6 +529,7 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 		dir:      p.dir,
 		keyPath:  filepath.Join(p.dir, "keys", "seadex-scout.key"),
 		open:     o.storeOptions(p.armed),
+		again:    func() { p.again.Add(1) },
 		upstream: up,
 		wrapFeed: func(w scout.FeedWriter) scout.FeedWriter {
 			p.feed = &faultyFeed{FeedWriter: w, fail: &p.feedFault}

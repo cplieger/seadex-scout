@@ -53,18 +53,19 @@ func TestRestartEndsWhatWasOpen(t *testing.T) {
 func TestDeadlineAfterARestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		capture.Default(t)
-		dir, s := t.TempDir(), newStoreSchema(time.Now)
+		d := storeDeps(t, t.TempDir(), nil)
+		s := d.schema
 		var full atomic.Bool
-		opts := store.Options{Build: "test", Refuse: func(op string) error {
+		d.open.Refuse = func(op string) error {
 			if full.Load() && op == passes.OpRunFinish.Name {
 				return store.ErrFull
 			}
 			return nil
-		}}
+		}
 		var beats atomic.Int64
 		// daemon is one process: its executor over the store in dir.
 		daemon := func() (ex *passes.Executor, db openedStore, stop func()) {
-			db, err := openStore(t.Context(), &s, dir, opts)
+			db, err := openStore(t.Context(), &d)
 			if err != nil {
 				t.Fatal(err)
 			}

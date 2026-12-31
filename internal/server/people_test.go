@@ -101,7 +101,7 @@ func (c *credentials) newSession(t testing.TB, signedIn, steppedUp time.Time) (c
 func (c *credentials) hint(t testing.TB, as caller) string {
 	t.Helper()
 	cfg := &Config{People: c.people, Keys: sealed.NewEphemeral()}
-	withSettings(cfg)
+	withSettings(t, cfg)
 	api, _, err := newAPI(cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)

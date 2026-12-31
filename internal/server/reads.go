@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"os"
 	"time"
 
 	"github.com/cplieger/go/health/v2"
@@ -33,7 +32,6 @@ type Store interface {
 	Conditions(ctx context.Context) []health.Condition
 	Restored() store.Restore
 	Check(ctx context.Context) (faults []string, err error)
-	Snapshot(ctx context.Context) (*os.File, error)
 }
 
 // Reads is what the read endpoints answer from. Every field but Feed,

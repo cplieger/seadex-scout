@@ -149,7 +149,7 @@ func contractAPI(t *testing.T) (f *readsFixture, api *httpwire.API, dropped uint
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &Config{People: f.creds.people, Keys: sealed.NewEphemeral(), Sections: f.rd.Settings, File: f.st.File, Deps: Deps{
+	cfg := &Config{People: f.creds.people, Keys: sealed.NewEphemeral(), Sections: f.rd.Settings, File: f.st.File, Backups: backupsOf(t, f.st, f.rd.Settings), Deps: Deps{
 		Reads: f.rd, Passes: ex, Verifier: sameVerifier{}, EntryLocks: keylock.New(cmp.Compare[int]),
 		Dismissals: f.rd.Triage.Commands(f.st, f.rd.now), Ignores: ignoreTables{f},
 		Overrides: tableWriter{f}, Previewer: fixturePreview{&overridesFixture{}},
@@ -298,7 +298,7 @@ func productCases(t *testing.T, f *readsFixture, api *httpwire.API, dropped uint
 		get("settings."+whole, access.CodeRightRequired, readKey, "/api/settings/"+whole)
 	}
 	add("settings.confirm", "", owner, http.MethodPost, "/api/settings/confirm", settingsTag(t, f, api, owner), "")
-	add("settings.confirm", access.CodeRightRequired, readKey, http.MethodPost, "/api/settings/confirm", `"ANOTHERSTATE"`, "")
+	add("settings.confirm", access.CodePersonRequired, allKey, http.MethodPost, "/api/settings/confirm", `"ANOTHERSTATE"`, "")
 	get("lists.now", "", readKey, "/api/lists/now?kind=library")
 	get("lists.now", access.CodeAuthRequired, nil, "/api/lists/now?kind=library")
 	get("feed_keys.all", "", allKey, "/api/feed/keys/all")
@@ -347,6 +347,8 @@ func productCases(t *testing.T, f *readsFixture, api *httpwire.API, dropped uint
 		"filters": `{"value":{"exclude_tags":{},"arr_tags_include":[],"arr_tags_exclude":[],"ignore":[],"exclude_remux":false,"require_dual_audio":false,"exclude_specials":false,"animebytes":false}}`,
 		"display": `{"value":{"columns":[],"include_alt_upgrades":false,"shortcuts_off":false}}`,
 		"log":     `{"value":{"level":"info"}}`,
+		"general": `{"value":{"time_zone":"Europe/Paris"}}`,
+		"backups": `{"value":{"hour":4,"nightly":7,"by_hand":7,"by_key":3}}`,
 	}
 	for _, section := range f.rd.Settings.All.Names() {
 		row, at := "settings."+section+".save", "/api/settings/"+section
@@ -371,8 +373,6 @@ func productCases(t *testing.T, f *readsFixture, api *httpwire.API, dropped uint
 	add("store.verify", "", owner, http.MethodPost, "/api/store/verify", "", "")
 	add("store.verify", access.CodeRightRequired, workKey, http.MethodPost, "/api/store/verify", "", "")
 	add("store.verify", "", allKey, http.MethodPost, "/api/store/verify", "", "")
-	get("store.backup", "", owner, "/api/store/backup")
-	get("store.backup", codeSessionRequired, allKey, "/api/store/backup")
 
 	override := "/api/overrides/" + al
 	record := `{"record":{"anilist_id":` + al + `,"tvdb_id":424536,"season_tvdb":1}}`
@@ -411,7 +411,8 @@ func TestProductContract(t *testing.T) {
 			}
 		}
 		for _, ep := range api.Table().Endpoints {
-			if ep.Adapter != "access" && ep.Kind != httpwire.Stream && (!allowed[ep.Name] || !refused[ep.Name]) {
+			// The library tests its own calls over the backups, and TestARestoreOverTheAPI ours.
+			if ep.Adapter != "access" && ep.Adapter != "backupapi" && ep.Kind != httpwire.Stream && (!allowed[ep.Name] || !refused[ep.Name]) {
 				t.Errorf("row %q: allowed case %t, refusal %t; want both", ep.Name, allowed[ep.Name], refused[ep.Name])
 			}
 		}
@@ -434,8 +435,9 @@ func TestWhoMayCallEachRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	st, sections := storetest.Open(t), settings.New(sealed.NewEphemeral())
 	table, err := wirespec.Table(guard, rate, &wirespec.SettingsBehind{
-		Sections: settings.New(sealed.NewEphemeral()), File: storetest.Open(t).File, Who: actorOf,
+		Sections: sections, File: st.File, Who: Who, Backups: backupsOf(t, st, sections),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -453,7 +455,7 @@ func TestWritesSentAgain(t *testing.T) {
 	fixture := func(t *testing.T) (*readsFixture, func() *httpwire.API) {
 		f := newReadsFixture(t)
 		return f, func() *httpwire.API {
-			api, _, err := newAPI(&Config{People: f.creds.people, Keys: keys, Sections: f.rd.Settings, File: f.st.File, Deps: Deps{
+			api, _, err := newAPI(&Config{People: f.creds.people, Keys: keys, Sections: f.rd.Settings, File: f.st.File, Backups: backupsOf(t, f.st, f.rd.Settings), Deps: Deps{
 				Reads: f.rd, Overrides: tableWriter{f}, Previewer: fixturePreview{&overridesFixture{}}, Settings: f,
 			}}, slog.New(slog.DiscardHandler))
 			if err != nil {

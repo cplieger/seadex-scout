@@ -10,9 +10,9 @@ import (
 	"github.com/cplieger/seadex-scout/internal/triage"
 )
 
-// actorOf is who a write is made by, as the history names them: a person's
+// Who is who a write is made by, as the history names them: a person's
 // name, or an API key's label with its person's name; "" for nobody.
-func actorOf(ctx context.Context) string {
+func Who(ctx context.Context) string {
 	p, ok := accesswire.Principal(ctx)
 	switch {
 	case !ok || p.User == nil:

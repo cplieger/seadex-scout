@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -41,10 +40,11 @@ func asksForTheCode(t *testing.T, b *browser) bool {
 }
 
 // TestSetupAtHome: who opens the address in numbers in the home network is
-// asked for no code, and a second setup is refused.
+// asked for no code, also when the app holds something already, and a second setup is refused.
 func TestSetupAtHome(t *testing.T) {
 	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+	p.saveOverride(t, 1, movieOverride(1, 11))
 	b := p.atHomeBrowser()
 	if asksForTheCode(t, b) {
 		t.Fatal("somebody at home is asked for the setup code")
@@ -60,31 +60,24 @@ func TestSetupAtHome(t *testing.T) {
 }
 
 // TestSetupAsksForTheCode: everybody but a direct caller at home gives the
-// code the command on the server prints, and so does everybody while the app
-// holds what somebody made before.
+// code the command on the server prints. TestRestoreOnANewServer has the backup in the folder,
+// for which everybody does.
 func TestSetupAsksForTheCode(t *testing.T) {
 	t.Parallel()
 	proxied := harnessOptions{trustedProxies: []string{"192.168.1.2"}}
 	for name, tc := range map[string]struct {
 		o       harnessOptions
 		browser func(*browser)
-		before  func(*testing.T, *passHarness)
 	}{
-		"by a name":            {o: harnessOptions{hosts: []string{"scout.lan"}}, browser: func(b *browser) { b.host = "scout.lan" }},
-		"from outside":         {browser: func(b *browser) { b.peer = "198.51.100.8:1234" }},
-		"through their proxy":  {o: proxied, browser: func(b *browser) { b.peer, b.proto = "192.168.1.2:1234", "https" }},
-		"with a map corrected": {before: func(t *testing.T, p *passHarness) { p.saveOverride(t, 1, movieOverride(1, 11)) }},
+		"by a name":           {o: harnessOptions{hosts: []string{"scout.lan"}}, browser: func(b *browser) { b.host = "scout.lan" }},
+		"from outside":        {browser: func(b *browser) { b.peer = "198.51.100.8:1234" }},
+		"through their proxy": {o: proxied, browser: func(b *browser) { b.peer, b.proto = "192.168.1.2:1234", "https" }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tc.o.noSeed = true
 			p := newPassHarness(t, newUpstreamFakes(t), tc.o)
-			if tc.before != nil {
-				tc.before(t, p)
-			}
 			b := p.atHomeBrowser()
-			if tc.browser != nil {
-				tc.browser(b)
-			}
+			tc.browser(b)
 			if !asksForTheCode(t, b) {
 				t.Fatal("no setup code is asked for")
 			}
@@ -329,7 +322,7 @@ func TestRestoreKeepsTodaysPeople(t *testing.T) {
 	b := p.atHomeBrowser()
 	b.setUp(t, "")
 	p.saveOverride(t, 1, movieOverride(1, 11))
-	made, err := p.c.db.db.Backups().Run(t.Context(), backup.ByHand, "")
+	made, err := p.c.db.db.Files().Backups.Run(t.Context(), backup.ByHand, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,8 +333,12 @@ func TestRestoreKeepsTodaysPeople(t *testing.T) {
 	for _, b := range made {
 		names = append(names, b.Name)
 	}
-	if code := runStoreCommand(names, p.dir, io.Discard, t.Output()); code != 0 {
+	var said strings.Builder
+	if code := runStoreCommand(names, p.dir, &said, t.Output()); code != 0 {
 		t.Fatalf("store restore exits %d, want 0", code)
+	}
+	if _, after, listed := strings.Cut(said.String(), "These settings count now."); !listed || !strings.Contains(after, `  checks   {"quick_interval_minutes":15,"keep_days":90,"trigger_only":false}`) {
+		t.Errorf("the restore says %q, want every setting that counts now", said.String())
 	}
 	p.compose(t, harnessOptions{noSeed: true})
 	if _, found := p.storedOverride(t, 1); !found {
@@ -364,7 +361,7 @@ func fromBackups(t *testing.T, restores ...[]string) *passHarness {
 	old := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
 	old.atHomeBrowser().setUp(t, "")
 	old.saveOverride(t, 1, movieOverride(1, 11))
-	made, err := old.c.db.db.Backups().Run(t.Context(), backup.ByHand, "")
+	made, err := old.c.db.db.Files().Backups.Run(t.Context(), backup.ByHand, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -656,7 +653,7 @@ func TestFoldersOthersCanOpenRefuseNothing(t *testing.T) {
 			t.Errorf("no warning %s: %v", line, rec.Messages())
 		}
 	}
-	if _, err := p.c.db.db.Backups().List(t.Context()); err != nil {
+	if _, err := p.c.db.db.Files().Backups.List(t.Context()); err != nil {
 		t.Errorf("the backups do not list: %v", err)
 	}
 }

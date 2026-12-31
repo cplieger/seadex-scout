@@ -28,6 +28,7 @@ import (
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -81,7 +82,7 @@ func testServer(t *testing.T, cfg *Config) (*Server, *bytes.Buffer) {
 	if cfg.People == nil {
 		cfg.People = newCredentials(t, storetest.Open(t)).people
 	}
-	withSettings(cfg)
+	withSettings(t, cfg)
 	s, err := New(cfg)
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -90,11 +91,25 @@ func testServer(t *testing.T, cfg *Config) (*Server, *bytes.Buffer) {
 }
 
 // withSettings gives cfg settings of no store unless it has its own.
-func withSettings(cfg *Config) {
+func withSettings(t testing.TB, cfg *Config) {
+	t.Helper()
 	if cfg.Sections == nil {
 		cfg.Sections, cfg.Deps.Settings = settings.New(sealed.NewEphemeral()), &readsFixture{}
 		cfg.File = func() (*sqlitestore.DB, error) { return nil, sqlitestore.ErrClosed }
 	}
+	if cfg.Backups == nil {
+		cfg.Backups = backupsOf(t, storetest.Open(t), cfg.Sections)
+	}
+}
+
+// backupsOf are the calls over the backups of st.
+func backupsOf(t testing.TB, st *store.Store, s *settings.Sections) *backupapi.Calls {
+	t.Helper()
+	calls, err := wirespec.Backups(&wirespec.BackupsBehind{Files: st.Files(), Section: s.Backups, Who: Who, Restart: func() {}, Place: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return calls
 }
 
 func serve(h http.Handler, method, host, target string, hdr http.Header) *httptest.ResponseRecorder {

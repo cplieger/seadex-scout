@@ -7,9 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -280,40 +278,6 @@ func TestStoreRoutes(t *testing.T) {
 			if len(got.Faults) != 0 {
 				t.Errorf("verify as %s = %+v, want no fault", name, got.Faults)
 			}
-		}
-	})
-	t.Run("the backup download is a backup of the store", func(t *testing.T) {
-		w := p.call(t, owner, http.MethodGet, "/api/store/backup", nil)
-		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/octet-stream" {
-			t.Fatalf("the backup download = %d %q, want 200 application/octet-stream", w.Code, w.Header().Get("Content-Type"))
-		}
-		s, dir := newStoreSchema(time.Now), t.TempDir()
-		if err := os.Mkdir(store.BackupsDir(dir), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(store.BackupsDir(dir), "download.db"), w.Body.Bytes(), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if code := runStoreCommand([]string{"restore", "download.db"}, dir, t.Output(), t.Output()); code != 0 {
-			t.Fatalf("restoring the download exits %d", code)
-		}
-		dl, err := store.Open(t.Context(), dir, store.Options{Build: "test"})
-		if err != nil {
-			t.Fatalf("the download does not open: %v", err)
-		}
-		defer func() { _ = dl.Close() }()
-		if _, err := dl.People(); err != nil {
-			t.Errorf("beside the download the people's file = %v, want an empty one", err)
-		}
-		var c settings.Checks
-		if err := dl.View(t.Context(), func(r *store.ReadTx) (err error) {
-			c, err = settings.Valid(s.settings.Checks.Get(r.SQL()))
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if c.QuickIntervalMinutes != 60 {
-			t.Errorf("the download's checks = %+v, want the saved 60 minutes", c)
 		}
 	})
 }

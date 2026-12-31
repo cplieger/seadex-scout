@@ -73,6 +73,8 @@ tests:
     input_series:
       - series: 'seadex_scout_condition{instance="a:8119",code="store_gone"}'
         values: "1x5"
+      - series: 'seadex_scout_condition{instance="0:8119",code="store_lost"}'
+        values: "1x5"
       - series: 'seadex_scout_condition{instance="b:8119",code="store_damaged"}'
         values: "1x5"
       - series: 'seadex_scout_condition{instance="c:8119",code="store_saves_failing"}'
@@ -100,6 +102,10 @@ tests:
       - eval_time: 5m
         alertname: SeadexScoutStoreFault
         exp_alerts:
+          - exp_labels: {severity: warning, instance: "0:8119", code: store_lost}
+            exp_annotations:
+              summary: "seadex-scout's data is gone, and it waits for you"
+              description: "It started without its store, and a backup or the key file of it is still there. Bring a backup back with `docker compose run --rm seadex-scout store restore <backup>`, or set seadex-scout up anew."
           - exp_labels: {severity: warning, instance: "a:8119", code: store_gone}
             exp_annotations:
               summary: "seadex-scout's data folder is gone, so nothing is saved"

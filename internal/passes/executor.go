@@ -413,6 +413,16 @@ func (e *Executor) DeadlineAt(l *Latest, src *CadenceSource) time.Time {
 	return deadline(c, latest(lastFinished, changed), latest(lastFull, changed))
 }
 
+// Overdue reports that no pass has finished by its deadline at now. A start counts it anew,
+// since the server can have been off.
+func (e *Executor) Overdue(src *CadenceSource, now time.Time) bool {
+	e.mu.Lock()
+	l := e.latest
+	e.mu.Unlock()
+	l.Finished, l.Full = latest(l.Finished, e.started), latest(l.Full, e.started)
+	return now.After(e.DeadlineAt(&l, src))
+}
+
 func latest(a, b time.Time) time.Time {
 	if a.After(b) {
 		return a

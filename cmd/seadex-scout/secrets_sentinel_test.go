@@ -217,8 +217,9 @@ func sentinelReadTargets(t *testing.T, p *passHarness, owner credential) []strin
 	if w := p.call(t, owner, http.MethodGet, "/api/health", nil); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &health) != nil {
 		t.Fatalf("GET /api/health = %d %s", w.Code, w.Body)
 	}
-	// Neither test's failed walk leaves a finding, so its read answers 404.
-	fill := map[string][]string{"{al_id}": {"1"}, "{finding}": {"000000000000"}}
+	// Neither test's failed walk leaves a finding, so its read answers 404, and so does that of
+	// a backup nobody has asked for.
+	fill := map[string][]string{"{al_id}": {"1"}, "{finding}": {"000000000000"}, "{attempt}": {"none"}}
 	for _, c := range health.Components {
 		fill["{component}"] = append(fill["{component}"], c.ID)
 	}

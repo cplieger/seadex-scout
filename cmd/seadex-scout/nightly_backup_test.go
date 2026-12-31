@@ -38,7 +38,7 @@ func (p *passHarness) blockBackups(t harnessT) (unblock func()) {
 // backups is the list of the store's backups.
 func (p *passHarness) backups(t harnessT) backup.Folder {
 	t.Helper()
-	f, err := p.c.db.db.Backups().List(t.Context())
+	f, err := p.c.db.db.Files().Backups.List(t.Context())
 	if err != nil {
 		t.Fatalf("list the backups: %v", err)
 	}
@@ -55,8 +55,8 @@ func TestNightlyBackup(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		var loop sync.WaitGroup
 		defer func() { cancel(); loop.Wait() }()
-		loop.Go(func() { p.c.db.db.Backups().Nights(ctx, backupHour) })
-		hour, _ := backupHour()
+		loop.Go(func() { p.c.db.db.Files().Backups.Nights(ctx, p.c.copies.calls.Night) })
+		hour, _ := p.c.copies.calls.Night()
 		tonight := time.Date(time.Now().Year(), time.Now().Month(), time.Now().Day()+1, hour, 0, 0, 0, time.Local)
 		change := func(tx *store.Tx) error { _, err := tx.Seq(); return err }
 		at := func(when time.Time, what string, backups int, state wire.HealthState, reason string, more ...string) {
@@ -109,7 +109,7 @@ func TestBackupFaultReachesAnOpenPage(t *testing.T) {
 	s := p.openStream(t, p.ownerSession(t, time.Now()))
 	unblock := p.blockBackups(t)
 	defer unblock()
-	if _, err := p.c.db.db.Backups().Run(t.Context(), backup.ByHand, ""); err == nil {
+	if _, err := p.c.db.db.Files().Backups.Run(t.Context(), backup.ByHand, ""); err == nil {
 		t.Fatal("a backup into a file was made")
 	}
 	ctx, cancel := context.WithCancel(t.Context())

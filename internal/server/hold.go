@@ -7,6 +7,7 @@ import (
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
+	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
 // holdRetryAfter is the hold answer's Retry-After in seconds. It is a hint:
@@ -23,7 +24,8 @@ func holdText(class store.Reason) string {
 		"docker compose run --rm seadex-scout store check\n    says what is wrong and what to do\n" +
 		"docker compose run --rm seadex-scout store backups\n    lists the backups\n" +
 		"docker compose run --rm seadex-scout store restore <backup>\n    takes a backup of the list back\n" +
-		"docker compose run --rm seadex-scout store reset seadex-scout\n    begins with a new, empty store\n"
+		"docker compose run --rm seadex-scout store reset seadex-scout\n    begins with a new, empty store\n\n" +
+		"You can also sign in while it runs and bring a backup back with POST " + wirespec.Prefix + "/backups/restore.\n"
 }
 
 // holdRefusal is what a call that needs the store answers in the hold state.

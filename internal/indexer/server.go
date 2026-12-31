@@ -259,7 +259,7 @@ func (ix *Indexer) serveCaps(w http.ResponseWriter, q url.Values, scope string) 
 	}
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	_, _ = io.WriteString(w, renderCaps())
-	ix.log.Debug("indexer request", "scope", scope, "t", "caps")
+	ix.log.Info("indexer request", "scope", scope, "t", "caps")
 	return true
 }
 

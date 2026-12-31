@@ -1,0 +1,144 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"log/slog"
+	"sync/atomic"
+	"time"
+
+	"github.com/cplieger/access/accesswire"
+	"github.com/cplieger/go/sqlitestore/backup"
+	"github.com/cplieger/go/storewire/backupapi"
+	"github.com/cplieger/go/storewire/settingsapi"
+	"github.com/cplieger/seadex-scout/internal/logattr"
+	"github.com/cplieger/seadex-scout/internal/server"
+	"github.com/cplieger/seadex-scout/internal/signin"
+	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/wirespec"
+)
+
+// backupPlace is where somebody mounts other folders for the backups, such as a share.
+const backupPlace = "/backups"
+
+// errAgain is the run context's cause once a person has asked for a backup back: the process
+// ends, and its next start brings the backup back before it opens the store.
+var errAgain = errors.New("somebody has asked for a backup back, which the next start does")
+
+// copies are the backups of the store and the calls over them, from before the store is open.
+type copies struct {
+	files *store.Files
+	calls *backupapi.Calls
+	// people keep the security log, nil while they are not open.
+	people atomic.Pointer[signin.Service]
+	// zone is that of the settings, nil for the clock of the container.
+	zone atomic.Pointer[time.Location]
+}
+
+// newCopies answers the backups of files. held is for the hold state, in which the app's own
+// file is not open.
+func newCopies(d *composeDeps, files *store.Files, held bool) (*copies, error) {
+	c := &copies{files: files}
+	var err error
+	c.calls, err = wirespec.Backups(&wirespec.BackupsBehind{
+		Files: files, Section: d.schema.settings.Backups, Place: cmp.Or(d.backupPlace, backupPlace), Held: held,
+		Who: server.Who, Before: c.note, Restart: d.again, Zone: c.zone.Load,
+	})
+	return c, err
+}
+
+// openCopies are the backups of the store that d opens, whose changes the open pages hear of.
+func openCopies(d *composeDeps) (*copies, error) {
+	opts := d.open
+	opts.Now, opts.Signs = d.clock.Now, []string{d.keyPath}
+	changed := opts.OnFactsChanged
+	var c *copies
+	opts.OnFactsChanged = func() {
+		c.calls.Changed()
+		if changed != nil {
+			changed()
+		}
+	}
+	files, err := store.NewFiles(d.dir, opts)
+	if err != nil {
+		return nil, err
+	}
+	c, err = newCopies(d, files, false)
+	return c, err
+}
+
+// carryOut brings back what somebody asked for while the app ran, before the store opens.
+// Where it cannot be, the app goes on with the store it finds, and the calls say why.
+func (c *copies) carryOut(ctx context.Context) {
+	if err := c.files.Backups.CarryOut(ctx); err != nil {
+		slog.Warn("the backup that somebody asked for was not brought back; the store is as it was, and the state of the backups says why", "error", err)
+	}
+}
+
+// begin takes over what the open store st and re say, once both are there.
+func (c *copies) begin(ctx context.Context, st *store.Store, re *reach, zone settingsapi.TimeZone) {
+	c.people.Store(re.people)
+	c.setZone(zone)
+	if !st.Lost() && re.unowned(ctx) {
+		st.SetLost(c.calls.Found(ctx))
+	}
+	if err := c.keep(ctx, re.accountsLost()); err != nil {
+		slog.Warn("the settings of the backups could not be read; no backup is removed until they can", "error", err)
+	}
+}
+
+// note writes down who is about to do what to the backups: in the log, and in the security log
+// of the accounts, which a restore leaves as it is. An error stops the act.
+func (c *copies) note(ctx context.Context, a backupapi.Act) error { //nolint:gocritic // hugeParam: the library's own form
+	what := logattr.Text(cmp.Or(string(a.Run), string(a.State), string(a.Folder), "the app's own folder"))
+	slog.InfoContext(ctx, "somebody acts on the backups", "act", string(a.Does), "by", server.Who(ctx), "what", what)
+	if people := c.people.Load(); people != nil {
+		p, _ := accesswire.Principal(ctx)
+		return people.Note(ctx, p, "backup."+string(a.Does), what)
+	}
+	return nil // nobody could have made the call
+}
+
+// mostKept is how many backups stay of each kind while none is to be removed.
+const mostKept = 1000
+
+// keep has as many backups stay as the settings say. While the accounts are lost all of them
+// stay: the good accounts are then only in the old ones.
+func (c *copies) keep(ctx context.Context, accountsLost bool) error {
+	err := c.calls.Apply(ctx)
+	if !accountsLost {
+		return err
+	}
+	all := map[string]backup.Keep{}
+	for _, f := range c.files.Config().Files {
+		all[f.Name] = backup.Keep{Nightly: mostKept, ByHand: mostKept, ByKey: mostKept}
+	}
+	return errors.Join(err, c.files.Backups.SetKeep(all))
+}
+
+// setZone takes over the time zone of the settings.
+func (c *copies) setZone(zone settingsapi.TimeZone) {
+	at, err := zone.Location()
+	if err != nil {
+		slog.Warn("the time zone of the settings is not known here; the clock of the container counts", "time_zone", string(zone), "error", err)
+	}
+	c.zone.Store(at)
+}
+
+// waitsForOwner looks this often whether somebody has set the app up.
+const waitsForOwner = time.Minute
+
+// runNights makes the backups of each night until ctx ends. It waits until somebody has set
+// the app up: a backup of nothing would stand before those of the store that is gone.
+func (c *composed) runNights(ctx context.Context) {
+	for c.reach.unowned(ctx) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(waitsForOwner):
+		}
+	}
+	c.db.db.SetLost(false)
+	c.db.db.Files().Backups.Nights(ctx, c.copies.calls.Night)
+}

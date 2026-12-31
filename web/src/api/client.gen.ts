@@ -3,9 +3,9 @@
 import { clientRequest } from "@cplieger/reactive/fetch";
 import type { ClientFailure, ClientResult, EndpointSpec } from "@cplieger/reactive/fetch";
 import { ifMatchHeader } from "@cplieger/httpwire";
-import { checkCount, checkUnique } from "./validators.gen.js";
-import { decodeActivity, decodeArrTags, decodeBootstrap, decodeChecked, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeEntryGrabs, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeFinding, decodeHealth, decodeHealthDetail, decodeIgnoreSaved, decodeImported, decodeIndexerCheck, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeList_Change, decodeListsWord, decodeOverridePreview, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeSections, decodeStoreVerify, decodeTags, decodeVersionAnswer, decodeView_ArrConnection, decodeView_Checks, decodeView_Display, decodeView_Filters, decodeView_Indexer, decodeView_Log } from "./decoders.gen.js";
-import type { Action, Activity, ActivityFilter, Arr, ArrTags, Bootstrap, Checked, ConnectionCheck, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, Entry, EntryChecked, EntryGrabs, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Finding, Flag, Health, HealthDetail, IgnoreSaved, Imported, IndexerCheck, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, List_Change, ListsWord, NeedFilter, Only, OverrideBody, OverridePreview, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, Save_ArrConnection_ArrSecrets, Save_Checks_NoSecrets, Save_Display_NoSecrets, Save_Filters_NoSecrets, Save_Indexer_IndexerSecrets, Save_Log_NoSecrets, SeaDexFilter, Sections, SeenFilter, SinceMark, StoreVerify, Tags, TrackerFilter, Verdict, VersionAnswer, View_ArrConnection, View_Checks, View_Display, View_Filters, View_Indexer, View_Log } from "./types.gen.js";
+import { checkCount, checkUnique, checkInstant } from "./validators.gen.js";
+import { decodeActivity, decodeArrTags, decodeAsked, decodeAttempt, decodeBackupState, decodeBootstrap, decodeChecked, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeEntryGrabs, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeFinding, decodeFolders, decodeHealth, decodeHealthDetail, decodeIgnoreSaved, decodeImported, decodeIndexerCheck, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeList_Change, decodeListsWord, decodeOverridePreview, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeReplaced, decodeRuns, decodeSections, decodeStoreVerify, decodeTags, decodeVersionAnswer, decodeView_ArrConnection, decodeView_BackupSettings, decodeView_Checks, decodeView_Display, decodeView_Filters, decodeView_GeneralSettings, decodeView_Indexer, decodeView_Log } from "./decoders.gen.js";
+import type { Action, Activity, ActivityFilter, Arr, ArrTags, Asked, Attempt, Back, BackupState, Bootstrap, Checked, ConnectionCheck, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, Entry, EntryChecked, EntryGrabs, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Finding, Flag, Folders, Health, HealthDetail, IgnoreSaved, Imported, IndexerCheck, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, List_Change, ListsWord, Move, NeedFilter, Only, OverrideBody, OverridePreview, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, Replaced, Restore, Runs, Save_ArrConnection_ArrSecrets, Save_BackupSettings_NoSecrets, Save_Checks_NoSecrets, Save_Display_NoSecrets, Save_Filters_NoSecrets, Save_GeneralSettings_NoSecrets, Save_Indexer_IndexerSecrets, Save_Log_NoSecrets, SeaDexFilter, Sections, SeenFilter, SettingsOf, SinceMark, StoreVerify, Tags, TrackerFilter, Verdict, VersionAnswer, View_ArrConnection, View_BackupSettings, View_Checks, View_Display, View_Filters, View_GeneralSettings, View_Indexer, View_Log, Withdraw } from "./types.gen.js";
 
 /** Options of every generated client function, which it hands the transport unchanged: expect is the Account-Expect value. */
 export interface ClientOpts {
@@ -58,6 +58,15 @@ function sentList<T>(v: readonly T[], required: boolean): T[] {
     throw new globalThis.TypeError("$: expected list items");
   }
   return list;
+}
+
+function $checkWithdraw(v: Withdraw): void {
+  {
+    const x1 = v["asked"];
+    if (x1 !== undefined && x1 !== null) {
+      checkInstant(x1, "$");
+    }
+  }
 }
 
 function unsafeSegment(v: unknown): boolean {
@@ -182,6 +191,615 @@ export const arrTagsAllEndpoint = {
  */
 export function arrTagsAll(opts?: ClientOpts): globalThis.Promise<ClientResult<ArrTags, ArrTagsAllError, 200>> {
   return clientRequest<ArrTags, ArrTagsAllError, 200>(buildSpec(() => arrTagsAllEndpoint.request()), arrTagsAllEndpoint.decode, opts);
+}
+
+export interface BackupsAttemptsGetArgs {
+  readonly attempt: string;
+}
+
+const backupsAttemptsGetCodes = ["backup_unknown", "backup_running", "backup_folder_gone", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "invalid_path", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type BackupsAttemptsGetError = (typeof backupsAttemptsGetCodes)[number];
+
+export type BackupsAttemptsGetFieldCode = BackupsAttemptsGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read how an attempt went
+ *
+ * Answers whether the backup is made, or its settings are back. The app knows the last twenty attempts until it ends. After that the list of the backups says what was made, and the history of the settings what was changed.
+ */
+export const backupsAttemptsGetEndpoint = {
+  name: "backups.attempts.get",
+  method: "GET",
+  path: "/api/backups/attempts/{attempt}",
+  codes: backupsAttemptsGetCodes,
+  statuses: [200],
+  request(args: BackupsAttemptsGetArgs): EndpointSpec<200, "GET"> | undefined {
+    const seg0 = args.attempt;
+    if (unsafeSegment(seg0)) {
+      return undefined;
+    }
+    return {
+      method: "GET",
+      path: `/api/backups/attempts/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
+      operation: "backups.attempts.get",
+      route: "GET /api/backups/attempts/{attempt}",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: backupsAttemptsGetCodes,
+      noEffect: ["backup_unknown", "backup_running", "backup_folder_gone", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "store_full", "store_damaged", "store_unavailable", "invalid_path", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Attempt => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeAttempt(v);
+  },
+} as const;
+
+/**
+ * Read how an attempt went
+ *
+ * Answers whether the backup is made, or its settings are back. The app knows the last twenty attempts until it ends. After that the list of the backups says what was made, and the history of the settings what was changed.
+ */
+export function backupsAttemptsGet(args: BackupsAttemptsGetArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Attempt, BackupsAttemptsGetError, 200>> {
+  return clientRequest<Attempt, BackupsAttemptsGetError, 200>(buildSpec(() => backupsAttemptsGetEndpoint.request(args)), backupsAttemptsGetEndpoint.decode, opts);
+}
+
+export interface BackupsBackArgs {
+  readonly body: Back;
+}
+
+const backupsBackCodes = ["backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "backup_folder_gone", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type BackupsBackError = (typeof backupsBackCodes)[number];
+
+export type BackupsBackFieldCode = BackupsBackError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Go back to an earlier state
+ *
+ * Replaces all data of the app with that of an earlier state, as bringing a backup back does.
+ */
+export const backupsBackEndpoint = {
+  name: "backups.back",
+  method: "POST",
+  path: "/api/backups/back",
+  codes: backupsBackCodes,
+  statuses: [202],
+  request(args: BackupsBackArgs): EndpointSpec<202, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/backups/back",
+      operation: "backups.back",
+      route: "POST /api/backups/back",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 202: { body: "json" } },
+      codes: backupsBackCodes,
+      noEffect: ["backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "backup_folder_gone", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Asked => {
+    if (status !== 202) {
+      throw new globalThis.TypeError("$: expected status 202");
+    }
+    return decodeAsked(v);
+  },
+} as const;
+
+/**
+ * Go back to an earlier state
+ *
+ * Replaces all data of the app with that of an earlier state, as bringing a backup back does.
+ */
+export function backupsBack(args: BackupsBackArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Asked, BackupsBackError, 202>> {
+  return clientRequest<Asked, BackupsBackError, 202>(buildSpec(() => backupsBackEndpoint.request(args)), backupsBackEndpoint.decode, opts);
+}
+
+const backupsFoldersCodes = ["backup_running", "backup_folder_gone", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type BackupsFoldersError = (typeof backupsFoldersCodes)[number];
+
+export type BackupsFoldersFieldCode = BackupsFoldersError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read the folders to choose from
+ *
+ * Answers the folders that can hold the backups, by name, whether each lies on the disk of the data, and which one is chosen.
+ */
+export const backupsFoldersEndpoint = {
+  name: "backups.folders",
+  method: "GET",
+  path: "/api/backups/folders",
+  codes: backupsFoldersCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/backups/folders",
+      operation: "backups.folders",
+      route: "GET /api/backups/folders",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: backupsFoldersCodes,
+      noEffect: ["backup_running", "backup_folder_gone", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "auth_required", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Folders => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeFolders(v);
+  },
+} as const;
+
+/**
+ * Read the folders to choose from
+ *
+ * Answers the folders that can hold the backups, by name, whether each lies on the disk of the data, and which one is chosen.
+ */
+export function backupsFolders(opts?: ClientOpts): globalThis.Promise<ClientResult<Folders, BackupsFoldersError, 200>> {
+  return clientRequest<Folders, BackupsFoldersError, 200>(buildSpec(() => backupsFoldersEndpoint.request()), backupsFoldersEndpoint.decode, opts);
+}
+
+const backupsMakeCodes = ["backup_running", "backup_recent", "backup_folder_gone", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type BackupsMakeError = (typeof backupsMakeCodes)[number];
+
+export type BackupsMakeFieldCode = BackupsMakeError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Make a backup now
+ *
+ * Begins a backup and answers the name of the attempt. Read that attempt until it has ended. An API key makes one in five minutes.
+ */
+export const backupsMakeEndpoint = {
+  name: "backups.make",
+  method: "POST",
+  path: "/api/backups/make",
+  codes: backupsMakeCodes,
+  statuses: [202],
+  request(): EndpointSpec<202, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/backups/make",
+      operation: "backups.make",
+      route: "POST /api/backups/make",
+      wire: WIRE_VERSION,
+      answers: { 202: { body: "json" } },
+      codes: backupsMakeCodes,
+      noEffect: ["backup_running", "backup_recent", "backup_folder_gone", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Attempt => {
+    if (status !== 202) {
+      throw new globalThis.TypeError("$: expected status 202");
+    }
+    return decodeAttempt(v);
+  },
+} as const;
+
+/**
+ * Make a backup now
+ *
+ * Begins a backup and answers the name of the attempt. Read that attempt until it has ended. An API key makes one in five minutes.
+ */
+export function backupsMake(opts?: ClientOpts): globalThis.Promise<ClientResult<Attempt, BackupsMakeError, 202>> {
+  return clientRequest<Attempt, BackupsMakeError, 202>(buildSpec(() => backupsMakeEndpoint.request()), backupsMakeEndpoint.decode, opts);
+}
+
+export interface BackupsMoveArgs {
+  readonly body: Move;
+}
+
+const backupsMoveCodes = ["backup_running", "backup_folder_gone", "backup_folder_closed", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type BackupsMoveError = (typeof backupsMoveCodes)[number];
+
+export type BackupsMoveFieldCode = BackupsMoveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Choose the folder for the backups
+ *
+ * Sends the backups to another folder from now on. Those that are there already stay where they are.
+ */
+export const backupsMoveEndpoint = {
+  name: "backups.move",
+  method: "POST",
+  path: "/api/backups/move",
+  codes: backupsMoveCodes,
+  statuses: [204],
+  request(args: BackupsMoveArgs): EndpointSpec<204, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/backups/move",
+      operation: "backups.move",
+      route: "POST /api/backups/move",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 204: { body: "none" } },
+      codes: backupsMoveCodes,
+      noEffect: ["backup_running", "backup_folder_gone", "backup_folder_closed", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (_v: unknown, status: number): undefined => {
+    if (status !== 204) {
+      throw new globalThis.TypeError("$: expected status 204");
+    }
+    return undefined;
+  },
+} as const;
+
+/**
+ * Choose the folder for the backups
+ *
+ * Sends the backups to another folder from now on. Those that are there already stay where they are.
+ */
+export function backupsMove(args: BackupsMoveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<undefined, BackupsMoveError, 204>> {
+  return clientRequest<undefined, BackupsMoveError, 204>(buildSpec(() => backupsMoveEndpoint.request(args)), backupsMoveEndpoint.decode, opts);
+}
+
+const backupsReplacedCodes = ["backup_running", "backup_folder_gone", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type BackupsReplacedError = (typeof backupsReplacedCodes)[number];
+
+export type BackupsReplacedFieldCode = BackupsReplacedError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read the earlier states of the app
+ *
+ * Answers what an update, a restore or a reset has replaced, until when it is kept, and whether this version can go back to it.
+ */
+export const backupsReplacedEndpoint = {
+  name: "backups.replaced",
+  method: "GET",
+  path: "/api/backups/replaced",
+  codes: backupsReplacedCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/backups/replaced",
+      operation: "backups.replaced",
+      route: "GET /api/backups/replaced",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: backupsReplacedCodes,
+      noEffect: ["backup_running", "backup_folder_gone", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Replaced => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeReplaced(v);
+  },
+} as const;
+
+/**
+ * Read the earlier states of the app
+ *
+ * Answers what an update, a restore or a reset has replaced, until when it is kept, and whether this version can go back to it.
+ */
+export function backupsReplaced(opts?: ClientOpts): globalThis.Promise<ClientResult<Replaced, BackupsReplacedError, 200>> {
+  return clientRequest<Replaced, BackupsReplacedError, 200>(buildSpec(() => backupsReplacedEndpoint.request()), backupsReplacedEndpoint.decode, opts);
+}
+
+export interface BackupsRestoreArgs {
+  readonly body: Restore;
+}
+
+const backupsRestoreCodes = ["invalid_body", "backup_folder_gone", "backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type BackupsRestoreError = (typeof backupsRestoreCodes)[number];
+
+export type BackupsRestoreFieldCode = BackupsRestoreError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Bring a backup back
+ *
+ * Replaces all data of the app with that of the backup. The app starts again for it. What was there before stays among the earlier states. The state of the backups says how it went, under the time that this call answers.
+ */
+export const backupsRestoreEndpoint = {
+  name: "backups.restore",
+  method: "POST",
+  path: "/api/backups/restore",
+  codes: backupsRestoreCodes,
+  statuses: [202],
+  request(args: BackupsRestoreArgs): EndpointSpec<202, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/backups/restore",
+      operation: "backups.restore",
+      route: "POST /api/backups/restore",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 202: { body: "json" } },
+      codes: backupsRestoreCodes,
+      noEffect: ["invalid_body", "backup_folder_gone", "backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Asked => {
+    if (status !== 202) {
+      throw new globalThis.TypeError("$: expected status 202");
+    }
+    return decodeAsked(v);
+  },
+} as const;
+
+/**
+ * Bring a backup back
+ *
+ * Replaces all data of the app with that of the backup. The app starts again for it. What was there before stays among the earlier states. The state of the backups says how it went, under the time that this call answers.
+ */
+export function backupsRestore(args: BackupsRestoreArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Asked, BackupsRestoreError, 202>> {
+  return clientRequest<Asked, BackupsRestoreError, 202>(buildSpec(() => backupsRestoreEndpoint.request(args)), backupsRestoreEndpoint.decode, opts);
+}
+
+const backupsRunsCodes = ["backup_folder_gone", "backup_running", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type BackupsRunsError = (typeof backupsRunsCodes)[number];
+
+export type BackupsRunsFieldCode = BackupsRunsError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read which backups there are
+ *
+ * Answers each backup with when, why and by whom it was made, how much is in it, what is not, and whether this version can take it back. The newest is first.
+ */
+export const backupsRunsEndpoint = {
+  name: "backups.runs",
+  method: "GET",
+  path: "/api/backups/runs",
+  codes: backupsRunsCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/backups/runs",
+      operation: "backups.runs",
+      route: "GET /api/backups/runs",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: backupsRunsCodes,
+      noEffect: ["backup_folder_gone", "backup_running", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Runs => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeRuns(v);
+  },
+} as const;
+
+/**
+ * Read which backups there are
+ *
+ * Answers each backup with when, why and by whom it was made, how much is in it, what is not, and whether this version can take it back. The newest is first.
+ */
+export function backupsRuns(opts?: ClientOpts): globalThis.Promise<ClientResult<Runs, BackupsRunsError, 200>> {
+  return clientRequest<Runs, BackupsRunsError, 200>(buildSpec(() => backupsRunsEndpoint.request()), backupsRunsEndpoint.decode, opts);
+}
+
+export interface BackupsRunsDeleteArgs {
+  readonly run: string;
+}
+
+const backupsRunsDeleteCodes = ["backup_unknown", "backup_running", "backup_folder_gone", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "invalid_path", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type BackupsRunsDeleteError = (typeof backupsRunsDeleteCodes)[number];
+
+export type BackupsRunsDeleteFieldCode = BackupsRunsDeleteError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Delete a backup
+ *
+ * Deletes a backup with all its files, for good.
+ */
+export const backupsRunsDeleteEndpoint = {
+  name: "backups.runs.delete",
+  method: "DELETE",
+  path: "/api/backups/runs/{run}",
+  codes: backupsRunsDeleteCodes,
+  statuses: [204],
+  request(args: BackupsRunsDeleteArgs): EndpointSpec<204, "DELETE"> | undefined {
+    const seg0 = args.run;
+    if (unsafeSegment(seg0)) {
+      return undefined;
+    }
+    return {
+      method: "DELETE",
+      path: `/api/backups/runs/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
+      operation: "backups.runs.delete",
+      route: "DELETE /api/backups/runs/{run}",
+      wire: WIRE_VERSION,
+      answers: { 204: { body: "none" } },
+      codes: backupsRunsDeleteCodes,
+      noEffect: ["backup_unknown", "backup_running", "backup_folder_gone", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "store_full", "store_damaged", "store_unavailable", "invalid_path", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (_v: unknown, status: number): undefined => {
+    if (status !== 204) {
+      throw new globalThis.TypeError("$: expected status 204");
+    }
+    return undefined;
+  },
+} as const;
+
+/**
+ * Delete a backup
+ *
+ * Deletes a backup with all its files, for good.
+ */
+export function backupsRunsDelete(args: BackupsRunsDeleteArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<undefined, BackupsRunsDeleteError, 204>> {
+  return clientRequest<undefined, BackupsRunsDeleteError, 204>(buildSpec(() => backupsRunsDeleteEndpoint.request(args)), backupsRunsDeleteEndpoint.decode, opts);
+}
+
+export interface BackupsSettingsArgs {
+  readonly body: SettingsOf;
+}
+
+const backupsSettingsCodes = ["invalid_body", "right_missing", "backup_unknown", "backup_running", "backup_folder_gone", "backup_not_agreed", "backup_newer", "backup_damaged", "backup_other_app", "backup_older", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type BackupsSettingsError = (typeof backupsSettingsCodes)[number];
+
+export type BackupsSettingsFieldCode = BackupsSettingsError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Bring back the settings of a backup alone
+ *
+ * Begins to bring back the settings of a backup and answers the name of the attempt. Read that attempt until it has ended. The data of today stays, and the app goes on running. What belongs to this installation, such as its address, stays, and the values of the backup are offered. A backup has no secrets, so the attempt names those that a person has to type. It asks for the rights that bringing in a file of settings asks for.
+ */
+export const backupsSettingsEndpoint = {
+  name: "backups.settings",
+  method: "POST",
+  path: "/api/backups/settings",
+  codes: backupsSettingsCodes,
+  statuses: [202],
+  request(args: BackupsSettingsArgs): EndpointSpec<202, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/backups/settings",
+      operation: "backups.settings",
+      route: "POST /api/backups/settings",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 202: { body: "json" } },
+      codes: backupsSettingsCodes,
+      noEffect: ["invalid_body", "right_missing", "backup_unknown", "backup_running", "backup_folder_gone", "backup_not_agreed", "backup_newer", "backup_damaged", "backup_other_app", "backup_older", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Attempt => {
+    if (status !== 202) {
+      throw new globalThis.TypeError("$: expected status 202");
+    }
+    return decodeAttempt(v);
+  },
+} as const;
+
+/**
+ * Bring back the settings of a backup alone
+ *
+ * Begins to bring back the settings of a backup and answers the name of the attempt. Read that attempt until it has ended. The data of today stays, and the app goes on running. What belongs to this installation, such as its address, stays, and the values of the backup are offered. A backup has no secrets, so the attempt names those that a person has to type. It asks for the rights that bringing in a file of settings asks for.
+ */
+export function backupsSettings(args: BackupsSettingsArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Attempt, BackupsSettingsError, 202>> {
+  return clientRequest<Attempt, BackupsSettingsError, 202>(buildSpec(() => backupsSettingsEndpoint.request(args)), backupsSettingsEndpoint.decode, opts);
+}
+
+const backupsStateCodes = ["backup_running", "backup_folder_gone", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type BackupsStateError = (typeof backupsStateCodes)[number];
+
+export type BackupsStateFieldCode = BackupsStateError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read how the backups stand
+ *
+ * Answers when the last good one was made, whether one is being made, what is wrong, how many of each thing there are now, in which time zone the hour of the nightly one is, and how the last way back went.
+ */
+export const backupsStateEndpoint = {
+  name: "backups.state",
+  method: "GET",
+  path: "/api/backups/state",
+  codes: backupsStateCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/backups/state",
+      operation: "backups.state",
+      route: "GET /api/backups/state",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: backupsStateCodes,
+      noEffect: ["backup_running", "backup_folder_gone", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): BackupState => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeBackupState(v);
+  },
+} as const;
+
+/**
+ * Read how the backups stand
+ *
+ * Answers when the last good one was made, whether one is being made, what is wrong, how many of each thing there are now, in which time zone the hour of the nightly one is, and how the last way back went.
+ */
+export function backupsState(opts?: ClientOpts): globalThis.Promise<ClientResult<BackupState, BackupsStateError, 200>> {
+  return clientRequest<BackupState, BackupsStateError, 200>(buildSpec(() => backupsStateEndpoint.request()), backupsStateEndpoint.decode, opts);
+}
+
+export interface BackupsWithdrawArgs {
+  readonly body: Withdraw;
+}
+
+const backupsWithdrawCodes = ["backup_unknown", "backup_running", "backup_folder_gone", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type BackupsWithdrawError = (typeof backupsWithdrawCodes)[number];
+
+export type BackupsWithdrawFieldCode = BackupsWithdrawError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Take back what waits for the restart
+ *
+ * Takes back a wish for a backup or an earlier state that waits because the app has not started again. It names the one it means, and is refused when that one does not wait any more.
+ */
+export const backupsWithdrawEndpoint = {
+  name: "backups.withdraw",
+  method: "POST",
+  path: "/api/backups/withdraw",
+  codes: backupsWithdrawCodes,
+  statuses: [204],
+  request(args: BackupsWithdrawArgs): EndpointSpec<204, "POST"> | undefined {
+    const body = args.body;
+    if (unsendable(() => $checkWithdraw(body))) {
+      return undefined;
+    }
+    return {
+      method: "POST",
+      path: "/api/backups/withdraw",
+      operation: "backups.withdraw",
+      route: "POST /api/backups/withdraw",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: body },
+      answers: { 204: { body: "none" } },
+      codes: backupsWithdrawCodes,
+      noEffect: ["backup_unknown", "backup_running", "backup_folder_gone", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (_v: unknown, status: number): undefined => {
+    if (status !== 204) {
+      throw new globalThis.TypeError("$: expected status 204");
+    }
+    return undefined;
+  },
+} as const;
+
+/**
+ * Take back what waits for the restart
+ *
+ * Takes back a wish for a backup or an earlier state that waits because the app has not started again. It names the one it means, and is refused when that one does not wait any more.
+ */
+export function backupsWithdraw(args: BackupsWithdrawArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<undefined, BackupsWithdrawError, 204>> {
+  return clientRequest<undefined, BackupsWithdrawError, 204>(buildSpec(() => backupsWithdrawEndpoint.request(args)), backupsWithdrawEndpoint.decode, opts);
 }
 
 const bootstrapGetCodes = ["outcome_unknown", "store_full", "store_unavailable", "store_damaged", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
@@ -2436,6 +3054,175 @@ export function releasesList(args: ReleasesListArgs = {}, opts?: ClientOpts): gl
   return clientRequest<Releases, ReleasesListError, 200>(buildSpec(() => releasesListEndpoint.request(args)), releasesListEndpoint.decode, opts);
 }
 
+const settingsBackupsGetCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsBackupsGetError = (typeof settingsBackupsGetCodes)[number];
+
+export type SettingsBackupsGetFieldCode = SettingsBackupsGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read the settings Backups
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export const settingsBackupsGetEndpoint = {
+  name: "settings.backups.get",
+  method: "GET",
+  path: "/api/settings/backups",
+  codes: settingsBackupsGetCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/settings/backups",
+      operation: "settings.backups.get",
+      route: "GET /api/settings/backups",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: settingsBackupsGetCodes,
+      noEffect: ["stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): View_BackupSettings => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_BackupSettings(v);
+  },
+} as const;
+
+/**
+ * Read the settings Backups
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export function settingsBackupsGet(opts?: ClientOpts): globalThis.Promise<ClientResult<View_BackupSettings, SettingsBackupsGetError, 200>> {
+  return clientRequest<View_BackupSettings, SettingsBackupsGetError, 200>(buildSpec(() => settingsBackupsGetEndpoint.request()), settingsBackupsGetEndpoint.decode, opts);
+}
+
+export interface SettingsBackupsSaveArgs {
+  readonly body: Save_BackupSettings_NoSecrets;
+  /** The tag a read of the row answered, sent as If-Match. */
+  readonly ifMatch: string;
+}
+
+const settingsBackupsSaveCodes = ["invalid_body", "secret_in_the_open", "right_missing", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "person_required", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsBackupsSaveError = (typeof settingsBackupsSaveCodes)[number];
+
+export type SettingsBackupsSaveFieldCode = SettingsBackupsSaveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+export interface SettingsBackupsSaveReasons {
+  readonly right_missing: (string & {});
+}
+
+/**
+ * Save the settings Backups
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export const settingsBackupsSaveEndpoint = {
+  name: "settings.backups.save",
+  method: "PUT",
+  path: "/api/settings/backups",
+  codes: settingsBackupsSaveCodes,
+  statuses: [200],
+  request(args: SettingsBackupsSaveArgs): EndpointSpec<200, "PUT"> | undefined {
+    const headers: globalThis.Record<string, string> = globalThis.Object.create(null);
+    const ifMatch = ifMatchHeader(args.ifMatch);
+    if (ifMatch === undefined) {
+      return undefined;
+    }
+    headers["If-Match"] = ifMatch;
+    return {
+      method: "PUT",
+      path: "/api/settings/backups",
+      operation: "settings.backups.save",
+      route: "PUT /api/settings/backups",
+      wire: WIRE_VERSION,
+      headers,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsBackupsSaveCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "right_missing", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "person_required", "auth_required", "auth_key_invalid", "auth_recent_auth_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "person_required", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      replay: { tag: true },
+    };
+  },
+  decode: (v: unknown, status: number): View_BackupSettings => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_BackupSettings(v);
+  },
+} as const;
+
+/**
+ * Save the settings Backups
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export function settingsBackupsSave(args: SettingsBackupsSaveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<View_BackupSettings, SettingsBackupsSaveError, 200>> {
+  return clientRequest<View_BackupSettings, SettingsBackupsSaveError, 200>(buildSpec(() => settingsBackupsSaveEndpoint.request(args)), settingsBackupsSaveEndpoint.decode, opts);
+}
+
+export interface SettingsBackupsSaveCheckArgs {
+  readonly body: Save_BackupSettings_NoSecrets;
+}
+
+const settingsBackupsSaveCheckCodes = ["invalid_body", "secret_in_the_open", "right_missing", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsBackupsSaveCheckError = (typeof settingsBackupsSaveCheckCodes)[number];
+
+export type SettingsBackupsSaveCheckFieldCode = SettingsBackupsSaveCheckError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+export interface SettingsBackupsSaveCheckReasons {
+  readonly right_missing: (string & {});
+}
+
+/**
+ * Check settings.backups.save
+ *
+ * Takes what settings.backups.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export const settingsBackupsSaveCheckEndpoint = {
+  name: "settings.backups.save.check",
+  method: "POST",
+  path: "/api/settings/backups/check",
+  codes: settingsBackupsSaveCheckCodes,
+  statuses: [200],
+  request(args: SettingsBackupsSaveCheckArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/settings/backups/check",
+      operation: "settings.backups.save.check",
+      route: "POST /api/settings/backups/check",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsBackupsSaveCheckCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "right_missing", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Checked => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeChecked(v);
+  },
+} as const;
+
+/**
+ * Check settings.backups.save
+ *
+ * Takes what settings.backups.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export function settingsBackupsSaveCheck(args: SettingsBackupsSaveCheckArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Checked, SettingsBackupsSaveCheckError, 200>> {
+  return clientRequest<Checked, SettingsBackupsSaveCheckError, 200>(buildSpec(() => settingsBackupsSaveCheckEndpoint.request(args)), settingsBackupsSaveCheckEndpoint.decode, opts);
+}
+
 export interface SettingsChangesArgs {
   readonly cursor?: string;
   readonly limit?: number;
@@ -2654,7 +3441,7 @@ export interface SettingsConfirmArgs {
   readonly ifMatch: string;
 }
 
-const settingsConfirmCodes = ["right_missing", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "person_required", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "auth_recent_auth_required", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+const settingsConfirmCodes = ["right_missing", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "person_required", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
 export type SettingsConfirmError = (typeof settingsConfirmCodes)[number];
 
@@ -2691,8 +3478,8 @@ export const settingsConfirmEndpoint = {
       headers,
       answers: { 204: { body: "none" } },
       codes: settingsConfirmCodes,
-      noEffect: ["right_missing", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "person_required", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "auth_recent_auth_required", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
-      preLookup: ["if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "person_required", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "auth_recent_auth_required", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      noEffect: ["right_missing", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "person_required", "auth_required", "auth_key_invalid", "auth_recent_auth_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "person_required", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
     };
   },
   decode: (_v: unknown, status: number): undefined => {
@@ -3083,6 +3870,167 @@ export const settingsFiltersSaveCheckEndpoint = {
  */
 export function settingsFiltersSaveCheck(args: SettingsFiltersSaveCheckArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Checked, SettingsFiltersSaveCheckError, 200>> {
   return clientRequest<Checked, SettingsFiltersSaveCheckError, 200>(buildSpec(() => settingsFiltersSaveCheckEndpoint.request(args)), settingsFiltersSaveCheckEndpoint.decode, opts);
+}
+
+const settingsGeneralGetCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsGeneralGetError = (typeof settingsGeneralGetCodes)[number];
+
+export type SettingsGeneralGetFieldCode = SettingsGeneralGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read the settings General
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export const settingsGeneralGetEndpoint = {
+  name: "settings.general.get",
+  method: "GET",
+  path: "/api/settings/general",
+  codes: settingsGeneralGetCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/settings/general",
+      operation: "settings.general.get",
+      route: "GET /api/settings/general",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: settingsGeneralGetCodes,
+      noEffect: ["stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): View_GeneralSettings => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_GeneralSettings(v);
+  },
+} as const;
+
+/**
+ * Read the settings General
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export function settingsGeneralGet(opts?: ClientOpts): globalThis.Promise<ClientResult<View_GeneralSettings, SettingsGeneralGetError, 200>> {
+  return clientRequest<View_GeneralSettings, SettingsGeneralGetError, 200>(buildSpec(() => settingsGeneralGetEndpoint.request()), settingsGeneralGetEndpoint.decode, opts);
+}
+
+export interface SettingsGeneralSaveArgs {
+  readonly body: Save_GeneralSettings_NoSecrets;
+  /** The tag a read of the row answered, sent as If-Match. */
+  readonly ifMatch: string;
+}
+
+const settingsGeneralSaveCodes = ["invalid_body", "secret_in_the_open", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsGeneralSaveError = (typeof settingsGeneralSaveCodes)[number];
+
+export type SettingsGeneralSaveFieldCode = SettingsGeneralSaveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Save the settings General
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export const settingsGeneralSaveEndpoint = {
+  name: "settings.general.save",
+  method: "PUT",
+  path: "/api/settings/general",
+  codes: settingsGeneralSaveCodes,
+  statuses: [200],
+  request(args: SettingsGeneralSaveArgs): EndpointSpec<200, "PUT"> | undefined {
+    const headers: globalThis.Record<string, string> = globalThis.Object.create(null);
+    const ifMatch = ifMatchHeader(args.ifMatch);
+    if (ifMatch === undefined) {
+      return undefined;
+    }
+    headers["If-Match"] = ifMatch;
+    return {
+      method: "PUT",
+      path: "/api/settings/general",
+      operation: "settings.general.save",
+      route: "PUT /api/settings/general",
+      wire: WIRE_VERSION,
+      headers,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsGeneralSaveCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      replay: { tag: true },
+    };
+  },
+  decode: (v: unknown, status: number): View_GeneralSettings => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_GeneralSettings(v);
+  },
+} as const;
+
+/**
+ * Save the settings General
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export function settingsGeneralSave(args: SettingsGeneralSaveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<View_GeneralSettings, SettingsGeneralSaveError, 200>> {
+  return clientRequest<View_GeneralSettings, SettingsGeneralSaveError, 200>(buildSpec(() => settingsGeneralSaveEndpoint.request(args)), settingsGeneralSaveEndpoint.decode, opts);
+}
+
+export interface SettingsGeneralSaveCheckArgs {
+  readonly body: Save_GeneralSettings_NoSecrets;
+}
+
+const settingsGeneralSaveCheckCodes = ["invalid_body", "secret_in_the_open", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsGeneralSaveCheckError = (typeof settingsGeneralSaveCheckCodes)[number];
+
+export type SettingsGeneralSaveCheckFieldCode = SettingsGeneralSaveCheckError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Check settings.general.save
+ *
+ * Takes what settings.general.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export const settingsGeneralSaveCheckEndpoint = {
+  name: "settings.general.save.check",
+  method: "POST",
+  path: "/api/settings/general/check",
+  codes: settingsGeneralSaveCheckCodes,
+  statuses: [200],
+  request(args: SettingsGeneralSaveCheckArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/settings/general/check",
+      operation: "settings.general.save.check",
+      route: "POST /api/settings/general/check",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsGeneralSaveCheckCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Checked => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeChecked(v);
+  },
+} as const;
+
+/**
+ * Check settings.general.save
+ *
+ * Takes what settings.general.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export function settingsGeneralSaveCheck(args: SettingsGeneralSaveCheckArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Checked, SettingsGeneralSaveCheckError, 200>> {
+  return clientRequest<Checked, SettingsGeneralSaveCheckError, 200>(buildSpec(() => settingsGeneralSaveCheckEndpoint.request(args)), settingsGeneralSaveCheckEndpoint.decode, opts);
 }
 
 export interface SettingsImportArgs {
@@ -3989,53 +4937,6 @@ export function settingsSonarrTest(args: SettingsSonarrTestArgs, opts?: ClientOp
   return clientRequest<ConnectionCheck, SettingsSonarrTestError, 200>(buildSpec(() => settingsSonarrTestEndpoint.request(args)), settingsSonarrTestEndpoint.decode, opts);
 }
 
-const storeBackupCodes = ["outcome_unknown", "store_full", "store_unavailable", "store_damaged", "http11_required", "idempotency_key_unsupported", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
-
-export type StoreBackupError = (typeof storeBackupCodes)[number];
-
-export type StoreBackupFieldCode = StoreBackupError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
-
-/**
- * Download a backup of the store
- *
- * A consistent copy of the store, taken now, as an attachment named `seadex-scout-<UTC>.db`: the settings, the overrides, the dismissals, the feed and the history, and each feed key's name, hash and first and last characters. It holds no account and no sign-in, which lie in a file of their own, no stored secret, and nothing the next full check reads again. Only the owner, signed in or confirmed a moment ago, may download it. One verify or backup download runs at a time; a download waits for the running one.
- */
-export const storeBackupEndpoint = {
-  name: "store.backup",
-  method: "GET",
-  path: "/api/store/backup",
-  codes: storeBackupCodes,
-  statuses: [200],
-  request(): EndpointSpec<200, "GET"> {
-    return {
-      method: "GET",
-      path: "/api/store/backup",
-      operation: "store.backup",
-      route: "GET /api/store/backup",
-      wire: WIRE_VERSION,
-      answers: { 200: { body: "bytes", types: ["application/octet-stream"] } },
-      codes: storeBackupCodes,
-      noEffect: ["store_full", "store_unavailable", "store_damaged", "http11_required", "idempotency_key_unsupported", "auth_required", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
-      preLookup: ["http11_required", "idempotency_key_unsupported", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
-    };
-  },
-  decode: (v: unknown, status: number): globalThis.Blob => {
-    if (status !== 200) {
-      throw new globalThis.TypeError("$: expected status 200");
-    }
-    return decodeBlob(v);
-  },
-} as const;
-
-/**
- * Download a backup of the store
- *
- * A consistent copy of the store, taken now, as an attachment named `seadex-scout-<UTC>.db`: the settings, the overrides, the dismissals, the feed and the history, and each feed key's name, hash and first and last characters. It holds no account and no sign-in, which lie in a file of their own, no stored secret, and nothing the next full check reads again. Only the owner, signed in or confirmed a moment ago, may download it. One verify or backup download runs at a time; a download waits for the running one.
- */
-export function storeBackup(opts?: ClientOpts): globalThis.Promise<ClientResult<globalThis.Blob, StoreBackupError, 200>> {
-  return clientRequest<globalThis.Blob, StoreBackupError, 200>(buildSpec(() => storeBackupEndpoint.request()), storeBackupEndpoint.decode, opts);
-}
-
 const storeVerifyCodes = ["job_running", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
 export type StoreVerifyError = (typeof storeVerifyCodes)[number];
@@ -4045,7 +4946,7 @@ export type StoreVerifyFieldCode = StoreVerifyError | "malformed" | "required" |
 /**
  * Verify the store
  *
- * Reads the whole store and lists each fault it finds, none in a sound one, repairing nothing. One verify or backup download runs at a time: a verify sent while one runs answers 409 job_running at once and changes nothing.
+ * Reads the whole store and lists each fault it finds, none in a sound one, repairing nothing. One verify runs at a time: one sent while another runs answers 409 job_running at once and changes nothing. It runs by itself every night after the backup.
  */
 export const storeVerifyEndpoint = {
   name: "store.verify",
@@ -4077,7 +4978,7 @@ export const storeVerifyEndpoint = {
 /**
  * Verify the store
  *
- * Reads the whole store and lists each fault it finds, none in a sound one, repairing nothing. One verify or backup download runs at a time: a verify sent while one runs answers 409 job_running at once and changes nothing.
+ * Reads the whole store and lists each fault it finds, none in a sound one, repairing nothing. One verify runs at a time: one sent while another runs answers 409 job_running at once and changes nothing. It runs by itself every night after the backup.
  */
 export function storeVerify(opts?: ClientOpts): globalThis.Promise<ClientResult<StoreVerify, StoreVerifyError, 200>> {
   return clientRequest<StoreVerify, StoreVerifyError, 200>(buildSpec(() => storeVerifyEndpoint.request()), storeVerifyEndpoint.decode, opts);
@@ -4134,6 +5035,18 @@ export function tagsAll(opts?: ClientOpts): globalThis.Promise<ClientResult<Tags
 export const ENDPOINTS = {
   "activity.list": activityListEndpoint,
   "arr_tags.all": arrTagsAllEndpoint,
+  "backups.attempts.get": backupsAttemptsGetEndpoint,
+  "backups.back": backupsBackEndpoint,
+  "backups.folders": backupsFoldersEndpoint,
+  "backups.make": backupsMakeEndpoint,
+  "backups.move": backupsMoveEndpoint,
+  "backups.replaced": backupsReplacedEndpoint,
+  "backups.restore": backupsRestoreEndpoint,
+  "backups.runs": backupsRunsEndpoint,
+  "backups.runs.delete": backupsRunsDeleteEndpoint,
+  "backups.settings": backupsSettingsEndpoint,
+  "backups.state": backupsStateEndpoint,
+  "backups.withdraw": backupsWithdrawEndpoint,
   "bootstrap.get": bootstrapGetEndpoint,
   "copies.dismiss": copiesDismissEndpoint,
   "copies.dismiss_many": copiesDismissManyEndpoint,
@@ -4173,6 +5086,9 @@ export const ENDPOINTS = {
   "passes.cancel": passesCancelEndpoint,
   "passes.start": passesStartEndpoint,
   "releases.list": releasesListEndpoint,
+  "settings.backups.get": settingsBackupsGetEndpoint,
+  "settings.backups.save": settingsBackupsSaveEndpoint,
+  "settings.backups.save.check": settingsBackupsSaveCheckEndpoint,
   "settings.changes": settingsChangesEndpoint,
   "settings.checks.get": settingsChecksGetEndpoint,
   "settings.checks.save": settingsChecksSaveEndpoint,
@@ -4185,6 +5101,9 @@ export const ENDPOINTS = {
   "settings.filters.get": settingsFiltersGetEndpoint,
   "settings.filters.save": settingsFiltersSaveEndpoint,
   "settings.filters.save.check": settingsFiltersSaveCheckEndpoint,
+  "settings.general.get": settingsGeneralGetEndpoint,
+  "settings.general.save": settingsGeneralSaveEndpoint,
+  "settings.general.save.check": settingsGeneralSaveCheckEndpoint,
   "settings.import": settingsImportEndpoint,
   "settings.indexer.get": settingsIndexerGetEndpoint,
   "settings.indexer.save": settingsIndexerSaveEndpoint,
@@ -4202,7 +5121,6 @@ export const ENDPOINTS = {
   "settings.sonarr.save": settingsSonarrSaveEndpoint,
   "settings.sonarr.save.check": settingsSonarrSaveCheckEndpoint,
   "settings.sonarr.test": settingsSonarrTestEndpoint,
-  "store.backup": storeBackupEndpoint,
   "store.verify": storeVerifyEndpoint,
   "tags.all": tagsAllEndpoint,
 } as const;
@@ -4237,16 +5155,29 @@ export const ERROR_CODES = {
   "not_found": { status: 404, remediation: "Check the path; nothing is served at it.", noEffect: true, preLookup: false },
   "method_not_allowed": { status: 405, remediation: "Resend with a method the Allow header lists.", noEffect: false, preLookup: false },
   "account_mismatch": { status: 409, remediation: "Another account is signed in on this server now; reload, then act again as that account or sign in again.", noEffect: true, preLookup: true },
-  "bad_release_key": { status: 400, remediation: "Send release_key as 32 lowercase hexadecimal characters.", noEffect: true, preLookup: false },
-  "nothing_to_dismiss": { status: 409, remediation: "Reload the entry; it has no finding to dismiss.", noEffect: true, preLookup: false },
-  "finding_changed": { status: 409, remediation: "Reload the entry; SeaDex's recommendation changed.", noEffect: true, preLookup: false },
-  "stale_version": { status: 412, remediation: "Read the row again, reapply the change, and resend with the new tag.", noEffect: true, preLookup: false },
+  "backup_unknown": { status: 404, remediation: "Read the list and the state of the backups again.", noEffect: true, preLookup: false },
+  "backup_running": { status: 409, remediation: "Wait until it is done. The state of the backups says when.", noEffect: true, preLookup: false },
+  "backup_folder_gone": { status: 409, remediation: "Mount the folder for the backups again, or choose another one.", noEffect: true, preLookup: false },
+  "backup_newer": { status: 409, remediation: "Update the app to the version that made this backup, or choose another one.", noEffect: true, preLookup: false },
+  "backup_older": { status: 409, remediation: "Only the version from before the update goes back to this state. Install it, and use the command on the server.", noEffect: true, preLookup: false },
+  "backup_damaged": { status: 409, remediation: "Choose another backup. This one cannot be read.", noEffect: true, preLookup: false },
+  "backup_other_app": { status: 409, remediation: "Choose a backup that this app has made.", noEffect: true, preLookup: false },
+  "invalid_path": { status: 404, remediation: "Check the path's values; nothing is served at them.", noEffect: true, preLookup: false },
+  "backup_not_agreed": { status: 409, remediation: "Ask the person about what the reason names, and send it in agreed.", noEffect: true, preLookup: false },
   "unsupported_media_type": { status: 415, remediation: "Send the body as JSON, with Content-Type: application/json.", noEffect: true, preLookup: true },
   "bad_body": { status: 400, remediation: "Fix the request body as the fields describe, then resend it.", noEffect: true, preLookup: true },
   "body_too_large": { status: 413, remediation: "Send a smaller request body.", noEffect: true, preLookup: true },
   "invalid_body": { status: 400, remediation: "Fix the fields the error names, then send the request again.", noEffect: true, preLookup: false },
-  "invalid_path": { status: 404, remediation: "Check the path's values; nothing is served at them.", noEffect: true, preLookup: false },
   "wire_mismatch": { status: 409, remediation: "Reload the page, or update the program: it was built for a version of the API this server does not have.", noEffect: true, preLookup: true },
+  "auth_recent_auth_required": { status: 403, remediation: "Confirm it is you to continue.", noEffect: true, preLookup: true },
+  "person_required": { status: 403, remediation: "This needs a person's signed-in session.", noEffect: true, preLookup: true },
+  "backup_recent": { status: 429, remediation: "Use the backup that was made a moment ago, or wait for the time that is given.", noEffect: true, preLookup: false },
+  "backup_folder_closed": { status: 409, remediation: "Let the app write into this folder, or choose another one.", noEffect: true, preLookup: false },
+  "right_missing": { status: 403, remediation: "Ask an administrator for the right that the message names.", noEffect: true, preLookup: false },
+  "bad_release_key": { status: 400, remediation: "Send release_key as 32 lowercase hexadecimal characters.", noEffect: true, preLookup: false },
+  "nothing_to_dismiss": { status: 409, remediation: "Reload the entry; it has no finding to dismiss.", noEffect: true, preLookup: false },
+  "finding_changed": { status: 409, remediation: "Reload the entry; SeaDex's recommendation changed.", noEffect: true, preLookup: false },
+  "stale_version": { status: 412, remediation: "Read the row again, reapply the change, and resend with the new tag.", noEffect: true, preLookup: false },
   "duplicate_item": { status: 400, remediation: "List each copy once.", noEffect: true, preLookup: false },
   "http11_required": { status: 426, remediation: "Retry over HTTP/1.1 or HTTP/2.", noEffect: true, preLookup: true },
   "queue_full": { status: 503, remediation: "Retry after the running passes finish.", noEffect: true, preLookup: false },
@@ -4255,7 +5186,6 @@ export const ERROR_CODES = {
   "pass_publishing": { status: 409, remediation: "The pass is publishing, which a cancel does not stop; read GET /api/activity for its result.", noEffect: true, preLookup: false },
   "feed_key_invalid": { status: 400, remediation: "Name the key with 1 to 64 bytes once trimmed.", noEffect: true, preLookup: false },
   "feed_key_name_taken": { status: 409, remediation: "Pick a name no other usable feed key has, ignoring case.", noEffect: true, preLookup: false },
-  "person_required": { status: 403, remediation: "This needs a person's signed-in session.", noEffect: true, preLookup: true },
   "held_limit": { status: 429, remediation: "Wait for an open request or stream to end, then retry.", noEffect: true, preLookup: true },
   "overrides_too_large": { status: 413, remediation: "Send an overrides.json file of at most 4 MiB.", noEffect: true, preLookup: false },
   "overrides_invalid": { status: 400, remediation: "Fix the records listed in fields and resend.", noEffect: true, preLookup: false },
@@ -4264,8 +5194,6 @@ export const ERROR_CODES = {
   "if_match_invalid": { status: 400, remediation: "Send If-Match as the quoted tag a read of the row returned.", noEffect: true, preLookup: true },
   "settings_file_foreign": { status: 422, remediation: "Choose a file of settings that this app has written.", noEffect: true, preLookup: false },
   "secret_in_the_open": { status: 422, remediation: "Leave this entry out: its name is that of a secret, and it would stand in every backup as plain text.", noEffect: true, preLookup: false },
-  "auth_recent_auth_required": { status: 403, remediation: "Confirm it is you to continue.", noEffect: true, preLookup: true },
-  "right_missing": { status: 403, remediation: "Ask an administrator for the right that the message names.", noEffect: true, preLookup: false },
   "settings_file_newer": { status: 422, remediation: "Update this app to the version that has written the file, or to a newer one. Then bring the file in.", noEffect: true, preLookup: false },
   "settings_file_too_old": { status: 422, remediation: "Bring the file into a version of this app that can still read it, and take it away from there as a new file.", noEffect: true, preLookup: false },
   "settings_file_breaks_rule": { status: 422, remediation: "Change what breaks the rule in the app that has written the file, and take a new file from there.", noEffect: true, preLookup: false },

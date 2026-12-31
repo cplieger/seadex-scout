@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -31,15 +32,21 @@ type SettingsBehind struct {
 	Losses func(ctx context.Context, q sqlitestore.Queryer, kept time.Duration) (settingsapi.Loss, error)
 	// Landed puts in force what is stored.
 	Landed func(ctx context.Context) error
+	// Backups are the calls over the backups, whose settings are a section.
+	Backups *backupapi.Calls
 }
 
 // addressCodes are the codes of an address that is refused.
 func addressCodes() []errcode.Code { return slices.Sorted(maps.Keys(settings.AddressCodes())) }
 
 // SettingsSet is who may do what with the sections, and what follows from it.
-func SettingsSet(b *SettingsBehind) settingsapi.Set {
+func SettingsSet(b *SettingsBehind) (settingsapi.Set, error) {
 	s := b.Sections
 	const mayConnect = access.RightConnections
+	backups, err := b.backupsRow()
+	if err != nil {
+		return settingsapi.Set{}, err
+	}
 	return settingsapi.Set{
 		Name: "settings", Settings: s.All, File: b.File, Read: configure, Save: configure, Who: b.Who, Landed: b.Landed,
 		May: func(ctx context.Context, right string) bool {
@@ -87,13 +94,24 @@ func SettingsSet(b *SettingsBehind) settingsapi.Set {
 					return b.Saved(ctx, tx, settings.SectionLog, st.Changed, &settings.Follows{})
 				},
 			},
+			&settingsapi.Section[settingsapi.GeneralSettings, settingsapi.NoSecrets]{
+				Section: s.General, Title: "General",
+				Saved: func(ctx context.Context, tx *sqlitestore.Tx, st libsettings.Stored[settingsapi.GeneralSettings]) error {
+					return b.Saved(ctx, tx, settings.SectionGeneral, st.Changed, &settings.Follows{})
+				},
+			},
+			backups,
 		},
-	}
+	}, nil
 }
 
 // settingsCalls are the library's calls over the sections.
 func settingsCalls(b *SettingsBehind) (*httpwire.Adapter, error) {
-	a, err := settingsapi.Adapter(SettingsSet(b))
+	set, err := SettingsSet(b)
+	if err != nil {
+		return nil, err
+	}
+	a, err := settingsapi.Adapter(set)
 	if err != nil {
 		return nil, err
 	}

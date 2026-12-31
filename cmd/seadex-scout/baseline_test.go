@@ -205,7 +205,7 @@ func TestStateSavePrunesTheFeedLedgerByTheFullCheck(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := storeDeps(t, t.TempDir(), nil)
-			db, err := openStore(t.Context(), &d.schema, d.dir, d.open)
+			db, err := openStore(t.Context(), &d)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -65,7 +65,7 @@ func BenchmarkViewDuringBackup(b *testing.B) {
 		first := sync.OnceFunc(func() { close(started) })
 		defer first()
 		for ctx.Err() == nil {
-			if _, err := st.Backups().Run(ctx, backup.ByHand, ""); err != nil {
+			if _, err := st.Files().Backups.Run(ctx, backup.ByHand, ""); err != nil {
 				fail(err)
 				return
 			}

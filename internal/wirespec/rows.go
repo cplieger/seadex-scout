@@ -27,18 +27,13 @@ import (
 const Prefix = "/api"
 
 // The access classes: the owner's session, or a key whose rights hold the one the
-// row names. Only a person says what they have seen, and only one who signed in or
-// confirmed it a moment ago takes a backup of the store.
+// row names. Only a person says what they have seen.
 var (
 	view        = scoped(access.RightView)
 	triaging    = scoped(signin.RightTriage)
 	configure   = scoped(access.RightSettings)
 	connections = scoped(access.RightConnections)
 	person      = httpwire.Access{Class: httpwire.Session, Scope: access.RightView, PersonOnly: true, Schemes: []string{accesswire.SchemeSession}}
-	download    = httpwire.Access{
-		Class: httpwire.Session, Scope: access.RightSettings, PersonOnly: true,
-		RecentAuth: httpwire.RecentStepUp, Schemes: []string{accesswire.SchemeSession},
-	}
 )
 
 func scoped(right string) httpwire.Access {
@@ -76,7 +71,7 @@ func Table(guard *accesswire.Guard, rate httpwire.KeyLimiter, behind *SettingsBe
 		Areas:     areas(),
 		Endpoints: ownRows(),
 		Lists:     view,
-		Adapters:  []httpwire.AdapterUse{use(people, true, unmounted), use(set, false, nil), use(&self, false, nil)},
+		Adapters:  []httpwire.AdapterUse{use(people, true, unmounted), use(set, false, nil), use(behind.Backups.Adapter(), false, nil), use(&self, false, nil)},
 	}, nil
 }
 
@@ -163,18 +158,8 @@ func settingsEntries() []httpwire.Endpoint {
 			Codes:    []errcode.Code{wire.CodeJobRunning},
 			Summary:  "Verify the store",
 			Description: "Reads the whole store and lists each fault it finds, none in a sound one, " +
-				"repairing nothing. One verify or backup download runs at a time: a verify sent while one " +
-				"runs answers 409 job_running at once and changes nothing.",
-		},
-		{
-			Name: "store.backup", Method: http.MethodGet, Path: "/store/backup", Access: download, Owners: []*httpwire.Owner{storeOwner},
-			Kind: httpwire.Raw, ContentTypes: []string{"application/octet-stream"},
-			Summary: "Download a backup of the store",
-			Description: "A consistent copy of the store, taken now, as an attachment named " +
-				"`seadex-scout-<UTC>.db`: the settings, the overrides, the dismissals, the feed and the history, and each feed key's name, hash " +
-				"and first and last characters. It holds no account and no sign-in, which lie in a file of their own, no stored " +
-				"secret, and nothing the next full check reads again. Only the owner, signed in or " +
-				"confirmed a moment ago, may download it. One verify or backup download runs at a time; a download waits for the running one.",
+				"repairing nothing. One verify runs at a time: one sent while another runs answers 409 " +
+				"job_running at once and changes nothing. It runs by itself every night after the backup.",
 		},
 	}
 }

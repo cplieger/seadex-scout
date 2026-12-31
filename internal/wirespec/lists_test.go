@@ -52,8 +52,8 @@ func TestAViewerHearsOfNoSection(t *testing.T) {
 			}
 		}
 	}
-	if len(sections) != 8 {
-		t.Fatalf("the settings have the lists %v, want one for each of 7 sections and one for all", sections)
+	if len(sections) != 10 {
+		t.Fatalf("the settings have the lists %v, want one for each of 9 sections and one for all", sections)
 	}
 	for _, ep := range derived(t).Endpoints {
 		if ep.Access.Scope == access.RightView && slices.ContainsFunc(ep.Changes, func(l string) bool { return sections[l] }) {

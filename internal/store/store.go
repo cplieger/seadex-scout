@@ -57,17 +57,18 @@ const (
 // hold state. The files are left as they were, and their folder stays locked
 // until Release, so a store command run beside the daemon refuses.
 type OpenError struct {
-	Err    error
-	set    *sqlitestore.Set
+	Err error
+	// Files are the store's, of which the people's can be open.
+	Files  *Files
 	Reason Reason
 }
 
 // People is the file of who may use the app, which opens without the app's.
 func (e *OpenError) People() (*sqlitestore.DB, error) {
-	if e.set == nil {
+	if e.Files.Set() == nil {
 		return nil, e.Err
 	}
-	return e.set.DB(peopleName)
+	return e.Files.Set().DB(peopleName)
 }
 
 func (e *OpenError) Error() string { return fmt.Sprintf("store: %s: %v", e.Reason, e.Err) }
@@ -75,10 +76,10 @@ func (e *OpenError) Unwrap() error { return e.Err }
 
 // Release unlocks the folder.
 func (e *OpenError) Release() error {
-	if e.set == nil {
+	if e.Files.Set() == nil {
 		return nil
 	}
-	return e.set.Close(context.Background())
+	return e.Files.Set().Close(context.Background())
 }
 
 // Options configures Open. Every hook is nil in the daemon.
@@ -111,9 +112,9 @@ type Options struct {
 	Now func() time.Time
 	// Build names this build.
 	Build string
-	// RanBefore says that the app has run here, so that a folder with no store
-	// has lost it and gets no new one.
-	RanBefore bool
+	// Signs are the files that only an installation has that ran before, such as its key
+	// file: beside one of them a folder with no store has lost it.
+	Signs []string
 }
 
 func (o *Options) now() time.Time {
@@ -126,7 +127,7 @@ func (o *Options) now() time.Time {
 // Store is the open file.
 type Store struct {
 	restored Restore
-	set      *sqlitestore.Set
+	files    *Files
 	db       *sqlitestore.DB
 	// turn is held by the write that runs, until what follows it has run.
 	turn chan struct{}
@@ -134,15 +135,15 @@ type Store struct {
 	joined   map[uint64]func()
 	joinedMu sync.Mutex
 	closed   func()
-	backups  *backup.Backups
 	// damagedAt is when a read or a write first met damage in the app's file, nil for never.
 	damagedAt atomic.Pointer[time.Time]
 	last      lastConditions
 	opening   string
-	conf      backup.Config
 	opts      Options
 	care      []retention
-	stopping  atomic.Bool
+	// lostAt is since when the store is there in place of one that is gone, nil for never.
+	lostAt   atomic.Pointer[time.Time]
+	stopping atomic.Bool
 }
 
 func config(dir string, o *Options) sqlitestore.Config {
@@ -151,7 +152,7 @@ func config(dir string, o *Options) sqlitestore.Config {
 		sections = settings.New(nil)
 	}
 	return sqlitestore.Config{
-		Dir: LiveDir(dir), Version: o.Build,
+		Dir: LiveDir(dir), Version: o.Build, Signs: o.Signs,
 		Files: []sqlitestore.File{
 			{Name: peopleName, Parts: []sqlitestore.Part{accessdb.Part(), signin.Part}},
 			{Name: FileName, Parts: append(sections.Parts(), appPart())},
@@ -172,39 +173,99 @@ func appPart() sqlitestore.Part {
 	}
 }
 
-// Open opens the store in dir and, when dir holds nothing of a store and no
-// backup and the app never ran here, makes it. Its error matches sqlitestore.ErrLocked when
-// another process has the store open, sqlitestore.ErrNotMounted when a new store would
-// be gone with the container, and is an *OpenError for every other failure.
-func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint:gocritic // hugeParam: the store keeps a copy
-	st := &Store{opts: o, turn: make(chan struct{}, 1), joined: map[uint64]func(){}, opening: rand.Text()}
-	st.conf = BackupConfig(dir, &st.opts)
-	st.conf.Open = func() *sqlitestore.Set { return st.set }
+// Files are the files of the store and their backups, from before they are open.
+type Files struct {
+	Backups *backup.Backups
+	set     atomic.Pointer[sqlitestore.Set]
+	conf    backup.Config
+	opts    Options
+}
+
+// NewFiles answers the files in dir as o opens them, and touches none.
+func NewFiles(dir string, o Options) (*Files, error) { //nolint:gocritic // hugeParam: they keep a copy
+	f := &Files{opts: o}
+	f.conf = BackupConfig(dir, &f.opts)
+	f.conf.Open = f.Set
 	var err error
-	if st.backups, err = backup.New(st.conf); err != nil {
-		return nil, &OpenError{Reason: ReasonUnreadable, Err: err}
+	f.Backups, err = backup.New(f.conf)
+	return f, err
+}
+
+// Set are the open files, nil before Open. After an *OpenError they are those that opened.
+func (f *Files) Set() *sqlitestore.Set { return f.set.Load() }
+
+// Config is what the files are opened with.
+func (f *Files) Config() sqlitestore.Config { return f.conf.Store }
+
+// Open opens the store in dir as Files.Open does, and asks nobody for earlier backups.
+func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint:gocritic // hugeParam: the store keeps a copy
+	f, err := NewFiles(dir, o)
+	if err != nil {
+		return nil, err
 	}
-	st.set, err = sqlitestore.Open(ctx, st.conf.Store)
-	if errors.Is(err, sqlitestore.ErrMissing) && !errors.Is(err, sqlitestore.ErrLogAlone) && st.firstStart(ctx) {
-		st.set, err = sqlitestore.Create(ctx, st.conf.Store)
+	return f.Open(ctx, func(context.Context) bool { return false })
+}
+
+// Open opens the store and, when there is none, makes it. Its error matches
+// sqlitestore.ErrLocked when another process has it open, sqlitestore.ErrNotMounted when a
+// new one would be gone with the container, and is an *OpenError for every other failure.
+// Where earlier finds backups, or one of Options.Signs or a backup lies there, the store
+// that is made is Lost.
+func (f *Files) Open(ctx context.Context, earlier func(context.Context) bool) (*Store, error) {
+	st := &Store{files: f, opts: f.opts, turn: make(chan struct{}, 1), joined: map[uint64]func(){}, opening: rand.Text()}
+	set, err := sqlitestore.Open(ctx, f.conf.Store)
+	if errors.Is(err, sqlitestore.ErrMissing) && !errors.Is(err, sqlitestore.ErrLogAlone) {
+		var lost bool
+		if set, lost, err = f.create(ctx, earlier); err == nil {
+			st.SetLost(lost)
+		}
 	}
 	if err != nil {
-		return nil, classifyOpen(err, nil)
+		return nil, f.classifyOpen(err)
 	}
-	if st.db, err = st.set.DB(FileName); err != nil {
-		return nil, classifyOpen(err, st.set)
+	f.set.Store(set)
+	if st.db, err = set.DB(FileName); err != nil {
+		return nil, f.classifyOpen(err)
 	}
-	from, at, _, err := st.backups.Source(ctx, FileName)
+	from, at, _, err := f.Backups.Source(ctx, FileName)
 	if err != nil {
-		return nil, classifyOpen(err, st.set)
+		return nil, f.classifyOpen(err)
 	}
 	st.restored = Restore{At: at, BackupAt: from.Made}
-	if o.Opened != nil {
-		o.Opened(st.db)
+	if f.opts.Opened != nil {
+		f.opts.Opened(st.db)
 	}
 	st.follow()
 	return st, nil
 }
+
+// create makes a new store. One that takes the place of another is lost, and the setup says
+// so before anybody begins with it.
+func (f *Files) create(ctx context.Context, earlier func(context.Context) bool) (set *sqlitestore.Set, lost bool, err error) {
+	if !earlier(ctx) {
+		set, err = sqlitestore.Create(ctx, f.conf.Store)
+		if !errors.Is(err, sqlitestore.ErrLost) && !errors.Is(err, sqlitestore.ErrSilent) {
+			return set, false, err
+		}
+	}
+	set, err = sqlitestore.CreateAnew(ctx, f.conf.Store)
+	return set, true, err
+}
+
+// SetLost says whether the store stands in the place of one that is gone, for as long as
+// nobody has set the app up in it.
+func (st *Store) SetLost(is bool) {
+	var at *time.Time
+	if is {
+		at = new(st.opts.now())
+	}
+	if was := st.lostAt.Swap(at); (was != nil) != is {
+		st.factsChanged()
+	}
+}
+
+// Lost reports what SetLost has said last.
+func (st *Store) Lost() bool { return st.lostAt.Load() != nil }
 
 // follow hears of the saves that the settings' calls make by themselves: which section
 // is new, and that nobody knows how one ended.
@@ -229,15 +290,8 @@ func (st *Store) follow() {
 	}()
 }
 
-// firstStart reports that nothing says the app has run here: a store that is
-// gone beside its backups or its key file is an outage, never a new install.
-func (st *Store) firstStart(ctx context.Context) bool {
-	if st.opts.RanBefore {
-		return false
-	}
-	found, err := st.hasBackup(ctx)
-	return err == nil && !found
-}
+// Files are the store's files and their backups.
+func (st *Store) Files() *Files { return st.files }
 
 // File is the app's own file, for a library that saves in it by itself (Join).
 func (st *Store) File() (*sqlitestore.DB, error) {
@@ -248,18 +302,18 @@ func (st *Store) File() (*sqlitestore.DB, error) {
 }
 
 // People is the file of who may use the app, or why it does not open.
-func (st *Store) People() (*sqlitestore.DB, error) { return st.set.DB(peopleName) }
+func (st *Store) People() (*sqlitestore.DB, error) { return st.files.Set().DB(peopleName) }
 
-func classifyOpen(err error, set *sqlitestore.Set) error {
+func (f *Files) classifyOpen(err error) error {
 	switch {
 	case errors.Is(err, sqlitestore.ErrLocked), errors.Is(err, sqlitestore.ErrNotMounted):
 		return err
 	case errors.Is(err, sqlitestore.ErrNewer), errors.Is(err, sqlitestore.ErrEdited):
-		return &OpenError{Reason: ReasonFormat, Err: err, set: set}
+		return &OpenError{Reason: ReasonFormat, Err: err, Files: f}
 	case errors.Is(err, sqlitestore.ErrRule), errors.Is(err, sqlitestore.ErrNoRoom):
-		return &OpenError{Reason: ReasonUpdateFailed, Err: err, set: set}
+		return &OpenError{Reason: ReasonUpdateFailed, Err: err, Files: f}
 	default:
-		return &OpenError{Reason: ReasonUnreadable, Err: err, set: set}
+		return &OpenError{Reason: ReasonUnreadable, Err: err, Files: f}
 	}
 }
 
@@ -270,7 +324,7 @@ func (st *Store) Opening() string { return st.opening }
 // Close waits for every write and read and closes the store.
 func (st *Store) Close() error {
 	st.closed()
-	return st.set.Close(context.Background())
+	return st.files.Set().Close(context.Background())
 }
 
 func (st *Store) noteDamage(op string, err error) {

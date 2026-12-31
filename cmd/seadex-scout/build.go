@@ -26,8 +26,8 @@ import (
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/sqlitestore"
-	"github.com/cplieger/go/sqlitestore/backup"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/activity"
 	"github.com/cplieger/seadex-scout/internal/alerting"
@@ -142,8 +142,11 @@ func grabItem(feed *indexer.Tables) func(*store.ReadTx, string, *grablog.Downloa
 
 // startTransaction lets the settings say what the app may delete by them before anybody has
 // confirmed them, and closes the runs the previous process left open.
-func startTransaction(ctx context.Context, st *store.Store, s *storeSchema) error {
-	set := wirespec.SettingsSet(&wirespec.SettingsBehind{Sections: s.settings})
+func startTransaction(ctx context.Context, st *store.Store, s *storeSchema, c *copies) error {
+	set, err := wirespec.SettingsSet(&wirespec.SettingsBehind{Sections: s.settings, Backups: c.calls})
+	if err != nil {
+		return err
+	}
 	return st.Start(store.WithActor(ctx, store.ActorScout), func(tx *store.Tx) error {
 		old, err := s.runs.Any(tx.Read())
 		if err != nil {
@@ -208,8 +211,13 @@ type composeDeps struct {
 	schema storeSchema
 	// level is the log's, which the settings say.
 	level *slog.LevelVar
+	// again begins to end the process, which then starts again.
+	again func()
 	// dir is the folder everything the daemon keeps lies in.
 	dir string
+	// backupPlace is the folder below which people choose one for the backups; "" is
+	// backupPlace.
+	backupPlace string
 	// keyPath is the key file's path.
 	keyPath  string
 	listen   listenEnv
@@ -243,6 +251,7 @@ func daemonDeps(marks *healthmark.Status, clock passes.Clock, dir string) (compo
 		listen:  readListenEnv(),
 		schema:  newStoreSchema(clock.Now),
 		dir:     dir,
+		again:   func() {},
 		open:    store.Options{Build: buildName()},
 		upstream: upstreams{
 			seadex:  seadex.DefaultBaseURL,
@@ -300,6 +309,7 @@ type composed struct {
 	watch   *arrwatch.Watch
 	schema  storeSchema
 	db      openedStore
+	copies  *copies
 	indexer builtIndexer
 	// entryLocks is per AniList id, for the override save and the entry re-check. Two sets
 	// over the same ids would let two holders of one id's lock run at once.
@@ -476,6 +486,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 		started:    d.clock.Now(),
 		clock:      d.clock,
 		db:         db,
+		copies:     db.copies,
 		scout:      b.scout,
 		pass:       runPass(b.scout.Run),
 		cleanup:    b.cleanup,
@@ -538,10 +549,12 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	}
 	people, perr := db.db.People()
 	if re, err = openReach(ctx, d, &reachInputs{
-		db: people, err: perr, keys: keys, copy: madeByPeople(db.db), damaged: db.db.PeopleDamagedAt,
+		db: people, err: perr, keys: keys, copy: c.copies.calls.Found, damaged: db.db.PeopleDamagedAt,
 	}); err != nil {
 		return fail(err)
 	}
+	c.copies.begin(ctx, db.db, re, inForce.general.TimeZone)
+	db.db.Retain("runs", passes.Prune(oldChecks(d.schema.settings, re.accountsLost)))
 	c.reach, reads.Access, tables.Access = re, re.conditions, re.conditions
 	c.cleanup = func() {
 		if cerr := c.reach.close(); cerr != nil {
@@ -551,11 +564,15 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	}
 	srv, err := buildServer(d, &bi, &listenerParts{
 		reads: reads, metrics: metrics, reach: c.reach, keys: keys,
-		passes: ex, entries: c.entryLocks, ignores: c, settings: c, file: db.db.File, keyRW: c, overrides: c,
+		passes: ex, entries: c.entryLocks, ignores: c, settings: c, file: db.db.File, keyRW: c, overrides: c, backups: c.copies.calls,
 		verify:     entryVerifier{scout: b.scout, state: db.state},
 		preview:    overridePreviewer{scout: b.scout, state: db.state},
 		dismissals: d.schema.triage.Commands(db.db, d.clock.Now),
 		conn:       fetch,
+		health: []health.Check{
+			{Signal: health.SignalFunc(func() bool { return !db.db.Lost() }), Reason: "the data is gone, and a backup or the key file of it is still here; bring the backup back, or set seadex-scout up anew"},
+			{Signal: health.SignalFunc(func() bool { return !ex.Overdue(cadence, d.clock.Now()) }), Reason: "no check has finished by its deadline"},
+		},
 	})
 	if err != nil {
 		c.cleanup()
@@ -584,25 +601,31 @@ func watchMetrics(m *obs.Metrics, t *obs.Tables, s *storeSchema, db *store.Store
 	return m.Register(s.alerts.Collector(db, now))
 }
 
-// openedStore is the daemon's open store and the scout's state over it.
+// openedStore is the daemon's open store, the scout's state over it and its backups.
 type openedStore struct {
-	db    *store.Store
-	state *scout.StoreState
+	db     *store.Store
+	state  *scout.StoreState
+	copies *copies
 }
 
 // Close closes the store.
 func (o *openedStore) Close() error { return o.db.Close() }
 
-// openStore opens the store in dir with opts and runs the start
+// openStore brings back what somebody asked for, opens the store of d and runs the start
 // transaction, whose failure is logged and does not stop the daemon. The
 // caller closes what it answers.
-func openStore(ctx context.Context, s *storeSchema, dir string, opts store.Options) (openedStore, error) { //nolint:gocritic // hugeParam: store.Options by value, like store.Open
-	db, err := store.Open(ctx, dir, opts)
+func openStore(ctx context.Context, d *composeDeps) (openedStore, error) {
+	s := &d.schema
+	c, err := openCopies(d)
 	if err != nil {
 		return openedStore{}, err
 	}
-	db.Retain("runs", passes.Prune(oldChecks(s.settings)))
-	if err := startTransaction(ctx, db, s); err != nil {
+	c.carryOut(ctx)
+	db, err := c.files.Open(ctx, func(ctx context.Context) bool { return leadsNowhere(d.keyPath) || c.calls.Found(ctx) })
+	if err != nil {
+		return openedStore{}, err
+	}
+	if err := startTransaction(ctx, db, s, c); err != nil {
 		slog.Warn("start transaction failed; the next start closes what it left open", "error", err)
 	}
 	state := scout.NewStoreState(db, scout.StoreTables{
@@ -610,14 +633,26 @@ func openStore(ctx context.Context, s *storeSchema, dir string, opts store.Optio
 		Settings: s.settings, Overrides: s.overrides, Alerts: alertLedger(s.alerts),
 	})
 	s.triage.Bind(triage.Hooks{Gate: dismissalGate(s.alerts, state)})
-	return openedStore{db: db, state: state}, nil
+	return openedStore{db: db, state: state, copies: c}, nil
+}
+
+// leadsNowhere reports that path is a link to a file that is not there, as on a disk that is
+// gone. A key file like that says that the app has run here.
+func leadsNowhere(path string) bool {
+	_, err := os.Lstat(path)
+	_, gone := os.Stat(path)
+	return err == nil && errors.Is(gone, fs.ErrNotExist)
 }
 
 // oldChecks answers from when to when the finished checks ended that are too old, by the
 // settings of s as the deletion itself finds them: none while nobody has confirmed them, and
-// for a day after a save of fewer days none from before it.
-func oldChecks(s *settings.Sections) store.Expired {
+// for a day after a save of fewer days none from before it. While the accounts are lost none
+// goes: nobody can sign in to change that number.
+func oldChecks(s *settings.Sections, accountsLost func() bool) store.Expired {
 	return func(r *store.ReadTx, now time.Time) (from, to time.Time, err error) {
+		if accountsLost() {
+			return from, to, nil
+		}
 		ctx, sq := r.SQL()
 		may, err := settingsapi.Confirmed(ctx, sq, settingsapi.Deletes)
 		if err != nil || !may {
@@ -1108,6 +1143,8 @@ type listenerParts struct {
 	verify     server.EntryVerifier
 	preview    server.OverridePreviewer
 	conn       server.ConnectionTester
+	backups    *backupapi.Calls
+	health     []health.Check
 }
 
 // buildServer is the listeners' server over bi's feed and p, with the web UI at "/" answering its refusals in the API's
@@ -1123,9 +1160,10 @@ func buildServer(d *composeDeps, bi *builtIndexer, p *listenerParts) (*server.Se
 	cfg.Deps.Reads = p.reads
 	cfg.Deps.Passes, cfg.Deps.EntryLocks, cfg.Deps.Ignores = p.passes, p.entries, p.ignores
 	cfg.Deps.Verifier, cfg.Deps.Dismissals, cfg.Deps.Connections = p.verify, p.dismissals, p.conn
-	cfg.Deps.Settings, cfg.Deps.FeedKeys, cfg.File = p.settings, p.keyRW, p.file
+	cfg.Deps.Settings, cfg.Deps.FeedKeys, cfg.File, cfg.Backups = p.settings, p.keyRW, p.file, p.backups
 	cfg.Deps.Overrides, cfg.Deps.Previewer = p.overrides, p.preview
 	cfg.Deps.Metrics, cfg.Deps.RecordHTTP = p.metrics.Handler(), p.metrics.RecordHTTP
+	cfg.Deps.Health = append(cfg.Deps.Health, p.health...)
 	cfg.Torznab = bi.indexer.Handler()
 	return server.New(&cfg)
 }
@@ -1136,7 +1174,9 @@ func listenerConfig(d *composeDeps, re *reach, keys *sealed.Sealer) server.Confi
 		Addr: d.listen.addr, PlainAddr: d.listen.plain, OpsAddr: d.listen.ops, Hosts: d.listen.hosts,
 		People: re.people, Keys: keys, Sections: d.schema.settings, Certs: re.certs, Trusted: re.trusted, Version: d.open.Build,
 		TorznabWriteTimeout: indexer.WriteTimeout(),
-		Deps:                server.Deps{Health: d.marks.Checks()},
+		Deps: server.Deps{Health: append(d.marks.Checks(), health.Check{
+			Signal: health.SignalFunc(func() bool { return !re.accountsLost() }), Reason: "the accounts cannot be read, so nobody can sign in; the log says what helps",
+		})},
 	}
 }
 
@@ -1220,9 +1260,6 @@ func radarrClient(r *radarr.Client, b *callgate.Binding) arrwalk.RadarrClient {
 // writeAllowance is the longest one write takes, its wait for the one
 // before it included.
 const writeAllowance = 30 * time.Second
-
-// backupHour is the hour of the nightly backup by the container's clock.
-func backupHour() (hour int, zone *time.Location) { return 3, nil }
 
 // careLease is the hourly care loop's health lease: an hour, then the
 // longest gap between two beats in one hour's care, a write.
@@ -1551,13 +1588,7 @@ const holdLogInterval = 10 * time.Minute
 // returned with a nil error. Any other error is the daemon's exit: another process
 // has the store, or nobody mounted the data folder, which would hold for nothing.
 func openOrHold(ctx context.Context, d *composeDeps) (openedStore, *store.OpenError, error) {
-	opts := d.open
-	opts.Now = d.clock.Now
-	// Lstat: a link to a disk that is not there is a key file too.
-	if _, err := os.Lstat(d.keyPath); !errors.Is(err, fs.ErrNotExist) {
-		opts.RanBefore = true
-	}
-	db, err := openStore(ctx, &d.schema, d.dir, opts)
+	db, err := openStore(ctx, d)
 	if err == nil {
 		return db, nil, nil
 	}
@@ -1584,8 +1615,13 @@ func holdReach(ctx context.Context, d *composeDeps, oerr *store.OpenError) (*rea
 
 // holdServer is the listeners in the hold state for oerr.
 func holdServer(d *composeDeps, oerr *store.OpenError, re *reach, keys *sealed.Sealer) (*server.Server, error) {
+	c, err := newCopies(d, oerr.Files, true)
+	if err != nil {
+		return nil, err
+	}
+	c.people.Store(re.people)
 	cfg := listenerConfig(d, re, keys)
-	cfg.Hold = oerr.Reason
+	cfg.Hold, cfg.Backups = oerr.Reason, c.calls
 	cfg.Deps.Metrics = obs.NewHold(d.open.Build).Handler()
 	return server.New(&cfg)
 }
@@ -1598,7 +1634,7 @@ func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError) {
 	logHold := func() {
 		slog.Error("the store cannot be opened; stop the container, then run `docker compose run --rm seadex-scout store restore <backup>` "+
 			"or `docker compose run --rm seadex-scout store reset seadex-scout` and start it again",
-			"reason", string(oerr.Reason), "error", oerr.Err, "newest_backup", newestBackup(ctx, d))
+			"reason", string(oerr.Reason), "error", oerr.Err, "newest_backup", newestBackup(ctx, oerr.Files))
 	}
 	logHold()
 	t := time.NewTicker(holdLogInterval)
@@ -1616,12 +1652,8 @@ func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError) {
 // newestBackup is the name of the newest backup of the app's own file this
 // build can take back, not that of the people's,
 // "none" for none and "unreadable" when the backups cannot be listed.
-func newestBackup(ctx context.Context, d *composeDeps) string {
-	b, err := backup.New(store.BackupConfig(d.dir, &d.open))
-	var f backup.Folder
-	if err == nil {
-		f, err = b.List(ctx)
-	}
+func newestBackup(ctx context.Context, files *store.Files) string {
+	f, err := files.Backups.List(ctx)
 	if err != nil {
 		slog.Error("the backups cannot be listed", "dir", f.Dir, "error", err)
 		return "unreadable"

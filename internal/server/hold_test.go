@@ -117,7 +117,7 @@ func TestHoldLetsPeopleSignIn(t *testing.T) {
 		{http.MethodGet, "/api/library"},
 		{http.MethodGet, "/api/health"},
 		{http.MethodGet, "/api/library/export?format=csv"},
-		{http.MethodGet, "/api/store/backup"},
+		{http.MethodPost, "/api/store/verify"},
 		{http.MethodPost, "/api/entries/1/ignore"},
 	} {
 		w := ask(row.method, row.target, owner)

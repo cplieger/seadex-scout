@@ -2,8 +2,6 @@ package store_test
 
 import (
 	"bytes"
-	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -50,35 +48,22 @@ func fill(t *testing.T, st *store.Store) {
 	})
 }
 
-// TestBackupHoldsNoSecret: neither a backup nor a download carries a sealed
-// key or what a check finds again.
+// TestBackupHoldsNoSecret: a backup carries no sealed key and nothing that a check finds
+// again.
 func TestBackupHoldsNoSecret(t *testing.T) {
 	st := storetest.Open(t)
 	fill(t, st)
 	key := sealedKey(t, st)
 	name := storetest.Backup(t, st)
-	folder, err := st.Backups().List(t.Context())
+	folder, err := st.Files().Backups.List(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	kept, err := os.Open(filepath.Join(folder.Dir, name))
+	data, err := os.ReadFile(filepath.Join(folder.Dir, name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	download, err := st.Snapshot(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for what, f := range map[string]*os.File{"the backup": kept, "the download": download} {
-		data, err := io.ReadAll(f)
-		if err := errors.Join(err, f.Close()); err != nil {
-			t.Fatal(err)
-		}
-		if key == "" || bytes.Contains(data, []byte(key)) || !bytes.Contains(data, []byte(plainURL)) {
-			t.Errorf("%s: a secret %t, the settings %t", what, bytes.Contains(data, []byte(key)), bytes.Contains(data, []byte(plainURL)))
-		}
-	}
-	if left, err := os.ReadDir(folder.Dir); err != nil || len(left) != 2 {
-		t.Errorf("the folder holds %v after a backup and a download, %v; want the backup of both files alone", left, err)
+	if key == "" || bytes.Contains(data, []byte(key)) || !bytes.Contains(data, []byte(plainURL)) {
+		t.Errorf("a secret %t, the settings %t", bytes.Contains(data, []byte(key)), bytes.Contains(data, []byte(plainURL)))
 	}
 }

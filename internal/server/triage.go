@@ -125,7 +125,7 @@ func (tr *triageRoutes) unignore(ctx context.Context, c httpwire.Call[wire.Entry
 }
 
 func (tr *triageRoutes) setIgnored(ctx context.Context, id wire.ALID, ignored bool) (wire.IgnoreSaved, error) {
-	n, err := tr.ignores.SetIgnored(ctx, actorOf(ctx), int(id), ignored)
+	n, err := tr.ignores.SetIgnored(ctx, Who(ctx), int(id), ignored)
 	if bad, refused := errors.AsType[errcode.FieldErrors](err); refused {
 		err = &httpwire.Error{Code: wire.CodeInvalidBody, Message: "the ignore list is full", Fields: bad}
 	}

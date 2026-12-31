@@ -19,11 +19,11 @@ import (
 
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/sqlitestore"
-	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
+	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // truncatedStore writes a store file and cuts it to three pages, so the
@@ -42,7 +42,7 @@ func backUp(t *testing.T, dir string) string {
 	t.Helper()
 	st := storetest.Open(t)
 	name := storetest.Backup(t, st)
-	f, err := st.Backups().List(t.Context())
+	f, err := st.Files().Backups.List(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,47 +71,92 @@ func heldServer(t *testing.T, d *composeDeps, held *store.OpenError) *server.Ser
 	return srv
 }
 
-// TestALostStoreIsNoFirstStart: with the live folder gone and no backup, the key
-// file still says that the app has run here, so it holds. A reset then makes a
-// new store, in which somebody can set up an account.
+// TestALostStoreIsNoFirstStart: with the live folder gone, the key file or a backup still says
+// that the app has run here. So it starts and waits at its first setup, which asks everybody
+// for the code where there is a backup; the container is unhealthy, the log says both ways on,
+// and no backup is made before somebody has chosen.
 func TestALostStoreIsNoFirstStart(t *testing.T) {
-	t.Parallel()
-	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
-	p.close(t)
-	if err := errors.Join(os.RemoveAll(store.LiveDir(p.dir)), os.RemoveAll(store.BackupsDir(p.dir))); err != nil {
-		t.Fatal(err)
-	}
-	_, held, err := openOrHold(t.Context(), &p.deps)
-	if err != nil || held == nil || held.Reason != store.ReasonUnreadable {
-		t.Fatalf("open = hold %v, error %v; want the hold state", held, err)
-	}
-	_ = held.Release()
-	if code := runStoreCommand([]string{"reset", "seadex-scout"}, p.dir, t.Output(), t.Output()); code != 0 {
-		t.Fatalf("store reset exits %d", code)
-	}
-	p.compose(t, harnessOptions{noSeed: true})
-	if w := p.atHomeBrowser().ask(t, http.MethodGet, "/api/auth/state", ""); !strings.Contains(w.Body.String(), `"setup_required":true`) {
-		t.Errorf("the state of the sign-in after a reset = %d %s, want a setup", w.Code, w.Body)
+	for name, tc := range map[string]struct {
+		leave  func(t *testing.T, p *passHarness)
+		backup bool
+	}{
+		"its key file alone": {},
+		"its key file on a disk that is gone": {leave: func(t *testing.T, p *passHarness) {
+			t.Helper()
+			if err := errors.Join(os.Remove(p.deps.keyPath), os.Symlink(filepath.Join(t.TempDir(), "gone", "key"), p.deps.keyPath)); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"a backup alone": {backup: true, leave: func(t *testing.T, p *passHarness) {
+			t.Helper()
+			if err := os.Remove(p.deps.keyPath); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+			if tc.backup {
+				p.owner(t)
+				storetest.Backup(t, p.c.db.db)
+			}
+			p.close(t)
+			gone := []error{os.RemoveAll(store.LiveDir(p.dir))}
+			if !tc.backup {
+				gone = append(gone, os.RemoveAll(store.BackupsDir(p.dir)))
+			}
+			if err := errors.Join(gone...); err != nil {
+				t.Fatal(err)
+			}
+			if tc.leave != nil {
+				tc.leave(t, p)
+			}
+			before := len(p.backupFiles(t))
+			rec := capture.Default(t)
+			p.compose(t, harnessOptions{noSeed: true})
+			p.c.reach.sayHowToSetUp(t.Context(), p.c.db.db.Lost())
+			if n := rec.CountLevel(slog.LevelError, "the store is gone"); n != 1 {
+				t.Errorf("%d ERROR lines say that the store is gone, want one: %v", n, rec.Messages())
+			}
+			wantAPIStore(t, p.c.reads, "in the place of the one that is gone", wire.HealthFailing, store.CondLost)
+			if !tc.backup && tc.leave != nil { // the key file cannot be read, so nobody can sign in
+				return
+			}
+			if asked := asksForTheCode(t, p.atHomeBrowser()); asked != tc.backup {
+				t.Errorf("the setup code is asked for at home: %t, want %t", asked, tc.backup)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+			defer cancel()
+			p.c.runNights(ctx)
+			if after := len(p.backupFiles(t)); after != before {
+				t.Errorf("%d backups before anybody has set the app up, want the %d of before", after, before)
+			}
+			code, out, errs := adminRun(t, p.adminSocket(t), "setup-token")
+			if code != 0 {
+				t.Fatalf("setup-token: exit %d, %s", code, errs)
+			}
+			p.atHomeBrowser().setUp(t, strings.TrimSpace(out))
+			ctx, cancel = context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			p.c.runNights(ctx)
+			if p.c.db.db.Lost() {
+				t.Error("after somebody has set the app up the store still counts as lost")
+			}
+			if after := len(p.backupFiles(t)); after <= before {
+				t.Errorf("%d backups after the setup, want more than the %d of before", after, before)
+			}
+		})
 	}
 }
 
-// TestAKeyFileOnADiskThatIsGoneIsNoFirstStart: a key file that is a link to a disk that
-// is not there still says that the app has run here.
-func TestAKeyFileOnADiskThatIsGoneIsNoFirstStart(t *testing.T) {
-	t.Parallel()
-	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
-	p.close(t)
-	if err := errors.Join(
-		os.RemoveAll(store.LiveDir(p.dir)), os.RemoveAll(store.BackupsDir(p.dir)),
-		os.Remove(p.deps.keyPath), os.Symlink(filepath.Join(t.TempDir(), "gone", "key"), p.deps.keyPath),
-	); err != nil {
+// backupFiles are the files in the folder of the backups.
+func (p *passHarness) backupFiles(t *testing.T) []string {
+	t.Helper()
+	all, err := filepath.Glob(filepath.Join(store.BackupsDir(p.dir), "*.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	db, held, err := openOrHold(t.Context(), &p.deps)
-	if err != nil || held == nil || held.Reason != store.ReasonUnreadable {
-		t.Fatalf("open = a store %t, hold %v, error %v; want the hold state", db.db != nil, held, err)
-	}
-	_ = held.Release()
+	return all
 }
 
 // TestHoldNamesNoBackupOfThePeople: a night makes a file of the people too,
@@ -126,14 +171,14 @@ func TestHoldNamesNoBackupOfThePeople(t *testing.T) {
 	if err := os.Remove(filepath.Join(store.BackupsDir(dir), backUp(t, dir))); err != nil {
 		t.Fatal(err)
 	}
-	b, err := backup.New(store.BackupConfig(dir, &d.open))
+	files, err := store.NewFiles(dir, d.open)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f, err := b.List(t.Context()); err != nil || len(f.Backups) != 1 || f.Backups[0].Fits != "" {
+	if f, err := files.Backups.List(t.Context()); err != nil || len(f.Backups) != 1 || f.Backups[0].Fits != "" {
 		t.Fatalf("the backups = %+v, %v; want the people's alone, which fits", f.Backups, err)
 	}
-	if got := newestBackup(t.Context(), &d); got != "none" {
+	if got := newestBackup(t.Context(), files); got != "none" {
 		t.Errorf("newestBackup = %q, want none", got)
 	}
 }

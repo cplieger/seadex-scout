@@ -42,7 +42,7 @@ func File(db **sqlitestore.DB) func(*store.Options) {
 // Backup makes a backup of st by hand and answers the name of the app's file.
 func Backup(t testing.TB, st *store.Store) string {
 	t.Helper()
-	made, err := st.Backups().Run(t.Context(), backup.ByHand, "")
+	made, err := st.Files().Backups.Run(t.Context(), backup.ByHand, "")
 	if err != nil {
 		t.Fatalf("back up the store: %v", err)
 	}

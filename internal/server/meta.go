@@ -80,7 +80,6 @@ func bindings(d *Deps, b *binder, log *slog.Logger) []httpwire.Binding {
 	}
 	pr := &passRoutes{ex: d.Passes, entries: d.EntryLocks, rd: rd}
 	tr := &triageRoutes{cmd: d.Dismissals, ignores: d.Ignores}
-	dr := newDataRoutes(rd, log)
 	fr := &feedKeyRoutes{rd: rd, keys: d.FeedKeys}
 	vr := &verifyRoute{rd: rd, check: d.Verifier, pr: pr}
 	cr := newConnectionRoutes(rd, d.Connections, log)
@@ -125,7 +124,6 @@ func bindings(d *Deps, b *binder, log *slog.Logger) []httpwire.Binding {
 		bindJSON(b, "overrides.save", or.save),
 		bindJSON(b, "overrides.delete", or.remove),
 		bindJSON(b, "overrides.import", or.importFile),
-		bindJSON(b, "store.verify", dr.verify),
-		bindRaw(b, "store.backup", dr.backup),
+		bindJSON(b, "store.verify", (&verifyStore{rd: rd}).run),
 	}
 }

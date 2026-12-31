@@ -4,7 +4,7 @@ This page lists every seadex-scout setting and environment variable, and shows h
 
 ## Where settings live
 
-Settings live in seadex-scout's store, the folder `/data/sqlite-live`, in seven sections: Sonarr, Radarr, Indexer, Checks, Filters, Display and Log. Each section is saved on its own. It reads as the defaults below until it is first saved, so a new install serves no feed.
+Settings live in seadex-scout's store, the folder `/data/sqlite-live`, in nine sections: Sonarr, Radarr, Indexer, Checks, Filters, Display, Log, General and Backups. Each section is saved on its own. It reads as the defaults below until it is first saved, so a new install serves no feed.
 
 A save is checked before anything is stored. A value that fails a check is refused with an error naming the field and why, and the section keeps what it has. A save made from a page loaded before another save of the same section is refused as stale, so two tabs never overwrite each other's change unseen. seadex-scout keeps the last 1,000 changes, each with who made it, when, and which fields, never a value.
 
@@ -42,9 +42,9 @@ The environment holds only what seadex-scout needs before anyone can sign in:
 | `ALLOWED_HOSTS` | Optional. The names seadex-scout answers to beside its IP address and `localhost`, separated by commas, such as `seadex-scout,nas.lan`. It needs the name of the web UI behind a reverse proxy, the container's name when Sonarr, Radarr or Prowlarr calls the feed by it, such as `http://seadex-scout:9118/nyaa`, and the name a scraper or an uptime probe uses. | _(unset)_ |
 | `TRUSTED_PROXIES` | Optional. The IP address of your reverse proxy, such as `192.0.2.10`, or several separated by commas. Only what a listed proxy says about its caller counts. For a proxy in the same Docker network, see [Security](hardening.md#behind-a-reverse-proxy). `0.0.0.0/0` and the like are refused. | _(unset)_ |
 | `DATA_DIR` | The folder in the container that holds everything seadex-scout keeps, as an absolute path. Mount your folder there. A container with nothing mounted there stops at its start, because everything in it would be gone at the next update. A volume without a name counts as nothing. To try seadex-scout without keeping anything, mount a `tmpfs`. When you move the folder, move everything in it, the key file too, because seadex-scout starts empty in an empty folder. | `/data` |
-| `KEY_PATH` | The key file, as an absolute path. It seals the secrets in the settings and in the accounts. The first start writes it at mode 0600 in a 0700 directory and logs its path. Keep a protected copy apart from your backups: losing every copy loses every stored secret. A start with this file and without a store waits for you instead of starting empty, because the store was lost. | `keys/seadex-scout.key` in `DATA_DIR` |
+| `KEY_PATH` | The key file, as an absolute path. It seals the secrets in the settings and in the accounts. The first start writes it at mode 0600 in a 0700 directory and logs its path. Keep a protected copy apart from your backups: losing every copy loses every stored secret. A start with this file and without a store counts as a loss: the container is unhealthy until you have brought a backup back or set seadex-scout up anew. | `keys/seadex-scout.key` in `DATA_DIR` |
 | `ADMIN_SOCKET` | The socket of the [admin commands](hardening.md#when-you-cannot-sign-in). The socket of `poll` lies beside it. seadex-scout makes the folder. | `admin/admin.sock` in `DATA_DIR` |
-| `TZ` | Optional. The time zone of the nightly backup at 3 o'clock, such as `Europe/Paris`. The log stays in UTC. | `UTC` |
+| `TZ` | Optional. The clock of the container, such as `Europe/Paris`. It gives the hour of the nightly backup while General, `time_zone` is empty. The log stays in UTC. | `UTC` |
 | `LOG_FORMAT` | `json` or `text`. | `json` |
 
 Spaces at either end of a value are cut. A `DATA_DIR` or `KEY_PATH` that is not absolute stops the start with an error naming the variable. An unrecognized `LOG_FORMAT` logs a warning naming the variable and uses the default. An entry of `ALLOWED_HOSTS` or `TRUSTED_PROXIES` that cannot be used is ignored with an error naming the variable and the entry's position, never the entry itself, and the status page shows it under Access until a restart. A change to any variable needs a restart.
@@ -116,6 +116,23 @@ The feed is served while either Torznab URL is set. A request needs a feed key, 
 | `level` | `info` | How much the log says: `debug`, `info`, `warn` or `error`. Until the store is open at a start, it is `info`. No alert rule reads the log. |
 
 It belongs to this installation, so an imported file does not change it.
+
+### General
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `time_zone` | _(empty)_ | Your time zone, such as `Europe/Paris`, for the hour of the nightly backup. Empty is the clock of the container, which `TZ` sets. |
+
+### Backups
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `hour` | `2` | The hour of the nightly backup, from 0 to 23. |
+| `nightly` | `7` | How many nightly backups stay. `0` makes none. |
+| `by_hand` | `7` | How many of those stay that you make by hand. |
+| `by_key` | `3` | How many of those stay that a script makes with an API key. |
+
+Only you change them, signed in a moment ago, and no API key. After a save with fewer, all backups stay for one more day. The folder of the backups is no setting: seadex-scout remembers it beside the data, so it still knows it when the store is lost. The README's [Backups](../README.md#backups) shows how to mount one. The section belongs to this installation, so neither an imported file nor a restore changes it.
 
 ### Sign-in
 

@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
 )
@@ -28,6 +29,8 @@ const (
 	SectionFilters = "filters"
 	SectionDisplay = "display"
 	SectionLog     = "log"
+	SectionGeneral = "general"
+	SectionBackups = "backups"
 )
 
 // ArrConnection is where Sonarr or Radarr is.
@@ -90,6 +93,8 @@ type Sections struct {
 	Filters        *settings.Section[Filters]
 	Display        *settings.Section[Display]
 	Log            *settings.Section[Log]
+	General        *settings.Section[settingsapi.GeneralSettings]
+	Backups        *settings.Section[backupapi.Settings]
 
 	held held
 }
@@ -121,9 +126,10 @@ func New(keys *sealed.Sealer) *Sections {
 		}},
 		Display: &settings.Section[Display]{Name: SectionDisplay, Default: func() Display { return Display{Columns: []Column{}} }},
 		Log:     &settings.Section[Log]{Name: SectionLog, Local: true, Default: func() Log { return Log{Level: "info"} }},
+		General: settingsapi.General(), Backups: backupapi.Section(),
 	}
 	var err error
-	if s.All, err = settings.New("seadex-scout", keys, s.Sonarr, s.Radarr, s.Indexer, s.Checks, s.Filters, s.Display, s.Log); err != nil {
+	if s.All, err = settings.New("seadex-scout", keys, s.Sonarr, s.Radarr, s.Indexer, s.Checks, s.Filters, s.Display, s.Log, s.General, s.Backups); err != nil {
 		panic(err)
 	}
 	return s
@@ -171,6 +177,21 @@ func inUse[T any](ctx context.Context, q sqlitestore.Queryer, section *settings.
 	}
 	_, err = Valid(st, err)
 	return st, err
+}
+
+// Values are what every section holds, by its name.
+func (s *Sections) Values(ctx context.Context, q sqlitestore.Queryer) (map[string]any, error) {
+	all := map[string]any{}
+	return all, errors.Join(
+		value(ctx, q, s.Sonarr, all), value(ctx, q, s.Radarr, all), value(ctx, q, s.Indexer, all), value(ctx, q, s.Checks, all), value(ctx, q, s.Filters, all),
+		value(ctx, q, s.Display, all), value(ctx, q, s.Log, all), value(ctx, q, s.General, all), value(ctx, q, s.Backups, all),
+	)
+}
+
+func value[T any](ctx context.Context, q sqlitestore.Queryer, section *settings.Section[T], all map[string]any) error {
+	st, err := section.Get(ctx, q)
+	all[section.Name] = st.Value
+	return err
 }
 
 // FiltersInUse are the filters that count.

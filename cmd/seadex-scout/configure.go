@@ -23,6 +23,7 @@ import (
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/sqlitestore"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
@@ -123,7 +124,8 @@ type stored struct {
 	// before: the ones in force, or the defaults at a start.
 	unread map[string]error
 	fetchParts
-	log settings.Log
+	log     settings.Log
+	general settingsapi.GeneralSettings
 	// read says that they were read before, so what cannot be read now has a good value.
 	read bool
 }
@@ -150,6 +152,7 @@ var unreadEffect = map[string]string{
 	settings.SectionChecks:  "the default schedule applies and no finished check is deleted",
 	settings.SectionIndexer: checksFail + " and the Torznab feed is not served",
 	settings.SectionLog:     "the log says as much as before",
+	settings.SectionGeneral: "the clock of the container counts",
 }
 
 // readStored reads the settings over from, whose values stay for what cannot be read, as
@@ -160,29 +163,7 @@ func readStored(ctx context.Context, db *store.Store, t *settings.Sections, from
 	err := db.View(ctx, func(r *store.ReadTx) (err error) {
 		s = from
 		s.unread = map[string]error{}
-		for _, a := range []struct {
-			section *libsettings.Section[settings.ArrConnection]
-			is      *settings.ArrConnection
-			tag     *string
-		}{{t.Sonarr, &s.connections.Sonarr, &s.connections.SonarrTag}, {t.Radarr, &s.connections.Radarr, &s.connections.RadarrTag}} {
-			st, serr := a.section.Get(r.SQL())
-			if take(&s, a.section.Name, a.is, st, serr) {
-				*a.tag = st.Tag
-			}
-			if st.At.After(s.connectionsAt) {
-				s.connectionsAt = st.At
-			}
-		}
-		indexer, err := t.Indexer.Get(r.SQL())
-		take(&s, settings.SectionIndexer, &s.indexer, indexer, err)
-		filters, err := t.Filters.Get(r.SQL())
-		if take(&s, settings.SectionFilters, &s.filters, filters, err) {
-			s.filtersTag = filters.Tag
-		}
-		checks, err := t.Checks.Get(r.SQL())
-		take(&s, settings.SectionChecks, &s.checks, checks, err)
-		log, err := t.Log.Get(r.SQL())
-		take(&s, settings.SectionLog, &s.log, log, err)
+		s.takeSections(r, t)
 		if s.cadenceAt, err = passes.CadenceAt(r); err != nil {
 			return err
 		}
@@ -200,6 +181,35 @@ func readStored(ctx context.Context, db *store.Store, t *settings.Sections, from
 	sayRead(ctx, &from, s.unread)
 	s.read = true
 	return s, nil
+}
+
+// takeSections puts what r has of each section into s, or notes that it cannot be read.
+func (s *stored) takeSections(r *store.ReadTx, t *settings.Sections) {
+	for _, a := range []struct {
+		section *libsettings.Section[settings.ArrConnection]
+		is      *settings.ArrConnection
+		tag     *string
+	}{{t.Sonarr, &s.connections.Sonarr, &s.connections.SonarrTag}, {t.Radarr, &s.connections.Radarr, &s.connections.RadarrTag}} {
+		st, err := a.section.Get(r.SQL())
+		if take(s, a.section.Name, a.is, st, err) {
+			*a.tag = st.Tag
+		}
+		if st.At.After(s.connectionsAt) {
+			s.connectionsAt = st.At
+		}
+	}
+	ix, err := t.Indexer.Get(r.SQL())
+	take(s, settings.SectionIndexer, &s.indexer, ix, err)
+	filters, err := t.Filters.Get(r.SQL())
+	if take(s, settings.SectionFilters, &s.filters, filters, err) {
+		s.filtersTag = filters.Tag
+	}
+	checks, err := t.Checks.Get(r.SQL())
+	take(s, settings.SectionChecks, &s.checks, checks, err)
+	log, err := t.Log.Get(r.SQL())
+	take(s, settings.SectionLog, &s.log, log, err)
+	general, err := t.General.Get(r.SQL())
+	take(s, settings.SectionGeneral, &s.general, general, err)
 }
 
 // sayRead writes which sections could be read before and cannot now, and the other way
@@ -227,20 +237,25 @@ func (c *composed) sayInForce(ctx context.Context) {
 		secrets[string(name)] = cmp.Or(s.secrets[name].State, libsettings.NotSet)
 	}
 	var display settings.Display
+	var backups backupapi.Settings
 	var own []overrides.Override
 	err := c.db.db.View(ctx, func(r *store.ReadTx) (err error) {
 		if display, err = settings.Valid(c.schema.settings.Display.Get(r.SQL())); err != nil {
+			return err
+		}
+		if backups, err = settings.Valid(c.schema.settings.Backups.Get(r.SQL())); err != nil {
 			return err
 		}
 		own, err = c.schema.overrides.List(r)
 		return err
 	})
 	if err != nil {
-		slog.Warn("the display settings and the own mappings could not be read for the line of the start", "error", err)
+		slog.Warn("the settings of the pages, of the backups and the own mappings could not be read for the line of the start", "error", err)
 	}
 	slog.Info("settings in force",
 		settings.SectionSonarr, s.connections.Sonarr, settings.SectionRadarr, s.connections.Radarr, settings.SectionIndexer, s.indexer,
 		settings.SectionChecks, s.checks, settings.SectionFilters, s.filters, settings.SectionDisplay, display, settings.SectionLog, s.log,
+		settings.SectionGeneral, s.general, settings.SectionBackups, backups,
 		"secrets", secrets, "own_mappings", len(own), "unreadable", slices.Sorted(maps.Keys(s.unread)))
 }
 
@@ -839,7 +854,7 @@ func (c *composed) takeStored(ctx context.Context) error {
 		return err
 	}
 	c.put(&s)
-	return nil
+	return c.copies.keep(ctx, c.reach.accountsLost())
 }
 
 // put puts s in force.
@@ -848,6 +863,7 @@ func (c *composed) put(s *stored) {
 	// The held secrets first: their Redactor has a new key before anything sends it.
 	c.secrets.take(s.secrets)
 	c.level.Set(s.log.Slog())
+	c.copies.setZone(s.general.TimeZone)
 	offers, cadence := c.fetch.apply(configured{fetchParts: s.fetchParts, keys: keysOf(s.secrets)})
 	if offers {
 		// A pass writes what the feed offers each copy. Where the queue has no room,

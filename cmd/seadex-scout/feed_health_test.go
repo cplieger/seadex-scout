@@ -31,8 +31,9 @@ type feedFixture struct {
 
 func openFeed(t *testing.T) *feedFixture {
 	t.Helper()
-	ss := newStoreSchema(time.Now)
-	db, err := openStore(t.Context(), &ss, t.TempDir(), store.Options{Build: "test"})
+	d := storeDeps(t, t.TempDir(), nil)
+	ss := d.schema
+	db, err := openStore(t.Context(), &d)
 	if err != nil {
 		t.Fatal(err)
 	}

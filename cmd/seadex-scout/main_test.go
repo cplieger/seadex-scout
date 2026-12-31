@@ -41,7 +41,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // TestValidateInvocation covers the gate that runs before the health fast
@@ -301,7 +300,7 @@ func TestInstallLoggerInitialLevel(t *testing.T) {
 func TestTheLiveIndexerConfiguration(t *testing.T) {
 	t.Parallel()
 	d := storeDeps(t, t.TempDir(), nil)
-	db, err := openStore(t.Context(), &d.schema, d.dir, d.open)
+	db, err := openStore(t.Context(), &d)
 	if err != nil {
 		t.Fatalf("openStore = %v", err)
 	}
@@ -413,7 +412,7 @@ func TestArrClientHelpersPassThrough(t *testing.T) {
 func TestBuildScout(t *testing.T) {
 	t.Parallel()
 	d := storeDeps(t, t.TempDir(), nil)
-	db, err := openStore(t.Context(), &d.schema, d.dir, d.open)
+	db, err := openStore(t.Context(), &d)
 	if err != nil {
 		t.Fatalf("openStore = %v", err)
 	}
@@ -518,7 +517,7 @@ func testGates(t *testing.T, conn *settings.Connections) *gates.Gates {
 func testPartGates(t *testing.T, parts *fetchParts) *gates.Gates {
 	t.Helper()
 	d := storeDeps(t, t.TempDir(), nil)
-	db, err := openStore(t.Context(), &d.schema, d.dir, d.open)
+	db, err := openStore(t.Context(), &d)
 	if err != nil {
 		t.Fatalf("openStore = %v", err)
 	}
@@ -883,8 +882,9 @@ func TestBuildIndexer(t *testing.T) {
 // closed at the test's end.
 func indexerOnStore(t *testing.T) builtIndexer {
 	t.Helper()
-	ss := newStoreSchema(time.Now)
-	db, err := openStore(t.Context(), &ss, t.TempDir(), store.Options{Build: "test"})
+	d := storeDeps(t, t.TempDir(), nil)
+	ss := d.schema
+	db, err := openStore(t.Context(), &d)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -960,8 +960,9 @@ func TestMain(m *testing.M) {
 // test ends.
 func startPollDaemon(t *testing.T, sock string, run passes.RunFunc) {
 	t.Helper()
-	ss := newStoreSchema(time.Now)
-	db, err := openStore(t.Context(), &ss, t.TempDir(), store.Options{Build: "test"})
+	d := storeDeps(t, t.TempDir(), nil)
+	ss := d.schema
+	db, err := openStore(t.Context(), &d)
 	if err != nil {
 		t.Fatal(err)
 	}

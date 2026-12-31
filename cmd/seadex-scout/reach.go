@@ -14,7 +14,6 @@ import (
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/signin"
-	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -124,14 +123,30 @@ func (r *reach) conditions() []health.Condition {
 	return (&healthstate.AccessFacts{AccountsSince: since, Certs: &certs, Proxies: r.trusted.Refused(), Names: r.names}).Conditions()
 }
 
-// sayHowToSetUp tells the start's log how the first person gets in, while
-// there is nobody.
-func (r *reach) sayHowToSetUp(ctx context.Context) {
+// accountsLost reports that the people's file cannot be read or is damaged.
+func (r *reach) accountsLost() bool {
+	return r.people == nil || r.damaged != nil && !r.damaged().IsZero()
+}
+
+// unowned reports that nobody has set the app up. Where nobody can tell, somebody has.
+func (r *reach) unowned(ctx context.Context) bool {
 	if r.people == nil {
-		return
+		return false
 	}
 	st, err := r.people.State(ctx, account.Client{})
-	if err != nil || !st.SetupRequired {
+	return err == nil && st.SetupRequired
+}
+
+// sayHowToSetUp tells the start's log how the first person gets in, while
+// there is nobody, and with lost what somebody does whose store is gone.
+func (r *reach) sayHowToSetUp(ctx context.Context, lost bool) {
+	if lost {
+		slog.Error("the store is gone, and a backup or the key file of it is still here. To bring a backup back, stop the container, " +
+			"find it with `docker compose run --rm seadex-scout store backups` and take it back with `docker compose run --rm seadex-scout store restore <backup>`. " +
+			"To begin with nothing, set seadex-scout up in the web UI with the code that `docker exec <container> /seadex-scout admin setup-token` prints")
+		return
+	}
+	if !r.unowned(ctx) {
 		return
 	}
 	slog.Info("nobody has an account yet: open the web UI at its address in numbers from your home network and set one up. " +
@@ -150,14 +165,4 @@ func (r *reach) close() error {
 		errs = append(errs, r.certs.Close())
 	}
 	return errors.Join(append(errs, r.trusted.Close())...)
-}
-
-// madeByPeople reports that somebody made something here before, or in a
-// backup that lies in the folder: whoever sets the app up gets that, so the
-// first setup then asks everybody for the code. Doubt counts as such.
-func madeByPeople(db *store.Store) func(context.Context) bool {
-	return func(ctx context.Context) bool {
-		made, err := db.MadeByPeople(ctx)
-		return made || err != nil
-	}
 }

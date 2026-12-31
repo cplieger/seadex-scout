@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/cplieger/access/accesshttp"
+	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/go/wiregen/v3"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
@@ -58,6 +59,11 @@ func run(ctx context.Context) (err error) {
 		},
 		Enums:  enums(),
 		Unions: unions(),
+		// The words of the backups are common ones, so they say what they are about.
+		TSNames: map[wiregen.Type]string{
+			wiregen.TypeRef[backupapi.Change](): "BackupChange", wiregen.TypeRef[backupapi.Run](): "BackupRun", wiregen.TypeRef[backupapi.Condition](): "BackupCondition",
+			wiregen.TypeRef[backupapi.Outcome](): "BackupOutcome", wiregen.TypeRef[backupapi.State](): "BackupState", wiregen.TypeRef[backupapi.Settings](): "BackupSettings",
+		},
 	}
 	if err = reg.Generate(ctx,
 		wiregen.WithTSDir(tsDir),

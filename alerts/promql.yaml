@@ -71,13 +71,15 @@ groups:
       # component of the web UI shows the same codes, with the file in id.
       - alert: SeadexScoutStoreFault
         expr: >-
-          seadex_scout_condition{code=~"store_gone|store_end_unknown|store_damaged|store_saves_failing|store_limit_reached|store_limit_near|store_disk_low|store_log_long|settings_unconfirmed|backup_late|backup_folder_gone|backup_old_stay"} == 1
+          seadex_scout_condition{code=~"store_lost|store_gone|store_end_unknown|store_damaged|store_saves_failing|store_limit_reached|store_limit_near|store_disk_low|store_log_long|settings_unconfirmed|backup_late|backup_folder_gone|backup_old_stay"} == 1
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: >-
-            {{ if eq $labels.code "store_gone" -}}
+            {{ if eq $labels.code "store_lost" -}}
+            seadex-scout's data is gone, and it waits for you
+            {{- else if eq $labels.code "store_gone" -}}
             seadex-scout's data folder is gone, so nothing is saved
             {{- else if eq $labels.code "store_damaged" -}}
             seadex-scout's store is damaged
@@ -101,7 +103,11 @@ groups:
             seadex-scout reports a fault of its store: {{ $labels.code }}
             {{- end }}
           description: >-
-            {{ if eq $labels.code "store_gone" -}}
+            {{ if eq $labels.code "store_lost" -}}
+            It started without its store, and a backup or the key file of it is
+            still there. Bring a backup back with `docker compose run --rm
+            seadex-scout store restore <backup>`, or set seadex-scout up anew.
+            {{- else if eq $labels.code "store_gone" -}}
             The store's file was deleted or replaced while seadex-scout runs, or
             its disk is gone. Put the folder back, and saves go on by
             themselves. If it is lost, restart the container and take a backup

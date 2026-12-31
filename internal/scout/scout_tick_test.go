@@ -917,10 +917,9 @@ func TestReconcilePrunesTheMemoAndTickDoesNot(t *testing.T) {
 	}
 }
 
-// TestReconcileStartedIsDebug pins the start line of a full check at DEBUG
-// whatever its outcome: the run's pass finished line is the record a reader
-// follows, and an INFO start line would double every full check.
-func TestReconcileStartedIsDebug(t *testing.T) {
+// TestReconcileStartedSaysHowOften: a full check says at INFO that it begins and how often one
+// comes, whatever becomes of it.
+func TestReconcileStartedSaysHowOften(t *testing.T) {
 	for name, tc := range map[string]struct {
 		sea *fakeSeaDex
 	}{
@@ -935,11 +934,11 @@ func TestReconcileStartedIsDebug(t *testing.T) {
 			if healthy := timerPass(t.Context(), s); !healthy {
 				t.Fatal("reconcile healthy=false, want true (an upstream gate is degraded, not unhealthy)")
 			}
-			if n := recorder.CountLevel(slog.LevelDebug, "reconcile started"); n != 1 {
-				t.Errorf("'reconcile started' at DEBUG = %d, want 1", n)
+			if n := recorder.CountLevel(slog.LevelInfo, "reconcile started"); n != 1 {
+				t.Errorf("'reconcile started' at INFO = %d, want 1", n)
 			}
-			if n := recorder.CountExact("reconcile started"); n != 1 {
-				t.Errorf("'reconcile started' count = %d, want 1, at DEBUG only", n)
+			if got, _ := recorder.AttrValueExact("reconcile started", "interval"); got != "24h0m0s" {
+				t.Errorf("'reconcile started' says the interval %q, want 24h0m0s", got)
 			}
 		})
 	}

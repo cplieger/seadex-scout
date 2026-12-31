@@ -1,0 +1,233 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/go/storewire/backupapi"
+	"github.com/cplieger/seadex-scout/internal/healthmark"
+	"github.com/cplieger/seadex-scout/internal/store"
+)
+
+// backupCall sends body to a call over the backups as c, and puts the answer into out.
+func (p *passHarness) backupCall(t *testing.T, c credential, method, call, body string, want int, out any) {
+	t.Helper()
+	var sent []byte
+	if body != "" {
+		sent = []byte(body)
+	}
+	w := p.call(t, c, method, "/api/backups/"+call, sent)
+	if w.Code != want {
+		t.Fatalf("%s %s = %d %s, want %d", method, call, w.Code, w.Body, want)
+	}
+	if out != nil {
+		if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// madeByCall is the name of a backup that c makes by the calls.
+func (p *passHarness) madeByCall(t *testing.T, c credential) string {
+	t.Helper()
+	var a backupapi.Attempt
+	p.backupCall(t, c, http.MethodPost, "make", "", http.StatusAccepted, &a)
+	for range 600 {
+		if a.Ended != nil {
+			if a.Failed != "" {
+				t.Fatalf("the backup = %+v, want it made", a)
+			}
+			return string(a.Run)
+		}
+		time.Sleep(100 * time.Millisecond)
+		p.backupCall(t, c, http.MethodGet, "attempts/"+string(a.Attempt), "", http.StatusOK, &a)
+	}
+	t.Fatal("the backup was not made within a minute")
+	return ""
+}
+
+// lastChange is how the last restore went, as c reads it.
+func (p *passHarness) lastChange(t *testing.T, c credential) backupapi.Change {
+	t.Helper()
+	var s backupapi.State
+	p.backupCall(t, c, http.MethodGet, "state", "", http.StatusOK, &s)
+	if s.Change == nil {
+		t.Fatalf("the state of the backups = %+v, want a change in it", s)
+	}
+	return *s.Change
+}
+
+// TestARestoreOverTheAPI: a script makes a backup, and only the owner who has just signed in
+// brings it back. The app begins to end, and its next start has the data of then and the
+// people and keys of today, to the row what the command on the server makes of the same
+// folder.
+func TestARestoreOverTheAPI(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+	b := p.atHomeBrowser()
+	b.setUp(t, "")
+	owner := p.ownerSession(t, time.Now())
+	p.saveOverride(t, 1, movieOverride(1, 11))
+	script := p.ownerKey(t, access.RightSettings)
+	run := p.madeByCall(t, script)
+	p.removeOverride(t, 1)
+	p.saveOverride(t, 2, movieOverride(2, 22))
+	since := p.ownerKey(t, reading...)
+	p.close(t)
+	command := t.TempDir()
+	if err := os.CopyFS(command, os.DirFS(p.dir)); err != nil {
+		t.Fatal(err)
+	}
+	p.compose(t, harnessOptions{noSeed: true})
+
+	body := `{"run":"` + run + `","wish":"made-up-wish-0123456789"}`
+	for who, c := range map[string]struct {
+		as   credential
+		code string
+	}{
+		"a key": {script, string(access.CodePersonRequired)}, "a sign-in of 20 minutes ago": {p.ownerSession(t, time.Now().Add(-20*time.Minute)), string(access.CodeRecentAuthRequired)},
+	} {
+		if w := p.call(t, c.as, http.MethodPost, "/api/backups/restore", []byte(body)); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), c.code) {
+			t.Errorf("a restore by %s = %d %s, want 403 %s", who, w.Code, w.Body, c.code)
+		}
+	}
+	if n := p.again.Load(); n != 0 {
+		t.Fatalf("the app begins to end %d times before anybody may ask for it", n)
+	}
+	var asked backupapi.Asked
+	p.backupCall(t, owner, http.MethodPost, "restore", body, http.StatusAccepted, &asked)
+	if n := p.again.Load(); n != 1 {
+		t.Errorf("after the restore was asked for the app begins to end %d times, want once", n)
+	}
+	log := p.call(t, owner, http.MethodGet, "/api/auth/security-log", nil)
+	if !strings.Contains(log.Body.String(), "backup.restore") || !strings.Contains(log.Body.String(), run) {
+		t.Errorf("the security log = %d %s, want who asked for which backup", log.Code, log.Body)
+	}
+	p.reopen(t, harnessOptions{noSeed: true})
+	if ch := p.lastChange(t, owner); !ch.Asked.Equal(asked.Asked) || ch.Ended == nil || ch.Refused != "" || string(ch.Run) != run || ch.Wish != "made-up-wish-0123456789" || ch.By == "" {
+		t.Errorf("how the restore went = %+v, want it done", ch)
+	}
+	wantBack(t, p, since, b)
+	kept := []string{"settings_sections", "overrides", "feed_keys", "dismissals", "runs", "alerts"}
+	byAPI := p.rows(t, kept...)
+
+	other := &passHarness{up: p.up, clock: p.clock, armed: &armedFault{}, dir: command, ownerUser: p.ownerUser}
+	names := []string{"restore"}
+	f, err := os.ReadDir(store.BackupsDir(command))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range f {
+		if strings.HasSuffix(e.Name(), ".db") {
+			names = append(names, e.Name())
+		}
+	}
+	if code := runStoreCommand(names, command, io.Discard, t.Output()); code != 0 {
+		t.Fatalf("store %v exits %d", names, code)
+	}
+	other.compose(t, harnessOptions{noSeed: true})
+	t.Cleanup(func() { other.close(t) })
+	wantBack(t, other, since, nil)
+	if d := lineDiff(byAPI, other.rows(t, kept...)); d != "" {
+		t.Errorf("the command makes something else of the same backup: %s", d)
+	}
+}
+
+// wantBack holds p to the data of then and the people and keys of today.
+func wantBack(t *testing.T, p *passHarness, since credential, b *browser) {
+	t.Helper()
+	_, then := p.storedOverride(t, 1)
+	_, later := p.storedOverride(t, 2)
+	if !then || later {
+		t.Errorf("the override of then is there: %t, and that of later: %t; want the first alone", then, later)
+	}
+	if w := p.call(t, since, http.MethodGet, "/api/library", nil); w.Code != http.StatusOK {
+		t.Errorf("a key made after the backup = %d %s, want 200", w.Code, w.Body)
+	}
+	if b == nil {
+		return
+	}
+	if w := b.ask(t, http.MethodGet, "/api/library", ""); w.Code != http.StatusOK {
+		t.Errorf("today's session = %d %s, want 200", w.Code, w.Body)
+	}
+}
+
+// TestARestoreBesideADamagedStore: the app's own file is damaged and the accounts are whole,
+// so the owner still signs in and brings a backup back by the calls. They have to agree that
+// the store of the backup is not the one of today, which nobody can read, and that what only
+// today's file has is lost.
+func TestARestoreBesideADamagedStore(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+	p.atHomeBrowser().setUp(t, "")
+	owner := p.ownerSession(t, time.Now())
+	p.saveOverride(t, 1, movieOverride(1, 11))
+	run := p.madeByCall(t, owner)
+	p.close(t)
+	f, err := os.OpenFile(filepath.Join(store.LiveDir(p.dir), store.FileName+".db"), os.O_RDWR, 0)
+	if err == nil {
+		_, err = f.WriteAt([]byte(strings.Repeat("damage", 4096)), 0)
+		err = errors.Join(err, f.Close())
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// held is a start over the damaged file, in which p answers calls until end.
+	held := func() (end func()) {
+		t.Helper()
+		p.deps.marks = healthmark.New()
+		_, oerr, err := openOrHold(t.Context(), &p.deps)
+		if err != nil || oerr == nil || oerr.Reason != store.ReasonUnreadable {
+			t.Fatalf("open = hold %v, error %v; want the hold state", oerr, err)
+		}
+		re, kf, err := holdReach(t.Context(), &p.deps, oerr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv, err := holdServer(&p.deps, oerr, re, kf.Sealer())
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.c.reach, p.c.server = re, srv
+		return func() {
+			if err := errors.Join(re.close(), oerr.Release()); err != nil {
+				t.Error(err)
+			}
+			closeKeyFile(kf)
+			p.deps.marks.Close()
+		}
+	}
+	end := held()
+	var all backupapi.Runs
+	p.backupCall(t, owner, http.MethodGet, "runs", "", http.StatusOK, &all)
+	if !slices.ContainsFunc(all.Runs, func(r backupapi.Run) bool { return string(r.Run) == run && r.Refused == "" }) {
+		t.Fatalf("the backups = %+v, want %s among them", all.Runs, run)
+	}
+	p.backupCall(t, owner, http.MethodPost, "restore", `{"run":"`+run+`","wish":"made-up-wish-0000000001","agreed":["other_store"]}`, http.StatusAccepted, nil)
+	end()
+
+	end = held()
+	if ch := p.lastChange(t, owner); ch.Refused != "today_unreadable" || ch.File != store.FileName {
+		t.Errorf("how the restore went = %+v, want the question whether today's file may go", ch)
+	}
+	p.backupCall(t, owner, http.MethodPost, "restore",
+		`{"run":"`+run+`","wish":"made-up-wish-0000000002","agreed":["other_store","today_unreadable:`+store.FileName+`"]}`, http.StatusAccepted, nil)
+	end()
+
+	p.closed = false
+	p.compose(t, harnessOptions{noSeed: true})
+	if ch := p.lastChange(t, owner); ch.Refused != "" || ch.Ended == nil {
+		t.Errorf("how the restore went = %+v, want it done", ch)
+	}
+	if _, found := p.storedOverride(t, 1); !found {
+		t.Error("the override of the backup did not come back")
+	}
+}
