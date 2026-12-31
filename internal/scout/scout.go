@@ -665,8 +665,8 @@ func (s *Scout) finishCompletedCycle(ctx context.Context, p *completedPass) bool
 
 	s.recordAniListDegradation(st, result)
 	s.lacks(result.Degraded, passes.MissingAniList)
-	reason := completionReason(p.staleAt, snap, result, p.mapErr, s.skipped)
-	st.Finish = s.fullFinish(reason, p, failedByArr(result.Matches))
+	reasons := completionReasons(p.staleAt, snap, result, p.mapErr, s.skipped)
+	st.Finish = s.fullFinish(reasons, p, failedByArr(result.Matches))
 	st.Library, st.Mapping, st.Memo = *snap, *p.mapCache, result.Memo
 	st.Mapped, st.Unmapped = result.Coverage.Hits, result.Coverage.Unmapped
 	saved := s.publish(ctx, st, func() {
@@ -674,8 +674,8 @@ func (s *Scout) finishCompletedCycle(ctx context.Context, p *completedPass) bool
 		// before the compare, was interrupted, or did not commit.
 		s.ready = true
 	})
-	if reason != "" {
-		s.degrade(reason)
+	if len(reasons) > 0 {
+		s.degrade(reasons[0])
 	}
 	return saved
 }
@@ -705,33 +705,32 @@ const (
 	reasonMappingStale      = "mapping-stale"
 )
 
-// completionReason is a completed full check's most severe degraded reason,
-// "" for a clean one: a stale catalogue, then a skipped arr (every reason
-// after it degrades a subset of entries), a partial walk, AniList
-// degradation, and a stale-but-usable map (unusable and cancelled loads
-// returned at the pre-compare gate).
-func completionReason(staleAt time.Time, snap *library.Snapshot, result *match.Result, mapErr error, skipped []skippedArr) string {
-	switch {
-	case !staleAt.IsZero():
-		return reasonSeaDexFetchFailed
-	case len(skipped) > 0:
-		return string(skipped[0].Reason)
-	case snap.Partial:
-		return reasonPartialWalk
-	case result.Degraded:
-		return reasonAniListDegraded
-	case mapErr != nil:
-		return reasonMappingStale
+// completionReasons are why a completed full check is degraded, the most severe first: a
+// stale catalogue, then each skipped arr, a partial walk, AniList degradation, and a
+// stale-but-usable map (unusable and cancelled loads returned at the pre-compare gate).
+func completionReasons(staleAt time.Time, snap *library.Snapshot, result *match.Result, mapErr error, skipped []skippedArr) []string {
+	var out []string
+	add := func(so bool, reason string) {
+		if so && !slices.Contains(out, reason) {
+			out = append(out, reason)
+		}
 	}
-	return ""
+	add(!staleAt.IsZero(), reasonSeaDexFetchFailed)
+	for i := range skipped {
+		add(true, string(skipped[i].Reason))
+	}
+	add(snap.Partial, reasonPartialWalk)
+	add(result.Degraded, reasonAniListDegraded)
+	add(mapErr != nil, reasonMappingStale)
+	return out
 }
 
-// fullFinish is a completed full check's finish, degraded by reason; its
+// fullFinish is a completed full check's finish, degraded by reasons; its
 // publish's judgement counts what it judged.
-func (s *Scout) fullFinish(reason string, p *completedPass, partial map[string]int) *passes.Finish {
-	f := s.finishOf(passes.ResultOK, reason)
-	if reason != "" {
-		f.Result = passes.ResultDegraded
+func (s *Scout) fullFinish(reasons []string, p *completedPass, partial map[string]int) *passes.Finish {
+	f := s.finishOf(passes.ResultOK, "")
+	if len(reasons) > 0 {
+		f.Result, f.Reasons = passes.ResultDegraded, reasons
 	}
 	f.Skipped, f.Partial, f.Compared = runSkips(s.skipped), partial, true
 	f.Counts = passes.Counts{Items: len(p.snap.Items), Specials: specialsUnread(p.snap.Items)}

@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/cplieger/seadex-scout/internal/library"
 )
 
 // Missing is something a check could not read, as its row tells the checks after it.
@@ -28,6 +30,38 @@ func MissingLibrary(arr string) Missing { return Missing(libraryPrefix + arr) }
 // MissingTitle is one title of arr, and id 0 an arr that listed none.
 func MissingTitle(arr string, id int) Missing {
 	return Missing(titlePrefix + arr + ":" + strconv.Itoa(id))
+}
+
+// MissingWords says in words what a check that ended with missing could not read, "" for
+// nothing it told.
+func MissingWords(missing []Missing) string {
+	var words []string
+	add := func(m Missing, word string) {
+		if slices.Contains(missing, m) {
+			words = append(words, word)
+		}
+	}
+	add(MissingSeaDex, "SeaDex")
+	add(MissingMap, "the ID map")
+	add(MissingAniList, "AniList")
+	for _, arr := range []string{library.ArrSonarr, library.ArrRadarr} {
+		name := strings.ToUpper(arr[:1]) + arr[1:]
+		add(MissingLibrary(arr), name)
+		none, titles := MissingTitle(arr, 0), 0
+		add(none, "any title of "+name)
+		for _, m := range missing {
+			if m != none && strings.HasPrefix(string(m), titlePrefix+arr+":") {
+				titles++
+			}
+		}
+		if titles > 0 {
+			words = append(words, strconv.Itoa(titles)+" title"+map[bool]string{true: "s"}[titles > 1]+" of "+name)
+		}
+	}
+	if len(words) < 2 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
 }
 
 func (r *Record) missing() []Missing {

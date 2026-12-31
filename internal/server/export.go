@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/copyquery"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/logattr"
+	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -55,11 +56,9 @@ func (rd *Reads) libraryExport(w http.ResponseWriter, req *http.Request, c httpw
 		if rerr != nil {
 			return rerr
 		}
-		runs, rerr := rd.Runs.Latest(r)
-		if rerr != nil {
+		if rerr = file.restsOn(rd.Runs, r); rerr != nil {
 			return rerr
 		}
-		file.fullCheck = runs.CompletedFull
 		match := copyquery.Export(lib.rows, &lib.q, q.WithHidden != nil)
 		rows := make([]exportRow, len(match))
 		file.rows = rows
@@ -91,32 +90,85 @@ func (rd *Reads) libraryExport(w http.ResponseWriter, req *http.Request, c httpw
 	return err
 }
 
-// exportFile is what an export file says: the copies, when it was made, and when the last
-// full check before that ended, zero for none.
+// exportFile is what an export file says: the copies, when it was made, when the last whole
+// full check before that ended, zero for none, and the last one that ran to its end.
 type exportFile struct {
-	at, fullCheck time.Time
-	rows          []exportRow
+	at, whole time.Time
+	last      *passes.Record
+	rows      []exportRow
+}
+
+// restsOn reads what checks f's copies are from.
+func (f *exportFile) restsOn(runs *passes.Tables, r *store.ReadTx) error {
+	fulls, err := runs.Fulls(r)
+	for i := range fulls {
+		c := &fulls[i]
+		switch c.Result {
+		case passes.ResultOK, passes.ResultDegraded, passes.ResultFailed:
+			if f.last == nil {
+				f.last = c
+			}
+			if c.Result == passes.ResultOK {
+				f.whole = c.At
+				return err
+			}
+		case passes.ResultCancelled, passes.ResultInterrupted, passes.ResultSkipped:
+		}
+	}
+	return err
+}
+
+// exportCheck is the last full check as the JSON tells it.
+type exportCheck struct {
+	Ended   time.Time     `json:"ended"`
+	Outcome passes.Result `json:"outcome"`
+	Reasons []string      `json:"reasons,omitempty"`
 }
 
 // name tells the times too, since a CSV has no other place for them.
 func (f *exportFile) name(format wire.ExportFormat) string {
 	const layout = "2006-01-02T1504Z"
 	name := "seadex-scout-library-" + f.at.UTC().Format(layout)
-	if !f.fullCheck.IsZero() {
-		name += "-full-check-" + f.fullCheck.UTC().Format(layout)
+	if !f.whole.IsZero() {
+		name += "-full-check-" + f.whole.UTC().Format(layout)
 	}
 	return name + "." + string(format)
+}
+
+// says is what the copies rest on, in a sentence or two.
+func (f *exportFile) says() string {
+	const layout = "2006-01-02 15:04 UTC"
+	out := "No whole check has ended yet."
+	if !f.whole.IsZero() {
+		out = "The last whole check ended " + f.whole.UTC().Format(layout) + "."
+	}
+	if f.last == nil || f.last.Result == passes.ResultOK {
+		return out
+	}
+	one, at := " A later one", f.last.At.UTC().Format(layout)
+	if f.whole.IsZero() {
+		one = " The last one"
+	}
+	if lacked := passes.MissingWords(f.last.Missing); lacked != "" {
+		return out + one + " ended " + at + " and could not read " + lacked + "."
+	}
+	return out + one + " failed at " + at + "."
 }
 
 func (f *exportFile) encode(format wire.ExportFormat) (body []byte, ctype string, err error) {
 	switch format {
 	case wire.ExportJSON:
+		var last *exportCheck
+		if f.last != nil {
+			last = &exportCheck{Ended: f.last.At.UTC(), Outcome: f.last.Result, Reasons: f.last.Reasons}
+		}
 		body, err = json.MarshalIndent(struct {
-			GeneratedAt   time.Time   `json:"generated_at"`
-			LastFullCheck time.Time   `json:"last_full_check,omitzero"`
-			Copies        []exportRow `json:"copies"`
-			SchemaVersion int         `json:"schema_version"`
-		}{f.at.UTC(), f.fullCheck.UTC(), f.rows, exportSchemaVersion}, "", "  ")
+			LastCheck      *exportCheck `json:"last_check,omitempty"`
+			GeneratedAt    time.Time    `json:"generated_at"`
+			LastWholeCheck time.Time    `json:"last_whole_check,omitzero"`
+			Copies         []exportRow  `json:"copies"`
+			SchemaVersion  int          `json:"schema_version"`
+		}{last, f.at.UTC(), f.whole.UTC(), f.rows, exportSchemaVersion}, "", "  ")
 		return body, "application/json", err
 	case wire.ExportCSV:
 		body, err = exportCSV(f.rows)
@@ -328,13 +380,7 @@ var markdownSays = map[wire.Verdict]string{
 
 func (f *exportFile) markdown() []byte {
 	var b bytes.Buffer
-	const layout = "2006-01-02 15:04 UTC"
-	b.WriteString("# The library against SeaDex\n\nMade " + f.at.UTC().Format(layout) + ". ")
-	if f.fullCheck.IsZero() {
-		b.WriteString("No full check has ended yet.\n\n")
-	} else {
-		b.WriteString("The last full check ended " + f.fullCheck.UTC().Format(layout) + ".\n\n")
-	}
+	b.WriteString("# The library against SeaDex\n\nMade " + f.at.UTC().Format("2006-01-02 15:04 UTC") + ". " + f.says() + "\n\n")
 	tables := map[wire.Verdict][]string{}
 	for i := range f.rows {
 		v := f.rows[i].Verdict

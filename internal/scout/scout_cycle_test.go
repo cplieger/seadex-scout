@@ -1288,7 +1288,7 @@ func TestCycleUndegradedCycleResetsAniListDegradedStreak(t *testing.T) {
 }
 
 // TestCycleAniListDegradedWinsMappingStale pins the untested
-// pair of completionReason's precedence order (partial walk, then AniList
+// pair of the order of completionReasons (partial walk, then AniList
 // degradation, then a stale map): a cycle that is BOTH AniList-degraded and
 // running on a stale-but-usable map must close with reason anilist-degraded,
 // never mapping-stale, and store the POST-update streak (1 on the first
