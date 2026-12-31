@@ -21,8 +21,8 @@ tags.all                 GET    /api/tags/all                       both view
 arr_tags.all             GET    /api/arr-tags/all                   both view
 lists.live               GET    /api/lists/live                     both view
 lists.now                GET    /api/lists/now                      both view
-last_seen.mark           POST   /api/me/last-seen/mark              both view
-last_seen.undo           POST   /api/me/last-seen/undo              both view
+last_seen.mark           POST   /api/me/last-seen/mark              person view
+last_seen.undo           POST   /api/me/last-seen/undo              person view
 overrides.all            GET    /api/overrides/all                  both view
 overrides.export         GET    /api/overrides/export               both view
 overrides.preview        POST   /api/overrides/{al_id}/preview      both view

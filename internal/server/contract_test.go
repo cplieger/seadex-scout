@@ -312,7 +312,7 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 	add("copies.dismiss_many", wire.CodeDuplicateItem, owner, http.MethodPost, "/api/copies/dismiss-many", "", `{"items":[`+item+`,`+item+`]}`)
 	add("copies.restore_many", "", owner, http.MethodPost, "/api/copies/restore-many", "", `{"items":[`+restore+`]}`)
 	add("copies.restore_many", wire.CodeDuplicateItem, owner, http.MethodPost, "/api/copies/restore-many", "", `{"items":[`+restore+`,`+restore+`]}`)
-	add("last_seen.mark", "", readKey, http.MethodPost, "/api/me/last-seen/mark", "", `{"seq":1}`)
+	add("last_seen.mark", "", owner, http.MethodPost, "/api/me/last-seen/mark", "", `{"seq":1}`)
 	add("last_seen.mark", codeInvalidBody, owner, http.MethodPost, "/api/me/last-seen/mark", "", `{"seq":"1"}`)
 	add("last_seen.mark", "", owner, http.MethodPost, "/api/me/last-seen/mark", "", `{"seq":2}`)
 	add("last_seen.undo", wire.CodeStaleVersion, owner, http.MethodPost, "/api/me/last-seen/undo", "", `{"undo_of":999}`)

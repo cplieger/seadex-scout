@@ -23,7 +23,7 @@ The owner may do everything. An API key has the rights ticked for it and no othe
 
 | Right | Routes |
 | --- | --- |
-| `view` | every read but those of the settings, an override preview, the last-visit mark and the live lists |
+| `view` | every read but those of the settings, an override preview and the live lists. A key reads the last-visit mark in `GET /api/bootstrap`, and only a person sets it |
 | `triage` | starting and cancelling checks, checking an entry again, dismissing, hiding, saving, removing and importing overrides |
 | `settings` | reading and saving the sections `checks`, `filters`, `display` and `log`, the history and the file of the settings, and the check of the store |
 | `connections` | reading and saving the sections `sonarr`, `radarr` and `indexer`, their connection tests and the feed keys |

@@ -27,13 +27,14 @@ import (
 const Prefix = "/api"
 
 // The access classes: the owner's session, or a key whose rights hold the one the
-// row names, and for a backup of the store the owner alone, who signed in or
-// confirmed it a moment ago.
+// row names. Only a person says what they have seen, and only one who signed in or
+// confirmed it a moment ago takes a backup of the store.
 var (
 	view        = scoped(access.RightView)
 	triaging    = scoped(signin.RightTriage)
 	configure   = scoped(access.RightSettings)
 	connections = scoped(access.RightConnections)
+	person      = httpwire.Access{Class: httpwire.Session, Scope: access.RightView, PersonOnly: true, Schemes: []string{accesswire.SchemeSession}}
 	download    = httpwire.Access{
 		Class: httpwire.Session, Scope: access.RightSettings, PersonOnly: true,
 		RecentAuth: httpwire.RecentStepUp, Schemes: []string{accesswire.SchemeSession},
@@ -392,7 +393,7 @@ func triageEntries() []httpwire.Endpoint {
 				"next pass. A repeat changes nothing.",
 		},
 		{
-			Name: "last_seen.mark", Method: http.MethodPost, Path: "/me/last-seen/mark", Access: view, Owners: []*httpwire.Owner{storeOwner},
+			Name: "last_seen.mark", Method: http.MethodPost, Path: "/me/last-seen/mark", Access: person, Owners: []*httpwire.Owner{storeOwner},
 			Request: reflect.TypeFor[wire.LastSeenSet](), Response: mark,
 			Summary: "Mark everything seen up to a cursor",
 			Description: "seq is the tab's view cursor, the smallest seq among the full reads it shows. Stores min(seq, head) " +
@@ -400,7 +401,7 @@ func triageEntries() []httpwire.Endpoint {
 				"seq must be an integer from 0 to 2^53-1, else 400 invalid_body.",
 		},
 		{
-			Name: "last_seen.undo", Method: http.MethodPost, Path: "/me/last-seen/undo", Access: view, Owners: []*httpwire.Owner{triage.Owner, storeOwner},
+			Name: "last_seen.undo", Method: http.MethodPost, Path: "/me/last-seen/undo", Access: person, Owners: []*httpwire.Owner{triage.Owner, storeOwner},
 			Request: reflect.TypeFor[wire.LastSeenUndo](), Response: mark,
 			Summary: "Undo a Mark all seen",
 			Description: "Puts back the mark the last Mark all seen replaced while the stored mark's seq is undo_of, the seq " +
