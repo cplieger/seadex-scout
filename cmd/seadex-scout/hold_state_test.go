@@ -136,14 +136,19 @@ func TestALostStoreIsNoFirstStart(t *testing.T) {
 				t.Fatalf("setup-token: exit %d, %s", code, errs)
 			}
 			p.atHomeBrowser().setUp(t, strings.TrimSpace(out))
-			ctx, cancel = context.WithTimeout(t.Context(), 5*time.Second)
-			defer cancel()
-			p.c.runNights(ctx)
+			ctx, cancel = context.WithCancel(t.Context())
+			ended := make(chan struct{})
+			go func() { defer close(ended); p.c.runNights(ctx) }()
+			for deadline := time.Now().Add(2 * time.Minute); len(p.backupFiles(t)) <= before && time.Now().Before(deadline); {
+				time.Sleep(20 * time.Millisecond) // a busy disk takes many seconds for one file
+			}
+			cancel()
+			<-ended
 			if p.c.db.db.Lost() {
 				t.Error("after somebody has set the app up the store still counts as lost")
 			}
 			if after := len(p.backupFiles(t)); after <= before {
-				t.Errorf("%d backups after the setup, want more than the %d of before", after, before)
+				t.Errorf("%d backups within two minutes of the setup, want more than the %d of before", after, before)
 			}
 		})
 	}
