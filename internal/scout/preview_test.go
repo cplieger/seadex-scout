@@ -141,7 +141,7 @@ func TestPreviewOverride(t *testing.T) {
 				return err
 			}
 			it.Failed = true
-			_, err = f.st.t.Inputs.PutLibraryItem(tx, &it)
+			err = f.st.t.Inputs.PutLibraryItem(tx, &it)
 			return err
 		})
 		p := f.preview(t, frierenOn(123, 2))

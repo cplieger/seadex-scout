@@ -2,7 +2,9 @@ package scout
 
 import (
 	"log/slog"
+	"slices"
 
+	"github.com/cplieger/seadex-scout/internal/inputs"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
@@ -99,9 +101,25 @@ func (s *StoreState) summarize(tx *store.Tx, att *State) error {
 	if err != nil {
 		return err
 	}
+	var titles inputs.LibraryChange
+	items := itemsByArr(&att.Library)
+	for _, arr := range libraryArrs(items) {
+		if slices.Contains(att.SkippedArrs, arr) {
+			continue
+		}
+		c, err := s.t.Inputs.SumLibrary(tx, arr, items[arr])
+		if err != nil {
+			return err
+		}
+		titles.Added, titles.Removed, titles.Changed = titles.Added+c.Added, titles.Removed+c.Removed, titles.Changed+c.Changed
+	}
 	var args []any
 	for _, v := range wire.Verdict("").Values() {
 		args = append(args, v, now.verdicts[wire.Verdict(v)])
+	}
+	unmapped := 0
+	for _, n := range att.Unmapped {
+		unmapped += n
 	}
 	feed := &att.Finish.Feed
 	best, bestOrAlt := now.all()
@@ -109,16 +127,9 @@ func (s *StoreState) summarize(tx *store.Tx, att *State) error {
 		"anime", len(now.titles), "all_best", best, "all_best_or_alt", bestOrAlt,
 		"upgrades", now.upgrades, "optional_upgrades", now.optional, "manual_review", now.manual,
 		"nyaa_feed", feed.PerTracker["nyaa"], "ab_feed", feed.PerTracker["ab"], "ab_held", feed.HeldAB,
-		"mapped", total(att.Mapped), "unmapped", total(att.Unmapped),
-		"sonarr_mapped", att.Mapped[library.ArrSonarr], "sonarr_unmapped", att.Unmapped[library.ArrSonarr],
-		"radarr_mapped", att.Mapped[library.ArrRadarr], "radarr_unmapped", att.Unmapped[library.ArrRadarr],
-		"added", att.Titles.Added, "removed", att.Titles.Removed, "changed", att.Titles.Changed)...)
+		"mapped", att.Mapped, "unmapped", unmapped,
+		"sonarr_mapped", att.MappedIn[library.ArrSonarr], "sonarr_unmapped", att.Unmapped[library.ArrSonarr],
+		"radarr_mapped", att.MappedIn[library.ArrRadarr], "radarr_unmapped", att.Unmapped[library.ArrRadarr],
+		"added", titles.Added, "removed", titles.Removed, "changed", titles.Changed)...)
 	return nil
-}
-
-func total(byArr map[string]int) (n int) {
-	for _, of := range byArr {
-		n += of
-	}
-	return n
 }

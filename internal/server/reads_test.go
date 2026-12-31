@@ -42,7 +42,7 @@ func seedLibrary(t *testing.T, f *readsFixture) {
 		release(frieren, "Nyaa", "https://nyaa.si/view/11", "[Best] Frieren\u202e - 01 (1080p).mkv", true),
 	})
 	f.write(t, func(tx *store.Tx) error {
-		if _, err := f.rd.Inputs.ReplaceLibrary(tx, "sonarr", []library.Item{{
+		if err := f.rd.Inputs.ReplaceLibrary(tx, "sonarr", []library.Item{{
 			Arr: "sonarr", ArrID: 501, Title: "Frieren\u202e", AltTitles: []string{"Sousou no Frieren\u0007"},
 			ArrURL: "https://user:pass@sonarr.example/series/frieren", Groups: []string{"SubsPlease"},
 			TvdbID: 424536, Year: 2023, HasFile: true,

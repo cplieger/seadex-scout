@@ -7,7 +7,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
-	"github.com/cplieger/seadex-scout/internal/inputs"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/match"
@@ -37,11 +36,10 @@ type State struct {
 	// the publish attempt: it sets att.Judgement, and att.Feed when the feed
 	// pass must be built again. Load never fills it.
 	Judge func(ctx context.Context, r *store.ReadTx, p *Policy, att *State) error
-	// Mapped and Unmapped are, by arr, SeaDex's entries that the map leads there and those
-	// it does not, which are looked for by their title.
-	Mapped, Unmapped map[string]int
-	// Titles is what this save changed of the stored libraries.
-	Titles inputs.LibraryChange
+	// Mapped are SeaDex's entries that the map leads somewhere, MappedIn those it leads to
+	// each arr, and Unmapped, by arr, those it does not, which are looked for by their title.
+	Mapped             int
+	MappedIn, Unmapped map[string]int
 	// Finish, when set, is the finish of Run, the request this pass runs,
 	// which Save writes in the publish. Load never fills either.
 	Finish *passes.Finish

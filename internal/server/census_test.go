@@ -84,7 +84,7 @@ func TestArrTagsRead(t *testing.T) {
 	f.arrs(t, "http://sonarr:8989", "http://radarr:7878")
 	f.write(t, func(tx *store.Tx) error {
 		for arr, labels := range map[string][]string{"sonarr": {"anime", "Keep"}, "radarr": {"4k", "Anime"}} {
-			if _, err := f.rd.Inputs.ReplaceLibrary(tx, arr, nil); err != nil {
+			if err := f.rd.Inputs.ReplaceLibrary(tx, arr, nil); err != nil {
 				return err
 			}
 			if err := f.rd.Inputs.ReplaceArrTags(tx, arr, labels); err != nil {
@@ -131,7 +131,7 @@ func TestArrTagsReadSanitizesLabels(t *testing.T) {
 	f.arrs(t, "http://sonarr:8989", "http://radarr:7878")
 	f.write(t, func(tx *store.Tx) error {
 		for arr, labels := range map[string][]string{"sonarr": {"hdr", "\u202e"}, "radarr": {"hdr\u202e", " \u200f "}} {
-			if _, err := f.rd.Inputs.ReplaceLibrary(tx, arr, nil); err != nil {
+			if err := f.rd.Inputs.ReplaceLibrary(tx, arr, nil); err != nil {
 				return err
 			}
 			if err := f.rd.Inputs.ReplaceArrTags(tx, arr, labels); err != nil {

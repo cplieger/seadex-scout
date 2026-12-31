@@ -81,8 +81,8 @@ func TestMatchJudgesEveryCopyThatHoldsAFile(t *testing.T) {
 					t.Errorf("Match(%s)[%d] = arr %q (item %q) specials %v, want %q with specials [9]", tc.name, i, m.Arr, got[i], m.Specials, tc.want[i])
 				}
 			}
-			if res.Coverage.Hits[library.ArrRadarr] != 1 || res.Coverage.Hits[library.ArrSonarr] != 1 {
-				t.Errorf("Match(%s) coverage hits = %v, want one hit in each arr", tc.name, res.Coverage.Hits)
+			if c := res.Coverage; c.Mapped != 1 || c.Hits[library.ArrRadarr] != 1 || c.Hits[library.ArrSonarr] != 1 {
+				t.Errorf("Match(%s) coverage = %+v, want one entry with one hit in each arr", tc.name, c)
 			}
 		})
 	}

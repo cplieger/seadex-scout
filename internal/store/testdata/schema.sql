@@ -117,6 +117,12 @@ CREATE TABLE library_reads (
   primary key (arr, id),
   foreign key (arr, id) references library_items (arr, id) on delete cascade
 ) strict, without rowid;
+CREATE TABLE library_summed (
+  arr text not null,
+  id integer not null,
+  digest text not null,
+  primary key (arr, id)
+) strict, without rowid;
 CREATE TABLE map_anidb (
   anidb_id integer primary key check (anidb_id > 0),
   facts text not null

@@ -2,6 +2,8 @@ package inputs
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -26,50 +28,75 @@ func (*Tables) LibraryTags(r *store.ReadTx, arr string) (labels []string, found 
 	return store.One(r, store.Body[[]string], "select tags from libraries where arr = ?", arr)
 }
 
-// LibraryChange counts the titles that came, went and are not as they were, among those
-// whose files both reads knew.
-type LibraryChange struct{ Added, Removed, Changed int }
-
 // ReplaceLibrary stores arr's whole list as returned: its items absent from
 // items are deleted. Every item's Arr must be arr.
-func (t *Tables) ReplaceLibrary(tx *store.Tx, arr string, items []library.Item) (c LibraryChange, err error) {
-	type stored struct {
-		id     int
-		failed bool
+func (t *Tables) ReplaceLibrary(tx *store.Tx, arr string, items []library.Item) error {
+	ids := make([]int, len(items))
+	for i := range items {
+		if items[i].Arr != arr {
+			return fmt.Errorf("inputs: %s library holds item %s/%d", arr, items[i].Arr, items[i].ArrID)
+		}
+		if err := t.PutLibraryItem(tx, &items[i]); err != nil {
+			return err
+		}
+		ids[i] = items[i].ArrID
 	}
-	rows, err := store.All(tx.Read(), func(scan store.Scan) (s stored, err error) { return s, scan(&s.id, &s.failed) },
-		"select id, coalesce(body ->> '$.failed', 0) from library_items where arr = ?", arr)
+	if _, err := deleteAbsent(tx, itemTopics,
+		"delete from library_items where arr = ? and id not in (select value from json_each(?))", ids, arr); err != nil {
+		return err
+	}
+	_, err := tx.ExecFor(libraryTopics, "insert into libraries (arr) values (?) on conflict do nothing", arr)
+	return err
+}
+
+// LibraryChange counts the titles that came, went and are not as they were.
+type LibraryChange struct{ Added, Removed, Changed int }
+
+// SumLibrary tells what changed of arr's titles since the last call, given items, the library
+// a full check read. A title that this check could not read whole is held against its last
+// whole reading by the next that can.
+func (*Tables) SumLibrary(tx *store.Tx, arr string, items []library.Item) (c LibraryChange, err error) {
+	type summed struct {
+		digest string
+		id     int
+	}
+	rows, err := store.All(tx.Read(), func(scan store.Scan) (s summed, err error) { return s, scan(&s.id, &s.digest) },
+		"select id, digest from library_summed where arr = ?", arr)
 	if err != nil {
 		return c, err
 	}
-	failed := make(map[int]bool, len(rows))
+	before := make(map[int]string, len(rows))
 	for _, r := range rows {
-		failed[r.id] = r.failed
+		before[r.id] = r.digest
 	}
 	ids := make([]int, len(items))
 	for i := range items {
 		it := &items[i]
-		if it.Arr != arr {
-			return c, fmt.Errorf("inputs: %s library holds item %s/%d", arr, it.Arr, it.ArrID)
+		ids[i] = it.ArrID
+		was, had := before[it.ArrID]
+		is := was
+		if it.ReadWhole() {
+			body, err := json.Marshal(it)
+			if err != nil {
+				return c, err
+			}
+			sum := sha256.Sum256(body)
+			is = hex.EncodeToString(sum[:8])
 		}
-		wrote, perr := t.PutLibraryItem(tx, it)
-		if perr != nil {
-			return c, perr
-		}
-		switch unread, was := failed[it.ArrID]; {
-		case !was:
+		switch {
+		case !had:
 			c.Added++
-		case wrote && !unread && !it.Failed:
+		case is == was:
+			continue
+		case was != "":
 			c.Changed++
 		}
-		ids[i] = it.ArrID
+		if _, err := tx.Exec("insert into library_summed (arr, id, digest) values (?, ?, ?) on conflict (arr, id) do update set digest = excluded.digest", arr, it.ArrID, is); err != nil {
+			return c, err
+		}
 	}
 	c.Removed = len(rows) + c.Added - len(ids)
-	if _, err = deleteAbsent(tx, itemTopics,
-		"delete from library_items where arr = ? and id not in (select value from json_each(?))", ids, arr); err != nil {
-		return c, err
-	}
-	_, err = tx.ExecFor(libraryTopics, "insert into libraries (arr) values (?) on conflict do nothing", arr)
+	_, err = deleteAbsent(tx, nil, "delete from library_summed where arr = ? and id not in (select value from json_each(?))", ids, arr)
 	return c, err
 }
 
@@ -88,12 +115,11 @@ func (*Tables) LibraryItem(r *store.ReadTx, arr string, id int) (it library.Item
 	return store.One(r, store.Body[library.Item], "select body from library_items where arr = ? and id = ?", arr, id)
 }
 
-// PutLibraryItem stores it as its arr's item, keeping the arr's other items; wrote
-// says that it was not there or not the same.
-func (*Tables) PutLibraryItem(tx *store.Tx, it *library.Item) (wrote bool, err error) {
-	n, err := tx.ExecFor(itemTopics, `insert into library_items (arr, id, body) values (?, ?, ?)
+// PutLibraryItem stores it as its arr's item, keeping the arr's other items.
+func (*Tables) PutLibraryItem(tx *store.Tx, it *library.Item) error {
+	_, err := tx.ExecFor(itemTopics, `insert into library_items (arr, id, body) values (?, ?, ?)
 		on conflict (arr, id) do update set body = excluded.body where body <> excluded.body`, it.Arr, it.ArrID, store.JSON(it))
-	return n > 0, err
+	return err
 }
 
 // MarkListed stores that arr's present address listed each of arr's stored

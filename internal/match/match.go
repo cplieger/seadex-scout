@@ -131,12 +131,14 @@ func (m *Match) AlignEntry() *align.Entry {
 	}
 }
 
-// coverage counts ID-mapping outcomes per arr for the library summary's line. Hits counts route copies, so a both-routes entry is a hit in each
-// arr, whether or not the item is in the library (a routed id absent from the
+// coverage counts what the ID mapping came to, for the library summary's line. Mapped are
+// the entries with a route and Hits their copies in each arr, so an entry of both routes is
+// one hit in each, whether or not the item is in the library (a routed id absent from the
 // library is a missing item, not a mapping gap).
 type coverage struct {
 	Hits     map[string]int
 	Unmapped map[string]int
+	Mapped   int
 }
 
 // Result bundles the per-entry matches, the coverage counts, and the updated
@@ -387,6 +389,7 @@ func (r *matchRun) matchEntry(ctx context.Context, e *seadex.Entry) []Match {
 // the library or not: that keeps the fallback off the thousands of SeaDex
 // entries the operator does not have.
 func (r *matchRun) matchMappedEntry(e *seadex.Entry, rec *mapping.Record) []Match {
+	r.cov.Mapped++
 	var radarr, sonarr *Match
 	if rec.RadarrRoute() {
 		radarr = r.routeCopy(e, rec, r.lib.Radarr(rec), library.ArrRadarr)

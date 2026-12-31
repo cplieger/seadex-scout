@@ -139,6 +139,15 @@ create table library_reads (
   foreign key (arr, id) references library_items (arr, id) on delete cascade
 ) strict, without rowid;
 
+-- library_summed: each title as the last full check that read it whole left it, '' for one
+-- that none did, so the next can tell which changed.
+create table library_summed (
+  arr text not null,
+  id integer not null,
+  digest text not null,
+  primary key (arr, id)
+) strict, without rowid;
+
 -- map_entries: what the ID map says of each AniList entry, its record and its
 -- own episode facts, either of which may be missing.
 create table map_entries (

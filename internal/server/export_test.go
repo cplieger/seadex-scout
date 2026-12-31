@@ -29,7 +29,7 @@ func exportedCopies(t *testing.T) *readsFixture {
 		return view.Key{Arr: "sonarr", AniListID: alid}, c
 	}
 	f.write(t, func(tx *store.Tx) error {
-		if _, err := f.rd.Inputs.ReplaceLibrary(tx, "sonarr", []library.Item{{
+		if err := f.rd.Inputs.ReplaceLibrary(tx, "sonarr", []library.Item{{
 			Arr: "sonarr", ArrID: 1, Title: "=HYPERLINK(1)", AltTitles: []string{"Other"}, ArrURL: "https://sonarr.example/series/a_(b)|c",
 		}}); err != nil {
 			return err

@@ -17,6 +17,7 @@ health: no rows
 libraries: no rows
 library_items: no rows
 library_reads: no rows
+library_summed: no rows
 map_anidb: no rows
 map_entries: no rows
 map_release: no rows
