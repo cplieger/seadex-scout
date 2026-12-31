@@ -70,6 +70,44 @@ func TestLoader_refreshCache_downloadsANewTag(t *testing.T) {
 	}
 }
 
+// TestLoader_refreshCache_followsAMovedRepository pins the refresh after animap
+// moved to another owner: GitHub answers the old address with a 301, and the
+// release is then read at the new one.
+func TestLoader_refreshCache_followsAMovedRepository(t *testing.T) {
+	const moved = "elsewhere/animap"
+	rel := newRelease(t, testTag, entriesBody(t, entry{AniList: 42, Type: "tv", TVDB: 100, Lands: targets(at(1, 1))}))
+	old := rel.srv.Config.Handler
+	rel.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if at, ok := strings.CutPrefix(req.URL.Path, "/"+DefaultRepo+"/"); ok {
+			http.Redirect(w, req, rel.srv.URL+"/"+moved+"/"+at, http.StatusMovedPermanently)
+			return
+		}
+		w = movedLocation{ResponseWriter: w, moved: moved}
+		req.URL.Path = strings.Replace(req.URL.Path, "/"+moved+"/", "/"+DefaultRepo+"/", 1)
+		old.ServeHTTP(w, req)
+	})
+	next, err := rel.loader(WithRefresh(time.Hour)).refreshCache(t.Context(), staleCache("v2026.10.16"))
+	if err != nil {
+		t.Fatalf("refreshCache error: %v", err)
+	}
+	if len(next.Records) != 1 || next.Tag != testTag || next.RejectedRefreshes != 0 {
+		t.Errorf("refresh = %d records at %q, streak %d, want 1 at %q, 0", len(next.Records), next.Tag, next.RejectedRefreshes, testTag)
+	}
+}
+
+// movedLocation names the new repository in the Location of an answer.
+type movedLocation struct {
+	http.ResponseWriter
+	moved string
+}
+
+func (w movedLocation) WriteHeader(code int) {
+	if loc := w.Header().Get("Location"); loc != "" {
+		w.Header().Set("Location", strings.Replace(loc, "/"+DefaultRepo+"/", "/"+w.moved+"/", 1))
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
 // TestLoader_refreshCache_sendsTheUserAgent pins appinfo.UserAgent on every
 // request of a refresh, which mapread does not set itself.
 func TestLoader_refreshCache_sendsTheUserAgent(t *testing.T) {
