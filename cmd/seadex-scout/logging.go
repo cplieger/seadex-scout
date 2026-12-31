@@ -19,6 +19,8 @@ import (
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/ownersock"
+	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
@@ -167,12 +169,41 @@ var socketSentinels = []namedSentinel{
 	{errors.ErrUnsupported, "unsupported"},
 }
 
+// fileSentinels are why the stored files or a backup of them cannot be opened, saved, made
+// or brought back, beyond what a route answers. ErrLogAlone comes with ErrMissing, so it stands
+// before it.
+var fileSentinels = []namedSentinel{
+	{errAgain, "restore_asked"},
+	{backup.ErrRunning, "backup.ErrRunning"},
+	{backup.ErrNotKept, "backup.ErrNotKept"},
+	{backup.ErrFolderGone, "backup.ErrFolderGone"},
+	{backup.ErrNotOurs, "backup.ErrNotOurs"},
+	{sqlitestore.ErrGone, "sqlitestore.ErrGone"},
+	{sqlitestore.ErrNoRoom, "sqlitestore.ErrNoRoom"},
+	{sqlitestore.ErrSilent, "sqlitestore.ErrSilent"},
+	{sqlitestore.ErrLocked, "sqlitestore.ErrLocked"},
+	{sqlitestore.ErrNotMounted, "sqlitestore.ErrNotMounted"},
+	{sqlitestore.ErrNetworkFolder, "sqlitestore.ErrNetworkFolder"},
+	{sqlitestore.ErrLost, "sqlitestore.ErrLost"},
+	{sqlitestore.ErrLogAlone, "sqlitestore.ErrLogAlone"},
+	{sqlitestore.ErrMissing, "sqlitestore.ErrMissing"},
+	{sqlitestore.ErrCopied, "sqlitestore.ErrCopied"},
+	{sqlitestore.ErrLogMissing, "sqlitestore.ErrLogMissing"},
+	{sqlitestore.ErrNewer, "sqlitestore.ErrNewer"},
+	{sqlitestore.ErrOlder, "sqlitestore.ErrOlder"},
+	{sqlitestore.ErrEdited, "sqlitestore.ErrEdited"},
+	{sqlitestore.ErrRule, "sqlitestore.ErrRule"},
+	{sqlitestore.ErrOther, "sqlitestore.ErrOther"},
+	{sqlitestore.ErrForeign, "sqlitestore.ErrForeign"},
+	{sqlitestore.ErrToday, "sqlitestore.ErrToday"},
+}
+
 // settingsSentinels are why a section of the settings is not in force.
 var settingsSentinels = []namedSentinel{{settings.ErrInvalid, "settings.ErrInvalid"}}
 
 // errorKind names err by the first kind its chain holds: an
-// owner's sentinel, a filesafe or socket sentinel, the context's end, an httpclient
-// cause or status, a path error's op and its errno's text (slogx.Reason),
+// owner's sentinel, a file's, filesafe's or a socket's, the context's end, an httpclient
+// cause or status, a path error's op and its errno's text (slogx.Reason), an errno's text,
 // else the innermost error's Go type.
 func errorKind(err error) string {
 	for _, s := range ownerSentinels() {
@@ -180,7 +211,7 @@ func errorKind(err error) string {
 			return s.kind
 		}
 	}
-	for _, s := range slices.Concat(settingsSentinels, filesafeSentinels, socketSentinels) {
+	for _, s := range slices.Concat(settingsSentinels, fileSentinels, filesafeSentinels, socketSentinels) {
 		if errors.Is(err, s.err) {
 			return s.kind
 		}
@@ -205,6 +236,9 @@ func errorKind(err error) string {
 			return pe.Op + ": " + reason
 		}
 		return pe.Op
+	}
+	if reason := slogx.Reason(err); reason != "" {
+		return reason
 	}
 	return fmt.Sprintf("%T", innermost(err))
 }

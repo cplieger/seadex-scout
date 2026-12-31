@@ -27,6 +27,7 @@ import (
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/ownersock"
+	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
@@ -98,6 +99,14 @@ func TestErrorAttrIsKind(t *testing.T) {
 		{"filesafe.ErrAborted", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrAborted, nil)) }, "error_kind", "filesafe.ErrAborted"},
 		{"filesafe.ErrFileBusy", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrFileBusy, nil)) }, "error_kind", "filesafe.ErrFileBusy"},
 		{"filesafe.ErrModeUnsupported", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrModeUnsupported, nil)) }, "error_kind", "filesafe.ErrModeUnsupported"},
+		{"a backup that failed names why", func(l *slog.Logger) {
+			l.Error("probe", "error", fmt.Errorf("copy SECRET: %w", sqlitestore.ErrGone))
+		}, "error_kind", "sqlitestore.ErrGone"},
+		{"a log that stands alone comes before its missing file", func(l *slog.Logger) {
+			l.Error("probe", "error", fmt.Errorf("%w: %w", sqlitestore.ErrMissing, sqlitestore.ErrLogAlone))
+		}, "error_kind", "sqlitestore.ErrLogAlone"},
+		{"an end for a restore", func(l *slog.Logger) { l.Info("probe", "cause", errAgain) }, "cause_kind", "restore_asked"},
+		{"a bare errno", func(l *slog.Logger) { l.Warn("probe", "error", fmt.Errorf("SECRET: %w", syscall.ENOENT)) }, "error_kind", "no such file or directory"},
 		{"else the innermost type", func(l *slog.Logger) { l.Warn("probe", "error", syntaxErr) }, "error_kind", "*json.SyntaxError"},
 		{"an error under another key", func(l *slog.Logger) { l.Warn("probe", "cause", errors.New("SECRET")) }, "cause_kind", "*errors.errorString"},
 	}
