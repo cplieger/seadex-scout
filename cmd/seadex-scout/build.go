@@ -276,16 +276,17 @@ func daemonClock() passes.Clock {
 // owns indexer.cleanup) and runs ex, which runs pass at cadence. report is
 // pass with the pass's report.
 type composed struct {
-	// started is when this process was composed.
-	started time.Time
-	clock   passes.Clock
-	ex      *passes.Executor
-	scout   *scout.Scout
-	server  *server.Server
-	reads   *server.Reads
-	report  func(context.Context, passes.Request) scout.Report
-	pass    passes.RunFunc
-	cleanup func()
+	// started is when this process was composed, and quietUntil the time before which no
+	// full check begins by itself (passes.HoldOff). It is set before the loops start.
+	started, quietUntil time.Time
+	clock               passes.Clock
+	ex                  *passes.Executor
+	scout               *scout.Scout
+	server              *server.Server
+	reads               *server.Reads
+	report              func(context.Context, passes.Request) scout.Report
+	pass                passes.RunFunc
+	cleanup             func()
 	// metrics is /metrics' registry, which the store's writes, the
 	// executor's finishes and the problem loop move.
 	metrics *obs.Metrics
@@ -714,7 +715,11 @@ func startFacts(ctx context.Context, db *store.Store, s *storeSchema, now, compl
 			return err
 		}
 		m, err := s.view.Meta(r)
+		if err != nil {
+			return err
+		}
 		f.NoCatalogue, f.BuildChanged = fetched.IsZero() && !completedFull.IsZero(), m.Build != "" && m.Build != build
+		f.CutShort, err = s.runs.CutShort(r)
 		return err
 	})
 	if err != nil {
@@ -1479,6 +1484,24 @@ func keyRank(c callgate.StateCode) int {
 	}
 }
 
+// waitQuiet waits until c.quietUntil, and reports whether ctx still lives.
+func (c *composed) waitQuiet(ctx context.Context) bool {
+	wait := c.quietUntil.Sub(c.clock.Now())
+	if wait <= 0 {
+		return ctx.Err() == nil
+	}
+	slog.Warn("the last two full checks were cut short by the end of seadex-scout; the next one waits, and anybody can start one before",
+		"until", c.quietUntil)
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
 // fullDue reports whether the timer's next pass is a full check: a day has
 // passed since the last one, or the connections were saved after it.
 func (c *composed) fullDue(now time.Time) bool {
@@ -1516,6 +1539,9 @@ func (c *composed) askWhenBack(ctx context.Context, began time.Time, asked map[s
 		}
 	}
 	now := c.clock.Now()
+	if now.Before(c.quietUntil) {
+		return
+	}
 	back = slices.DeleteFunc(back, func(arr string) bool {
 		return now.Sub(asked[arr].at) < passes.MinInterval || asked[arr].n >= maxBackAsks
 	})

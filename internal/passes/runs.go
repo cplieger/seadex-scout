@@ -237,6 +237,14 @@ func (*Tables) LastFulls(r *store.ReadTx) ([]Record, error) {
 	return store.All(r, scanRun, selectRuns+lastOfKind+ended+"and result <> 'skipped' order by finished_at desc, id desc limit 2", string(KindFull))
 }
 
+// CutShort is when the older of the last two full checks that began did so, zero unless
+// both ended interrupted.
+func (*Tables) CutShort(r *store.ReadTx) (time.Time, error) {
+	at, err := store.Value[store.Millis](r, `select iif(count(*) = 2 and min(result = 'interrupted'), min(started_at), 0)
+		from (select result, started_at from runs where kind = ? and started_at > 0 order by id desc limit 2)`, string(KindFull))
+	return at.TimeOrZero(), err
+}
+
 // Run reads run id.
 func (*Tables) Run(r *store.ReadTx, id uint64) (rec Record, found bool, err error) {
 	return store.One(r, scanRun, selectRuns+"where id = ?", id)

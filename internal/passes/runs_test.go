@@ -328,8 +328,6 @@ func TestLatest(t *testing.T) {
 	})
 }
 
-// TestRunPlaces: the activity log walks the finished runs from any place, by
-// their finish and then their id, whatever order they started in.
 // TestLastFulls: another kind of pass, one cut short and one that never ran are no
 // full checks that ran.
 func TestLastFulls(t *testing.T) {
@@ -361,6 +359,51 @@ func TestLastFulls(t *testing.T) {
 	})
 }
 
+func TestCutShort(t *testing.T) {
+	full, quick := passes.KindFull, passes.KindQuick
+	cut, ok := passes.ResultInterrupted, passes.ResultOK
+	type run struct {
+		kind passes.Kind
+		res  passes.Result
+	}
+	for name, tc := range map[string]struct {
+		ran []run
+		of  int // the run whose begin is answered, from the end, 0 for none
+	}{
+		"none":                    {nil, 0},
+		"one":                     {[]run{{full, cut}}, 0},
+		"two":                     {[]run{{full, cut}, {full, cut}}, 2},
+		"three":                   {[]run{{full, cut}, {full, cut}, {full, cut}}, 2},
+		"quick checks between":    {[]run{{full, cut}, {quick, cut}, {full, cut}, {quick, ok}}, 4},
+		"the last one ended":      {[]run{{full, cut}, {full, cut}, {full, ok}}, 0},
+		"the one before ended":    {[]run{{full, ok}, {full, cut}}, 0},
+		"a person cancelled one":  {[]run{{full, passes.ResultCancelled}, {full, cut}}, 0},
+		"only quick were cut off": {[]run{{quick, cut}, {quick, cut}}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := openRuns(t)
+			var began []time.Time
+			for i, r := range tc.ran {
+				id := f.ran(t, r.kind, r.res, t0.Add(time.Duration(i)*time.Hour))
+				began = append(began, f.record(t, id).Started)
+			}
+			var want time.Time
+			if tc.of > 0 {
+				want = began[len(began)-tc.of]
+			}
+			storetest.Read(t, f.st, func(r *store.ReadTx) error {
+				got, err := f.runs.CutShort(r)
+				if !got.Equal(want) {
+					t.Errorf("CutShort = %v, want %v", got, want)
+				}
+				return err
+			})
+		})
+	}
+}
+
+// TestRunPlaces: the activity log walks the finished runs from any place, by
+// their finish and then their id, whatever order they started in.
 func TestRunPlaces(t *testing.T) {
 	f := openRuns(t)
 	late := f.ran(t, passes.KindFull, passes.ResultOK, t0.Add(2*time.Hour))

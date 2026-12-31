@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"maps"
 	"net/http"
 	"slices"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
@@ -318,4 +320,47 @@ func TestRunRowCounts(t *testing.T) {
 	if fc := run.Feed; !maps.Equal(fc.PerTracker, want.PerTracker) || fc.New != want.New || fc.HeldAB != want.HeldAB {
 		t.Errorf("feed counts = %+v, want %+v", fc, want)
 	}
+}
+
+// TestARestartLoopWaitsBeforeTheNextFullCheck starts over a store whose last two full
+// checks the end of the process cut short. The timer, and an arr that answers again, begin
+// none before 15 minutes after the older one.
+func TestARestartLoopWaitsBeforeTheNextFullCheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rec := capture.Default(t)
+		p, o := newCadenceHarness(t, 60)
+		older := time.Now().Add(-4 * time.Minute)
+		p.write(t, func(tx *store.Tx) error {
+			for i, at := range []time.Time{older, older.Add(2 * time.Minute)} {
+				if err := p.deps.schema.runs.Begin(tx, &passes.Record{ID: uint64(i + 1), Kind: passes.KindFull, Trigger: passes.SourceTimer, Queued: at, Started: at}); err != nil {
+					return err
+				}
+				if err := p.deps.schema.runs.CloseInterrupted(tx); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		o.noSeed = true
+		p.reopen(t, o)
+		facts := startFacts(t.Context(), p.c.db.db, &p.c.schema, time.Now(), p.c.ex.LastCompletedFull(), p.deps.open.Build)
+		p.c.quietUntil = facts.Now.Add(passes.HoldOff(facts))
+		if want := older.Add(15 * time.Minute); !p.c.quietUntil.Equal(want) {
+			t.Fatalf("quiet until %v, want %v", p.c.quietUntil, want)
+		}
+		done := make(chan bool, 1)
+		go func() { done <- p.c.waitQuiet(t.Context()) }()
+		minutes(10, func(m int) {
+			if len(done) != 0 {
+				t.Fatalf("the timer began %d minutes after the start", m)
+			}
+		})
+		minutes(2, func(int) {})
+		if len(done) != 1 || !<-done {
+			t.Error("the timer did not begin 15 minutes after the older check")
+		}
+		if n := rec.CountLevel(slog.LevelWarn, "the last two full checks were cut short"); n != 1 {
+			t.Errorf("the wait was said %d times, want once", n)
+		}
+	})
 }

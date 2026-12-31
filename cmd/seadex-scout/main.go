@@ -319,7 +319,8 @@ func run(dir string) (err error) {
 	cadence, ex := c.cadence, c.ex
 	defer startTestControl(ctx, ex)()
 	triggerDone := serveTrigger(ctx, ex, triggerLn)
-	first := passes.FirstPass(startFacts(ctx, c.db.db, &c.schema, c.clock.Now(), ex.LastCompletedFull(), deps.open.Build))
+	facts := startFacts(ctx, c.db.db, &c.schema, c.clock.Now(), ex.LastCompletedFull(), deps.open.Build)
+	c.quietUntil = facts.Now.Add(passes.HoldOff(facts))
 
 	// Healthy on boot: the first pass runs as the timer's first wake, so a slow
 	// first pass never gates startup health.
@@ -334,7 +335,9 @@ func run(dir string) (err error) {
 	}()
 	var loops sync.WaitGroup
 	loops.Go(func() {
-		passes.RunTimer(ctx, cadence, ex, c.fullDue, first)
+		if c.waitQuiet(ctx) {
+			passes.RunTimer(ctx, cadence, ex, c.fullDue, passes.FirstPass(facts))
+		}
 	})
 	loops.Go(func() { runCare(ctx, c) })
 	loops.Go(func() { c.db.db.Backups().Nights(ctx, backupHour) })

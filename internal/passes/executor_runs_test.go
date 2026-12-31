@@ -520,6 +520,25 @@ func TestFirstPass(t *testing.T) {
 	}
 }
 
+func TestHoldOff(t *testing.T) {
+	now := time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		facts passes.StartFacts
+		want  time.Duration
+	}{
+		"no two were cut short":         {passes.StartFacts{Now: now, NoCatalogue: true}, 0},
+		"the older began 4 minutes ago": {passes.StartFacts{Now: now, NoCatalogue: true, CutShort: now.Add(-4 * time.Minute)}, 11 * time.Minute},
+		"the older began long ago":      {passes.StartFacts{Now: now, CutShort: now.Add(-time.Hour)}, 0},
+		"no full check comes first":     {passes.StartFacts{Now: now, CutShort: now.Add(-time.Minute), CompletedFull: now.Add(-5 * time.Minute)}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := passes.HoldOff(tc.facts); got != tc.want {
+				t.Errorf("HoldOff(%+v) = %v, want %v", tc.facts, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestRunTimer_FirstPass(t *testing.T) {
 	for name, tc := range map[string]struct {
 		cadence passes.Cadence
