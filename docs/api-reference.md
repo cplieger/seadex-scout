@@ -9606,6 +9606,7 @@ Members of Work
 
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
+| `next_full_check` | string | no | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
 | `queued` | array of [`QueuedPass`](#shape-queuedpass) or null | yes | |
 | `running` | [`RunningPass`](#shape-runningpass) | no | |
 

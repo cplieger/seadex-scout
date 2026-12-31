@@ -1782,6 +1782,7 @@ const arbModel = fc.letrec<{
   Work: fc.record(
     {
       running: tie("RunningPass"),
+      next_full_check: fc.date({ min: new globalThis.Date("0000-01-01T00:00:00.000Z"), max: new globalThis.Date("9999-12-31T23:59:59.999Z"), noInvalidDate: true }).map((d) => d.toISOString()),
       queued: fc.array(tie("QueuedPass"), { maxLength: 2, size: "small", depthIdentifier: "wiregen" }),
     },
     { requiredKeys: ["queued"] },

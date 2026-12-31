@@ -2042,6 +2042,10 @@ export const decodeWork: Decoder<Work> = (v) => {
     const $v = own(o, "running");
     if ($v !== undefined && $v !== null) out.running = decodeRunningPass(own(o, "running"));
   }
+  {
+    const $v = own(o, "next_full_check");
+    if ($v !== undefined && $v !== null) out.next_full_check = checkInstant(reqStr(o, "next_full_check", "$.work"), "$.work.next_full_check");
+  }
   return out;
 };
 

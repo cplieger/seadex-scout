@@ -185,7 +185,7 @@ Verifying an entry (`POST /api/entries/{al_id}/verify`) only reads. It asks the 
 
 ## Calls that failed
 
-A failed call to Sonarr or Radarr is a `failure` with its `code` and, where the call itself failed, a `sentence` you can show as it is, such as `Nothing answers at the server's address and port.` It holds no address, no name and no key. Its words can change in any release, so let a program read `code`, `cause` and `status`. `GET /api/health` tells the last failed call to Prowlarr, SeaDex, AniList and animap the same way in `call`, with a `sentence` and, where it is known, the `cause`.
+A failed call to Sonarr or Radarr is a `failure` with its `code` and, where the call itself failed, a `sentence` you can show as it is, such as `Nothing answers at the server's address and port.` It holds no address, no name and no key. Its words can change in any release, so let a program read `code`, `cause` and `status`. `GET /api/health` tells the last failed call to Prowlarr, SeaDex, AniList and animap the same way in `call`, with a `sentence` and, where it is known, the `cause`. Its `work.next_full_check` is when the next full check comes by itself, absent while one is due. After a check that could not read Sonarr, Radarr or SeaDex, one comes sooner once they answer again.
 
 ## Testing a connection
 
