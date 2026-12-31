@@ -33,7 +33,7 @@ func newFixture(t *testing.T) *fixture {
 	same := func(s string) string { return s }
 	f := &fixture{t: t, st: storetest.Open(t), names: map[uint64]string{}, now: t0}
 	now := func() time.Time { return f.now }
-	f.runs, f.grabs = passes.New(now, same), grablog.New(same, now)
+	f.runs, f.grabs = passes.New(now, same), grablog.New()
 	f.log = activity.New(f.runs, f.grabs)
 	return f
 }
@@ -62,9 +62,9 @@ func (f *fixture) grab(title string, at time.Time, entry int) {
 	f.grabs.Heard("sonarr", f.downloads)
 }
 
-// history is four runs and four grabs, two of them at one time, one at a
-// run's, and one an attempt of the web UI. A check still runs, and sonarr
-// still lists a download older than a week.
+// history is four runs and four grabs, two of them at one time and one at a
+// run's. A check still runs, and sonarr still lists a download older than a
+// week.
 func history(t *testing.T) *fixture {
 	t.Helper()
 	f := newFixture(t)
@@ -76,13 +76,9 @@ func history(t *testing.T) *fixture {
 	f.grab("y", t0.Add(4*time.Hour), 1)
 	f.grab("z", t0.Add(4*time.Hour), 2)
 	f.grab("old", time.Time{}, 1)
-	f.now = t0.Add(time.Hour)
+	f.grab("w", t0.Add(time.Hour), 1)
 	storetest.Write(t, f.st, func(tx *store.Tx) error {
-		if err := f.runs.Begin(tx, &passes.Record{ID: 99, Kind: passes.KindQuick, Queued: t0, Started: t0}); err != nil {
-			return err
-		}
-		_, err := f.grabs.Request(tx, &grablog.Attempt{Copy: view.Key{Arr: "radarr", AniListID: 1}, GUID: "w", Title: "w"})
-		return err
+		return f.runs.Begin(tx, &passes.Record{ID: 99, Kind: passes.KindQuick, Queued: t0, Started: t0})
 	})
 	return f
 }
@@ -219,7 +215,7 @@ func TestCursor(t *testing.T) {
 	want := []string{
 		fmt.Sprintf("%d.run.4", ms(5*time.Hour)), fmt.Sprintf("%d.grab.sonarr-13", ms(4*time.Hour)), fmt.Sprintf("%d.grab.sonarr-12", ms(4*time.Hour)),
 		fmt.Sprintf("%d.run.3", ms(3*time.Hour)), fmt.Sprintf("%d.grab.sonarr-11", ms(2*time.Hour)), fmt.Sprintf("%d.run.2", ms(2*time.Hour)),
-		fmt.Sprintf("%d.grab.attempt-1", ms(time.Hour)), fmt.Sprintf("%d.run.1", ms(0)),
+		fmt.Sprintf("%d.grab.sonarr-15", ms(time.Hour)), fmt.Sprintf("%d.run.1", ms(0)),
 	}
 	for i := range page.Rows {
 		place := page.Rows[i].Place()

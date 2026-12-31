@@ -247,10 +247,7 @@ func (rd *Reads) libraryPage(ctx context.Context, r *store.ReadTx, c *httpwire.C
 		page, offset, total = copyquery.Page(lib.rows, &lib.q, nil, false, c.Limit)
 	}
 	out.Offset, out.Total = int64(offset), int64(total)
-	grabs, err := rd.Grabs.Read(r)
-	if err != nil {
-		return nil, err
-	}
+	grabs := rd.Grabs.Read()
 	for i := range page {
 		item, err := rd.libraryCopy(r, grabs, &lib, &page[i])
 		if err != nil {

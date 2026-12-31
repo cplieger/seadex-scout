@@ -53,8 +53,7 @@ func (h *heldSecrets) text(s string, extra ...string) string {
 // arrTextRule is the one rule arr-written text is stored through. The
 // schema's tables take its redact before the store opens; compose binds it
 // to the held secrets right after it reads them from the opened store.
-// Before that, as in the start transaction's close of an interrupted grab
-// and in a store command, no secret is held, so it is Text over none: URLs
+// Before that, as in a store command, no secret is held, so it is Text over none: URLs
 // are still cut, and text already stored is kept.
 type arrTextRule struct {
 	held atomic.Pointer[heldSecrets]

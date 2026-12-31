@@ -704,7 +704,7 @@ export type EntriesGrabsFieldCode = EntriesGrabsError | "malformed" | "required"
 /**
  * Every grab of one entry
  *
- * Each copy's grabs, newest first: every one its arr's history knows of the title, and the web UI's own of the last week. Each read asks the entry's arrs, both at once and for at most 10 seconds. history_unavailable says that the arr did not answer, so the list holds what the app knows itself. 404 not_found when nothing the store holds names the id.
+ * Each copy's grabs, newest first: every one its arr's history knows of the title. Each read asks the entry's arrs, both at once and for at most 10 seconds. history_unavailable says that the arr did not answer, so the list holds the last week's as the app last read them. 404 not_found when nothing the store holds names the id.
  */
 export const entriesGrabsEndpoint = {
   name: "entries.grabs",
@@ -737,7 +737,7 @@ export const entriesGrabsEndpoint = {
 /**
  * Every grab of one entry
  *
- * Each copy's grabs, newest first: every one its arr's history knows of the title, and the web UI's own of the last week. Each read asks the entry's arrs, both at once and for at most 10 seconds. history_unavailable says that the arr did not answer, so the list holds what the app knows itself. 404 not_found when nothing the store holds names the id.
+ * Each copy's grabs, newest first: every one its arr's history knows of the title. Each read asks the entry's arrs, both at once and for at most 10 seconds. history_unavailable says that the arr did not answer, so the list holds the last week's as the app last read them. 404 not_found when nothing the store holds names the id.
  */
 export function entriesGrabs(args: EntriesGrabsArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<EntryGrabs, EntriesGrabsError, 200>> {
   return clientRequest<EntryGrabs, EntriesGrabsError, 200>(buildSpec(() => entriesGrabsEndpoint.request(args)), entriesGrabsEndpoint.decode, opts);
@@ -1731,7 +1731,7 @@ export type LibraryListFieldCode = LibraryListError | "malformed" | "required" |
 /**
  * The library
  *
- * One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the display settings. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, then a title that begins with q, then other matches.
+ * One page of the copies the query matches, in its order, each with its judgement, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the display settings. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, then a title that begins with q, then other matches.
  */
 export const libraryListEndpoint = {
   name: "library.list",
@@ -1818,7 +1818,7 @@ export const libraryListEndpoint = {
 /**
  * The library
  *
- * One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the display settings. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, then a title that begins with q, then other matches.
+ * One page of the copies the query matches, in its order, each with its judgement, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the display settings. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, then a title that begins with q, then other matches.
  */
 export function libraryList(args: LibraryListArgs = {}, opts?: ClientOpts): globalThis.Promise<ClientResult<Library, LibraryListError, 200>> {
   return clientRequest<Library, LibraryListError, 200>(buildSpec(() => libraryListEndpoint.request(args)), libraryListEndpoint.decode, opts);
@@ -2401,7 +2401,7 @@ export const releasesListEndpoint = {
     if (qry3 !== undefined && unsendable(() => {
       const qryCopy3 = sentList(qry3, false);
       if (qryCopy3.length > 0) {
-        checkUnique(checkCount(qryCopy3, 1, 15, "$"), "$");
+        checkUnique(checkCount(qryCopy3, 1, 11, "$"), "$");
       }
       qryList3 = qryCopy3;
     })) {

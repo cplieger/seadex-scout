@@ -10,7 +10,6 @@ import (
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
 	"github.com/cplieger/seadex-scout/internal/grablog"
-	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
@@ -124,8 +123,8 @@ func TestSlowRoundBeatsAfterEveryCall(t *testing.T) {
 	})
 }
 
-// TestRounds: a round reads every enabled arr at once at the start, on a
-// tick and after a stored answer, and forgets what an arr turned off said.
+// TestRounds: a round reads every enabled arr at once at the start and on a
+// tick, and forgets what an arr turned off said.
 func TestRounds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
@@ -144,71 +143,16 @@ func TestRounds(t *testing.T) {
 			if son.rounds != sonarrRounds || rad.rounds != radarrRounds {
 				t.Errorf("%s: sonarr was read %d times and radarr %d, want %d and %d", why, son.rounds, rad.rounds, sonarrRounds, radarrRounds)
 			}
-			storetest.Read(t, f.st, func(r *store.ReadTx) error {
-				g, err := f.log.Read(r)
-				if err == nil && (!g.Heard("sonarr") || g.Heard("radarr") != radarrHeard) {
-					t.Errorf("%s: heard sonarr %t, radarr %t; want true, %t", why, g.Heard("sonarr"), g.Heard("radarr"), radarrHeard)
-				}
-				return err
-			})
+			if g := f.log.Read(); !g.Heard("sonarr") || g.Heard("radarr") != radarrHeard {
+				t.Errorf("%s: heard sonarr %t, radarr %t; want true, %t", why, g.Heard("sonarr"), g.Heard("radarr"), radarrHeard)
+			}
 		}
 		want("the start", 1, 1, true)
 		ticks <- time.Time{}
 		want("a tick", 2, 2, true)
-		storetest.Write(t, f.st, func(tx *store.Tx) error {
-			id, err := f.log.Request(tx, &grablog.Attempt{Copy: sonarr1, GUID: "g1"})
-			if err != nil {
-				return err
-			}
-			return f.log.Answer(tx, id, grablog.Answer{Code: grablog.AnswerGrabbed})
-		})
-		want("a stored answer", 3, 3, true)
 		targets = targets[:1]
 		ticks <- time.Time{}
-		want("a tick after radarr was turned off", 4, 3, false)
-		stop()
-		<-done
-	})
-}
-
-// TestARoundTellsOfAnAttemptWhoseTimeIsUp: an attempt the arr shows no grab
-// of turns not_seen by the clock alone, and an open page hears of it from the
-// round after, once.
-func TestARoundTellsOfAnAttemptWhoseTimeIsUp(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f := newFixture(t)
-		storetest.Write(t, f.st, func(tx *store.Tx) error {
-			_, err := f.log.Request(tx, &grablog.Attempt{Copy: sonarr1, GUID: "g1"})
-			return err
-		})
-		ticks := make(chan time.Time)
-		ctx, stop := context.WithCancel(t.Context())
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			f.watch.Run(ctx, arrwatch.Loop{Ticks: ticks, Beat: func() {}, Targets: func() []arrwatch.Target {
-				return []arrwatch.Target{{Name: "sonarr", Arr: &countingArr{}}}
-			}})
-		}()
-		for _, step := range []struct {
-			at    time.Duration
-			told  int32
-			state grablog.State
-		}{
-			{at: 0, told: 1, state: grablog.Sending}, // the arr's first answer
-			{at: grablog.CallWindow - time.Second, told: 1, state: grablog.Sending},
-			{at: grablog.CallWindow + time.Second, told: 2, state: grablog.NotSeen},
-			{at: grablog.CallWindow + time.Minute, told: 2, state: grablog.NotSeen},
-		} {
-			if step.at > 0 {
-				f.now = t0.Add(step.at)
-				ticks <- f.now
-			}
-			synctest.Wait()
-			if got, told := f.grabs()[0].State, f.changes.Load(); got != step.state || told != step.told {
-				t.Errorf("after %v the attempt is %s and %d changes were told, want %s and %d", step.at, got, told, step.state, step.told)
-			}
-		}
+		want("a tick after radarr was turned off", 3, 2, false)
 		stop()
 		<-done
 	})

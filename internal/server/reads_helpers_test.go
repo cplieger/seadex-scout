@@ -65,7 +65,7 @@ func newReadsFixture(t *testing.T) *readsFixture {
 	rd := &Reads{
 		Build: "v3.0.0-test", Now: now, Store: f.st, Requests: feedRequests{},
 		Inputs: &inputs.Tables{}, View: &view.Tables{}, Settings: settings.New(keys), FeedKeys: &feedkeys.Tables{}, Overrides: &overrides.Tables{},
-		Runs: passes.New(now, same), Grabs: grablog.New(same, now),
+		Runs: passes.New(now, same), Grabs: grablog.New(),
 	}
 	rd.Triage = triage.New(rd.View)
 	rd.Alerts = alerting.New(alerting.Sources{View: rd.View, Inputs: rd.Inputs})

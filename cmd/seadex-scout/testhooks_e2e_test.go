@@ -3,23 +3,18 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/cplieger/seadex-scout/internal/arrcmd"
 	"github.com/cplieger/seadex-scout/internal/fakeup"
-	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/view"
 )
 
 // TestE2EDaemonOneClock composes the e2e daemon as run does, on an e2eClock
-// five years past the wall clock: the run rows, the grab log and the grab
-// batches all stamp e2eClock.
+// five years past the wall clock: the run rows stamp e2eClock.
 func TestE2EDaemonOneClock(t *testing.T) {
 	saved := e2eClock
 	e2eClock = fakeup.NewClock()
@@ -52,19 +47,9 @@ func TestE2EDaemonOneClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	k := view.Key{Arr: "sonarr", AniListID: 1}
-	var run, batch, grab uint64
-	if err := db.Write(t.Context(), opHarness, func(tx *store.Tx) (werr error) {
-		rec := startedRun(passes.KindFull, passes.SourceTimer, d.clock.Now())
-		if run, werr = rec.ID, d.schema.runs.Begin(tx, rec); werr != nil {
-			return werr
-		}
-		batch, werr = d.schema.batches.Begin(tx, arrcmd.Credential{Kind: arrcmd.CredentialSession, ID: "s"}, []view.Key{k})
-		if werr != nil {
-			return werr
-		}
-		grab, werr = d.schema.grabs.Request(tx, &grablog.Attempt{Copy: k, GUID: "guid", BatchID: batch})
-		return werr
+	run := startedRun(passes.KindFull, passes.SourceTimer, d.clock.Now())
+	if err := db.Write(t.Context(), opHarness, func(tx *store.Tx) error {
+		return d.schema.runs.Begin(tx, run)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -78,23 +63,14 @@ func TestE2EDaemonOneClock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stamps := map[string]time.Time{}
 	if err := db.View(t.Context(), func(r *store.ReadTx) error {
-		rec, _, rerr := d.schema.runs.Run(r, run)
+		rec, _, rerr := d.schema.runs.Run(r, run.ID)
 		if rerr != nil {
 			return rerr
 		}
-		stamps["the interrupted run's close"] = rec.At
-		g, found, rerr := d.schema.grabs.LastAttempt(r, k)
-		if rerr != nil || !found || g.ID != grab {
-			return fmt.Errorf("the grab %d reads %+v (found %t): %w", grab, g, found, rerr)
+		if rec.At.Before(floor) {
+			t.Errorf("the interrupted run's close = %v, want e2eClock's time, after %v", rec.At, floor)
 		}
-		stamps["the grab's request"], stamps["the grab's interrupted answer"] = g.RequestedAt, g.AnsweredAt
-		b, _, rerr := d.schema.batches.Batch(r, batch)
-		if rerr != nil {
-			return rerr
-		}
-		stamps["the batch's start"], stamps["the batch's interrupted end"] = b.Started, b.Ended
 		conn, rerr := d.schema.settings.Connections(r.SQL())
 		if conn.Sonarr.PublicURL != "https://sonarr.example.com" {
 			t.Errorf("Sonarr is saved as %+v, want the one of the environment", conn.Sonarr)
@@ -102,10 +78,5 @@ func TestE2EDaemonOneClock(t *testing.T) {
 		return rerr
 	}); err != nil {
 		t.Fatal(err)
-	}
-	for name, at := range stamps {
-		if at.Before(floor) {
-			t.Errorf("%s = %v, want e2eClock's time, after %v", name, at, floor)
-		}
 	}
 }

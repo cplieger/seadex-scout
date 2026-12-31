@@ -42,9 +42,9 @@ export type GateDisable = "refused" | "repeated";
 
 export type GateHealth = "ok" | "degraded" | "disabled";
 
-export type GrabSource = "ui" | "feed" | "arr";
+export type GrabSource = "feed" | "arr";
 
-export type GrabState = "sending" | "unconfirmed" | "grabbed" | "downloading" | "downloaded" | "import_blocked" | "download_failed" | "not_in_queue" | "imported" | "failed" | "ignored" | "refused" | "not_seen";
+export type GrabState = "grabbed" | "downloading" | "downloaded" | "import_blocked" | "download_failed" | "not_in_queue" | "imported" | "failed" | "ignored";
 
 export type HarvestLatch = "malformed" | "rejected" | "no_progress";
 
@@ -72,8 +72,6 @@ export type NoticeKind = "store_restored";
 
 export type Numbering = "same" | "differs";
 
-export type OfferVerdict = "approved" | "rejected" | "temporarily_rejected";
-
 export type Only = "1";
 
 export type OpenCheck = "same" | "updated" | "gone" | "error";
@@ -90,15 +88,13 @@ export type RangeUnit = "value" | "characters" | "bytes" | "items";
 
 export type ReleaseNote = "broken" | "incomplete" | "url_error" | "unknown_tracker" | "unobtainable" | "filtered";
 
-export type ReleaseStatus = "not_grabbed" | "sending" | "unconfirmed" | "grabbed" | "downloading" | "downloaded" | "import_blocked" | "download_failed" | "not_in_queue" | "imported" | "failed" | "ignored" | "refused" | "not_seen" | "unknown";
+export type ReleaseStatus = "not_grabbed" | "grabbed" | "downloading" | "downloaded" | "import_blocked" | "download_failed" | "not_in_queue" | "imported" | "failed" | "ignored" | "unknown";
 
 export type RunOutcome = "ok" | "degraded" | "failed" | "cancelled" | "skipped" | "interrupted";
 
 export type Scope = "season" | "episodes" | "series" | "movie" | "offered";
 
 export type SeaDexFilter = "best" | "alt";
-
-export type SearchNote = "anime_season_query" | "single_episode_season" | "absolute_special";
 
 export type SecretState = "not_set" | "usable" | "again";
 
@@ -140,8 +136,8 @@ export const ENUM_VALUES = {
   GateCode: ["held", "slowed", "unreachable", "credential_wait", "credential_disabled", "paced"],
   GateDisable: ["refused", "repeated"],
   GateHealth: ["ok", "degraded", "disabled"],
-  GrabSource: ["ui", "feed", "arr"],
-  GrabState: ["sending", "unconfirmed", "grabbed", "downloading", "downloaded", "import_blocked", "download_failed", "not_in_queue", "imported", "failed", "ignored", "refused", "not_seen"],
+  GrabSource: ["feed", "arr"],
+  GrabState: ["grabbed", "downloading", "downloaded", "import_blocked", "download_failed", "not_in_queue", "imported", "failed", "ignored"],
   HarvestLatch: ["malformed", "rejected", "no_progress"],
   HealthState: ["ok", "degraded", "failing", "unknown", "not_configured"],
   HiddenReason: ["specials_off", "not_placed_in_series", "other_copy_judged"],
@@ -155,7 +151,6 @@ export const ENUM_VALUES = {
   NeedFilter: ["any", "upgrade", "manual", "maybe", "withheld"],
   NoticeKind: ["store_restored"],
   Numbering: ["same", "differs"],
-  OfferVerdict: ["approved", "rejected", "temporarily_rejected"],
   Only: ["1"],
   OpenCheck: ["same", "updated", "gone", "error"],
   PassKind: ["reconcile", "tick", "reevaluate", "entry"],
@@ -164,11 +159,10 @@ export const ENUM_VALUES = {
   ProwlarrClass: ["credentials", "rate_limited", "malformed", "rejected", "unavailable"],
   RangeUnit: ["value", "characters", "bytes", "items"],
   ReleaseNote: ["broken", "incomplete", "url_error", "unknown_tracker", "unobtainable", "filtered"],
-  ReleaseStatus: ["not_grabbed", "sending", "unconfirmed", "grabbed", "downloading", "downloaded", "import_blocked", "download_failed", "not_in_queue", "imported", "failed", "ignored", "refused", "not_seen", "unknown"],
+  ReleaseStatus: ["not_grabbed", "grabbed", "downloading", "downloaded", "import_blocked", "download_failed", "not_in_queue", "imported", "failed", "ignored", "unknown"],
   RunOutcome: ["ok", "degraded", "failed", "cancelled", "skipped", "interrupted"],
   Scope: ["season", "episodes", "series", "movie", "offered"],
   SeaDexFilter: ["best", "alt"],
-  SearchNote: ["anime_season_query", "single_episode_season", "absolute_special"],
   SecretState: ["not_set", "usable", "again"],
   SeenFilter: ["new", "changed", "resolved", "verdict", "cleared", "added", "hidden", "kept"],
   SinceMark: ["mark"],
@@ -183,8 +177,7 @@ export const ENUM_VALUES = {
 /**
  * ArrFailure is one failed arr call's class with the fields that class
  * carries; wirespec declares it a union on Code, so a field of another class
- * is refused by the decoders. MayHaveRun is set only on a command's
- * arr_status that may have reached the arr. Detail is the arr's own message, or
+ * is refused by the decoders. Detail is the arr's own message, or
  * the scheme and host a redirect leads to. Sentence says why the call failed in one
  * fixed sentence for a person, absent for a failure that is not of the call itself.
  * Until is when an arr_not_sent
@@ -213,7 +206,6 @@ export type ArrFailure =
       detail?: string;
       status?: number;
       transient?: boolean;
-      may_have_run?: boolean;
     }
   | {
       code: "arr_bad_answer";
@@ -606,7 +598,6 @@ export interface Copy {
   item: number;
   year?: number;
   hidden_animebytes?: number;
-  offers: CopyOffers;
   baseline: boolean;
   by_size: boolean;
   approx: boolean;
@@ -628,8 +619,8 @@ export interface CopyGrabs {
 
 /**
  * CopyHistory is one copy's grabs, newest first: every one its arr's history
- * knows, with the web UI's own of the last week. HistoryUnavailable says that
- * the arr did not answer, so the records are only what the app knows itself.
+ * knows. HistoryUnavailable says that the arr did not answer, so the records are
+ * the last week's as the app last read them.
  */
 export interface CopyHistory {
   arr: Arr;
@@ -652,12 +643,6 @@ export interface CopyJudgement {
   withheld?: string;
   scope: CopyScope;
   item: number;
-}
-
-/** CopyOffers says which arr actions a copy offers now. */
-export interface CopyOffers {
-  grab: boolean;
-  search: boolean;
 }
 
 /**
@@ -1092,18 +1077,14 @@ export interface GateState {
 }
 
 /**
- * GrabRecord is one grab as its arr's history and queue show it, or an attempt
- * of the web UI the arr shows no grab of. At is when it got into State, absent
- * for a download older than a week that only the queue was asked for.
- * Progress is the downloaded percentage. Failure is the classified arr
- * failure an attempt's answer was chosen from. Message, StepMessage and
- * Rejections are the arr's words: how the download ended, what its queue says
- * now, and why it would have refused the release.
+ * GrabRecord is one grab as its arr's history and queue show it. At is when it
+ * got into State, absent for a download older than a week that only the queue
+ * was asked for. Progress is the downloaded percentage. Message and StepMessage
+ * are the arr's words: how the download ended, and what its queue says now.
  */
 export interface GrabRecord {
   at?: string;
   grabbed_at?: string;
-  failure?: ArrFailure;
   progress?: number;
   id: string;
   arr: Arr;
@@ -1114,7 +1095,6 @@ export interface GrabRecord {
   tier?: string;
   message?: string;
   step_message?: string[];
-  rejections?: string[];
   al_id?: number;
   item?: number;
   in_progress: boolean;
@@ -1301,7 +1281,6 @@ export interface LibraryCopy {
   item: number;
   year?: number;
   hidden_animebytes?: number;
-  offers: CopyOffers;
   baseline: boolean;
   by_size: boolean;
   approx: boolean;

@@ -202,10 +202,7 @@ func (rd *Reads) entry(ctx context.Context, c httpwire.Call[wire.EntryParams, no
 // entryArrs adds id's dismissals and copies to out, arr by arr, and reports
 // whether it found a dismissal.
 func (rd *Reads) entryArrs(r *store.ReadTx, id int, copies map[view.Key]view.Copy, out *wire.Entry) (bool, error) {
-	grabs, err := rd.Grabs.Read(r)
-	if err != nil {
-		return false, err
-	}
+	grabs := rd.Grabs.Read()
 	dismissed := false
 	for _, arr := range arrs {
 		k := view.Key{Arr: string(arr), AniListID: id}

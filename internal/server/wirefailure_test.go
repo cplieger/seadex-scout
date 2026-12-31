@@ -20,19 +20,16 @@ func TestWireFailure(t *testing.T) {
 		want wire.ArrFailure
 		ok   bool
 	}{
-		// What ClassifyCommand answers for each command outcome.
-		{name: "a command's header-less 2xx", in: arrwalk.ArrFailure{Code: arrwalk.FailureOutcomeUnknown, MayHaveRun: true}},
-		{name: "a command's timeout after its request", in: arrwalk.ArrFailure{Code: arrwalk.FailureOutcomeUnknown, MayHaveRun: true}},
-		{name: "a command's header-less 503", in: arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: 503, Transient: true, MayHaveRun: true}, want: wire.ArrFailure{Code: wire.ArrStatus, Status: 503, Transient: true, MayHaveRun: true}, ok: true},
-		{name: "a command's header-less 502", in: arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: 502, Transient: true, MayHaveRun: true}, want: wire.ArrFailure{Code: wire.ArrStatus, Status: 502, Transient: true, MayHaveRun: true}, ok: true},
-		{name: "a command's 400", in: arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: 400}, want: wire.ArrFailure{Code: wire.ArrStatus, Status: 400}, ok: true},
-		{name: "a command's 404", in: arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: 404}, want: wire.ArrFailure{Code: wire.ArrStatus, Status: 404}, ok: true},
-		{name: "a command's 401", in: arrwalk.ArrFailure{Code: arrwalk.FailureUnauthorized, Status: 401}, want: wire.ArrFailure{Code: wire.ArrUnauthorized, Status: 401}, ok: true},
-		{name: "a command's 500 under another version", in: arrwalk.ArrFailure{Code: arrwalk.FailureChanged}, want: wire.ArrFailure{Code: wire.ArrChanged}, ok: true},
-		{name: "a command's unsupported detection", in: unsupported, want: wire.ArrFailure{Code: wire.ArrUnsupported, Reason: wire.ReasonWrongApp, App: "Radarr", Version: "4.0.21.1", Current: "v3"}, ok: true},
-		{name: "a command's dns failure", in: arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "dns"}, want: wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseDNS}, ok: true},
+		{name: "a header-less 503", in: arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: 503, Transient: true}, want: wire.ArrFailure{Code: wire.ArrStatus, Status: 503, Transient: true}, ok: true},
+		{name: "a header-less 502", in: arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: 502, Transient: true}, want: wire.ArrFailure{Code: wire.ArrStatus, Status: 502, Transient: true}, ok: true},
+		{name: "a 400", in: arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: 400}, want: wire.ArrFailure{Code: wire.ArrStatus, Status: 400}, ok: true},
+		{name: "a 404", in: arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: 404}, want: wire.ArrFailure{Code: wire.ArrStatus, Status: 404}, ok: true},
+		{name: "a 401", in: arrwalk.ArrFailure{Code: arrwalk.FailureUnauthorized, Status: 401}, want: wire.ArrFailure{Code: wire.ArrUnauthorized, Status: 401}, ok: true},
+		{name: "a 500 under another version", in: arrwalk.ArrFailure{Code: arrwalk.FailureChanged}, want: wire.ArrFailure{Code: wire.ArrChanged}, ok: true},
+		{name: "a unsupported detection", in: unsupported, want: wire.ArrFailure{Code: wire.ArrUnsupported, Reason: wire.ReasonWrongApp, App: "Radarr", Version: "4.0.21.1", Current: "v3"}, ok: true},
+		{name: "a dns failure", in: arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "dns"}, want: wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseDNS}, ok: true},
 		{name: "a redirect with where it leads", in: arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "redirect", Detail: "https://auth.example"}, want: wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRedirect, Detail: "https://auth.example"}, ok: true},
-		{name: "a command's refused dial", in: arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "refused"}, want: wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused}, ok: true},
+		{name: "a refused dial", in: arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "refused"}, want: wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused}, ok: true},
 
 		// The read classes.
 		{name: "a 403 whose detail quotes a passkey URL", in: arrwalk.ArrFailure{Code: arrwalk.FailureUnauthorized, Status: 403, Detail: "blocked: https://tracker.example/rss/" + sentinel + "/feed"}, want: wire.ArrFailure{Code: wire.ArrUnauthorized, Status: 403, Detail: "blocked: https://tracker.example…"}, ok: true},
@@ -47,15 +44,14 @@ func TestWireFailure(t *testing.T) {
 		{name: "an arr without a usable key", in: arrwalk.ArrFailure{Code: arrwalk.FailureNotSent, Reason: "key_missing"}, want: wire.ArrFailure{Code: wire.ArrNotSent, Reason: wire.ReasonKeyMissing}, ok: true},
 		{name: "a call outside the arr's URL", in: arrwalk.ArrFailure{Code: arrwalk.FailureNotSent, Reason: "destination_refused"}, want: wire.ArrFailure{Code: wire.ArrNotSent, Reason: wire.ReasonDestinationRefused}, ok: true},
 
-		// The bit, and any field another class carries, cross on no other class.
-		{name: "the bit is dropped on arr_changed", in: arrwalk.ArrFailure{Code: arrwalk.FailureChanged, MayHaveRun: true, Status: 500}, want: wire.ArrFailure{Code: wire.ArrChanged}, ok: true},
-		{name: "the bit is dropped on arr_unsupported", in: withBit(unsupported), want: wire.ArrFailure{Code: wire.ArrUnsupported, Reason: wire.ReasonWrongApp, App: "Radarr", Version: "4.0.21.1", Current: "v3"}, ok: true},
-		{name: "the bit is dropped on arr_unauthorized", in: arrwalk.ArrFailure{Code: arrwalk.FailureUnauthorized, Status: 401, Transient: true, MayHaveRun: true}, want: wire.ArrFailure{Code: wire.ArrUnauthorized, Status: 401}, ok: true},
-		{name: "the bit is dropped on arr_bad_answer", in: arrwalk.ArrFailure{Code: arrwalk.FailureBadAnswer, MayHaveRun: true, Detail: "x"}, want: wire.ArrFailure{Code: wire.ArrBadAnswer}, ok: true},
-		{name: "the bit is dropped on arr_timeout", in: arrwalk.ArrFailure{Code: arrwalk.FailureTimeout, DeadlineMS: 180000, Status: 504, MayHaveRun: true}, want: wire.ArrFailure{Code: wire.ArrTimeout, DeadlineMS: 180000}, ok: true},
-		{name: "the bit is dropped on arr_unreachable", in: arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "reset", MayHaveRun: true, DeadlineMS: 10000}, want: wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseReset}, ok: true},
-		{name: "the bit and the status are dropped on arr_not_sent", in: arrwalk.ArrFailure{Code: arrwalk.FailureNotSent, Reason: "upstream_cooling", Until: until, Status: 503, MayHaveRun: true}, want: wire.ArrFailure{Code: wire.ArrNotSent, Reason: wire.ReasonCooling, Until: until}, ok: true},
-		{name: "the bit is dropped on arr_episodes_failed", in: arrwalk.ArrFailure{Code: arrwalk.FailureEpisodesFailed, Failed: 3, Kept: 3, MayHaveRun: true, Cause: "unknown"}, want: wire.ArrFailure{Code: wire.ArrEpisodesFailed, Failed: 3, Kept: 3}, ok: true},
+		// A field another class carries crosses on no other class.
+		{name: "another class's field is dropped on arr_changed", in: arrwalk.ArrFailure{Code: arrwalk.FailureChanged, Status: 500}, want: wire.ArrFailure{Code: wire.ArrChanged}, ok: true},
+		{name: "another class's field is dropped on arr_unauthorized", in: arrwalk.ArrFailure{Code: arrwalk.FailureUnauthorized, Status: 401, Transient: true}, want: wire.ArrFailure{Code: wire.ArrUnauthorized, Status: 401}, ok: true},
+		{name: "another class's field is dropped on arr_bad_answer", in: arrwalk.ArrFailure{Code: arrwalk.FailureBadAnswer, Detail: "x"}, want: wire.ArrFailure{Code: wire.ArrBadAnswer}, ok: true},
+		{name: "another class's field is dropped on arr_timeout", in: arrwalk.ArrFailure{Code: arrwalk.FailureTimeout, DeadlineMS: 180000, Status: 504}, want: wire.ArrFailure{Code: wire.ArrTimeout, DeadlineMS: 180000}, ok: true},
+		{name: "another class's field is dropped on arr_unreachable", in: arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "reset", DeadlineMS: 10000}, want: wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseReset}, ok: true},
+		{name: "a status is dropped on arr_not_sent", in: arrwalk.ArrFailure{Code: arrwalk.FailureNotSent, Reason: "upstream_cooling", Until: until, Status: 503}, want: wire.ArrFailure{Code: wire.ArrNotSent, Reason: wire.ReasonCooling, Until: until}, ok: true},
+		{name: "another class's field is dropped on arr_episodes_failed", in: arrwalk.ArrFailure{Code: arrwalk.FailureEpisodesFailed, Failed: 3, Kept: 3, Cause: "unknown"}, want: wire.ArrFailure{Code: wire.ArrEpisodesFailed, Failed: 3, Kept: 3}, ok: true},
 
 		{name: "a failure with no class", in: arrwalk.ArrFailure{}},
 	}
@@ -71,9 +67,4 @@ func TestWireFailure(t *testing.T) {
 			}
 		})
 	}
-}
-
-func withBit(f arrwalk.ArrFailure) arrwalk.ArrFailure {
-	f.MayHaveRun = true
-	return f
 }

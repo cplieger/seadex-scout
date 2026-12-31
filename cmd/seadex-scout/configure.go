@@ -906,7 +906,7 @@ var _ server.FeedKeyWriter = (*composed)(nil)
 
 // SaveOverride commits s as its entry's override, under the entry's lock.
 func (c *composed) SaveOverride(ctx context.Context, s *overrides.Save) (overrides.Saved, error) {
-	unlock, err := c.locks.entries.Lock(ctx, s.AniListID)
+	unlock, err := c.entryLocks.Lock(ctx, s.AniListID)
 	if err != nil {
 		return overrides.Saved{}, err
 	}
@@ -922,7 +922,7 @@ func (c *composed) SaveOverride(ctx context.Context, s *overrides.Save) (overrid
 // RemoveOverride deletes aniListID's override in the state tag names, under
 // the entry's lock.
 func (c *composed) RemoveOverride(ctx context.Context, aniListID int, tag string) error {
-	unlock, err := c.locks.entries.Lock(ctx, aniListID)
+	unlock, err := c.entryLocks.Lock(ctx, aniListID)
 	if err != nil {
 		return err
 	}
@@ -952,7 +952,7 @@ func (c *composed) ImportOverrides(ctx context.Context, im *overrides.Import) (o
 			return overrides.Imported{}, err
 		}
 	}
-	unlock, err := c.locks.entries.LockAll(ctx, ids)
+	unlock, err := c.entryLocks.LockAll(ctx, ids)
 	if err != nil {
 		return overrides.Imported{}, err
 	}

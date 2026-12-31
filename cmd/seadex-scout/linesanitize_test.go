@@ -15,12 +15,9 @@ import (
 
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/core/textsafe"
-	"github.com/cplieger/seadex-scout/internal/arrcmd"
-	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/view"
 )
 
 // hostileMark starts every hostile fixture value, so the test reads back
@@ -109,22 +106,11 @@ func TestLineSanitize(t *testing.T) {
 	if rep := p.run(t.Context(), passes.KindFull); rep.Failed {
 		t.Fatalf("the hostile full check = %+v", rep)
 	}
-	finding := held.key()
 
 	up.failEpisodes(http.StatusInternalServerError, 1)
 	p.clock.advance(time.Hour)
 	p.run(t.Context(), passes.KindFull)
 	up.failEpisodes(0, 1)
-
-	var batch uint64
-	err := p.c.db.db.Write(t.Context(), opHarness, func(tx *store.Tx) (err error) {
-		batch, err = p.deps.schema.batches.Begin(tx, arrcmd.Credential{Kind: arrcmd.CredentialSession, ID: "s"}, []view.Key{finding})
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	p.sendGrab(t, &grablog.Attempt{Copy: finding, GUID: "hostile-guid", Title: hostileTorrent, Indexer: hostileIndexer, BatchID: batch})
 
 	var key uint64
 	if err := p.feedKeyWrite(t, func(tx *store.Tx) (err error) { key, err = p.createFeedKey(tx, hostileKeyName); return err }); err != nil {
@@ -144,7 +130,6 @@ func TestLineSanitize(t *testing.T) {
 	for _, want := range []string{
 		"copy state changed title", "copy state changed recommended_group", "copy state changed held_group",
 		"sonarr episode fetch failed; series kept as failed placeholder series",
-		"grab requested title", "grab requested indexer",
 		"feed key created name", "feed key revoked name",
 		"copy removed title",
 	} {
@@ -152,7 +137,7 @@ func TestLineSanitize(t *testing.T) {
 			t.Errorf("no %q attribute carried a hostile value; seen %q", want, lines)
 		}
 	}
-	for _, cut := range []string{"copy state changed recommended_group", "copy state changed held_group", "grab requested title"} {
+	for _, cut := range []string{"copy state changed recommended_group", "copy state changed held_group"} {
 		if v := seen[cut]; !strings.HasSuffix(v, logattr.TruncMarker) {
 			t.Errorf("%s = %q, want it cut and marked %q", cut, v, logattr.TruncMarker)
 		}

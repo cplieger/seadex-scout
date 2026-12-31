@@ -419,14 +419,13 @@ type GrabSource string
 
 // GrabSource values.
 const (
-	SourceUI   GrabSource = "ui"
 	SourceFeed GrabSource = "feed"
 	SourceArr  GrabSource = "arr"
 )
 
 // Values lists the GrabSource members in wire order.
 func (GrabSource) Values() []string {
-	return []string{string(SourceUI), string(SourceFeed), string(SourceArr)}
+	return []string{string(SourceFeed), string(SourceArr)}
 }
 
 // GrabState is a grab's state; grablog's states cross as these codes.
@@ -434,8 +433,6 @@ type GrabState string
 
 // GrabState values.
 const (
-	grabSending        GrabState = "sending"
-	grabUnconfirmed    GrabState = "unconfirmed"
 	GrabGrabbed        GrabState = "grabbed"
 	GrabDownloading    GrabState = "downloading"
 	grabDownloaded     GrabState = "downloaded"
@@ -445,15 +442,11 @@ const (
 	GrabImported       GrabState = "imported"
 	GrabFailed         GrabState = "failed"
 	grabIgnored        GrabState = "ignored"
-	GrabRefused        GrabState = "refused"
-	grabNotSeen        GrabState = "not_seen"
 )
 
 // Values lists the GrabState members in wire order.
 func (GrabState) Values() []string {
 	return []string{
-		string(grabSending),
-		string(grabUnconfirmed),
 		string(GrabGrabbed),
 		string(GrabDownloading),
 		string(grabDownloaded),
@@ -463,8 +456,6 @@ func (GrabState) Values() []string {
 		string(GrabImported),
 		string(GrabFailed),
 		string(grabIgnored),
-		string(GrabRefused),
-		string(grabNotSeen),
 	}
 }
 
@@ -486,30 +477,6 @@ func (OpenCheck) Values() []string {
 		string(CheckUpdated),
 		string(CheckGone),
 		string(CheckError),
-	}
-}
-
-// OfferVerdict is the arr's verdict on a grab offer.
-type OfferVerdict string
-
-// Values lists the OfferVerdict members in wire order.
-func (OfferVerdict) Values() []string {
-	return []string{
-		"approved",
-		"rejected",
-		"temporarily_rejected",
-	}
-}
-
-// SearchNote is a note on how a release search was asked.
-type SearchNote string
-
-// Values lists the SearchNote members in wire order.
-func (SearchNote) Values() []string {
-	return []string{
-		"anime_season_query",
-		"single_episode_season",
-		"absolute_special",
 	}
 }
 
@@ -819,9 +786,6 @@ const (
 	CodeJobRunning          errcode.Code = "job_running"
 	CodePassNotFound        errcode.Code = "pass_not_found"
 	CodePassPublishing      errcode.Code = "pass_publishing"
-	CodeOfferExpired        errcode.Code = "offer_expired"
-	CodeBadOffer            errcode.Code = "bad_offer"
-	CodeBadRelease          errcode.Code = "bad_release"
 	CodeBadReleaseKey       errcode.Code = "bad_release_key"
 	CodeDuplicateItem       errcode.Code = "duplicate_item"
 	CodeFeedKeyNameTaken    errcode.Code = "feed_key_name_taken"
@@ -831,20 +795,10 @@ const (
 	CodeInvalidBody         errcode.Code = "invalid_body"
 	CodeAccountsUnavailable errcode.Code = "accounts_unavailable"
 	CodeOverridesTooLarge   errcode.Code = "overrides_too_large"
-	CodeArrRejected         errcode.Code = "arr_rejected"
-	CodeArrRefused          errcode.Code = "arr_refused"
-	CodeArrSearchBusy       errcode.Code = "arr_search_busy"
-	CodeBatchRunning        errcode.Code = "batch_running"
-	CodeBatchTooLarge       errcode.Code = "batch_too_large"
 	CodeKeepDaysPerson      errcode.Code = "keep_days_needs_person"
-	CodeCopyChanged         errcode.Code = "copy_changed"
 	CodeFindingChanged      errcode.Code = "finding_changed"
-	CodeGrabInProgress      errcode.Code = "grab_in_progress"
-	CodeNoGrabScope         errcode.Code = "no_grab_scope"
-	CodeNoSearchScope       errcode.Code = "no_search_scope"
 	CodeNothingToDismiss    errcode.Code = "nothing_to_dismiss"
 	CodeOutcomeUnknown      errcode.Code = "outcome_unknown"
-	CodeReleaseUnavailable  errcode.Code = "release_unavailable"
 	CodeArrChanged          errcode.Code = errcode.Code(ArrChanged)
 	CodeArrUnsupported      errcode.Code = errcode.Code(ArrUnsupported)
 	CodeArrUnauthorized     errcode.Code = errcode.Code(ArrUnauthorized)

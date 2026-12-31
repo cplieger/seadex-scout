@@ -19,7 +19,7 @@ func TestOnlyArrFailuresCarryTheDetail(t *testing.T) {
 	want := map[errcode.Code]reflect.Type{
 		wire.CodeArrUnauthorized: arrFailure, wire.CodeArrUnreachable: arrFailure, wire.CodeArrTimeout: arrFailure,
 		wire.CodeArrStatus: arrFailure, wire.CodeArrChanged: arrFailure, wire.CodeArrUnsupported: arrFailure,
-		wire.CodeArrBadAnswer: arrFailure, wire.CodeArrRefused: arrFailure, wire.CodeArrNotSent: arrFailure,
+		wire.CodeArrBadAnswer: arrFailure, wire.CodeArrNotSent: arrFailure,
 	}
 	got := map[errcode.Code]reflect.Type{}
 	for _, set := range []map[errcode.Code]httpwire.Spec{appCodes, accesswire.Specs(), accesswire.RouteSpecs()} {

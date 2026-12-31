@@ -181,7 +181,7 @@ func BenchmarkActivity(b *testing.B) {
 	now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	same := func(s string) string { return s }
 	clock := func() time.Time { return now }
-	runs, grabs, st := passes.New(clock, same), grablog.New(same, clock), storetest.Open(b)
+	runs, grabs, st := passes.New(clock, same), grablog.New(), storetest.Open(b)
 	storetest.Write(b, st, func(tx *store.Tx) error {
 		for hour := range benchRunDays * 24 {
 			at := now.Add(-time.Duration(hour) * time.Hour)

@@ -93,10 +93,6 @@
       "version": 3,
       "item": 501,
       "year": 2023,
-      "offers": {
-        "grab": false,
-        "search": false
-      },
       "baseline": false,
       "by_size": false,
       "approx": false

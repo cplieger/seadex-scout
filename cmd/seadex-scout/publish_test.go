@@ -33,9 +33,9 @@ import (
 var heldFetches = []string{fakeSeaDex, fakeSonarr, fakeRadarr, fakeAnimap, fakeProwlarr}
 
 // publishedTables are what a cancelled full check leaves as they were: the
-// inputs it fetched are dropped, and the view, the feed, both ledgers, health
-// and the grabs stand.
-var publishedTables = append(slices.Clone(judgedTables), "anilist_memo", "feed_titles", "feed_offers", "health", "grab_attempts")
+// inputs it fetched are dropped, and the view, the feed, both ledgers and health
+// stand.
+var publishedTables = append(slices.Clone(judgedTables), "anilist_memo", "feed_titles", "feed_offers", "health")
 
 // publishFixture is skipFixture plus series 3, which SeaDex does not list
 // yet.

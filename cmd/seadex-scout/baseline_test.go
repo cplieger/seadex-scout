@@ -165,15 +165,12 @@ func testFirstBootWatch(t *testing.T) {
 		}
 	}
 	var got []string
-	for _, g := range p.grabs(t) {
+	for _, g := range p.grabs() {
 		got = append(got, g.Copy.Arr+"/"+g.Title)
 	}
 	slices.Sort(got)
 	if want := []string{"radarr/FILM", "sonarr/EDGE", "sonarr/RECENT"}; !slices.Equal(got, want) {
 		t.Errorf("the grabs after the first round = %v, want every one of the week, %v", got, want)
-	}
-	if n := len(p.attempts(t)); n != 0 {
-		t.Errorf("%d grab attempts are stored, want none: the app sent no grab", n)
 	}
 }
 

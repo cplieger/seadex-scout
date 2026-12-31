@@ -19,8 +19,8 @@ function serveLibrary(): void {
   );
 }
 
-const newest = ["sonarr-7", "radarr-9", "run 88", "attempt-5"];
-const dayBefore = ["sonarr-70", "radarr-90", "run 87", "attempt-50"];
+const newest = ["sonarr-7", "radarr-9", "run 88", "sonarr-3"];
+const dayBefore = ["sonarr-70", "radarr-90", "run 87", "sonarr-30"];
 
 function idsOf(s: ActivityStore): string[] {
   return s.rows.items().map((r) => r.grab?.id ?? `run ${String(r.run?.id)}`);
@@ -161,18 +161,18 @@ describe("each store loads its endpoint's wire golden", () => {
     expect(s.at.value).toEqual({ seq: 90500 });
   });
 
-  it("activity: a refetch drops an attempt whose grab the arr now shows", async () => {
+  it("activity: a refetch drops a download of the queue once the history shows its grab", async () => {
     const page = golden(ENDPOINTS["activity.list"], "activity");
-    const attempt = page.items.pop();
-    if (attempt?.grab?.id !== "attempt-5") {
-      throw new Error("the activity golden ends with no attempt");
+    const last = page.items.pop();
+    if (last?.grab?.id !== "sonarr-3") {
+      throw new Error("the activity golden ends with no grab");
     }
-    const sent = { ...attempt, grab: { ...attempt.grab, at: "2026-11-09T15:00:00Z" } };
+    const queued = { ...last, grab: { ...last.grab, id: "sonarr-dl", at: "2026-11-09T15:00:00Z" } };
     const shown = {
-      ...attempt,
-      grab: { ...attempt.grab, id: "sonarr-11", at: "2026-11-09T15:00:05Z" },
+      ...last,
+      grab: { ...last.grab, id: "sonarr-11", at: "2026-11-09T15:00:05Z" },
     };
-    server().answer(ENDPOINTS["activity.list"], { ...page, items: [sent, ...page.items] });
+    server().answer(ENDPOINTS["activity.list"], { ...page, items: [queued, ...page.items] });
     const s = createActivityStore();
     await s.load();
     server().answer(ENDPOINTS["activity.list"], olderActivity());

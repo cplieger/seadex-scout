@@ -15,6 +15,7 @@ import (
 
 	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/view"
+	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // TestGrabState: what an arr's history and queue say of one download, read a
@@ -98,14 +99,14 @@ func TestGrabState(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := newFixture(t)
+			f := newFixture()
 			f.now = tc.at
 			if f.now.IsZero() {
 				f.now = t0.Add(time.Minute)
 			}
 			slices.Reverse(tc.history)
 			f.hear("sonarr", tc.history, tc.queue...)
-			grabs := f.read().Since(time.Time{})
+			grabs := f.log.Read().Since(time.Time{})
 			i := slices.IndexFunc(grabs, func(g grablog.Grab) bool { return !g.GrabbedAt.IsZero() || len(grabs) == 1 })
 			g := grabs[i]
 			if g.State != tc.state || g.InProgress != tc.inProgress || g.Message != tc.message {
@@ -158,7 +159,7 @@ func TestDownloads(t *testing.T) {
 
 func TestCurrent(t *testing.T) {
 	const item = "nyaa:1"
-	f := newFixture(t)
+	f := newFixture()
 	// tick is one of sonarr's: H1 of an hour ago as step, or gone for "", and
 	// H2, newer and failed. Both are the feed's item, and copy 1's.
 	tick := func(step string) {
@@ -179,7 +180,7 @@ func TestCurrent(t *testing.T) {
 	f.log.Heard("radarr", film)
 	want := func(download string) {
 		t.Helper()
-		g := f.read()
+		g := f.log.Read()
 		byCopy, _ := g.Current(sonarr1)
 		byItem, _ := g.ForItem(item, "sonarr")
 		if byCopy.DownloadID != download || byItem.DownloadID != download {
@@ -189,30 +190,24 @@ func TestCurrent(t *testing.T) {
 
 	tick("downloading")
 	want("H1")
-	if got := f.guard(sonarr1); got != grablog.Downloading {
-		t.Errorf("Guard refuses with %q, want the older grab's downloading", got)
-	}
 	tick("failed")
 	want("H2")
-	if got := f.guard(sonarr1); got != "" {
-		t.Errorf("Guard refuses a grab back with %q", got)
-	}
 	tick("")
 	want("H2")
 
-	if g, found := f.read().Current(sonarr2); found {
+	if g, found := f.log.Read().Current(sonarr2); found {
 		t.Errorf("a copy with no grab answers %+v", g)
 	}
-	if g, found := f.read().ForItem("nyaa:2", "sonarr"); found {
+	if g, found := f.log.Read().ForItem("nyaa:2", "sonarr"); found {
 		t.Errorf("an item with no grab answers %+v", g)
 	}
-	if g, _ := f.read().ForItem(item, "radarr"); g.DownloadID != "H3" || g.Copy != (view.Key{Arr: "radarr", AniListID: 3}) {
+	if g, _ := f.log.Read().ForItem(item, "radarr"); g.DownloadID != "H3" || g.Copy != (view.Key{Arr: "radarr", AniListID: 3}) {
 		t.Errorf("the item's grab in radarr = %+v, want H3", g)
 	}
 }
 
 func TestSince(t *testing.T) {
-	f := newFixture(t)
+	f := newFixture()
 	f.hear("sonarr", []grablog.HistoryRecord{grabbed(1, t0, "A", 1), grabbed(2, t0.Add(2*time.Hour), "B", 1)}, queued("OLD", "downloading"))
 	f.hear("radarr", []grablog.HistoryRecord{grabbed(1, t0.Add(time.Hour), "C", 0)})
 	for name, tc := range map[string]struct {
@@ -225,7 +220,7 @@ func TestSince(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			var got []string
-			for _, g := range f.read().Since(tc.since) {
+			for _, g := range f.log.Read().Since(tc.since) {
 				got = append(got, g.ID)
 			}
 			if !slices.Equal(got, tc.want) {
@@ -235,7 +230,7 @@ func TestSince(t *testing.T) {
 	}
 	var all []string
 	for _, k := range []string{"sonarr", "radarr"} {
-		for _, g := range f.read().OfCopy(view.Key{Arr: k}) {
+		for _, g := range f.log.Read().OfCopy(view.Key{Arr: k}) {
 			all = append(all, g.ID)
 		}
 	}
@@ -245,7 +240,7 @@ func TestSince(t *testing.T) {
 }
 
 func TestHeard(t *testing.T) {
-	f := newFixture(t)
+	f := newFixture()
 	tick := func(left int64) []grablog.Download {
 		q := queued("H1", "downloading")
 		q.SizeLeft = left
@@ -269,35 +264,64 @@ func TestHeard(t *testing.T) {
 		if got := f.log.Heard("sonarr", step.ds); got != step.changed {
 			t.Errorf("%d, %s: changed = %t, want %t", i, step.name, got, step.changed)
 		}
-		g := f.read()
+		g := f.log.Read()
 		if n := len(g.Since(time.Time{})); g.Heard("sonarr") != step.heard || n != step.grabs {
 			t.Errorf("%d, %s: heard %t with %d grabs, want %t with %d", i, step.name, g.Heard("sonarr"), n, step.heard, step.grabs)
 		}
 	}
-	if f.read().Heard("radarr") {
+	if f.log.Read().Heard("radarr") {
 		t.Error("radarr reads as heard after sonarr's ticks")
 	}
 }
 
-func TestTheWiresStatesAreGrablogs(t *testing.T) {
-	var got []string
-	for _, s := range grablog.States() {
-		got = append(got, string(s))
+// A whole history takes the place of its item's week and leaves every other
+// item's.
+func TestReadWithAWholeHistory(t *testing.T) {
+	f := newFixture()
+	download := func(record, item int, at time.Time) grablog.Download {
+		return grablog.Download{RecordID: record, Item: item, Copy: sonarr1, State: grablog.Imported, At: at, GrabbedAt: at}
 	}
-	want := wireConstants(t, "GrabState")
-	slices.Sort(got)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Errorf("grablog's states %v, the wire's GrabState %v", got, want)
+	week, old := download(2, 7, t0), download(1, 7, t0.Add(-720*time.Hour))
+	f.log.Heard("sonarr", []grablog.Download{week, download(9, 8, t0.Add(-time.Hour))})
+	var got []string
+	for _, x := range f.log.ReadWith(map[string]grablog.ItemHistory{"sonarr": {Item: 7, Downloads: []grablog.Download{week, old}}}).OfCopy(sonarr1) {
+		got = append(got, x.ID)
+	}
+	if want := []string{"sonarr-2", "sonarr-9", "sonarr-1"}; !slices.Equal(got, want) {
+		t.Errorf("the grabs = %q, want %q", got, want)
 	}
 }
 
-// wireConstants reads internal/wire's source for the values of the
-// constants declared with type typ.
-func wireConstants(t *testing.T, typ string) []string {
+// An answer stands though the arr's tick failed since: it is merged for itself
+// and changes nothing the log keeps.
+func TestReadWithAnAnswerOfAnArrLostSince(t *testing.T) {
+	f := newFixture()
+	f.log.Heard("sonarr", nil)
+	old := grablog.Download{RecordID: 1, Item: 7, DownloadID: "old", Copy: sonarr1, State: grablog.Imported, At: t0, GrabbedAt: t0}
+	if got := f.log.ReadWith(map[string]grablog.ItemHistory{"sonarr": {Item: 7, Downloads: []grablog.Download{old}}}).OfCopy(sonarr1); len(got) != 1 || got[0].ID != "sonarr-1" {
+		t.Errorf("the grabs = %+v, want the answered one", got)
+	}
+	if week := f.log.Read(); week.Heard("sonarr") || len(week.OfCopy(sonarr1)) != 0 {
+		t.Error("the week's grabs took over the answer of one item")
+	}
+}
+
+func TestTheWiresStatesAndSourcesAreGrablogs(t *testing.T) {
+	for typ, wired := range map[string][]string{"State": wire.GrabState("").Values(), "Source": wire.GrabSource("").Values()} {
+		got := constants(t, typ)
+		slices.Sort(got)
+		slices.Sort(wired)
+		if !slices.Equal(got, wired) {
+			t.Errorf("grablog's %s is %v, the wire's %v", typ, got, wired)
+		}
+	}
+}
+
+// constants reads the package's source for the values of the constants
+// declared with type typ.
+func constants(t *testing.T, typ string) []string {
 	t.Helper()
-	dir := filepath.Join("..", "wire")
-	files, err := os.ReadDir(dir)
+	files, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +330,7 @@ func wireConstants(t *testing.T, typ string) []string {
 		if filepath.Ext(e.Name()) != ".go" || strings.HasSuffix(e.Name(), "_test.go") {
 			continue
 		}
-		f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, e.Name()), nil, 0)
+		f, err := parser.ParseFile(token.NewFileSet(), e.Name(), nil, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -16,7 +16,7 @@ var (
 	fetchers  = []string{"./internal/seadexapi", "./internal/anilist", "./internal/arrwalk", "./internal/mapping", "./internal/library"}
 	slicePkgs = []string{
 		"./internal/inputs", "./internal/view", "./internal/healthstate", "./internal/passes", "./internal/indexer",
-		"./internal/grablog", "./internal/arrwatch", "./internal/arrcmd", "./internal/settings",
+		"./internal/grablog", "./internal/arrwatch", "./internal/settings",
 		"./internal/overrides", "./internal/triage", "./internal/feedkeys", "./internal/signin", "./internal/alerting",
 	}
 	// ioLibraries are the packages that do I/O, which the pure core never
@@ -35,7 +35,7 @@ var (
 	// ownerPkgs own error code sets, which wirespec lifts into httpwire Owners
 	// (owners.go); none imports wire or wirespec.
 	ownerPkgs = []string{
-		"./internal/arrcmd", "./internal/grablog", "./internal/triage", "./internal/settings", "./internal/overrides",
+		"./internal/triage", "./internal/settings", "./internal/overrides",
 		"./internal/passes", "./internal/feedkeys", "./internal/store",
 	}
 )
@@ -48,8 +48,7 @@ func importRules() []importrules.Rule {
 		importrules.NeverReach("./internal/triage", "./internal/alerting", "./internal/signin").Production().
 			Because("a dismissal never silences an alert"),
 		importrules.NeverReach("./internal/healthstate", "./internal/alerting").Production(),
-		importrules.NeverReach("./internal/scout", "./internal/arrwatch", "./internal/arrcmd").Production(),
-		importrules.NeverReach("./internal/arrcmd", "./internal/arrwatch").Production(),
+		importrules.NeverReach("./internal/scout", "./internal/arrwatch").Production(),
 		// Gate and MarkGone reach their callers only as function values.
 		importrules.NeverReach("./internal/alerting",
 			"./internal/scout", "./internal/triage", "./internal/settings", "./internal/overrides", "./internal/view").Production(),

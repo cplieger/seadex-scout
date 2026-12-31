@@ -2,7 +2,6 @@ import { date } from "@cplieger/ui/format";
 import { describe, expect, it } from "vitest";
 
 import {
-  actionLabel,
   activityKindLabel,
   ACTIONS,
   arrFailureText,
@@ -20,11 +19,8 @@ import {
   grabStateLabel,
   harvestLatchLabel,
   healthStateLabel,
-  hiddenReasonLabel,
-  lastChangeLabel,
   logLevelLabel,
   matchedByLabel,
-  offerVerdictLabel,
   numberingLabel,
   openCheckLabel,
   passKindLabel,
@@ -32,17 +28,21 @@ import {
   placeCauseLabel,
   prowlarrClassLabel,
   runOutcomeLabel,
-  scopeLabel,
-  searchNoteLabel,
   secretStateLabel,
   tagStateLabel,
-  verdictLabel,
   VERDICTS,
 } from "./labels.js";
 import openapi from "../../internal/wirespec/openapi.gen.json";
 import type { ArrFailure } from "./api/types.gen.js";
 import { ERROR_CODES } from "./api/client.gen.js";
-import { RELEASE_NOTE_LABELS } from "./labels.gen.js";
+import {
+  ACTION_LABELS,
+  HIDDEN_REASON_LABELS,
+  LAST_CHANGE_LABELS,
+  RELEASE_NOTE_LABELS,
+  SCOPE_LABELS,
+  VERDICT_LABELS,
+} from "./labels.gen.js";
 import { AUTH_REASONS } from "./reasons.gen.js";
 
 interface Schema {
@@ -57,7 +57,7 @@ const enums = new Map(
 
 // Each StringEnum the client shows has one label function. The rest name where their words come from.
 const LABELLED: Record<string, (v: never) => string> = {
-  Action: actionLabel,
+  Action: (v) => ACTION_LABELS[v],
   ActivityKind: activityKindLabel,
   Arr: arrLabel,
   ComponentKind: (v) => componentLabel(v, "sonarr"),
@@ -66,12 +66,11 @@ const LABELLED: Record<string, (v: never) => string> = {
   GrabState: grabStateLabel,
   HarvestLatch: harvestLatchLabel,
   HealthState: healthStateLabel,
-  HiddenReason: hiddenReasonLabel,
-  LastChange: lastChangeLabel,
+  HiddenReason: (v) => HIDDEN_REASON_LABELS[v],
+  LastChange: (v) => LAST_CHANGE_LABELS[v],
   LogLevel: logLevelLabel,
   MatchedBy: matchedByLabel,
   Numbering: numberingLabel,
-  OfferVerdict: offerVerdictLabel,
   OpenCheck: openCheckLabel,
   PassKind: passKindLabel,
   PassPhase: passPhaseLabel,
@@ -79,11 +78,10 @@ const LABELLED: Record<string, (v: never) => string> = {
   ProwlarrClass: prowlarrClassLabel,
   ReleaseNote: (v) => RELEASE_NOTE_LABELS[v],
   RunOutcome: runOutcomeLabel,
-  Scope: scopeLabel,
-  SearchNote: searchNoteLabel,
+  Scope: (v) => SCOPE_LABELS[v],
   SecretState: secretStateLabel,
   TagState: tagStateLabel,
-  Verdict: verdictLabel,
+  Verdict: (v) => VERDICT_LABELS[v],
 };
 const UNLABELLED = new Map([
   ["ArrFailureCode", "worded by arrFailureText"],
@@ -191,12 +189,12 @@ describe("labels", () => {
   });
 
   it("use the verdict and action words", () => {
-    expect(verdictLabel("have_best")).toBe("On the SeaDex best");
-    expect(verdictLabel("have_unlisted")).toBe("Not a SeaDex release");
-    expect(verdictLabel("no_file")).toBe("Not downloaded");
-    expect(actionLabel("mixed_group_manual")).toBe("Check by hand: several groups");
-    expect(actionLabel("none_at_best")).toBe("Nothing to do: on the best");
-    expect(actionLabel("none_unobtainable")).toBe(
+    expect(VERDICT_LABELS.have_best).toBe("On the SeaDex best");
+    expect(VERDICT_LABELS.have_unlisted).toBe("Not a SeaDex release");
+    expect(VERDICT_LABELS.no_file).toBe("Not downloaded");
+    expect(ACTION_LABELS.mixed_group_manual).toBe("Check by hand: several groups");
+    expect(ACTION_LABELS.none_at_best).toBe("Nothing to do: on the best");
+    expect(ACTION_LABELS.none_unobtainable).toBe(
       "Nothing to do: the better release is on a tracker the app cannot announce",
     );
   });
@@ -376,12 +374,6 @@ describe("arrFailureText", () => {
     );
     expect(sonarr({ code: "arr_unsupported", reason: "upstream_held" })).toBe(
       sonarr({ code: "arr_unsupported", reason: "unknown" }),
-    );
-  });
-
-  it("gives may_have_run no words of its own", () => {
-    expect(sonarr({ code: "arr_status", status: 502, transient: true, may_have_run: true })).toBe(
-      sonarr({ code: "arr_status", status: 502, transient: true }),
     );
   });
 });

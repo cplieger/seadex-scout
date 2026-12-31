@@ -93,22 +93,6 @@ CREATE TABLE gate_disables (
   at integer not null,
   primary key (gate, fingerprint)
 ) strict, without rowid;
-CREATE TABLE grab_attempts (
-  id integer primary key autoincrement,
-  arr text not null,
-  al_id integer not null,
-  requested_at integer not null,
-  answered_at integer not null default 0,
-  body text not null,
-  answer text
-) strict;
-CREATE TABLE grab_batches (
-  id integer primary key autoincrement,
-  state text not null,
-  started_at integer not null,
-  ended_at integer not null default 0,
-  body text not null
-) strict;
 CREATE TABLE health (
   component text primary key,
   facts text not null,
@@ -199,7 +183,5 @@ CREATE INDEX alerts_copy on alerts (al_id, arr);
 CREATE INDEX copies_by_item on copies (arr, item) where item > 0;
 CREATE INDEX copy_items_by_copy on copy_items (al_id, arr);
 CREATE INDEX feed_items_by_time on feed_items (first_seen_at, item);
-CREATE INDEX grab_attempts_by_time on grab_attempts (requested_at);
-CREATE INDEX grab_batches_by_end on grab_batches (ended_at);
 CREATE INDEX runs_by_finish on runs (finished_at);
 CREATE INDEX runs_by_kind on runs (kind, finished_at);

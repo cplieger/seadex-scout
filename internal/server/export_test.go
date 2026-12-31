@@ -206,7 +206,7 @@ func TestExportJSONIsTheLibrarysAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, want := range page.Items {
-		for _, k := range []string{"id", "state_seq", "version", "offers", "new"} {
+		for _, k := range []string{"id", "state_seq", "version", "new"} {
 			if _, ok := want[k]; !ok {
 				t.Errorf("GET /api/library has no %q to leave out", k)
 			}

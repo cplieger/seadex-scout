@@ -435,7 +435,7 @@ func reads() []httpwire.Endpoint {
 	releases.Searches = []string{"title"}
 	releases.List, releases.Query, releases.Codes = true, reflect.TypeFor[wire.ReleasesQuery](), []errcode.Code{wire.CodeBadQuery}
 	library := get("library.list", "/library", view, reflect.TypeFor[wire.Library](), "The library",
-		"One page of the copies the query matches, in its order, each with its judgement, offers, current grab, "+
+		"One page of the copies the query matches, in its order, each with its judgement, current grab, "+
 			"its dismissal while one is in force and whether it is new since the caller's mark. need, seen, "+
 			"arr, verdict and action are given once per value; alt absent reads the display settings. "+
 			"q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, "+
@@ -467,10 +467,9 @@ func reads() []httpwire.Endpoint {
 				"and each copy's grabs of the last week. It asks no arr. 404 not_found when nothing the store holds names the id."),
 			reflect.TypeFor[wire.EntryParams]()),
 		byPath(get("entries.grabs", "/entries/{al_id}/grabs", view, reflect.TypeFor[wire.EntryGrabs](), "Every grab of one entry",
-			"Each copy's grabs, newest first: every one its arr's history knows of the title, and the web UI's own of the last "+
-				"week. Each read asks the entry's arrs, both at once and for at most 10 seconds. history_unavailable says that "+
-				"the arr did not answer, so the list holds what the app knows itself. 404 not_found when nothing the store holds "+
-				"names the id."),
+			"Each copy's grabs, newest first: every one its arr's history knows of the title. Each read asks the entry's arrs, "+
+				"both at once and for at most 10 seconds. history_unavailable says that the arr did not answer, so the list holds "+
+				"the last week's as the app last read them. 404 not_found when nothing the store holds names the id."),
 			reflect.TypeFor[wire.EntryParams]()),
 		byPath(get("findings.get", "/findings/{finding}", view, reflect.TypeFor[wire.Finding](), "One finding an alert told of",
 			"The finding whose id the alert and its series carry as the label finding: what SeaDex recommends, why, "+

@@ -426,7 +426,7 @@ func TestEntryRecheckRoute(t *testing.T) {
 	})
 
 	t.Run("the re-check waits for its entry's lock", func(t *testing.T) {
-		unlock, err := p.c.locks.entries.Lock(t.Context(), 1)
+		unlock, err := p.c.entryLocks.Lock(t.Context(), 1)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -2895,36 +2895,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "CopyOffers"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbCopyOffers"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "CopyOffers"
-      },
-      "ts": {
-        "file": "decoders.gen.ts",
-        "export": "decodeCopyOffers"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "CopyOffers"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "CopyOffers"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "CopyPreview"
       },
       "ts": {
@@ -4145,16 +4115,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "GrabRefused"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "GrabState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "GrabSource"
       },
       "ts": {
@@ -5120,26 +5080,6 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "Numbering"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "OfferVerdict"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbOfferVerdict"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "OfferVerdict"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "OfferVerdict"
       }
     },
     {
@@ -6415,26 +6355,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SearchNote"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbSearchNote"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SearchNote"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SearchNote"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "SeenChanged"
       },
       "ts": {
@@ -6566,16 +6486,6 @@
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "SourceFeed"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "GrabSource"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SourceUI"
       },
       "ts": {
         "file": "types.gen.ts",
@@ -7186,36 +7096,6 @@
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "grabImportBlocked"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "GrabState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "grabNotSeen"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "GrabState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "grabSending"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "GrabState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "grabUnconfirmed"
       },
       "ts": {
         "file": "types.gen.ts",

@@ -1,7 +1,6 @@
 package arrwalk
 
 import (
-	"cmp"
 	"context"
 	"crypto/x509"
 	"errors"
@@ -19,13 +18,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/cplieger/arrapi/v4"
-	"github.com/cplieger/go/callgate"
 )
 
 func refusedErr() error {
@@ -127,21 +123,7 @@ func TestClassifyCancelIsNoFailure(t *testing.T) {
 			if got, ok := Classify(tc.err); ok {
 				t.Errorf("Classify(%v) = %+v, true; want false", tc.err, got)
 			}
-			if got, ok := ClassifyCommand(callgate.Result{Err: tc.err, Outcome: callgate.OutcomeUnknown}); ok {
-				t.Errorf("ClassifyCommand(%v) = %+v, true; want false", tc.err, got)
-			}
 		})
-	}
-}
-
-func TestClassifyNeverAnswersOutcomeUnknown(t *testing.T) {
-	for _, err := range []error{
-		fmt.Errorf("%w: %w", arrapi.ErrCommandOutcomeUnknown, &arrapi.ServerChangedError{From: "4.0.1", To: "4.0.2"}),
-		resetErr(), context.DeadlineExceeded, errors.New("boom"),
-	} {
-		if got, _ := Classify(err); got.Code == FailureOutcomeUnknown {
-			t.Errorf("Classify(%v) = outcome_unknown; only ClassifyCommand answers it", err)
-		}
 	}
 }
 
@@ -263,75 +245,6 @@ func statusNames(f *ast.File, fset *token.FileSet) []statusFinding {
 	return out
 }
 
-// cmdVersion is the X-Application-Version the cmdSonarr fake's detection
-// probes answer with.
-const cmdVersion = "4.0.20.3014"
-
-// cmdSonarr is an in-memory Sonarr 4 behind arrapi's own client: its probes
-// answer as cmdVersion and app (Sonarr when empty), or hang when hangDetect
-// is set; answer handles each command POST after reading its body, and fail,
-// when set, fails every request before any byte is answered.
-type cmdSonarr struct {
-	fail       error
-	answer     answerFunc
-	app        string
-	posts      atomic.Int32
-	requests   atomic.Int32
-	hangDetect bool
-}
-
-func (f *cmdSonarr) RoundTrip(r *http.Request) (*http.Response, error) {
-	f.requests.Add(1)
-	if f.fail != nil {
-		return nil, f.fail
-	}
-	if f.hangDetect && r.Method == http.MethodGet {
-		return hangs(r)
-	}
-	switch r.Method + " " + r.URL.Path {
-	case "GET /api":
-		return cmdAnswer(r, http.StatusOK, cmdVersion, `{"current":"v3","deprecated":[]}`), nil
-	case "GET /api/v3/system/status":
-		app := cmp.Or(f.app, "Sonarr")
-		return cmdAnswer(r, http.StatusOK, cmdVersion, `{"appName":"`+app+`","version":"`+cmdVersion+`"}`), nil
-	case "POST /api/v3/command":
-		f.posts.Add(1)
-		if _, err := io.Copy(io.Discard, r.Body); err != nil {
-			return nil, err
-		}
-		return f.answer(r)
-	}
-	return cmdAnswer(r, http.StatusNotFound, cmdVersion, ""), nil
-}
-
-func cmdAnswer(r *http.Request, code int, version, body string) *http.Response {
-	h := http.Header{"Content-Type": {"application/json"}}
-	if version != "" {
-		h.Set("X-Application-Version", version)
-	}
-	return &http.Response{
-		StatusCode: code, Status: strconv.Itoa(code) + " " + http.StatusText(code), Header: h,
-		Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body)), Request: r,
-		Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
-	}
-}
-
-// answerFunc answers a command's POST in place of the arr.
-type answerFunc func(*http.Request) (*http.Response, error)
-
-func answers(code int, version string) answerFunc {
-	return func(r *http.Request) (*http.Response, error) { return cmdAnswer(r, code, version, ""), nil }
-}
-
-func hangs(r *http.Request) (*http.Response, error) {
-	<-r.Context().Done()
-	return nil, r.Context().Err()
-}
-
-func resets(*http.Request) (*http.Response, error) { return nil, resetErr() }
-
-// TestLogAttrs pins the attributes of an arr-fault line, each built from the
-// class the call's own classifier returned.
 func TestLogAttrs(t *testing.T) {
 	const sentinel = "pk-9f2c41"
 	feedURL := "https://tracker.example/rss/" + sentinel + "/feed"
@@ -346,9 +259,6 @@ func TestLogAttrs(t *testing.T) {
 		{name: "a refused dial with userinfo", got: LogAttrs(Classify(userinfoErr)), want: []any{"class", "arr_unreachable", "cause", "refused"}},
 		{name: "an unsupported API", got: LogAttrs(Classify(&arrapi.UnsupportedAPIError{Reason: arrapi.ReasonWrongApp, App: "Radarr", Version: sentinel})), want: []any{"class", "arr_unsupported", "reason", "wrong_app"}},
 		{name: "an episode budget", got: LogAttrs(Classify(&episodeBudgetError{Failed: 5, Kept: 40})), want: []any{"class", "arr_episodes_failed", "failed", 5, "kept", 40}},
-		{name: "a command's timeout after its request", got: LogAttrs(ClassifyCommand(rescanResult(t, newArrGate(t), &cmdSonarr{answer: hangs}, 50*time.Millisecond))), want: []any{"class", "arr_timeout", "cause", "timeout", "may_have_run", true}},
-		{name: "a command's reset after its request", got: LogAttrs(ClassifyCommand(rescanResult(t, newArrGate(t), &cmdSonarr{answer: resets}, 0))), want: []any{"class", "arr_unreachable", "cause", "reset", "may_have_run", true}},
-		{name: "a command's header-less 503", got: LogAttrs(ClassifyCommand(rescanResult(t, newArrGate(t), &cmdSonarr{answer: answers(503, "")}, 0))), want: []any{"class", "arr_status", "status", 503, "may_have_run", true}},
 		{name: "a cancelled call", got: LogAttrs(Classify(fmt.Errorf("series: %w", context.Canceled))), want: nil},
 	}
 	for _, tc := range cases {

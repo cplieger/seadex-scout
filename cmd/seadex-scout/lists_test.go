@@ -14,8 +14,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/animap/mapread"
-	"github.com/cplieger/seadex-scout/internal/arrcmd"
-	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -41,7 +39,6 @@ var toldBy = map[string][]string{
 	"libraries":         {"arr_tags", "upstream"},
 	"feed_items":        {"feed"},
 	"feed_owners":       {"feed"},
-	"grab_attempts":     {"grabs", "library", "activity"},
 	"runs":              {"activity", "start"},
 	"seen":              {"start", "library", "activity"},
 	"settings_sections": {"settings", "start", "library"},
@@ -57,10 +54,9 @@ var toldBy = map[string][]string{
 }
 
 // together are the tables whose rows never move without those of another of
-// their kind: a section's secrets and its line in the history with the section, a copy's items with the copy, an
-// attempt with the grabs as read, a removed override's tag with the override, a
-// refused key with the arr it fails.
-var together = map[string]bool{"gate_disables": true, "settings_secrets": true, "settings_changes": true, "copy_items": true, "grab_attempts": true, "overrides_gone": true}
+// their kind: a section's secrets and its line in the history with the section, a copy's items with the copy, a
+// removed override's tag with the override, a refused key with the arr it fails.
+var together = map[string]bool{"gate_disables": true, "settings_secrets": true, "settings_changes": true, "copy_items": true, "overrides_gone": true}
 
 // What the pages show of health is each component's state and of the grabs
 // what the arrs said last, so these stand for the health table, whose other
@@ -83,7 +79,6 @@ var untold = map[string]string{
 	"feed_titles":      "titles of the trackers, which a served item carries",
 	"feed_ledger":      "what the feed took note of, so it is new once",
 	"alerts":           "those that were told are " + findingsRead,
-	"grab_batches":     "no read shows a batch yet",
 	"settings_unsaved": "the tag that a first save of a section names",
 }
 
@@ -110,7 +105,7 @@ func (p *passHarness) shown(t *testing.T) map[string]string {
 	for _, table := range tables {
 		out[table] = p.rows(t, table)
 	}
-	grabs, err := json.Marshal(p.grabs(t))
+	grabs, err := json.Marshal(p.grabs())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,8 +152,6 @@ func TestEveryChangeMovesItsLists(t *testing.T) {
 	}
 	var (
 		dismissed view.Key
-		attempt   uint64
-		batch     uint64
 		key       wire.FeedKeyCreated
 	)
 	// wait is how long after the step before it one comes, an hour for 0.
@@ -240,25 +233,6 @@ func TestEveryChangeMovesItsLists(t *testing.T) {
 		{name: "a release of the map that places its episode elsewhere", do: func() { place("v2026.11.03", 1) }},
 		{name: "one that corrects only the episode", do: func() { place("v2026.11.04", 2) }},
 		{name: "a feed item two weeks old", wait: 15 * 24 * time.Hour, do: func() { p.runExecuted(t, passes.KindFull) }},
-		{name: "a grab batch", do: func() {
-			p.write(t, func(tx *store.Tx) (err error) {
-				batch, err = p.c.schema.batches.Begin(tx, arrcmd.Credential{Kind: arrcmd.CredentialSession, ID: "s"}, []view.Key{dismissed})
-				return err
-			})
-		}},
-		{name: "a line of the batch", do: func() {
-			p.write(t, func(tx *store.Tx) error {
-				return p.c.schema.batches.SetLine(tx, batch, 0, &arrcmd.Line{State: arrcmd.LineSearching})
-			})
-		}},
-		{name: "a grab about to be sent", do: func() {
-			attempt = p.sendGrab(t, &grablog.Attempt{Copy: dismissed, GUID: "https://nyaa.si/view/1", Title: "Series 1"})
-		}},
-		{name: "the arr's answer to it", do: func() {
-			p.write(t, func(tx *store.Tx) error {
-				return p.c.schema.grabs.Answer(tx, attempt, grablog.Answer{Code: grablog.AnswerGrabbed})
-			})
-		}},
 		{name: "a first arr watch round", do: func() {
 			up.setReads(fakeRadarr, []fakeDownload{{ID: "dl-1", State: "downloading", Item: 1001, Size: 100, Left: 90}},
 				fakeHistory{Date: p.clock.now(), Event: "grabbed", DownloadID: "dl-1", Title: "Movie 1001", GUID: "https://nyaa.si/view/1001", Source: "Rss", ID: 1, Item: 1001})
@@ -268,13 +242,10 @@ func TestEveryChangeMovesItsLists(t *testing.T) {
 			up.listQueue(fakeRadarr, fakeDownload{ID: "dl-1", State: "downloading", Item: 1001, Size: 100, Left: 10})
 			p.watchRound(t)
 		}},
-		{name: "the end of the batch", do: func() { p.write(t, p.c.schema.batches.CloseInterrupted) }},
 		{name: "the care that drops what is too old", wait: 90*24*time.Hour + time.Hour, do: func() {
 			p.c.db.db.RunCare(t.Context(), p.clock.now(), func() {})
-			for _, table := range []string{"runs", "grab_attempts", "grab_batches"} {
-				if n := storetest.Count(t, p.c.db.db, table, ""); n != 0 {
-					t.Errorf("%d old rows of %s are left", n, table)
-				}
+			if n := storetest.Count(t, p.c.db.db, "runs", ""); n != 0 {
+				t.Errorf("%d old runs are left", n)
 			}
 		}},
 	}

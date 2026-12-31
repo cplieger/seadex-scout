@@ -85,7 +85,7 @@ export function createActivityStore(query: ActivityQuery = {}): ActivityStore {
     const page = r.data.items;
     const fresh = new Set(page.map(rowKey));
     const last = timeOf(page.at(-1));
-    // A held row the page would show and does not is gone: a grab's id changes once its arr shows it.
+    // A held row the page would show and does not is gone: a grab's id changes once its arr's history shows it.
     const older =
       r.data.next_cursor === undefined
         ? []

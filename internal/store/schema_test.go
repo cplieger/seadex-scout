@@ -15,7 +15,7 @@ import (
 func TestQueries(t *testing.T) {
 	var db *sqlitestore.DB
 	storetest.Open(t, storetest.File(&db))
-	libtest.Queries(t, db, ".", "../alerting", "../arrcmd", "../feedkeys", "../gates", "../grablog", "../healthstate",
+	libtest.Queries(t, db, ".", "../alerting", "../feedkeys", "../gates", "../healthstate",
 		"../indexer", "../inputs", "../overrides", "../passes", "../triage", "../view")
 }
 

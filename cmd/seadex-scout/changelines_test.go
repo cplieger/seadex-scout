@@ -14,15 +14,12 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/sqlitestore/storetest"
-	"github.com/cplieger/seadex-scout/internal/arrcmd"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
-	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/scout"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/view"
 )
 
 // lineHook hands every record to its recorder after on, when set, saw it.
@@ -266,22 +263,13 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{beforeLines: lines.committed})
 		f := sweepLibrary()
 		firstFullCheck(t, p, &f)
-		k, other := f.copies[0].key(), f.copies[2].key()
-		var batch uint64
-		err := p.c.db.db.Write(t.Context(), opHarness, func(tx *store.Tx) (err error) {
-			if batch, err = p.deps.schema.batches.Begin(tx, arrcmd.Credential{Kind: arrcmd.CredentialSession, ID: "s"}, []view.Key{k, other}); err != nil {
-				return err
-			}
+		p.write(t, func(tx *store.Tx) error {
 			return p.deps.schema.runs.Begin(tx, startedRun(passes.KindFull, passes.SourceTimer, p.clock.now()))
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		p.sendGrab(t, &grablog.Attempt{Copy: other, GUID: "other-guid", BatchID: batch})
-		lines.wantWritten(t, "grab requested")
+		lines.take()
 
 		p.reopen(t, harnessOptions{noSeed: true, beforeLines: lines.committed})
-		lines.wantWritten(t, "pass finished", "grab batch finished")
+		lines.wantWritten(t, "pass finished")
 	})
 
 	t.Run("a write whose end nobody knows writes no change line", func(t *testing.T) {

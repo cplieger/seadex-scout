@@ -101,7 +101,7 @@ func (LibraryFilter) Bytes() (lo, hi int) { return 2, 11 }
 type ReleaseStatuses []ReleaseStatus
 
 // Count bounds a ReleaseStatuses for the generated decoder and the binder.
-func (ReleaseStatuses) Count() (lo, hi int) { return 1, 15 }
+func (ReleaseStatuses) Count() (lo, hi int) { return 1, 11 }
 
 // Set makes the filter a set: the binder sorts it and drops repeats, so a
 // page cursor opens under the same statuses in any order.

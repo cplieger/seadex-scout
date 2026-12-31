@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -150,41 +151,7 @@ func (p *passHarness) alertRows(t harnessT) map[view.Key][]alertRow {
 }
 
 // grabs are the last week's grabs as the screens read them, newest first.
-func (p *passHarness) grabs(t harnessT) []grablog.Grab {
-	t.Helper()
-	var out []grablog.Grab
-	p.read(t, func(r *store.ReadTx) error {
-		g, err := p.deps.schema.grabs.Read(r)
-		if err == nil {
-			out = g.Since(time.Time{})
-		}
-		return err
-	})
-	return out
-}
-
-// attempts are the stored grab attempts, oldest first.
-func (p *passHarness) attempts(t harnessT) []grablog.Attempt {
-	t.Helper()
-	var out []grablog.Attempt
-	for _, g := range p.grabs(t) {
-		if g.Attempt != nil {
-			out = append(out, *g.Attempt)
-		}
-	}
-	slices.SortFunc(out, func(a, b grablog.Attempt) int { return int(a.ID) - int(b.ID) })
-	return out
-}
-
-// sendGrab stores a as a grab about to be sent and returns its id.
-func (p *passHarness) sendGrab(t harnessT, a *grablog.Attempt) (id uint64) {
-	t.Helper()
-	p.write(t, func(tx *store.Tx) (err error) {
-		id, err = p.deps.schema.grabs.Request(tx, a)
-		return err
-	})
-	return id
-}
+func (p *passHarness) grabs() []grablog.Grab { return p.deps.schema.grabs.Read().Since(time.Time{}) }
 
 // watchRound ticks the composed arr watch once for each arr it reads, each
 // from the harness clock's now, as one round of its loop does.
@@ -350,4 +317,8 @@ func losePeopleFile(t *testing.T, dir string) {
 	if err := os.Remove(peopleFile(dir)); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func compareKeys(a, b view.Key) int {
+	return cmp.Or(cmp.Compare(a.Arr, b.Arr), cmp.Compare(a.AniListID, b.AniListID))
 }

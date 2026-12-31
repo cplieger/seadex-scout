@@ -17,9 +17,8 @@ import (
 // FailureCode names the one class of a failed arr call.
 type FailureCode string
 
-// The failure classes. FailureOutcomeUnknown comes only from ClassifyCommand,
-// and FailureNotSent is a call that sent nothing: the arr's gate refused it, or
-// the arr has no usable API key.
+// The failure classes. FailureNotSent is a call that sent nothing: the arr's gate
+// refused it, or the arr has no usable API key.
 const (
 	FailureChanged        FailureCode = "arr_changed"
 	FailureUnsupported    FailureCode = "arr_unsupported"
@@ -28,7 +27,6 @@ const (
 	FailureBadAnswer      FailureCode = "arr_bad_answer"
 	FailureTimeout        FailureCode = "arr_timeout"
 	FailureUnreachable    FailureCode = "arr_unreachable"
-	FailureOutcomeUnknown FailureCode = "outcome_unknown"
 	FailureEpisodesFailed FailureCode = "arr_episodes_failed"
 	FailureNotSent        FailureCode = "arr_not_sent"
 )
@@ -37,8 +35,7 @@ const (
 // FailureStatus, Transient for FailureStatus, Cause (httpclient's cause name) for
 // FailureUnreachable, Reason with App, Version and Current for FailureUnsupported, Reason
 // and Until for FailureNotSent, and Failed and Kept for FailureEpisodesFailed. DeadlineMS
-// is the caller's to set on a FailureTimeout when its own deadline passed. MayHaveRun is
-// set by ClassifyCommand only.
+// is the caller's to set on a FailureTimeout when its own deadline passed.
 type ArrFailure struct {
 	Until   time.Time   `json:"until,omitzero"`
 	Code    FailureCode `json:"code"`
@@ -58,25 +55,12 @@ type ArrFailure struct {
 	Failed     int    `json:"failed,omitempty"`
 	Kept       int    `json:"kept,omitempty"`
 	Transient  bool   `json:"transient,omitempty"`
-	MayHaveRun bool   `json:"may_have_run,omitempty"`
 }
 
 // Redact makes arr-written text fit to store. The composition root hands
 // its held Redactor's Text (internal/arrtext) to every table that stores
 // such text, so a secret an arr's reply quotes never sits outside its seal.
 type Redact func(string) string
-
-// All is each of xs through r, nil for none.
-func (r Redact) All(xs []string) []string {
-	if len(xs) == 0 {
-		return nil
-	}
-	out := make([]string, len(xs))
-	for i, x := range xs {
-		out[i] = r(x)
-	}
-	return out
-}
 
 // Redacted is f with the arr's own words through redact: Detail, the arr's
 // message, and App, Version and Current, which the arr reports about
@@ -135,7 +119,7 @@ func (e *episodeBudgetError) Error() string {
 
 // LogAttrs is the one builder of an arr-fault diagnostics line's attributes,
 // from the result of the classifier the call itself used: class, then status,
-// cause, leads_to, reason, until, may_have_run, failed and kept, each only when
+// cause, leads_to, reason, until, failed and kept, each only when
 // set, and none when ok is false. It classifies nothing, and leads_to is its
 // only text of a server.
 func LogAttrs(f ArrFailure, ok bool) []any { //nolint:gocritic // by value, so LogAttrs(Classify(err)) passes the classifier's results as returned
@@ -160,9 +144,6 @@ func LogAttrs(f ArrFailure, ok bool) []any { //nolint:gocritic // by value, so L
 	}
 	if !f.Until.IsZero() {
 		attrs = append(attrs, "until", f.Until)
-	}
-	if f.MayHaveRun {
-		attrs = append(attrs, "may_have_run", true)
 	}
 	if f.Code == FailureEpisodesFailed {
 		attrs = append(attrs, "failed", f.Failed, "kept", f.Kept)
@@ -285,33 +266,6 @@ func classifyTransport(err error) ArrFailure {
 		return ArrFailure{Code: FailureTimeout, Sentence: says}
 	}
 	return ArrFailure{Code: FailureUnreachable, Cause: cause.String(), Sentence: says}
-}
-
-// ClassifyCommand names a failed arr command from the Result of the arr
-// gate's Act it ran under. ErrCommandOutcomeUnknown around a 2xx arrapi
-// could not attribute (a ServerChangedError or an UnsupportedAPIError with no
-// *arrapi.StatusError under it) is FailureOutcomeUnknown; any other error,
-// a reply lost after the POST included, takes Classify's class. MayHaveRun is exactly res.Outcome being
-// callgate.OutcomeUnknown. ok is false for a command that succeeded and for a
-// cancelled context.
-func ClassifyCommand(res callgate.Result) (f ArrFailure, ok bool) { //nolint:gocritic // hugeParam: Act's Result, passed as Act returned it
-	switch err := res.Err; {
-	case res.Outcome == callgate.OutcomeOK || err == nil || errors.Is(err, context.Canceled):
-		return ArrFailure{}, false
-	case errors.Is(err, arrapi.ErrCommandOutcomeUnknown) && unattributed2xx(err):
-		f = ArrFailure{Code: FailureOutcomeUnknown}
-	default:
-		f, _ = Classify(err)
-	}
-	f.MayHaveRun = res.Outcome == callgate.OutcomeUnknown
-	return f, true
-}
-
-func unattributed2xx(err error) bool {
-	_, answered := errors.AsType[*arrapi.StatusError](err)
-	_, changed := errors.AsType[*arrapi.ServerChangedError](err)
-	_, unsupported := errors.AsType[*arrapi.UnsupportedAPIError](err)
-	return !answered && (changed || unsupported)
 }
 
 // answered reports an error of an arr that did answer, though its answer

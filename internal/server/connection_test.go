@@ -121,7 +121,7 @@ func TestConnectionTestLogsFirst(t *testing.T) {
 	}{
 		{name: "the client leaves once the arr has the key", err: context.Canceled},
 		{name: "the gate fails to clear the key", err: errors.New("clear failed")},
-		{name: "the answer has no wire form", conn: arrwalk.Connection{Failure: &arrwalk.ArrFailure{Code: arrwalk.FailureOutcomeUnknown}}},
+		{name: "the answer has no wire form", conn: arrwalk.Connection{Failure: &arrwalk.ArrFailure{Code: "no such class"}}},
 		{name: "a pass", conn: arrwalk.Connection{Version: "4.0.20.3014", API: arrapi.APIv3}},
 	}
 	f := newReadsFixture(t)
@@ -240,10 +240,10 @@ func TestProjectConnection(t *testing.T) {
 		}
 	})
 	t.Run("a class with no wire form is a fault", func(t *testing.T) {
-		if _, err := projectConnection(r, wire.ArrSonarr, &arrwalk.Connection{Failure: &arrwalk.ArrFailure{Code: arrwalk.FailureOutcomeUnknown}}); err == nil {
+		if _, err := projectConnection(r, wire.ArrSonarr, &arrwalk.Connection{Failure: &arrwalk.ArrFailure{Code: "no such class"}}); err == nil {
 			t.Error("projected an outcome_unknown failure, want an error")
 		}
-		if _, err := projectConnection(r, wire.ArrSonarr, &arrwalk.Connection{Version: "4.0.20.3014", ListFailure: &arrwalk.ArrFailure{Code: arrwalk.FailureOutcomeUnknown}}); err == nil {
+		if _, err := projectConnection(r, wire.ArrSonarr, &arrwalk.Connection{Version: "4.0.20.3014", ListFailure: &arrwalk.ArrFailure{Code: "no such class"}}); err == nil {
 			t.Error("projected an outcome_unknown list failure, want an error")
 		}
 	})

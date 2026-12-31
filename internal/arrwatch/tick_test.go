@@ -68,7 +68,7 @@ func (f *fixture) tag() string { return strings.Repeat("saved ", f.saves) }
 // restart is the watch and the grab log of a new process over the store.
 func (f *fixture) restart() {
 	now := func() time.Time { return f.now }
-	f.log = grablog.New(func(s string) string { return s }, now)
+	f.log = grablog.New()
 	f.watch = arrwatch.New(f.st, arrwatch.Sources{
 		Current: func(_ *store.ReadTx, _, tag string) (bool, error) {
 			return !f.off && tag == f.tag(), nil
@@ -103,17 +103,7 @@ func (f *fixture) putCopy(k view.Key, item int, j view.Judged) {
 	})
 }
 
-func (f *fixture) grabs() (out []grablog.Grab) {
-	f.t.Helper()
-	storetest.Read(f.t, f.st, func(r *store.ReadTx) error {
-		g, err := f.log.Read(r)
-		if err == nil {
-			out = g.Since(time.Time{})
-		}
-		return err
-	})
-	return out
-}
+func (f *fixture) grabs() []grablog.Grab { return f.log.Read().Since(time.Time{}) }
 
 // grab is the one grab of download.
 func (f *fixture) grab(download string) grablog.Grab {

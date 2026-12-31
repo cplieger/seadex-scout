@@ -27,7 +27,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/finding"
-	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/overrides"
@@ -900,7 +899,7 @@ func (p *passHarness) wantOfferingsOffered(t *rapid.T, what string, copies map[v
 		for i := range catalogue {
 			entries[catalogue[i].AniListID] = &catalogue[i]
 		}
-		for _, k := range slices.SortedFunc(maps.Keys(copies), compareCopyKeys) {
+		for _, k := range slices.SortedFunc(maps.Keys(copies), compareKeys) {
 			c := copies[k]
 			if e := entries[k.AniListID]; e != nil && c.Shape != view.ShapeHidden {
 				if err := wantEntryOffered(t, what, r, decided, k, &c, e); err != nil {
@@ -1270,7 +1269,7 @@ func TestPassesAgainstModel(t *testing.T) {
 				}
 			case "dismiss":
 				err := p.c.db.db.Write(rt.Context(), opHarness, func(tx *store.Tx) error {
-					for _, k := range slices.SortedFunc(maps.Keys(observed), compareCopyKeys) {
+					for _, k := range slices.SortedFunc(maps.Keys(observed), compareKeys) {
 						c := observed[k]
 						if c.Judged.Finding == "" || c.Shape == view.ShapeHidden || !rapid.Bool().Draw(rt, label+" dismiss") {
 							continue
@@ -1469,10 +1468,10 @@ func (p *passHarness) saveDuringModelCheck(t *rapid.T, part any) (full passes.Re
 }
 
 // TestARestoreTellsNothingAgain judges a library with standing findings, one of
-// them exported, serves a release the feed curated after its baseline, sends
-// a grab, backs the store up, judges on, and restores the backup: the next
-// full check, which reads every input again, changes no copy, exports what was
-// exported, and leaves the announcements, the grabs and the feed as they were.
+// them exported, serves a release the feed curated after its baseline, backs the
+// store up, judges on, and restores the backup: the next full check, which reads
+// every input again, changes no copy, exports what was exported, and leaves the
+// announcements and the feed as they were.
 func TestARestoreTellsNothingAgain(t *testing.T) {
 	up := newUpstreamFakes(t)
 	o := harnessOptions{feed: true}
@@ -1491,11 +1490,7 @@ func TestARestoreTellsNothingAgain(t *testing.T) {
 	if s, ok := exported[findingKey(series)]; !ok || s.value != 1 || len(exported) != 1 {
 		t.Fatalf("release findings before the restore = %v, want series 1's alone at 1", exported)
 	}
-	id := p.sendGrab(t, &grablog.Attempt{Copy: series, GUID: "series-guid"})
-	p.write(t, func(tx *store.Tx) error {
-		return p.deps.schema.grabs.Answer(tx, id, grablog.Answer{Code: grablog.AnswerGrabbed})
-	})
-	told := []string{"feed_ledger", "alerts", "grab_attempts"}
+	told := []string{"feed_ledger", "alerts"}
 	feedItems := func() (items string) {
 		p.read(t, func(r *store.ReadTx) (err error) {
 			items, err = store.Value[string](r, "select coalesce(group_concat(item || ' at ' || first_seen_at), '') from (select * from feed_items order by item)")

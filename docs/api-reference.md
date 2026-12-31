@@ -226,7 +226,6 @@ Version\: `1.0`
   - [Shape `CopyGrabs`](#shape-copygrabs)
   - [Shape `CopyHistory`](#shape-copyhistory)
   - [Shape `CopyJudgement`](#shape-copyjudgement)
-  - [Shape `CopyOffers`](#shape-copyoffers)
   - [Shape `CopyPreview`](#shape-copypreview)
   - [Shape `CopyRelease`](#shape-copyrelease)
   - [Shape `CopyScope`](#shape-copyscope)
@@ -327,7 +326,6 @@ Version\: `1.0`
   - [Shape `Notice`](#shape-notice)
   - [Shape `NoticeKind`](#shape-noticekind)
   - [Shape `Numbering`](#shape-numbering)
-  - [Shape `OfferVerdict`](#shape-offerverdict)
   - [Shape `Only`](#shape-only)
   - [Shape `OpenCheck`](#shape-opencheck)
   - [Shape `Override`](#shape-override)
@@ -391,7 +389,6 @@ Version\: `1.0`
   - [Shape `SeaDexFilter`](#shape-seadexfilter)
   - [Shape `SeaDexRecord`](#shape-seadexrecord)
   - [Shape `SeaDexRelease`](#shape-seadexrelease)
-  - [Shape `SearchNote`](#shape-searchnote)
   - [Shape `SecondFactorProof`](#shape-secondfactorproof)
   - [Shape `SecretState`](#shape-secretstate)
   - [Shape `SectionState`](#shape-sectionstate)
@@ -3814,7 +3811,7 @@ Errors of entries.get
 
 Every grab of one entry
 
-Each copy's grabs, newest first\: every one its arr's history knows of the title, and the web UI's own of the last week. Each read asks the entry's arrs, both at once and for at most 10 seconds. history\_unavailable says that the arr did not answer, so the list holds what the app knows itself. 404 not\_found when nothing the store holds names the id.
+Each copy's grabs, newest first\: every one its arr's history knows of the title. Each read asks the entry's arrs, both at once and for at most 10 seconds. history\_unavailable says that the arr did not answer, so the list holds the last week's as the app last read them. 404 not\_found when nothing the store holds names the id.
 
 Access\: an API key with scope `view`
 
@@ -4552,7 +4549,7 @@ Errors of library.export
 
 The library
 
-One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the display settings. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank\: an equal AniList id, then a title that begins with q, then other matches.
+One page of the copies the query matches, in its order, each with its judgement, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the display settings. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank\: an equal AniList id, then a title that begins with q, then other matches.
 
 Access\: an API key with scope `view`
 
@@ -5056,7 +5053,7 @@ Parameters of releases.list
 | `q` | query | no | string | `1` to `256` bytes | |
 | `tracker` | query | no | [`TrackerFilter`](#shape-trackerfilter) | | |
 | `library` | query | no | [`LibraryFilter`](#shape-libraryfilter) | | |
-| `status` | query | no | array of [`ReleaseStatus`](#shape-releasestatus) | `1` to `15` items; unique items; one name=value per element | |
+| `status` | query | no | array of [`ReleaseStatus`](#shape-releasestatus) | `1` to `11` items; unique items; one name=value per element | |
 | `arr` | query | no | [`Arr`](#shape-arr) | | |
 | `seadex` | query | no | [`SeaDexFilter`](#shape-seadexfilter) | | |
 | `cursor` | query | no | string | at most `1416` bytes | |
@@ -6745,7 +6742,6 @@ Members of ArrFailure.arr\_status
 | --- | --- | --- | --- |
 | `code` | `"arr_status"` | yes | |
 | `detail` | string | no | |
-| `may_have_run` | boolean | no | |
 | `sentence` | string | no | |
 | `status` | integer | no | `-9007199254740991` to `9007199254740991` |
 | `transient` | boolean | no | |
@@ -7170,7 +7166,6 @@ Members of Copy
 | `matched_by` | [`MatchedBy`](#shape-matchedby) | no | |
 | `monitored` | boolean | no | |
 | `numbering` | [`Numbering`](#shape-numbering) | no | |
-| `offers` | [`CopyOffers`](#shape-copyoffers) | yes | |
 | `order_name` | string | no | |
 | `place_cause` | [`PlaceCause`](#shape-placecause) | no | |
 | `release_key` | string | no | |
@@ -7292,17 +7287,6 @@ Members of CopyJudgement
 | `shape` | [`CopyShape`](#shape-copyshape) | yes | |
 | `verdict` | [`Verdict`](#shape-verdict) | no | |
 | `withheld` | string | no | |
-
-### Shape `CopyOffers`
-
-An answer may carry members not listed here; a client ignores them.
-
-Members of CopyOffers
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `grab` | boolean | yes | |
-| `search` | boolean | yes | |
 
 ### Shape `CopyPreview`
 
@@ -7897,7 +7881,6 @@ Members of GrabRecord
 | `al_id` | integer | no | `1` to `2147483647` |
 | `arr` | [`Arr`](#shape-arr) | yes | |
 | `at` | string | no | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
-| `failure` | [`ArrFailure`](#shape-arrfailure) | no | |
 | `grabbed_at` | string | no | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
 | `id` | string | yes | |
 | `in_progress` | boolean | yes | |
@@ -7905,7 +7888,6 @@ Members of GrabRecord
 | `item` | integer | no | `-9007199254740991` to `9007199254740991` |
 | `message` | string | no | |
 | `progress` | integer | no | `-9007199254740991` to `9007199254740991` |
-| `rejections` | array of string | no | |
 | `source` | [`GrabSource`](#shape-grabsource) | yes | |
 | `state` | [`GrabState`](#shape-grabstate) | yes | |
 | `step_message` | array of string | no | |
@@ -7914,11 +7896,11 @@ Members of GrabRecord
 
 ### Shape `GrabSource`
 
-Type\: one of `"ui"`, `"feed"`, `"arr"`
+Type\: one of `"feed"`, `"arr"`
 
 ### Shape `GrabState`
 
-Type\: one of `"sending"`, `"unconfirmed"`, `"grabbed"`, `"downloading"`, `"downloaded"`, `"import_blocked"`, `"download_failed"`, `"not_in_queue"`, `"imported"`, `"failed"`, `"ignored"`, `"refused"`, `"not_seen"`
+Type\: one of `"grabbed"`, `"downloading"`, `"downloaded"`, `"import_blocked"`, `"download_failed"`, `"not_in_queue"`, `"imported"`, `"failed"`, `"ignored"`
 
 ### Shape `HarvestLatch`
 
@@ -8183,7 +8165,6 @@ Members of LibraryCopy
 | `monitored` | boolean | no | |
 | `new` | boolean | yes | |
 | `numbering` | [`Numbering`](#shape-numbering) | no | |
-| `offers` | [`CopyOffers`](#shape-copyoffers) | yes | |
 | `order_name` | string | no | |
 | `place_cause` | [`PlaceCause`](#shape-placecause) | no | |
 | `release_key` | string | no | |
@@ -8473,10 +8454,6 @@ Type\: one of `"store_restored"`
 ### Shape `Numbering`
 
 Type\: one of `"same"`, `"differs"`
-
-### Shape `OfferVerdict`
-
-Type\: one of `"approved"`, `"rejected"`, `"temporarily_rejected"`
 
 ### Shape `Only`
 
@@ -8949,7 +8926,7 @@ Type\: one of `"broken"`, `"incomplete"`, `"url_error"`, `"unknown_tracker"`, `"
 
 ### Shape `ReleaseStatus`
 
-Type\: one of `"not_grabbed"`, `"sending"`, `"unconfirmed"`, `"grabbed"`, `"downloading"`, `"downloaded"`, `"import_blocked"`, `"download_failed"`, `"not_in_queue"`, `"imported"`, `"failed"`, `"ignored"`, `"refused"`, `"not_seen"`, `"unknown"`
+Type\: one of `"not_grabbed"`, `"grabbed"`, `"downloading"`, `"downloaded"`, `"import_blocked"`, `"download_failed"`, `"not_in_queue"`, `"imported"`, `"failed"`, `"ignored"`, `"unknown"`
 
 ### Shape `Releases`
 
@@ -9170,10 +9147,6 @@ Members of SeaDexRelease
 | `notes` | array of [`ReleaseNote`](#shape-releasenote) | no | |
 | `tracker` | string | yes | |
 | `url` | string | no | |
-
-### Shape `SearchNote`
-
-Type\: one of `"anime_season_query"`, `"single_episode_season"`, `"absolute_special"`
 
 ### Shape `SecondFactorProof`
 

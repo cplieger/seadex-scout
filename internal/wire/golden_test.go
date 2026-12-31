@@ -43,11 +43,6 @@ var (
 		ID: "sonarr-3", Arr: wire.ArrSonarr, ALID: 154587, Item: 501, Source: wire.SourceArr,
 		State: wire.GrabImported, Title: "[Old] Frieren S01", At: &at1, GrabbedAt: &at1,
 	}
-	refused = wire.GrabRecord{
-		ID: "attempt-5", Arr: wire.ArrSonarr, ALID: 154587, Source: wire.SourceUI, State: wire.GrabRefused,
-		Title: "[Best] Frieren S01", Tier: "best", At: &at1, Rejections: []string{"Not enough free space"},
-		Failure: &wire.ArrFailure{Code: wire.ArrStatus, Status: 400, Detail: "bad title"},
-	}
 	failed = wire.GrabRecord{
 		ID: "radarr-9", Arr: wire.ArrRadarr, ALID: 2, Item: 77, Source: wire.SourceFeed, State: wire.GrabFailed,
 		Title: "A special", At: &at2, GrabbedAt: &at1, Message: "The download was stalled",
@@ -93,29 +88,24 @@ var errorGoldens = map[string]*httpwire.Error{
 		Code: wire.CodeArrUnauthorized, Message: "Sonarr refused access (403): forbidden by proxy",
 		Detail: wire.ArrFailure{Code: wire.ArrUnauthorized, Status: 403, Detail: "forbidden by proxy"},
 	},
-	"error_failure_reason": {
-		Code: wire.CodeArrRefused, Message: "Sonarr answered 400: bad title", Reason: "arr_status",
-		Detail: wire.ArrFailure{Code: wire.ArrStatus, Status: 400, Detail: "bad title"},
-	},
 	"error_outcome_unknown": {Code: wire.CodeOutcomeUnknown, Message: "the write may have been stored; seadex-scout is restarting"},
 }
 
 // goldens are wire answers, each endpoint's among them. The client's tests
 // decode some endpoint answers among them with the generated decoders.
 var goldens = map[string]any{
-	"envelope":                        wire.NewEnvelope(90311, "v3.0.0-dev.3"),
-	"arr_failure_changed":             wire.ArrFailure{Code: wire.ArrChanged},
-	"arr_failure_unsupported":         wire.ArrFailure{Code: wire.ArrUnsupported, Reason: wire.ReasonWrongApp, App: "Radarr", Version: "5.14.0.9383"},
-	"arr_failure_unsupported_v5":      wire.ArrFailure{Code: wire.ArrUnsupported, Reason: wire.ReasonV5Unreachable, App: "Sonarr", Version: "5.0.1.2780", Current: "v5"},
-	"arr_failure_unauthorized":        wire.ArrFailure{Code: wire.ArrUnauthorized, Status: 401, Sentence: "The server does not accept the key or the sign-in."},
-	"arr_failure_status":              wire.ArrFailure{Code: wire.ArrStatus, Status: 503, Transient: true, Detail: "Service Unavailable"},
-	"arr_failure_status_may_have_run": wire.ArrFailure{Code: wire.ArrStatus, Status: 500, Transient: true, MayHaveRun: true, Detail: "database is locked"},
-	"arr_failure_bad_answer":          wire.ArrFailure{Code: wire.ArrBadAnswer},
-	"arr_failure_timeout":             wire.ArrFailure{Code: wire.ArrTimeout, DeadlineMS: 10000},
-	"arr_failure_timeout_plain":       wire.ArrFailure{Code: wire.ArrTimeout},
-	"arr_failure_unreachable":         wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused, Sentence: "Nothing answers at the server's address and port."},
-	"arr_failure_redirect":            wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRedirect, Detail: "https://auth.example"},
-	"arr_failure_episodes_failed":     wire.ArrFailure{Code: wire.ArrEpisodesFailed, Failed: 5, Kept: 40},
+	"envelope":                    wire.NewEnvelope(90311, "v3.0.0-dev.3"),
+	"arr_failure_changed":         wire.ArrFailure{Code: wire.ArrChanged},
+	"arr_failure_unsupported":     wire.ArrFailure{Code: wire.ArrUnsupported, Reason: wire.ReasonWrongApp, App: "Radarr", Version: "5.14.0.9383"},
+	"arr_failure_unsupported_v5":  wire.ArrFailure{Code: wire.ArrUnsupported, Reason: wire.ReasonV5Unreachable, App: "Sonarr", Version: "5.0.1.2780", Current: "v5"},
+	"arr_failure_unauthorized":    wire.ArrFailure{Code: wire.ArrUnauthorized, Status: 401, Sentence: "The server does not accept the key or the sign-in."},
+	"arr_failure_status":          wire.ArrFailure{Code: wire.ArrStatus, Status: 503, Transient: true, Detail: "Service Unavailable"},
+	"arr_failure_bad_answer":      wire.ArrFailure{Code: wire.ArrBadAnswer},
+	"arr_failure_timeout":         wire.ArrFailure{Code: wire.ArrTimeout, DeadlineMS: 10000},
+	"arr_failure_timeout_plain":   wire.ArrFailure{Code: wire.ArrTimeout},
+	"arr_failure_unreachable":     wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused, Sentence: "Nothing answers at the server's address and port."},
+	"arr_failure_redirect":        wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRedirect, Detail: "https://auth.example"},
+	"arr_failure_episodes_failed": wire.ArrFailure{Code: wire.ArrEpisodesFailed, Failed: 5, Kept: 40},
 	"bootstrap": wire.Bootstrap{
 		Envelope:     wire.NewEnvelope(90311, "v3.0.0-dev.3"),
 		DeadlineAt:   &at2,
@@ -220,7 +210,7 @@ var goldens = map[string]any{
 				Reasons: []string{"walk-failed"}, ID: 88, Judged: 700, Changed: 3, Removed: 2, Findings: 1, NewItems: 4,
 				Skipped: []wire.SkippedArr{{Arr: wire.ArrSonarr, Reason: "walk-failed", Failure: &wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused}}},
 			}},
-			{Kind: wire.ActivityGrab, Grab: &refused},
+			{Kind: wire.ActivityGrab, Grab: &imported},
 		}, NextCursor: "c2VhbGVkLW5leHQ", Total: 120},
 	},
 	"health": wire.Health{

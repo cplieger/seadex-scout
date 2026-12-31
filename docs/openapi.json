@@ -372,9 +372,6 @@
           "detail": {
             "type": "string"
           },
-          "may_have_run": {
-            "type": "boolean"
-          },
           "sentence": {
             "type": "string"
           },
@@ -1312,9 +1309,6 @@
           "numbering": {
             "$ref": "#/components/schemas/Numbering"
           },
-          "offers": {
-            "$ref": "#/components/schemas/CopyOffers"
-          },
           "order_name": {
             "type": "string"
           },
@@ -1412,7 +1406,6 @@
           "al_id",
           "version",
           "item",
-          "offers",
           "baseline",
           "by_size",
           "approx"
@@ -1632,22 +1625,6 @@
           "shape",
           "scope",
           "item"
-        ],
-        "type": "object"
-      },
-      "CopyOffers": {
-        "additionalProperties": true,
-        "properties": {
-          "grab": {
-            "type": "boolean"
-          },
-          "search": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "grab",
-          "search"
         ],
         "type": "object"
       },
@@ -3049,9 +3026,6 @@
             "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$",
             "type": "string"
           },
-          "failure": {
-            "$ref": "#/components/schemas/ArrFailure"
-          },
           "grabbed_at": {
             "format": "date-time",
             "maxLength": 35,
@@ -3079,12 +3053,6 @@
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
-          },
-          "rejections": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
           },
           "source": {
             "$ref": "#/components/schemas/GrabSource"
@@ -3117,7 +3085,6 @@
       },
       "GrabSource": {
         "enum": [
-          "ui",
           "feed",
           "arr"
         ],
@@ -3125,8 +3092,6 @@
       },
       "GrabState": {
         "enum": [
-          "sending",
-          "unconfirmed",
           "grabbed",
           "downloading",
           "downloaded",
@@ -3135,9 +3100,7 @@
           "not_in_queue",
           "imported",
           "failed",
-          "ignored",
-          "refused",
-          "not_seen"
+          "ignored"
         ],
         "type": "string"
       },
@@ -3797,9 +3760,6 @@
           "numbering": {
             "$ref": "#/components/schemas/Numbering"
           },
-          "offers": {
-            "$ref": "#/components/schemas/CopyOffers"
-          },
           "order_name": {
             "type": "string"
           },
@@ -3897,7 +3857,6 @@
           "al_id",
           "version",
           "item",
-          "offers",
           "baseline",
           "by_size",
           "approx",
@@ -4605,14 +4564,6 @@
         "enum": [
           "same",
           "differs"
-        ],
-        "type": "string"
-      },
-      "OfferVerdict": {
-        "enum": [
-          "approved",
-          "rejected",
-          "temporarily_rejected"
         ],
         "type": "string"
       },
@@ -5528,8 +5479,6 @@
       "ReleaseStatus": {
         "enum": [
           "not_grabbed",
-          "sending",
-          "unconfirmed",
           "grabbed",
           "downloading",
           "downloaded",
@@ -5539,8 +5488,6 @@
           "imported",
           "failed",
           "ignored",
-          "refused",
-          "not_seen",
           "unknown"
         ],
         "type": "string"
@@ -6076,14 +6023,6 @@
           "best"
         ],
         "type": "object"
-      },
-      "SearchNote": {
-        "enum": [
-          "anime_season_query",
-          "single_episode_season",
-          "absolute_special"
-        ],
-        "type": "string"
       },
       "SecondFactorProof": {
         "additionalProperties": false,
@@ -28669,7 +28608,7 @@
     },
     "/api/entries/{al_id}/grabs": {
       "get": {
-        "description": "Each copy's grabs, newest first: every one its arr's history knows of the title, and the web UI's own of the last week. Each read asks the entry's arrs, both at once and for at most 10 seconds. history_unavailable says that the arr did not answer, so the list holds what the app knows itself. 404 not_found when nothing the store holds names the id.",
+        "description": "Each copy's grabs, newest first: every one its arr's history knows of the title. Each read asks the entry's arrs, both at once and for at most 10 seconds. history_unavailable says that the arr did not answer, so the list holds the last week's as the app last read them. 404 not_found when nothing the store holds names the id.",
         "operationId": "entries.grabs",
         "parameters": [
           {
@@ -33484,7 +33423,7 @@
     },
     "/api/library": {
       "get": {
-        "description": "One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the display settings. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, then a title that begins with q, then other matches.",
+        "description": "One page of the copies the query matches, in its order, each with its judgement, current grab, its dismissal while one is in force and whether it is new since the caller's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the display settings. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, then a title that begins with q, then other matches.",
         "operationId": "library.list",
         "parameters": [
           {
@@ -40180,7 +40119,7 @@
               "items": {
                 "$ref": "#/components/schemas/ReleaseStatus"
               },
-              "maxItems": 15,
+              "maxItems": 11,
               "minItems": 1,
               "type": "array",
               "uniqueItems": true

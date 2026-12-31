@@ -9,7 +9,6 @@ import (
 
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/seadex-scout/internal/library"
-	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // callBudget is the longest one arr call may take: the arr clients send it
@@ -41,9 +40,8 @@ type Loop struct {
 	After   func(ctx context.Context, began time.Time)
 }
 
-// Run makes a round at once, then on each of l.Ticks and after each stored
-// answer to an attempt, until ctx ends; it returns once the round in flight
-// has. It calls l.Beat before every round and after every arr call one
+// Run makes a round at once, then on each of l.Ticks, until ctx ends; it
+// returns once the round in flight has. It calls l.Beat before every round and after every arr call one
 // makes.
 func (w *Watch) Run(ctx context.Context, l Loop) {
 	for {
@@ -57,14 +55,12 @@ func (w *Watch) Run(ctx context.Context, l Loop) {
 		case <-ctx.Done():
 			return
 		case <-l.Ticks:
-		case <-w.src.Grabs.Answered():
 		}
 	}
 }
 
-// round ticks every target at once, each from its own start time, forgets
-// what an arr that is no target any more once said, and tells of the attempts
-// the clock alone moved on.
+// round ticks every target at once, each from its own start time, and forgets
+// what an arr that is no target any more once said.
 func (w *Watch) round(ctx context.Context, l *Loop) {
 	targets := l.Targets()
 	for _, arr := range []string{library.ArrSonarr, library.ArrRadarr} {
@@ -81,28 +77,4 @@ func (w *Watch) round(ctx context.Context, l *Loop) {
 		})
 	}
 	wg.Wait()
-	w.tellLapsed(ctx)
-}
-
-// tellLapsed tells of an attempt whose CallWindow ended since the round
-// before: no write and no answer of an arr does.
-func (w *Watch) tellLapsed(ctx context.Context) {
-	now := w.now()
-	if w.lapsed.IsZero() {
-		w.lapsed = now
-	}
-	var lapsed bool
-	if err := w.st.View(ctx, func(r *store.ReadTx) (err error) {
-		lapsed, err = w.src.Grabs.Lapsed(r, w.lapsed, now)
-		return err
-	}); err != nil {
-		if ctx.Err() == nil {
-			slog.Warn("the arr watch could not use its store", "error", err)
-		}
-		return
-	}
-	w.lapsed = now
-	if lapsed && w.src.Changed != nil {
-		w.src.Changed()
-	}
 }

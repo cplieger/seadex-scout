@@ -182,29 +182,6 @@ create table health (
   told_at integer not null default 0
 ) strict, without rowid;
 
--- grab_attempts: the grabs the app itself sent, for a week. What became of
--- them is read from Sonarr and Radarr. answer is null while none came.
-create table grab_attempts (
-  id integer primary key autoincrement,
-  arr text not null,
-  al_id integer not null,
-  requested_at integer not null,
-  answered_at integer not null default 0,
-  body text not null,
-  answer text
-) strict;
-create index grab_attempts_by_time on grab_attempts (requested_at);
-
--- grab_batches: each Grab selected run, for a week.
-create table grab_batches (
-  id integer primary key autoincrement,
-  state text not null,
-  started_at integer not null,
-  ended_at integer not null default 0,
-  body text not null
-) strict;
-create index grab_batches_by_end on grab_batches (ended_at);
-
 -- runs: the checks, each from its start. finished_at is 0 while one runs.
 create table runs (
   id integer primary key check (id > 0),

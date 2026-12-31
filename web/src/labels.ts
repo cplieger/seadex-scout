@@ -12,33 +12,21 @@ import type {
   GrabState,
   HarvestLatch,
   HealthState,
-  HiddenReason,
-  LastChange,
   LogLevel,
   MatchedBy,
   Numbering,
-  OfferVerdict,
   OpenCheck,
   PassKind,
   PassPhase,
   PlaceCause,
   ProwlarrClass,
   RunOutcome,
-  Scope,
-  SearchNote,
   SecretState,
   TagState,
   Verdict,
 } from "./api/types.gen.js";
 import type { ERROR_CODES } from "./api/client.gen.js";
-import {
-  ACTION_LABELS,
-  ARR_LABELS,
-  HIDDEN_REASON_LABELS,
-  LAST_CHANGE_LABELS,
-  SCOPE_LABELS,
-  VERDICT_LABELS,
-} from "./labels.gen.js";
+import { ACTION_LABELS, ARR_LABELS, VERDICT_LABELS } from "./labels.gen.js";
 
 // Each table is a mapped type over its union, so a code added to the wire fails tsc here first.
 type Labels<T extends string> = Readonly<Record<T, string>>;
@@ -48,8 +36,6 @@ export const VERDICTS = Object.keys(VERDICT_LABELS) as readonly Verdict[];
 export const ACTIONS = Object.keys(ACTION_LABELS) as readonly Action[];
 export const ARRS = Object.keys(ARR_LABELS) as readonly Arr[];
 
-export const verdictLabel = (v: Verdict): string => VERDICT_LABELS[v];
-export const actionLabel = (v: Action): string => ACTION_LABELS[v];
 export const arrLabel = (v: Arr): string => ARR_LABELS[v];
 
 const ACTIVITY_KIND: Labels<ActivityKind> = {
@@ -199,17 +185,12 @@ const FEED_WITHHELD: Labels<FeedWithheld> = {
 export const feedWithheldLabel = (v: FeedWithheld): string => FEED_WITHHELD[v];
 
 const GRAB_SOURCE: Labels<GrabSource> = {
-  ui: "Web UI",
   feed: "RSS feed",
   arr: "The arr's own search",
 };
 export const grabSourceLabel = (v: GrabSource): string => GRAB_SOURCE[v];
 
 const GRAB_STATE: Labels<GrabState> = {
-  sending: "Sending",
-  unconfirmed: "Not confirmed",
-  refused: "Refused",
-  not_seen: "Not grabbed",
   grabbed: "Grabbed",
   downloading: "Downloading",
   downloaded: "Downloaded, importing",
@@ -231,21 +212,11 @@ const HEALTH_STATE: Labels<HealthState> = {
 };
 export const healthStateLabel = (v: HealthState): string => HEALTH_STATE[v];
 
-export const hiddenReasonLabel = (v: HiddenReason): string => HIDDEN_REASON_LABELS[v];
-export const lastChangeLabel = (v: LastChange): string => LAST_CHANGE_LABELS[v];
-
 const MATCHED_BY: Labels<MatchedBy> = { mapping: "By mapping", title: "By title" };
 export const matchedByLabel = (v: MatchedBy): string => MATCHED_BY[v];
 
 const NUMBERING: Labels<Numbering> = { same: "Same numbering", differs: "Different numbering" };
 export const numberingLabel = (v: Numbering): string => NUMBERING[v];
-
-const OFFER_VERDICT: Labels<OfferVerdict> = {
-  approved: "Approved",
-  rejected: "Rejected",
-  temporarily_rejected: "Temporarily rejected",
-};
-export const offerVerdictLabel = (v: OfferVerdict): string => OFFER_VERDICT[v];
 
 const OPEN_CHECK: Labels<OpenCheck> = {
   same: "Checked: unchanged",
@@ -299,15 +270,6 @@ const RUN_OUTCOME: Labels<RunOutcome> = {
   interrupted: "Interrupted",
 };
 export const runOutcomeLabel = (v: RunOutcome): string => RUN_OUTCOME[v];
-
-export const scopeLabel = (v: Scope): string => SCOPE_LABELS[v];
-
-const SEARCH_NOTE: Labels<SearchNote> = {
-  anime_season_query: "Sonarr searches an Anime series by season",
-  single_episode_season: "The season lists one episode",
-  absolute_special: "The special has an absolute number",
-};
-export const searchNoteLabel = (v: SearchNote): string => SEARCH_NOTE[v];
 
 const SECRET_STATE: Labels<SecretState> = {
   not_set: "not set",

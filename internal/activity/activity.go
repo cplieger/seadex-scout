@@ -118,11 +118,7 @@ func (l *Log) Read(r *store.ReadTx, q *Query) (Page, error) {
 	if !q.wants(KindPass) {
 		n = passes.Tally{}
 	}
-	grabs, err := l.grabs.Read(r)
-	if err != nil {
-		return Page{}, err
-	}
-	recent := grabs.Since(since)
+	recent := l.grabs.Read().Since(since)
 	totals.Grabs = len(recent)
 	rows := grabRows(recent, q, at, &n)
 	if q.wants(KindPass) {

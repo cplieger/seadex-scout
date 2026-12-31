@@ -252,7 +252,7 @@ func TestEntryVerifyAnswers(t *testing.T) {
 // fails the route rather than sending a copy the client refuses.
 func TestEntryVerifyErrorWithNoWireClass(t *testing.T) {
 	v := newHeldVerifier(scout.CopyCheck{
-		Answer: scout.CheckError, Key: frierenKey, Failure: arrwalk.ArrFailure{Code: arrwalk.FailureOutcomeUnknown},
+		Answer: scout.CheckError, Key: frierenKey, Failure: arrwalk.ArrFailure{Code: "no such class"},
 	})
 	close(v.release)
 	f := newVerifyFixture(t, v)

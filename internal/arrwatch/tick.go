@@ -59,9 +59,7 @@ type Watch struct {
 	asked       map[string]map[int]ask
 	tags        map[string]string
 	src         Sources
-	// lapsed is when tellLapsed last looked; only Run's rounds use it.
-	lapsed time.Time
-	mu     sync.Mutex
+	mu          sync.Mutex
 }
 
 // New is the watch over st; now is the clock each tick's start is read from.

@@ -107,21 +107,14 @@
     {
       "grab": {
         "at": "2026-11-09T12:00:00Z",
-        "failure": {
-          "code": "arr_status",
-          "detail": "bad title",
-          "status": 400
-        },
-        "id": "attempt-5",
+        "grabbed_at": "2026-11-09T12:00:00Z",
+        "id": "sonarr-3",
         "arr": "sonarr",
-        "source": "ui",
-        "state": "refused",
-        "title": "[Best] Frieren S01",
-        "tier": "best",
-        "rejections": [
-          "Not enough free space"
-        ],
+        "source": "arr",
+        "state": "imported",
+        "title": "[Old] Frieren S01",
         "al_id": 154587,
+        "item": 501,
         "in_progress": false
       },
       "kind": "grab"

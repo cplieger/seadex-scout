@@ -71,10 +71,6 @@ func timePtr(t time.Time) *time.Time {
 
 func copyID(k view.Key) string { return strconv.Itoa(k.AniListID) + ":" + k.Arr }
 
-// offers is which arr actions a copy offers. Interim: none, until the grab
-// and search commands exist; then it is their one rule.
-func offers(*view.Copy) wire.CopyOffers { return wire.CopyOffers{} }
-
 // projectCopy is c as the wire carries it, with its arr item's alternative
 // titles and its current grab.
 func projectCopy(k view.Key, c *view.Copy, alt []string, grab *wire.GrabRecord) wire.Copy {
@@ -91,7 +87,7 @@ func projectCopy(k view.Key, c *view.Copy, alt []string, grab *wire.GrabRecord) 
 		Scope: projectScope(&j.Scope), Holds: projectHolds(&j.Holds),
 		SeaDex: projectOffers(j.Offers), Releases: projectReleases(j.Feed),
 		HiddenAnimeBytes: wire.Count(j.HiddenAnimeBytes), SeriesAniListIDs: convertAll[wire.SafeInt](j.SeriesAniListIDs),
-		Offers: offers(c), Grab: grab,
+		Grab: grab,
 	}
 	if j.StaleInputs != 0 {
 		out.StaleInputs = timePtr(j.StaleInputs.Time())
@@ -155,16 +151,6 @@ func projectGrab(red *arrtext.Redactor, g *grablog.Grab) wire.GrabRecord {
 	}
 	for _, m := range g.Messages {
 		out.StepMessage = append(out.StepMessage, red.Text(m))
-	}
-	if a := g.Attempt; a != nil {
-		for _, m := range a.Rejections {
-			out.Rejections = append(out.Rejections, red.Text(m))
-		}
-		if a.Answer != nil {
-			if f, ok := wireFailure(red, &a.Answer.Failure); ok {
-				out.Failure = &f
-			}
-		}
 	}
 	return out
 }

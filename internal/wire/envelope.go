@@ -29,8 +29,7 @@ func NewEnvelope(seq uint64, build string) Envelope {
 
 // ArrFailure is one failed arr call's class with the fields that class
 // carries; wirespec declares it a union on Code, so a field of another class
-// is refused by the decoders. MayHaveRun is set only on a command's
-// arr_status that may have reached the arr. Detail is the arr's own message, or
+// is refused by the decoders. Detail is the arr's own message, or
 // the scheme and host a redirect leads to. Sentence says why the call failed in one
 // fixed sentence for a person, absent for a failure that is not of the call itself.
 // Until is when an arr_not_sent
@@ -50,7 +49,6 @@ type ArrFailure struct {
 	Failed     Count            `json:"failed,omitzero"`
 	Kept       Count            `json:"kept,omitzero"`
 	Transient  bool             `json:"transient,omitzero"`
-	MayHaveRun bool             `json:"may_have_run,omitzero"`
 }
 
 // CallFailure is why the last call to a service failed: one fixed sentence for a person,
@@ -74,11 +72,10 @@ type (
 		Status   SafeInt `json:"status,omitzero"`
 	}
 	arrStatusCase struct {
-		Sentence   string  `json:"sentence,omitzero"`
-		Detail     string  `json:"detail,omitzero"`
-		Status     SafeInt `json:"status,omitzero"`
-		Transient  bool    `json:"transient,omitzero"`
-		MayHaveRun bool    `json:"may_have_run,omitzero"`
+		Sentence  string  `json:"sentence,omitzero"`
+		Detail    string  `json:"detail,omitzero"`
+		Status    SafeInt `json:"status,omitzero"`
+		Transient bool    `json:"transient,omitzero"`
 	}
 	arrBadAnswerCase struct {
 		Sentence string `json:"sentence,omitzero"`

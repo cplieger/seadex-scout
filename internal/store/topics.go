@@ -7,7 +7,6 @@ const (
 	TopicEntry     = "entry"
 	TopicDismissal = "dismissal"
 	TopicGrabs     = "grabs"
-	TopicGrabBatch = "grab_batch"
 	TopicRuns      = "runs"
 	TopicHealth    = "health"
 	TopicLastSeen  = "last_seen"

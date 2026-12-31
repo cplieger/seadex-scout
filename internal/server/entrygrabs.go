@@ -23,11 +23,8 @@ func (rd *Reads) entryGrabs(ctx context.Context, c httpwire.Call[wire.EntryParam
 		return wire.EntryGrabs{}, ctx.Err()
 	}
 	out := wire.EntryGrabs{ALID: e.ALID, Grabs: []wire.CopyHistory{}}
-	err = rd.read(ctx, &out.Envelope, func(r *store.ReadTx) error {
-		grabs, rerr := rd.Grabs.ReadWith(r, whole)
-		if rerr != nil {
-			return rerr
-		}
+	err = rd.read(ctx, &out.Envelope, func(*store.ReadTx) error {
+		grabs := rd.Grabs.ReadWith(whole)
 		for i := range e.Copies {
 			cp := &e.Copies[i]
 			_, answered := whole[string(cp.Arr)]

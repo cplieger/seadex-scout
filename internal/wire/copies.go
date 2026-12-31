@@ -71,16 +71,9 @@ type Copy struct {
 	Item             SafeInt         `json:"item"`
 	Year             SafeInt         `json:"year,omitzero"`
 	HiddenAnimeBytes Count           `json:"hidden_animebytes,omitzero"`
-	Offers           CopyOffers      `json:"offers"`
 	Baseline         bool            `json:"baseline"`
 	BySize           bool            `json:"by_size"`
 	Approx           bool            `json:"approx"`
-}
-
-// CopyOffers says which arr actions a copy offers now.
-type CopyOffers struct {
-	Grab   bool `json:"grab"`
-	Search bool `json:"search"`
 }
 
 // CopyScope is the part of the series a copy was judged for: a season with
@@ -148,31 +141,26 @@ type Dismissal struct {
 	ALID       ALID      `json:"al_id"`
 }
 
-// GrabRecord is one grab as its arr's history and queue show it, or an attempt
-// of the web UI the arr shows no grab of. At is when it got into State, absent
-// for a download older than a week that only the queue was asked for.
-// Progress is the downloaded percentage. Failure is the classified arr
-// failure an attempt's answer was chosen from. Message, StepMessage and
-// Rejections are the arr's words: how the download ended, what its queue says
-// now, and why it would have refused the release.
+// GrabRecord is one grab as its arr's history and queue show it. At is when it
+// got into State, absent for a download older than a week that only the queue
+// was asked for. Progress is the downloaded percentage. Message and StepMessage
+// are the arr's words: how the download ended, and what its queue says now.
 type GrabRecord struct {
-	At          *time.Time  `json:"at,omitempty"`
-	GrabbedAt   *time.Time  `json:"grabbed_at,omitempty"`
-	Failure     *ArrFailure `json:"failure,omitempty"`
-	Progress    *SafeInt    `json:"progress,omitempty"`
-	ID          string      `json:"id"`
-	Arr         Arr         `json:"arr"`
-	Source      GrabSource  `json:"source"`
-	State       GrabState   `json:"state"`
-	Title       string      `json:"title"`
-	Indexer     string      `json:"indexer,omitzero"`
-	Tier        string      `json:"tier,omitzero"`
-	Message     string      `json:"message,omitzero"`
-	StepMessage []string    `json:"step_message,omitempty"`
-	Rejections  []string    `json:"rejections,omitempty"`
-	ALID        ALID        `json:"al_id,omitzero"`
-	Item        SafeInt     `json:"item,omitzero"`
-	InProgress  bool        `json:"in_progress"`
+	At          *time.Time `json:"at,omitempty"`
+	GrabbedAt   *time.Time `json:"grabbed_at,omitempty"`
+	Progress    *SafeInt   `json:"progress,omitempty"`
+	ID          string     `json:"id"`
+	Arr         Arr        `json:"arr"`
+	Source      GrabSource `json:"source"`
+	State       GrabState  `json:"state"`
+	Title       string     `json:"title"`
+	Indexer     string     `json:"indexer,omitzero"`
+	Tier        string     `json:"tier,omitzero"`
+	Message     string     `json:"message,omitzero"`
+	StepMessage []string   `json:"step_message,omitempty"`
+	ALID        ALID       `json:"al_id,omitzero"`
+	Item        SafeInt    `json:"item,omitzero"`
+	InProgress  bool       `json:"in_progress"`
 }
 
 // CopyGrabs is one copy's grabs of the last week, newest first.
@@ -190,8 +178,8 @@ type EntryGrabs struct {
 }
 
 // CopyHistory is one copy's grabs, newest first: every one its arr's history
-// knows, with the web UI's own of the last week. HistoryUnavailable says that
-// the arr did not answer, so the records are only what the app knows itself.
+// knows. HistoryUnavailable says that the arr did not answer, so the records are
+// the last week's as the app last read them.
 type CopyHistory struct {
 	Arr                Arr          `json:"arr"`
 	Records            []GrabRecord `json:"records"`

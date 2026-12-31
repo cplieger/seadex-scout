@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="document-digest" content="cfe9b3e6aaef4382">
+<meta name="document-digest" content="af3cb8a2a3d598ed">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 1.0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -354,7 +354,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeCopyGrabs">Shape <code>CopyGrabs</code></a></li>
 <li><a href="#shapeCopyHistory">Shape <code>CopyHistory</code></a></li>
 <li><a href="#shapeCopyJudgement">Shape <code>CopyJudgement</code></a></li>
-<li><a href="#shapeCopyOffers">Shape <code>CopyOffers</code></a></li>
 <li><a href="#shapeCopyPreview">Shape <code>CopyPreview</code></a></li>
 <li><a href="#shapeCopyRelease">Shape <code>CopyRelease</code></a></li>
 <li><a href="#shapeCopyScope">Shape <code>CopyScope</code></a></li>
@@ -455,7 +454,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeNotice">Shape <code>Notice</code></a></li>
 <li><a href="#shapeNoticeKind">Shape <code>NoticeKind</code></a></li>
 <li><a href="#shapeNumbering">Shape <code>Numbering</code></a></li>
-<li><a href="#shapeOfferVerdict">Shape <code>OfferVerdict</code></a></li>
 <li><a href="#shapeOnly">Shape <code>Only</code></a></li>
 <li><a href="#shapeOpenCheck">Shape <code>OpenCheck</code></a></li>
 <li><a href="#shapeOverride">Shape <code>Override</code></a></li>
@@ -519,7 +517,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeSeaDexFilter">Shape <code>SeaDexFilter</code></a></li>
 <li><a href="#shapeSeaDexRecord">Shape <code>SeaDexRecord</code></a></li>
 <li><a href="#shapeSeaDexRelease">Shape <code>SeaDexRelease</code></a></li>
-<li><a href="#shapeSearchNote">Shape <code>SearchNote</code></a></li>
 <li><a href="#shapeSecondFactorProof">Shape <code>SecondFactorProof</code></a></li>
 <li><a href="#shapeSecretState">Shape <code>SecretState</code></a></li>
 <li><a href="#shapeSectionState">Shape <code>SectionState</code></a></li>
@@ -4488,7 +4485,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </table>
 <h3 id="opEntriesGrabs"><code>GET /api/entries/{al_id}/grabs</code> entries.grabs</h3>
 <p>Every grab of one entry</p>
-<p>Each copy&#39;s grabs, newest first: every one its arr&#39;s history knows of the title, and the web UI&#39;s own of the last week. Each read asks the entry&#39;s arrs, both at once and for at most 10 seconds. history_unavailable says that the arr did not answer, so the list holds what the app knows itself. 404 not_found when nothing the store holds names the id.</p>
+<p>Each copy&#39;s grabs, newest first: every one its arr&#39;s history knows of the title. Each read asks the entry&#39;s arrs, both at once and for at most 10 seconds. history_unavailable says that the arr did not answer, so the list holds the last week&#39;s as the app last read them. 404 not_found when nothing the store holds names the id.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>view</code></dd>
@@ -5353,7 +5350,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </table>
 <h3 id="opLibraryList"><code>GET /api/library</code> library.list</h3>
 <p>The library</p>
-<p>One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the caller&#39;s mark. need, seen, arr, verdict and action are given once per value; alt absent reads the display settings. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, then a title that begins with q, then other matches.</p>
+<p>One page of the copies the query matches, in its order, each with its judgement, current grab, its dismissal while one is in force and whether it is new since the caller&#39;s mark. need, seen, arr, verdict and action are given once per value; alt absent reads the display settings. q also finds the copy whose AniList id it is. With q and no sort the rows come by rank: an equal AniList id, then a title that begins with q, then other matches.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>view</code></dd>
@@ -5945,7 +5942,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>q</code></td><td>query</td><td>no</td><td>string</td><td><code>1</code> to <code>256</code> bytes</td><td></td></tr>
 <tr><td><code>tracker</code></td><td>query</td><td>no</td><td><a href="#shapeTrackerFilter"><code>TrackerFilter</code></a></td><td></td><td></td></tr>
 <tr><td><code>library</code></td><td>query</td><td>no</td><td><a href="#shapeLibraryFilter"><code>LibraryFilter</code></a></td><td></td><td></td></tr>
-<tr><td><code>status</code></td><td>query</td><td>no</td><td>array of <a href="#shapeReleaseStatus"><code>ReleaseStatus</code></a></td><td><code>1</code> to <code>15</code> items; unique items; one name=value per element</td><td></td></tr>
+<tr><td><code>status</code></td><td>query</td><td>no</td><td>array of <a href="#shapeReleaseStatus"><code>ReleaseStatus</code></a></td><td><code>1</code> to <code>11</code> items; unique items; one name=value per element</td><td></td></tr>
 <tr><td><code>arr</code></td><td>query</td><td>no</td><td><a href="#shapeArr"><code>Arr</code></a></td><td></td><td></td></tr>
 <tr><td><code>seadex</code></td><td>query</td><td>no</td><td><a href="#shapeSeaDexFilter"><code>SeaDexFilter</code></a></td><td></td><td></td></tr>
 <tr><td><code>cursor</code></td><td>query</td><td>no</td><td>string</td><td>at most <code>1416</code> bytes</td><td></td></tr>
@@ -7860,7 +7857,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>code</code></td><td><code>&#34;arr_status&#34;</code></td><td>yes</td><td></td></tr>
 <tr><td><code>detail</code></td><td>string</td><td>no</td><td></td></tr>
-<tr><td><code>may_have_run</code></td><td>boolean</td><td>no</td><td></td></tr>
 <tr><td><code>sentence</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>status</code></td><td>integer</td><td>no</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>transient</code></td><td>boolean</td><td>no</td><td></td></tr>
@@ -8295,7 +8291,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>matched_by</code></td><td><a href="#shapeMatchedBy"><code>MatchedBy</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>monitored</code></td><td>boolean</td><td>no</td><td></td></tr>
 <tr><td><code>numbering</code></td><td><a href="#shapeNumbering"><code>Numbering</code></a></td><td>no</td><td></td></tr>
-<tr><td><code>offers</code></td><td><a href="#shapeCopyOffers"><code>CopyOffers</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>order_name</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>place_cause</code></td><td><a href="#shapePlaceCause"><code>PlaceCause</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>release_key</code></td><td>string</td><td>no</td><td></td></tr>
@@ -8423,18 +8418,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>shape</code></td><td><a href="#shapeCopyShape"><code>CopyShape</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>verdict</code></td><td><a href="#shapeVerdict"><code>Verdict</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>withheld</code></td><td>string</td><td>no</td><td></td></tr>
-</tbody>
-</table>
-<h3 id="shapeCopyOffers">Shape <code>CopyOffers</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of CopyOffers</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>grab</code></td><td>boolean</td><td>yes</td><td></td></tr>
-<tr><td><code>search</code></td><td>boolean</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeCopyPreview">Shape <code>CopyPreview</code></h3>
@@ -9052,7 +9035,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>al_id</code></td><td>integer</td><td>no</td><td><code>1</code> to <code>2147483647</code></td></tr>
 <tr><td><code>arr</code></td><td><a href="#shapeArr"><code>Arr</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>at</code></td><td>string</td><td>no</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
-<tr><td><code>failure</code></td><td><a href="#shapeArrFailure"><code>ArrFailure</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>grabbed_at</code></td><td>string</td><td>no</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
 <tr><td><code>id</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>in_progress</code></td><td>boolean</td><td>yes</td><td></td></tr>
@@ -9060,7 +9042,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>item</code></td><td>integer</td><td>no</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>message</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>progress</code></td><td>integer</td><td>no</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>rejections</code></td><td>array of string</td><td>no</td><td></td></tr>
 <tr><td><code>source</code></td><td><a href="#shapeGrabSource"><code>GrabSource</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>state</code></td><td><a href="#shapeGrabState"><code>GrabState</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>step_message</code></td><td>array of string</td><td>no</td><td></td></tr>
@@ -9069,9 +9050,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 </tbody>
 </table>
 <h3 id="shapeGrabSource">Shape <code>GrabSource</code></h3>
-<p>Type: one of <code>&#34;ui&#34;</code>, <code>&#34;feed&#34;</code>, <code>&#34;arr&#34;</code></p>
+<p>Type: one of <code>&#34;feed&#34;</code>, <code>&#34;arr&#34;</code></p>
 <h3 id="shapeGrabState">Shape <code>GrabState</code></h3>
-<p>Type: one of <code>&#34;sending&#34;</code>, <code>&#34;unconfirmed&#34;</code>, <code>&#34;grabbed&#34;</code>, <code>&#34;downloading&#34;</code>, <code>&#34;downloaded&#34;</code>, <code>&#34;import_blocked&#34;</code>, <code>&#34;download_failed&#34;</code>, <code>&#34;not_in_queue&#34;</code>, <code>&#34;imported&#34;</code>, <code>&#34;failed&#34;</code>, <code>&#34;ignored&#34;</code>, <code>&#34;refused&#34;</code>, <code>&#34;not_seen&#34;</code></p>
+<p>Type: one of <code>&#34;grabbed&#34;</code>, <code>&#34;downloading&#34;</code>, <code>&#34;downloaded&#34;</code>, <code>&#34;import_blocked&#34;</code>, <code>&#34;download_failed&#34;</code>, <code>&#34;not_in_queue&#34;</code>, <code>&#34;imported&#34;</code>, <code>&#34;failed&#34;</code>, <code>&#34;ignored&#34;</code></p>
 <h3 id="shapeHarvestLatch">Shape <code>HarvestLatch</code></h3>
 <p>Type: one of <code>&#34;malformed&#34;</code>, <code>&#34;rejected&#34;</code>, <code>&#34;no_progress&#34;</code></p>
 <h3 id="shapeHealth">Shape <code>Health</code></h3>
@@ -9339,7 +9320,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>monitored</code></td><td>boolean</td><td>no</td><td></td></tr>
 <tr><td><code>new</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>numbering</code></td><td><a href="#shapeNumbering"><code>Numbering</code></a></td><td>no</td><td></td></tr>
-<tr><td><code>offers</code></td><td><a href="#shapeCopyOffers"><code>CopyOffers</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>order_name</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>place_cause</code></td><td><a href="#shapePlaceCause"><code>PlaceCause</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>release_key</code></td><td>string</td><td>no</td><td></td></tr>
@@ -9632,8 +9612,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <p>Type: one of <code>&#34;store_restored&#34;</code></p>
 <h3 id="shapeNumbering">Shape <code>Numbering</code></h3>
 <p>Type: one of <code>&#34;same&#34;</code>, <code>&#34;differs&#34;</code></p>
-<h3 id="shapeOfferVerdict">Shape <code>OfferVerdict</code></h3>
-<p>Type: one of <code>&#34;approved&#34;</code>, <code>&#34;rejected&#34;</code>, <code>&#34;temporarily_rejected&#34;</code></p>
 <h3 id="shapeOnly">Shape <code>Only</code></h3>
 <p>Type: one of <code>&#34;1&#34;</code></p>
 <h3 id="shapeOpenCheck">Shape <code>OpenCheck</code></h3>
@@ -10124,7 +10102,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <h3 id="shapeReleaseNote">Shape <code>ReleaseNote</code></h3>
 <p>Type: one of <code>&#34;broken&#34;</code>, <code>&#34;incomplete&#34;</code>, <code>&#34;url_error&#34;</code>, <code>&#34;unknown_tracker&#34;</code>, <code>&#34;unobtainable&#34;</code>, <code>&#34;filtered&#34;</code></p>
 <h3 id="shapeReleaseStatus">Shape <code>ReleaseStatus</code></h3>
-<p>Type: one of <code>&#34;not_grabbed&#34;</code>, <code>&#34;sending&#34;</code>, <code>&#34;unconfirmed&#34;</code>, <code>&#34;grabbed&#34;</code>, <code>&#34;downloading&#34;</code>, <code>&#34;downloaded&#34;</code>, <code>&#34;import_blocked&#34;</code>, <code>&#34;download_failed&#34;</code>, <code>&#34;not_in_queue&#34;</code>, <code>&#34;imported&#34;</code>, <code>&#34;failed&#34;</code>, <code>&#34;ignored&#34;</code>, <code>&#34;refused&#34;</code>, <code>&#34;not_seen&#34;</code>, <code>&#34;unknown&#34;</code></p>
+<p>Type: one of <code>&#34;not_grabbed&#34;</code>, <code>&#34;grabbed&#34;</code>, <code>&#34;downloading&#34;</code>, <code>&#34;downloaded&#34;</code>, <code>&#34;import_blocked&#34;</code>, <code>&#34;download_failed&#34;</code>, <code>&#34;not_in_queue&#34;</code>, <code>&#34;imported&#34;</code>, <code>&#34;failed&#34;</code>, <code>&#34;ignored&#34;</code>, <code>&#34;unknown&#34;</code></p>
 <h3 id="shapeReleases">Shape <code>Releases</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -10354,8 +10332,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>url</code></td><td>string</td><td>no</td><td></td></tr>
 </tbody>
 </table>
-<h3 id="shapeSearchNote">Shape <code>SearchNote</code></h3>
-<p>Type: one of <code>&#34;anime_season_query&#34;</code>, <code>&#34;single_episode_season&#34;</code>, <code>&#34;absolute_special&#34;</code></p>
 <h3 id="shapeSecondFactorProof">Shape <code>SecondFactorProof</code></h3>
 <p>A member not listed here is refused.</p>
 <table>

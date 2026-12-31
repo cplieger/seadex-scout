@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/arrtext"
-	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
@@ -194,15 +193,12 @@ func TestLibraryRead(t *testing.T) {
 	row := page("")[0]
 	judged, hidden := row.Copy, page("?hidden=1")[0].Copy
 
-	t.Run("a judged copy carries its judgement, its offers and its item's titles", func(t *testing.T) {
+	t.Run("a judged copy carries its judgement and its item's titles", func(t *testing.T) {
 		if judged.ID != "154587:sonarr" || judged.Verdict != wire.VerdictHaveAlt || judged.Action != wire.ActionBetterRelease {
 			t.Errorf("copy = %s %s %s", judged.ID, judged.Verdict, judged.Action)
 		}
 		if judged.ReleaseKey != "rk-best" || judged.Monitored == nil || !*judged.Monitored || judged.Scope.Kind != wire.ScopeSeason || judged.Scope.Season != 1 {
 			t.Errorf("release_key %q monitored %v scope %+v", judged.ReleaseKey, judged.Monitored, judged.Scope)
-		}
-		if judged.Offers != (wire.CopyOffers{}) {
-			t.Errorf("offers = %+v, want neither grab nor search", judged.Offers)
 		}
 		if judged.Title != "Frieren " || !slices.Equal(judged.AltTitles, []string{"Sousou no Frieren "}) {
 			t.Errorf("title %q alt_titles %q, want the arr's text with its bidi and control runes cut", judged.Title, judged.AltTitles)
@@ -347,29 +343,14 @@ func TestFeedRead(t *testing.T) {
 
 // TestProjectGrabArrText pins that the arr's own words on a grab
 // cross the wire through the one redactor: a passkey link cut to its host,
-// the configured secret replaced, the failure built by wireFailure.
+// the configured secret replaced.
 func TestProjectGrabArrText(t *testing.T) {
 	const sentinel = "passkey-sentinel"
-	red := arrtext.New(sentinel)
-	got := projectGrab(red, &grablog.Grab{
-		ID: "attempt-9", Source: grablog.SourceUI, InProgress: true, Copy: frierenKey,
-		State: grablog.Unconfirmed, Title: "a release", Message: sentinel, Messages: []string{"see https://tracker.example/" + sentinel},
-		Attempt: &grablog.Attempt{
-			Rejections: []string{"key " + sentinel + " refused"},
-			Answer: &grablog.Answer{Code: "arr_status", Failure: arrwalk.ArrFailure{
-				Code: arrwalk.FailureStatus, Status: 500, Detail: "boom at https://tracker.example/rss/" + sentinel + "/feed",
-			}},
-		},
+	got := projectGrab(arrtext.New(sentinel), &grablog.Grab{
+		ID: "sonarr-9", Title: "a release " + sentinel, Indexer: sentinel, Message: sentinel, Messages: []string{"see https://tracker.example/" + sentinel},
 	})
-	want := wire.ArrFailure{Code: wire.ArrStatus, Status: 500, Sentence: "The server reported a fault of its own.", Detail: "boom at https://tracker.example…"}
-	if got.Failure == nil || *got.Failure != want {
-		t.Errorf("failure = %+v, want %+v", got.Failure, want)
-	}
-	if !slices.Equal(got.Rejections, []string{"key [redacted] refused"}) ||
-		!slices.Equal(got.StepMessage, []string{"see https://tracker.example…"}) || got.Message != "[redacted]" {
-		t.Errorf("rejections %q step_message %q message %q", got.Rejections, got.StepMessage, got.Message)
-	}
-	if got.State != wire.GrabState(grablog.Unconfirmed) || !got.InProgress {
-		t.Errorf("state = %s in_progress %v, want an answered, unconfirmed attempt in progress", got.State, got.InProgress)
+	if got.Title != "a release [redacted]" || got.Indexer != "[redacted]" || got.Message != "[redacted]" ||
+		!slices.Equal(got.StepMessage, []string{"see https://tracker.example…"}) {
+		t.Errorf("title %q indexer %q message %q step_message %q", got.Title, got.Indexer, got.Message, got.StepMessage)
 	}
 }

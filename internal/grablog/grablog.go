@@ -1,6 +1,5 @@
 // Package grablog is the grabs of the last week: what each arr's history
-// and queue say of a download, held in memory as the arr watch last read it,
-// with the attempts the scout sent itself, the one part it stores.
+// and queue say of a download, held in memory as the arr watch last read it.
 package grablog
 
 import (
@@ -14,13 +13,8 @@ import (
 // State is what a grab looks like now.
 type State string
 
-// The states. The first four are an attempt's own, while the arr shows no
-// grab of it.
+// The states.
 const (
-	Sending        State = "sending"
-	Unconfirmed    State = "unconfirmed"
-	Refused        State = "refused"
-	NotSeen        State = "not_seen"
 	Grabbed        State = "grabbed"
 	Downloading    State = "downloading"
 	Downloaded     State = "downloaded"
@@ -32,15 +26,7 @@ const (
 	Ignored        State = "ignored"
 )
 
-// States lists every state.
-func States() []State {
-	return []State{
-		Sending, Unconfirmed, Refused, NotSeen, Grabbed, Downloading, Downloaded, ImportBlocked,
-		DownloadFailed, NotInQueue, Imported, Failed, Ignored,
-	}
-}
-
-// Kept is how far back grabs are read and how long an attempt is kept.
+// Kept is how far back grabs are read.
 const Kept = 7 * 24 * time.Hour
 
 // Event is the kind of a history record.
@@ -245,8 +231,7 @@ func percent(q *QueueItem) *int {
 	return new(int(100 * float64(max(q.Size-q.SizeLeft, 0)) / float64(q.Size)))
 }
 
-// inProgress reports whether the arr may still bring the release: while it
-// does, the copy offers no Grab and Guard refuses one.
+// inProgress reports whether the arr may still bring the release.
 func (d *Download) inProgress() bool {
 	switch d.State {
 	case Downloading, Downloaded, ImportBlocked:

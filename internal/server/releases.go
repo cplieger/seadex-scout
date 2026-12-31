@@ -135,10 +135,7 @@ func (rd *Reads) releases(ctx context.Context, c httpwire.Call[none, wire.Releas
 // releasesIn is q's page in r. A page above a place with fewer than Limit
 // matches above it is the first page, as a prev_cursor answers.
 func (rd *Reads) releasesIn(r *store.ReadTx, q *indexer.ReleaseQuery, f *releaseFilter) (indexer.ReleasePage[wire.ReleaseItem], error) {
-	grabs, err := rd.Grabs.Read(r)
-	if err != nil {
-		return indexer.ReleasePage[wire.ReleaseItem]{}, err
-	}
+	grabs := rd.Grabs.Read()
 	page := func(q *indexer.ReleaseQuery) (indexer.ReleasePage[wire.ReleaseItem], error) {
 		return indexer.Releases(r, q, func(rel *indexer.Release) (wire.ReleaseItem, bool, error) {
 			it := projectRelease(rel)

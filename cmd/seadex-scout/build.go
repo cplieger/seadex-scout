@@ -31,7 +31,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/activity"
 	"github.com/cplieger/seadex-scout/internal/alerting"
 	"github.com/cplieger/seadex-scout/internal/anilist"
-	"github.com/cplieger/seadex-scout/internal/arrcmd"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
@@ -79,14 +78,13 @@ const (
 
 // storeSchema is each slice's tables over the daemon's store.
 type storeSchema struct {
-	inputs  *inputs.Tables
-	feed    *indexer.Tables
-	view    *view.Tables
-	triage  *triage.Tables
-	runs    *passes.Tables
-	health  *healthstate.Tables
-	grabs   *grablog.Log
-	batches *arrcmd.Tables
+	inputs *inputs.Tables
+	feed   *indexer.Tables
+	view   *view.Tables
+	triage *triage.Tables
+	runs   *passes.Tables
+	health *healthstate.Tables
+	grabs  *grablog.Log
 	// settings, overrides and feedKeys are what the owner edits.
 	settings  *settings.Sections
 	overrides *overrides.Tables
@@ -97,9 +95,8 @@ type storeSchema struct {
 	arrText *arrTextRule
 }
 
-// newStoreSchema builds each slice's tables. The runs, the attempts and the
-// grab batches stamp their times from now, which in the daemon is its
-// clock's Now (daemonDeps).
+// newStoreSchema builds each slice's tables. The runs stamp their times from
+// now, which in the daemon is its clock's Now (daemonDeps).
 func newStoreSchema(now func() time.Time) storeSchema {
 	s := storeSchema{
 		inputs: &inputs.Tables{}, feed: &indexer.Tables{}, view: &view.Tables{}, settings: settings.New(nil),
@@ -108,8 +105,7 @@ func newStoreSchema(now func() time.Time) storeSchema {
 	s.triage = triage.New(s.view)
 	s.runs = passes.New(now, s.arrText.redact)
 	s.health = healthstate.New(s.arrText.redact)
-	s.grabs = grablog.New(s.arrText.redact, now)
-	s.batches = arrcmd.New(s.grabs, now, s.arrText.redact)
+	s.grabs = grablog.New()
 	s.alerts = alerting.New(alerting.Sources{View: s.view, Inputs: s.inputs})
 	return s
 }
@@ -143,10 +139,9 @@ func grabItem(feed *indexer.Tables) func(*store.ReadTx, string, *grablog.Downloa
 	}
 }
 
-// startTransaction closes what the previous process left open, the
-// attempts before the batches that look at them.
+// startTransaction closes the runs the previous process left open.
 func startTransaction(ctx context.Context, st *store.Store, s *storeSchema) error {
-	return st.Start(store.WithActor(ctx, store.ActorScout), s.runs.CloseInterrupted, s.grabs.Interrupt, s.batches.CloseInterrupted)
+	return st.Start(store.WithActor(ctx, store.ActorScout), s.runs.CloseInterrupted)
 }
 
 // buildVersion is the release tag the image build stamps with -X; an image
@@ -295,7 +290,9 @@ type composed struct {
 	schema  storeSchema
 	db      openedStore
 	indexer builtIndexer
-	locks   lockSets
+	// entryLocks is per AniList id, for the override save and the entry re-check. Two sets
+	// over the same ids would let two holders of one id's lock run at once.
+	entryLocks *keylock.Set[int]
 	// reach is how people and programs reach the app.
 	reach *reach
 	// keyFile is the key file every sealed value opens under; the caller
@@ -338,18 +335,6 @@ func addWorkLoops(marks *healthmark.Status) (workLoops, error) {
 	return w, err
 }
 
-// lockSets are the app's three keylock sets. Each is built once, here, and
-// handed to every user: a second set over the same keys would let two holders
-// of one key's lock run at once.
-type lockSets struct {
-	// items is per arr item, for rescan and search.
-	items *keylock.Set[arrwalk.ItemRef]
-	// copies is per copy, for the grab.
-	copies *keylock.Set[view.Key]
-	// entries is per AniList id, for the override save and the entry re-check.
-	entries *keylock.Set[int]
-}
-
 // entryVerifier is the entry open check over the daemon's scout and store.
 type entryVerifier struct {
 	scout *scout.Scout
@@ -374,22 +359,6 @@ func (p overridePreviewer) PreviewOverride(ctx context.Context, draft *mapping.R
 }
 
 var _ server.OverridePreviewer = overridePreviewer{}
-
-func newLockSets() lockSets {
-	return lockSets{
-		items:   keylock.New(compareItemRefs),
-		copies:  keylock.New(compareCopyKeys),
-		entries: keylock.New(cmp.Compare[int]),
-	}
-}
-
-func compareItemRefs(a, b arrwalk.ItemRef) int {
-	return cmp.Or(cmp.Compare(a.Arr, b.Arr), cmp.Compare(a.ID, b.ID))
-}
-
-func compareCopyKeys(a, b view.Key) int {
-	return cmp.Or(cmp.Compare(a.Arr, b.Arr), cmp.Compare(a.AniListID, b.AniListID))
-}
 
 // pages tells the open pages which lists moved, once there is a server, which
 // is after the store opens. No page is open before.
@@ -491,25 +460,25 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	cadence := fetch.cadence
 	report := reportPass(b.scout, func(ctx context.Context) { checkStore(ctx, db.db) })
 	c := &composed{
-		inForce: inForce,
-		owed:    owed,
-		level:   level,
-		started: d.clock.Now(),
-		clock:   d.clock,
-		db:      db,
-		scout:   b.scout,
-		pass:    runPass(report),
-		cleanup: b.cleanup,
-		metrics: metrics,
-		fetch:   fetch,
-		cadence: cadence,
-		schema:  d.schema,
-		indexer: bi,
-		open:    open,
-		locks:   newLockSets(),
-		keyFile: kf,
-		loops:   loops,
-		secrets: secrets,
+		inForce:    inForce,
+		owed:       owed,
+		level:      level,
+		started:    d.clock.Now(),
+		clock:      d.clock,
+		db:         db,
+		scout:      b.scout,
+		pass:       runPass(report),
+		cleanup:    b.cleanup,
+		metrics:    metrics,
+		fetch:      fetch,
+		cadence:    cadence,
+		schema:     d.schema,
+		indexer:    bi,
+		open:       open,
+		entryLocks: keylock.New(cmp.Compare[int]),
+		keyFile:    kf,
+		loops:      loops,
+		secrets:    secrets,
 	}
 	if d.wrapPass != nil {
 		c.pass = d.wrapPass(c.pass)
@@ -568,7 +537,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	}
 	srv, err := buildServer(d, &bi, &listenerParts{
 		reads: reads, metrics: metrics, reach: c.reach, keys: keys,
-		passes: ex, entries: c.locks.entries, ignores: c, settings: c, file: db.db.File, keyRW: c, overrides: c,
+		passes: ex, entries: c.entryLocks, ignores: c, settings: c, file: db.db.File, keyRW: c, overrides: c,
 		verify:     entryVerifier{scout: b.scout, state: db.state},
 		preview:    overridePreviewer{scout: b.scout, state: db.state},
 		dismissals: d.schema.triage.Commands(db.db, d.clock.Now),
@@ -622,9 +591,7 @@ func openStore(ctx context.Context, s *storeSchema, dir string, opts store.Optio
 		checks, err := settings.Valid(s.settings.Checks.Get(r.SQL()))
 		return checks.Kept(), err
 	})
-	for name, prune := range map[string]store.RetainFunc{"runs": runs, "grab attempts": grablog.Prune, "grab batches": arrcmd.Prune} {
-		db.Retain(name, prune)
-	}
+	db.Retain("runs", runs)
 	if err := startTransaction(ctx, db, s); err != nil {
 		slog.Warn("start transaction failed; the next start closes what it left open", "error", err)
 	}

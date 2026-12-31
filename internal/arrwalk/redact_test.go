@@ -2,7 +2,6 @@ package arrwalk
 
 import (
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -34,16 +33,5 @@ func TestRedactedTakesEveryArrText(t *testing.T) {
 	}
 	if f.Detail != quoted {
 		t.Error("Redacted changed the failure it was called on")
-	}
-}
-
-func TestRedactAll(t *testing.T) {
-	up := Redact(strings.ToUpper)
-	if got := up.All(nil); got != nil {
-		t.Errorf("All(nil) = %q, want nil", got)
-	}
-	in := []string{"a", "b"}
-	if got := up.All(in); !slices.Equal(got, []string{"A", "B"}) || in[0] != "a" {
-		t.Errorf("All(%q) = %q, want [A B] with its argument unchanged", in, got)
 	}
 }

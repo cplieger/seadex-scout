@@ -35,7 +35,6 @@ type exportRow struct {
 	StateSeq  *struct{}           `json:"state_seq,omitempty"`
 	Version   *struct{}           `json:"version,omitempty"`
 	Grab      *struct{}           `json:"grab,omitempty"`
-	Offers    *struct{}           `json:"offers,omitempty"`
 	ArrURL    string              `json:"arr_url,omitzero"`
 	SeaDexURL string              `json:"seadex_url,omitzero"`
 	wire.Copy
