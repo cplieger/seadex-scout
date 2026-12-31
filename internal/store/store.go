@@ -66,9 +66,11 @@ type OpenError struct {
 	Reason Reason
 }
 
-// Condition is what is wrong, for the health and the figures of the hold state.
-func (e *OpenError) Condition() health.Condition {
-	return health.Condition{Code: string(e.Reason), ID: FileName, Level: health.LevelProblem, Since: e.At.UTC().Truncate(time.Second)}
+// Conditions are what is wrong, for the health and the figures of the hold state: that the
+// store does not open, and what its backups say by themselves.
+func (e *OpenError) Conditions() []health.Condition {
+	own := health.Condition{Code: string(e.Reason), ID: FileName, Level: health.LevelProblem, Since: e.At.UTC().Truncate(time.Second)}
+	return append([]health.Condition{own}, e.Files.Backups.State(time.Now()).Conditions...)
 }
 
 // People is the file of who may use the app, which opens without the app's.

@@ -69,6 +69,8 @@ type harnessOptions struct {
 	// seed saved instead of parts' arrs and indexer.
 	inBubble bool
 	seed     []any
+	// place is composeDeps.backupPlace.
+	place string
 	// emptyFolder leaves the folder empty for the start, in place of a store
 	// just made.
 	emptyFolder bool
@@ -548,6 +550,7 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 		},
 	}
 	p.deps.listen.proxies, p.deps.listen.hosts = o.trustedProxies, o.hosts
+	p.deps.backupPlace = o.place
 	p.deps.keyWait, p.deps.level = o.keyWait, cmp.Or(o.level, new(slog.LevelVar))
 	keys := cmp.Or(o.keys, &harnessKeys)
 	if !o.noSeed {

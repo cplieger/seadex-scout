@@ -1671,10 +1671,16 @@ func holdServer(d *composeDeps, oerr *store.OpenError, re *reach, keys *sealed.S
 	cfg := listenerConfig(d, re, keys)
 	cfg.Hold, cfg.Backups = oerr.Reason, c.calls
 	cfg.Held = func(ctx context.Context) (stored, access []health.Condition) {
-		return []health.Condition{oerr.Condition()}, re.conditions(ctx)
+		return oerr.Conditions(), re.conditions(ctx)
 	}
 	cfg.Deps.Metrics = obs.NewHold(d.open.Build, func() []health.Condition { return slices.Concat(cfg.Held(context.Background())) }).Handler()
 	return server.New(&cfg)
+}
+
+// lookAtBackups has the conditions of the backups say how these are now, for a hold state, in
+// which no night looks at them and none is made.
+func lookAtBackups(ctx context.Context, files *store.Files) {
+	files.Backups.Next(ctx, time.Now(), 0)
 }
 
 // serveHold holds the daemon until ctx ends: no passes and no store
@@ -1683,6 +1689,7 @@ func holdServer(d *composeDeps, oerr *store.OpenError, re *reach, keys *sealed.S
 func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError) {
 	d.marks.Ready()
 	logHold := func() {
+		lookAtBackups(ctx, oerr.Files)
 		slog.Error("the store cannot be opened; stop the container, then run `docker compose run --rm seadex-scout store restore <backup>` "+
 			"or `docker compose run --rm seadex-scout store reset seadex-scout` and start it again",
 			"reason", string(oerr.Reason), "error", oerr.Err, "newest_backup", newestBackup(ctx, oerr.Files))

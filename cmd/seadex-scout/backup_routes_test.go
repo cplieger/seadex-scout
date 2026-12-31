@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -160,6 +161,39 @@ func wantBack(t *testing.T, p *passHarness, since credential, b *browser) {
 	}
 }
 
+// held is a start of p over a store that does not open, in which p answers calls until end.
+func (p *passHarness) held(t *testing.T) (end func()) {
+	t.Helper()
+	_, end = p.heldFiles(t)
+	return end
+}
+
+// heldFiles is held with the files of that store.
+func (p *passHarness) heldFiles(t *testing.T) (files *store.Files, end func()) {
+	t.Helper()
+	p.deps.marks = healthmark.New()
+	_, oerr, err := openOrHold(t.Context(), &p.deps)
+	if err != nil || oerr == nil || oerr.Reason != store.ReasonUnreadable {
+		t.Fatalf("open = hold %v, error %v; want the hold state", oerr, err)
+	}
+	re, kf, err := holdReach(t.Context(), &p.deps, oerr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := holdServer(&p.deps, oerr, re, kf.Sealer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.c.reach, p.c.server = re, srv
+	return oerr.Files, func() {
+		if err := errors.Join(re.close(), oerr.Release()); err != nil {
+			t.Error(err)
+		}
+		closeKeyFile(kf)
+		p.deps.marks.Close()
+	}
+}
+
 // TestARestoreBesideADamagedStore: the app's own file is damaged and the accounts are whole,
 // so the owner still signs in, sees the state of the backups and brings one back by the calls.
 // They have to agree that what only today's file has is lost.
@@ -179,32 +213,7 @@ func TestARestoreBesideADamagedStore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// held is a start over the damaged file, in which p answers calls until end.
-	held := func() (end func()) {
-		t.Helper()
-		p.deps.marks = healthmark.New()
-		_, oerr, err := openOrHold(t.Context(), &p.deps)
-		if err != nil || oerr == nil || oerr.Reason != store.ReasonUnreadable {
-			t.Fatalf("open = hold %v, error %v; want the hold state", oerr, err)
-		}
-		re, kf, err := holdReach(t.Context(), &p.deps, oerr)
-		if err != nil {
-			t.Fatal(err)
-		}
-		srv, err := holdServer(&p.deps, oerr, re, kf.Sealer())
-		if err != nil {
-			t.Fatal(err)
-		}
-		p.c.reach, p.c.server = re, srv
-		return func() {
-			if err := errors.Join(re.close(), oerr.Release()); err != nil {
-				t.Error(err)
-			}
-			closeKeyFile(kf)
-			p.deps.marks.Close()
-		}
-	}
-	end := held()
+	end := p.held(t)
 	if w := p.call(t, owner, http.MethodGet, "/api/health", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"reason":"store_unreadable"`) {
 		t.Errorf("the health beside the damaged store = %d %s, want 200 and store_unreadable", w.Code, w.Body)
 	}
@@ -233,5 +242,32 @@ func TestARestoreBesideADamagedStore(t *testing.T) {
 	}
 	if _, found := p.storedOverride(t, 1); !found {
 		t.Error("the override of the backup did not come back")
+	}
+}
+
+// TestTheHoldStateTellsOfTheBackups: the app's own file does not open, and the folder that
+// somebody has chosen for the backups is away. The page and the figures say both.
+func TestTheHoldStateTellsOfTheBackups(t *testing.T) {
+	t.Parallel()
+	place := t.TempDir()
+	nas := filepath.Join(place, "nas")
+	if err := os.Mkdir(nas, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true, place: place})
+	owner := p.ownerSession(t, time.Now())
+	p.backupCall(t, owner, http.MethodPost, "move", `{"folder":"nas"}`, http.StatusNoContent, nil)
+	p.close(t)
+	if err := errors.Join(os.WriteFile(filepath.Join(store.LiveDir(p.dir), store.FileName+".db"), []byte("damaged"), 0o600), os.RemoveAll(nas)); err != nil {
+		t.Fatal(err)
+	}
+	files, end := p.heldFiles(t)
+	defer end()
+	lookAtBackups(t.Context(), files)
+	w := p.call(t, owner, http.MethodGet, "/api/health/store", nil)
+	for _, code := range []string{"store_unreadable", backup.CondFolderGone} {
+		if !strings.Contains(w.Body.String(), `"code":"`+code+`"`) {
+			t.Errorf("GET /api/health/store = %d %s, want %s in it", w.Code, w.Body, code)
+		}
 	}
 }
