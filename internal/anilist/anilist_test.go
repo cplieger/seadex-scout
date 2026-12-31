@@ -556,9 +556,6 @@ func TestObserveRateHeadersMissingResetDefaultsToMinute(t *testing.T) {
 		if wait := client.throttle.reserve(); wait != time.Minute {
 			t.Errorf("low-budget wait with no reset header = %v, want exactly the %v default", wait, time.Minute)
 		}
-		if got := client.Stats().RateLimitWaits; got != 1 {
-			t.Errorf("Stats().RateLimitWaits = %d, want 1", got)
-		}
 	})
 }
 
@@ -652,15 +649,9 @@ func TestObserveRateHeadersThresholdBoundary(t *testing.T) {
 					if wait != time.Minute {
 						t.Errorf("wait = %v, want exactly the %v default backoff at the lowRemaining threshold", wait, time.Minute)
 					}
-					if got := client.Stats().RateLimitWaits; got != 1 {
-						t.Errorf("Stats().RateLimitWaits = %d, want 1", got)
-					}
 				} else {
 					if wait != 0 {
 						t.Errorf("wait = %v, want 0 (no backoff above the threshold)", wait)
-					}
-					if got := client.Stats().RateLimitWaits; got != 0 {
-						t.Errorf("Stats().RateLimitWaits = %d, want 0", got)
 					}
 				}
 			})

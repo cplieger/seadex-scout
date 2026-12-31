@@ -10,7 +10,6 @@ import (
 
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/core/slogx/capture"
-	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
@@ -187,14 +186,13 @@ func TestCycleFeedRebuildErrorIsNonFatal(t *testing.T) {
 		},
 	}
 	s := newScout(&Deps{
-		Logger:       logger,
-		Store:        store,
-		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
-		Mapping:      fakeMapping{},
-		SeaDex:       &fakeSeaDex{entries: seadexFrierenEntry()},
-		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
-		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(logger))),
-		Feed:         feed,
+		Logger:  logger,
+		Store:   store,
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
+		Mapping: fakeMapping{},
+		SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
+		Matcher: match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
+		Feed:    feed,
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {

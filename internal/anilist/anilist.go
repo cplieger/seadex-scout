@@ -22,7 +22,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -152,13 +151,6 @@ type BatchResult struct {
 	Verdicts map[int]Verdict
 }
 
-// Stats is a snapshot of client activity for cycle observability logs. Calls counts
-// outbound HTTP requests; RateLimitWaits counts 429s plus proactive backoffs.
-type Stats struct {
-	Calls          int64
-	RateLimitWaits int64
-}
-
 // budget is the client's last view of AniList's rate budget. Remaining, Limit
 // and Reset come from the last response that carried a parsable
 // X-RateLimit-Remaining, X-RateLimit-Limit or X-RateLimit-Reset, each kept until
@@ -180,8 +172,6 @@ type Client struct {
 	bind     *callgate.Binding
 	url      string
 	budget   budgetHeaders
-	calls    atomic.Int64
-	rlWaits  atomic.Int64
 }
 
 type budgetHeaders struct {
@@ -242,12 +232,6 @@ func NewClient(httpClient *http.Client, url string, opts ...Option) *Client {
 		bind:     c.bind,
 		url:      url,
 	}
-}
-
-// Stats returns a snapshot of the cumulative HTTP-request and rate-limit-wait
-// counts.
-func (c *Client) Stats() Stats {
-	return Stats{Calls: c.calls.Load(), RateLimitWaits: c.rlWaits.Load()}
 }
 
 // rateBudget returns a snapshot of the rate budget.
@@ -454,7 +438,6 @@ func (c *Client) do(ctx context.Context, body []byte) ([]byte, error) {
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", appinfo.UserAgent)
 
-	c.calls.Add(1)
 	resp, err := c.http.Do(req) //nolint:bodyclose // closed on every path: DrainClose (429/error statuses) or ReadLimitedBody's own close (200/404)
 	if err != nil {
 		return nil, err
@@ -548,7 +531,7 @@ func (c *Client) rateLimitError(resp *http.Response) error {
 }
 
 // backOff caps an upstream-supplied wait at the POLITENESS ceiling
-// (maxThrottlePenalty), counts it, and penalizes the shared throttle, returning the
+// (maxThrottlePenalty) and penalizes the shared throttle, returning the
 // capped value the caller logs. An absurd value is clamped like any other but also
 // warned, since silently rendering a 24h header as minutes leaves no trace.
 func (c *Client) backOff(wait time.Duration) time.Duration {
@@ -557,7 +540,6 @@ func (c *Client) backOff(wait time.Duration) time.Duration {
 			"stated", wait, "ceiling", maxThrottlePenalty)
 	}
 	wait = min(wait, maxThrottlePenalty)
-	c.rlWaits.Add(1)
 	c.throttle.penalize(wait)
 	return wait
 }

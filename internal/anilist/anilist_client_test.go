@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -63,9 +64,6 @@ func TestDoCapsHostileRetryAfterAndPenalizesThrottle(t *testing.T) {
 	}
 	if wait := c.throttle.reserve(); wait < maxThrottlePenalty-2*time.Second {
 		t.Errorf("throttle wait after the 429 = %v, want pushed out to ~%v", wait, maxThrottlePenalty)
-	}
-	if got := c.Stats(); got.RateLimitWaits != 1 {
-		t.Errorf("Stats().RateLimitWaits = %d, want 1", got.RateLimitWaits)
 	}
 	if !rec.Contains("anilist stated a rate-limit window too long to be one; honouring the politeness ceiling instead") {
 		t.Errorf("a 24h Retry-After was clamped silently; an absurd header must leave a trace. log:\n%s", strings.Join(rec.Messages(), "\n"))
@@ -193,16 +191,16 @@ func TestDo429WithPastResetFallsBackToDefault(t *testing.T) {
 	}
 }
 
-// TestFetchReturnsMediaAndCountsCalls exercises the full single-id path
-// (throttle, POST, decode) against a hermetic server and checks the call
-// counter feeding the cycle-complete log line.
-func TestFetchReturnsMediaAndCountsCalls(t *testing.T) {
+// TestFetchReturnsMediaInOneRequest exercises the full single-id path
+// (throttle, POST, decode) against a hermetic server, in one request.
+func TestFetchReturnsMediaInOneRequest(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, `{"data":{"Media":{"id":154587,"format":"TV","seasonYear":2023,"title":{"romaji":"Sousou no Frieren","english":"Frieren"}}}}`)
 	}))
 	defer srv.Close()
 
 	c := NewClient(srv.Client(), srv.URL, WithRate(100000))
+	asked := countRequests(c)
 	m, err := c.Fetch(t.Context(), 154587)
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
@@ -210,8 +208,8 @@ func TestFetchReturnsMediaAndCountsCalls(t *testing.T) {
 	if m.Format != "TV" || m.Year != 2023 || len(m.Titles) != 2 {
 		t.Errorf("Fetch() = %+v, want TV/2023 with 2 titles", m)
 	}
-	if got := c.Stats(); got.Calls != 1 {
-		t.Errorf("Stats().Calls = %d, want 1", got.Calls)
+	if got := asked.Load(); got != 1 {
+		t.Errorf("requests = %d, want 1", got)
 	}
 }
 
@@ -264,6 +262,7 @@ func TestFetchManyChunksBatchesAndMergesResults(t *testing.T) {
 		ids[i] = i + 1
 	}
 	c := NewClient(srv.Client(), srv.URL, WithRate(100000))
+	asked := countRequests(c)
 	res, err := c.FetchMany(t.Context(), ids)
 	out := res.Media
 	if err != nil {
@@ -285,8 +284,8 @@ func TestFetchManyChunksBatchesAndMergesResults(t *testing.T) {
 	if got := out[77].Titles; len(got) != 1 || got[0] != "t77" {
 		t.Errorf("out[77].Titles = %v, want [t77]", got)
 	}
-	if got := c.Stats(); got.Calls != 3 {
-		t.Errorf("Stats().Calls = %d, want 3 (one per batch)", got.Calls)
+	if got := asked.Load(); got != 3 {
+		t.Errorf("requests = %d, want 3 (one per batch)", got)
 	}
 }
 
@@ -533,10 +532,9 @@ func TestParseMediaPageUndecodableDuplicateIDExcluded(t *testing.T) {
 	}
 }
 
-// TestFetchCountsEveryHTTPAttempt proves Stats().Calls counts outbound HTTP
-// attempts: a 429 is one attempt and one rate-limit wait, and the fetch
-// fails on it rather than asking again.
-func TestFetchCountsEveryHTTPAttempt(t *testing.T) {
+// TestA429IsNotAskedAgain: a 429 is one request, the fetch fails on it, and the
+// next one waits.
+func TestA429IsNotAskedAgain(t *testing.T) {
 	var mu sync.Mutex
 	attempts := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -549,15 +547,15 @@ func TestFetchCountsEveryHTTPAttempt(t *testing.T) {
 	defer srv.Close()
 
 	c := NewClient(srv.Client(), srv.URL, WithRate(100000))
+	asked := countRequests(c)
 	if _, err := c.Fetch(t.Context(), 1); err == nil {
 		t.Fatal("Fetch on a 429 = nil error, want the rate-limit error")
 	}
-	got := c.Stats()
-	if got.Calls != 1 {
-		t.Errorf("Stats().Calls = %d, want 1", got.Calls)
+	if got := asked.Load(); got != 1 {
+		t.Errorf("%d requests, want 1", got)
 	}
-	if got.RateLimitWaits != 1 {
-		t.Errorf("Stats().RateLimitWaits = %d, want 1", got.RateLimitWaits)
+	if wait := c.throttle.reserve(); wait <= 0 {
+		t.Error("the next request does not wait after a 429")
 	}
 }
 
@@ -592,6 +590,7 @@ func TestDoBoundsOversizedResponse(t *testing.T) {
 // context.Canceled before counting or issuing an AniList request.
 func TestFetchCanceledBeforeReservedSlot(t *testing.T) {
 	c := NewClient(http.DefaultClient, "http://127.0.0.1:1", WithRate(60))
+	asked := countRequests(c)
 	c.throttle.penalize(time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -600,8 +599,8 @@ func TestFetchCanceledBeforeReservedSlot(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Fetch() error = %v, want context.Canceled", err)
 	}
-	if got := c.Stats().Calls; got != 0 {
-		t.Errorf("Stats().Calls = %d, want 0 when canceled before request", got)
+	if got := asked.Load(); got != 0 {
+		t.Errorf("requests = %d, want 0 when canceled before request", got)
 	}
 }
 
@@ -610,6 +609,7 @@ func TestFetchCanceledBeforeReservedSlot(t *testing.T) {
 // to count a request that never starts.
 func TestFetchManyCanceledBeforeReservedSlot(t *testing.T) {
 	c := NewClient(http.DefaultClient, "http://127.0.0.1:1", WithRate(60))
+	asked := countRequests(c)
 	c.throttle.penalize(time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -624,8 +624,8 @@ func TestFetchManyCanceledBeforeReservedSlot(t *testing.T) {
 	if len(res.Verdicts) != 0 {
 		t.Errorf("Verdicts = %v, want none when no chunk completed (every id reads VerdictUnrequested)", res.Verdicts)
 	}
-	if got := c.Stats().Calls; got != 0 {
-		t.Errorf("Stats().Calls = %d, want 0 when canceled before request", got)
+	if got := asked.Load(); got != 0 {
+		t.Errorf("requests = %d, want 0 when canceled before request", got)
 	}
 }
 
@@ -676,6 +676,7 @@ func TestFetchErrorStatusClassification(t *testing.T) {
 			}))
 			defer srv.Close()
 			c := NewClient(srv.Client(), srv.URL, WithRate(100000))
+			asked := countRequests(c)
 			_, err := c.Fetch(t.Context(), 1)
 			if err == nil {
 				t.Fatalf("Fetch() on status %d = nil error, want typed error", tt.status)
@@ -700,8 +701,8 @@ func TestFetchErrorStatusClassification(t *testing.T) {
 					t.Errorf("StatusError.Code = %d, want %d", statusErr.Code, tt.status)
 				}
 			}
-			if got := c.Stats().Calls; got != int64(tt.wantCalls) {
-				t.Errorf("Stats().Calls = %d, want %d", got, tt.wantCalls)
+			if got := asked.Load(); got != int64(tt.wantCalls) {
+				t.Errorf("requests = %d, want %d", got, tt.wantCalls)
 			}
 		})
 	}
@@ -740,17 +741,16 @@ func TestDo429WithHostileResetHeaderIsCapped(t *testing.T) {
 	}
 }
 
-// TestDoTransportErrorPropagatesAndCountsAttempt pins the transport-failure
-// branch of do and the documented Stats contract on it: a connection-level
-// failure surfaces as a plain transport error (never ErrNotFound), and
-// Stats().Calls still counts the attempt because the counter tracks outbound
-// HTTP attempts, not completed responses.
-func TestDoTransportErrorPropagatesAndCountsAttempt(t *testing.T) {
+// TestDoTransportErrorPropagates pins the transport-failure branch of do: a
+// connection-level failure surfaces as a plain transport error (never
+// ErrNotFound) after one attempt.
+func TestDoTransportErrorPropagates(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	client := srv.Client()
 	srv.Close() // connection refused from here on
 
 	c := NewClient(client, srv.URL, WithRate(100000))
+	asked := countRequests(c)
 	_, err := c.do(t.Context(), []byte(`{}`))
 	if err == nil {
 		t.Fatal("do() against a closed server = nil error, want a transport error")
@@ -758,8 +758,8 @@ func TestDoTransportErrorPropagatesAndCountsAttempt(t *testing.T) {
 	if errors.Is(err, ErrNotFound) {
 		t.Errorf("do() transport error = %v, must not classify as ErrNotFound", err)
 	}
-	if got := c.Stats().Calls; got != 1 {
-		t.Errorf("Stats().Calls = %d, want 1 (a failed transport attempt still counts)", got)
+	if got := asked.Load(); got != 1 {
+		t.Errorf("requests = %d, want 1 (a failed transport attempt still counts)", got)
 	}
 }
 
@@ -768,6 +768,7 @@ func TestDoTransportErrorPropagatesAndCountsAttempt(t *testing.T) {
 // and a nil error.
 func TestFetchManyNoIDsMakesNoRequests(t *testing.T) {
 	c := NewClient(http.DefaultClient, "http://127.0.0.1:1", WithRate(60))
+	asked := countRequests(c)
 	res, err := c.FetchMany(t.Context(), nil)
 	if err != nil {
 		t.Fatalf("FetchMany(nil): %v", err)
@@ -778,22 +779,23 @@ func TestFetchManyNoIDsMakesNoRequests(t *testing.T) {
 	if len(res.Verdicts) != 0 {
 		t.Errorf("Verdicts = %v, want none (no ids were requested)", res.Verdicts)
 	}
-	if got := c.Stats().Calls; got != 0 {
-		t.Errorf("Stats().Calls = %d, want 0 (no ids, no requests)", got)
+	if got := asked.Load(); got != 0 {
+		t.Errorf("requests = %d, want 0 (no ids, no requests)", got)
 	}
 }
 
 // TestDoRejectsUnparseableURL pins the request-construction error branch: an
 // unparseable client URL surfaces as an error before any outbound attempt, so
-// Stats().Calls stays 0 (the attempt counter tracks outbound HTTP attempts).
+// nothing is sent.
 func TestDoRejectsUnparseableURL(t *testing.T) {
 	c := NewClient(http.DefaultClient, "://missing-scheme", WithRate(60))
+	asked := countRequests(c)
 	_, err := c.do(t.Context(), []byte(`{}`))
 	if err == nil {
 		t.Fatal("do() with an unparseable URL = nil error, want a request-construction error")
 	}
-	if got := c.Stats().Calls; got != 0 {
-		t.Errorf("Stats().Calls = %d, want 0 (a request that cannot be built is never an outbound attempt)", got)
+	if got := asked.Load(); got != 0 {
+		t.Errorf("requests = %d, want 0 (a request that cannot be built is never an outbound attempt)", got)
 	}
 }
 
@@ -930,10 +932,11 @@ func TestFetchManyRequestFailureAfterCompletedChunkReturnsPartial(t *testing.T) 
 // TestRequestMarshalErrorMakesNoAttempt pins the request-construction
 // boundary of the shared request helper: variables that cannot marshal
 // surface as the wrapped marshal error before any throttle wait or outbound
-// attempt, so Stats().Calls stays 0 (the same no-attempt invariant
+// attempt (the same no-attempt invariant
 // TestDoRejectsUnparseableURL pins for the URL-construction branch).
 func TestRequestMarshalErrorMakesNoAttempt(t *testing.T) {
 	c := NewClient(http.DefaultClient, "http://127.0.0.1:1", WithRate(60))
+	asked := countRequests(c)
 	_, err := c.request(t.Context(), query, map[string]any{"bad": make(chan int)})
 	if err == nil {
 		t.Fatal("request() with unmarshalable variables = nil error, want a marshal error")
@@ -941,8 +944,8 @@ func TestRequestMarshalErrorMakesNoAttempt(t *testing.T) {
 	if !strings.Contains(err.Error(), "anilist: marshal request:") {
 		t.Errorf("error = %q, want the anilist marshal-request wrap", err)
 	}
-	if got := c.Stats().Calls; got != 0 {
-		t.Errorf("Stats().Calls = %d, want 0 (a request that cannot be marshaled is never an outbound attempt)", got)
+	if got := asked.Load(); got != 0 {
+		t.Errorf("requests = %d, want 0 (a request that cannot be marshaled is never an outbound attempt)", got)
 	}
 }
 
@@ -1010,11 +1013,12 @@ func TestFetchManyKeepsFirstRecordErrorAcrossChunks(t *testing.T) {
 
 // TestFetchRejectsNonPositiveIDWithoutRequest pins Fetch's fast-rejection
 // guard: a zero or negative id is rejected locally with the invalid-media-id
-// error and never issues an HTTP attempt (Stats().Calls stays 0) - relaxing
+// error and never issues an HTTP attempt - relaxing
 // the guard's boundary from <= 0 to < 0 would instead send id 0 through
 // three doomed HTTP attempts against the unroutable base URL.
 func TestFetchRejectsNonPositiveIDWithoutRequest(t *testing.T) {
 	c := NewClient(http.DefaultClient, "http://127.0.0.1:1", WithRate(60))
+	asked := countRequests(c)
 
 	if _, err := c.Fetch(t.Context(), 0); err == nil || !strings.Contains(err.Error(), "invalid media id 0") {
 		t.Errorf("Fetch(0) error = %v, want invalid-media-id rejection", err)
@@ -1022,8 +1026,8 @@ func TestFetchRejectsNonPositiveIDWithoutRequest(t *testing.T) {
 	if _, err := c.Fetch(t.Context(), -1); err == nil || !strings.Contains(err.Error(), "invalid media id -1") {
 		t.Errorf("Fetch(-1) error = %v, want invalid-media-id rejection", err)
 	}
-	if got := c.Stats().Calls; got != 0 {
-		t.Errorf("Stats().Calls = %d, want 0 (invalid ids must not issue requests)", got)
+	if got := asked.Load(); got != 0 {
+		t.Errorf("requests = %d, want 0 (invalid ids must not issue requests)", got)
 	}
 }
 
@@ -1098,6 +1102,7 @@ func TestEnvelopeStatusIsOneRequest(t *testing.T) {
 			defer srv.Close()
 
 			c := NewClient(srv.Client(), srv.URL, WithRate(100000))
+			asked := countRequests(c)
 			_, err := c.Fetch(t.Context(), 1)
 
 			if err == nil {
@@ -1106,8 +1111,8 @@ func TestEnvelopeStatusIsOneRequest(t *testing.T) {
 			if got := errors.Is(err, ErrNotFound); got != tc.wantFound {
 				t.Errorf("errors.Is(err, ErrNotFound) = %v, want %v (err = %v)", got, tc.wantFound, err)
 			}
-			if got := c.Stats().Calls; got != tc.wantCalls {
-				t.Errorf("Stats().Calls = %d, want %d", got, tc.wantCalls)
+			if got := asked.Load(); got != tc.wantCalls {
+				t.Errorf("requests = %d, want %d", got, tc.wantCalls)
 			}
 		})
 	}
@@ -1169,6 +1174,7 @@ func TestFetchDoesNotRetryUnparseableBody(t *testing.T) {
 	defer srv.Close()
 
 	c := NewClient(srv.Client(), srv.URL, WithRate(100000))
+	asked := countRequests(c)
 	_, err := c.Fetch(t.Context(), 1)
 	if err == nil {
 		t.Fatal("Fetch() on an unparseable body = nil error, want a parse failure")
@@ -1176,19 +1182,17 @@ func TestFetchDoesNotRetryUnparseableBody(t *testing.T) {
 	if errors.Is(err, ErrNotFound) {
 		t.Errorf("err = %v, must not be negative-memoizable", err)
 	}
-	if got := c.Stats().Calls; got != 1 {
-		t.Errorf("Stats().Calls = %d, want 1", got)
+	if got := asked.Load(); got != 1 {
+		t.Errorf("requests = %d, want 1", got)
 	}
 }
 
-// TestEnvelopeRateLimitCountsOneWait pins the interaction between the
+// TestEnvelopeRateLimitIsOneWait pins the interaction between the
 // envelope-429 path and the proactive low-budget observer: a single HTTP-200
 // carrying errors:[{status:429}] alongside X-RateLimit-Remaining: 0 is ONE
-// rate-limit response, so it must penalize the throttle once and report one
-// Stats().RateLimitWaits. Observing the budget headers before classifying the
-// envelope reported that one response as two waits, which desynchronizes the
-// cycle-complete anilist_waits counter from the events it documents.
-func TestEnvelopeRateLimitCountsOneWait(t *testing.T) {
+// rate-limit response, so its Retry-After alone sets the wait: read as a low budget
+// too, it would hold the next request for a whole minute.
+func TestEnvelopeRateLimitIsOneWait(t *testing.T) {
 	var mu sync.Mutex
 	attempts := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -1208,15 +1212,15 @@ func TestEnvelopeRateLimitCountsOneWait(t *testing.T) {
 	defer srv.Close()
 
 	c := NewClient(srv.Client(), srv.URL, WithRate(100000))
+	asked := countRequests(c)
 	if _, err := c.Fetch(t.Context(), 1); err == nil {
 		t.Fatal("Fetch on an envelope 429 = nil error, want the rate-limit error")
 	}
-	got := c.Stats()
-	if got.Calls != 1 {
-		t.Errorf("Stats().Calls = %d, want 1", got.Calls)
+	if got := asked.Load(); got != 1 {
+		t.Errorf("%d requests, want 1", got)
 	}
-	if got.RateLimitWaits != 1 {
-		t.Errorf("Stats().RateLimitWaits = %d, want 1 (one rate-limit response is one wait)", got.RateLimitWaits)
+	if wait := c.throttle.reserve(); wait > time.Second {
+		t.Errorf("throttle wait after it = %v, want the second its Retry-After states", wait)
 	}
 }
 
@@ -1296,9 +1300,6 @@ func TestDoObservesRateHeadersOnErrorStatus(t *testing.T) {
 	if _, err := c.do(t.Context(), []byte(`{}`)); err == nil {
 		t.Fatal("do() on a 400 = nil error, want a status error")
 	}
-	if got := c.Stats().RateLimitWaits; got != 1 {
-		t.Errorf("Stats().RateLimitWaits = %d, want 1 (an exhausted budget reported on an error status must still back off)", got)
-	}
 	if wait := c.throttle.reserve(); wait <= 0 {
 		t.Errorf("throttle wait after the low-budget 400 = %v, want the reset window", wait)
 	}
@@ -1361,4 +1362,19 @@ func TestFetchManyScopesUnrequestedIDsToTheAbandonedTail(t *testing.T) {
 	if got := res.Verdicts[1]; got != VerdictFound {
 		t.Errorf("Verdicts[1] = %s, want VerdictFound (the first chunk completed)", verdictName(got))
 	}
+}
+
+// countRequests counts what c sends from now on.
+func countRequests(c *Client) *atomic.Int64 {
+	var sent atomic.Int64
+	inner, client := http.DefaultTransport, *c.http
+	if client.Transport != nil {
+		inner = client.Transport
+	}
+	client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		sent.Add(1)
+		return inner.RoundTrip(r)
+	})
+	c.http = &client
+	return &sent
 }

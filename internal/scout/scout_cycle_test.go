@@ -213,13 +213,12 @@ func TestCycleAniListDegradedComparesMajority(t *testing.T) {
 		}},
 	})
 	s := newScout(&Deps{
-		Logger:       logger,
-		Store:        store,
-		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-		Mapping:      fakeMapping{},
-		SeaDex:       &fakeSeaDex{entries: entries},
-		Matcher:      match.New(match.Config{AniList: degradedMatcherAniList{}, Logger: scoutTestLogger()}),
-		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
+		Logger:  logger,
+		Store:   store,
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
+		Mapping: fakeMapping{},
+		SeaDex:  &fakeSeaDex{entries: entries},
+		Matcher: match.New(match.Config{AniList: degradedMatcherAniList{}, Logger: scoutTestLogger()}),
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -246,13 +245,12 @@ func TestCycleEmptySeaDexEntriesReportsNothing(t *testing.T) {
 	}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
 	s := newScout(&Deps{
-		Logger:       logger,
-		Store:        store,
-		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
-		Mapping:      fakeMapping{},
-		SeaDex:       &fakeSeaDex{},
-		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
-		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(logger))),
+		Logger:  logger,
+		Store:   store,
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
+		Mapping: fakeMapping{},
+		SeaDex:  &fakeSeaDex{},
+		Matcher: match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -304,13 +302,12 @@ func TestCyclePartialWalkComparesCleanSubset(t *testing.T) {
 		}},
 	})
 	s := newScout(&Deps{
-		Logger:       logger,
-		Store:        store,
-		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-		Mapping:      fakeMapping{},
-		SeaDex:       &fakeSeaDex{entries: entries},
-		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
-		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
+		Logger:  logger,
+		Store:   store,
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
+		Mapping: fakeMapping{},
+		SeaDex:  &fakeSeaDex{entries: entries},
+		Matcher: match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -440,13 +437,12 @@ func TestCycleSuccessfulSeaDexFetchResetsFailureStreak(t *testing.T) {
 		},
 	}
 	s := newScout(&Deps{
-		Logger:       logger,
-		Store:        store,
-		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
-		Mapping:      fakeMapping{},
-		SeaDex:       &fakeSeaDex{entries: seadexFrierenEntry()},
-		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
-		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(logger))),
+		Logger:  logger,
+		Store:   store,
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
+		Mapping: fakeMapping{},
+		SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
+		Matcher: match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -501,13 +497,12 @@ func TestCycleSteadyStateReportsAndSaves(t *testing.T) {
 		},
 	}
 	s := newScout(&Deps{
-		Logger:       logger,
-		Store:        store,
-		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-		Mapping:      fakeMapping{},
-		SeaDex:       &fakeSeaDex{entries: seadexFrierenEntry()},
-		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
-		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
+		Logger:  logger,
+		Store:   store,
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
+		Mapping: fakeMapping{},
+		SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
+		Matcher: match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -541,13 +536,12 @@ func TestCycleCompletedCyclePersistsAniListMemo(t *testing.T) {
 	}
 	entries := append(seadexFrierenEntry(), seadex.Entry{AniListID: 999})
 	s := newScout(&Deps{
-		Logger:       logger,
-		Store:        store,
-		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
-		Mapping:      fakeMapping{},
-		SeaDex:       &fakeSeaDex{entries: entries},
-		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
-		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(logger))),
+		Logger:  logger,
+		Store:   store,
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
+		Mapping: fakeMapping{},
+		SeaDex:  &fakeSeaDex{entries: entries},
+		Matcher: match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -846,14 +840,13 @@ func TestCycleStaleMapStillComparesAndRebuildsFeed(t *testing.T) {
 		},
 	}
 	s := newScout(&Deps{
-		Logger:       logger,
-		Store:        store,
-		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-		Mapping:      unreachableMapLoader(t, scoutTestLogger()),
-		SeaDex:       &fakeSeaDex{entries: seadexFrierenEntry()},
-		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
-		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
-		Feed:         feed,
+		Logger:  logger,
+		Store:   store,
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
+		Mapping: unreachableMapLoader(t, scoutTestLogger()),
+		SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
+		Matcher: match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
+		Feed:    feed,
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -1211,13 +1204,12 @@ func TestCycleAniListDegradedStreakTurnsFailing(t *testing.T) {
 			}},
 		}}
 		return newScout(&Deps{
-			Logger:       logger,
-			Store:        store,
-			Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-			Mapping:      fakeMapping{},
-			SeaDex:       &fakeSeaDex{entries: entries},
-			Matcher:      match.New(match.Config{AniList: degradedMatcherAniList{}, Logger: scoutTestLogger()}),
-			AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
+			Logger:  logger,
+			Store:   store,
+			Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
+			Mapping: fakeMapping{},
+			SeaDex:  &fakeSeaDex{entries: entries},
+			Matcher: match.New(match.Config{AniList: degradedMatcherAniList{}, Logger: scoutTestLogger()}),
 		}), recorder
 	}
 
@@ -1279,13 +1271,12 @@ func TestCycleUndegradedCycleResetsAniListDegradedStreak(t *testing.T) {
 		},
 	}
 	s := newScout(&Deps{
-		Logger:       logger,
-		Store:        store,
-		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
-		Mapping:      fakeMapping{},
-		SeaDex:       &fakeSeaDex{entries: seadexFrierenEntry()},
-		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
-		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(logger))),
+		Logger:  logger,
+		Store:   store,
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
+		Mapping: fakeMapping{},
+		SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
+		Matcher: match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {

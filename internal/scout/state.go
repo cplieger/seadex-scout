@@ -31,7 +31,7 @@ type State struct {
 	// Judgement is the view half of this save; nil writes no copy. Load
 	// never fills it.
 	Judgement *Judgement
-	// judge, when set, makes this save's judgement inside its publish, under
+	// Judge, when set, makes this save's judgement inside its publish, under
 	// the policy the publish's transaction holds, read through r, for att,
 	// the publish attempt: it sets att.Judgement, and att.Feed when the feed
 	// pass must be built again. Load never fills it.

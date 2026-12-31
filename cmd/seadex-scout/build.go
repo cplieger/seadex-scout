@@ -929,20 +929,15 @@ func buildScout(ctx context.Context, d *composeDeps, db openedStore, served *ind
 	if d.wrapFeed != nil {
 		feed = d.wrapFeed(feed)
 	}
-	anilistClient := c.anilist
 	sc := scout.New(&scout.Deps{
 		Logger:         c.log,
 		Store:          db.state,
 		Library:        fetch.arrs.walker,
 		ConnectionsTag: parts.connections.Tag(), FiltersTag: parts.filtersTag,
-		Mapping: c.mapping,
-		SeaDex:  c.seadex,
-		Matcher: c.matcher,
-		Build:   d.open.Build,
-		AniListStats: func() scout.AniListStats {
-			st := anilistClient.Stats()
-			return scout.AniListStats{Calls: st.Calls, RateLimitWaits: st.RateLimitWaits}
-		},
+		Mapping:      c.mapping,
+		SeaDex:       c.seadex,
+		Matcher:      c.matcher,
+		Build:        d.open.Build,
 		Feed:         feed,
 		Now:          d.clock.Now,
 		PollInterval: pollInterval(&parts.checks),

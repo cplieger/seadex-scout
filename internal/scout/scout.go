@@ -95,10 +95,6 @@ type Deps struct {
 	Mapping MappingSource
 	SeaDex  SeaDexSource
 	Matcher *match.Matcher
-	// AniListStats reports the AniList client's cumulative request counters for
-	// the cycle completion logs. A narrow callback rather than the concrete
-	// client; nil when no AniList client is wired (the daemon always wires it).
-	AniListStats func() AniListStats
 	// Feed rebuilds and persists the indexer's Torznab feed.
 	Feed FeedWriter
 	// Now is the clock a pass's fetch windows and publish read; nil is
@@ -156,10 +152,7 @@ func newCore(deps *Deps) core {
 type Scout struct {
 	core
 	build string
-	// aniListStats reports the AniList client's cumulative request counters; nil
-	// when no AniList client is wired (see Deps.AniListStats).
-	aniListStats func() AniListStats
-	feed         FeedWriter
+	feed  FeedWriter
 	// req is the request of the running pass, whose finish its publish
 	// writes.
 	req passes.Request
@@ -219,7 +212,6 @@ func New(deps *Deps) *Scout {
 	s := &Scout{
 		core:         newCore(deps),
 		build:        deps.Build,
-		aniListStats: deps.AniListStats,
 		feed:         deps.Feed,
 		pollInterval: deps.PollInterval,
 		calls:        deps.Calls,
@@ -619,21 +611,6 @@ func mappingDegradedAttrs(mapErr error, usableRecords int) []any {
 	return attrs
 }
 
-// AniListStats are the AniList request counters the interrupted-matching
-// line logs cumulatively. It is the seam's own named type, so the boundary carries field
-// names rather than a transposable same-typed pair.
-type AniListStats struct {
-	Calls          int64
-	RateLimitWaits int64
-}
-
-// aniListCycleAttrs returns the cumulative AniList counters both cycle
-// completion paths log.
-func (s *Scout) aniListCycleAttrs() []any {
-	cur := s.aniStats()
-	return []any{"anilist_calls", cur.Calls, "anilist_waits", cur.RateLimitWaits}
-}
-
 // finishInterruptedMatch closes a cycle whose matching was cut short by a
 // shutdown: the match set is truncated, so comparing it would treat the
 // never-attempted entries' absent findings as resolved. It stores nothing it
@@ -641,10 +618,8 @@ func (s *Scout) aniListCycleAttrs() []any {
 // interruption as the shutdown rather than an AniList fault, and sets no
 // degraded reason. Always healthy: a redeploy is not an ingest fault.
 func (s *Scout) finishInterruptedMatch(ctx context.Context, start time.Time) bool {
-	attrs := append(s.aniListCycleAttrs(),
-		"duration", time.Since(start).Round(time.Millisecond).String())
 	s.log.Warn("cycle interrupted by shutdown during matching",
-		append([]any{"cause", context.Cause(ctx)}, attrs...)...)
+		"cause", context.Cause(ctx), "duration", time.Since(start).Round(time.Millisecond).String())
 	return true
 }
 
@@ -1026,15 +1001,6 @@ func (s *Scout) handleUpstreamGate(ctx context.Context, st *State, mapCache *map
 		}
 	}
 	return true, healthy
-}
-
-// aniStats returns the AniList client's cumulative stats via the injected
-// callback, or zero stats when none is wired (the daemon always wires it).
-func (s *Scout) aniStats() AniListStats {
-	if s.aniListStats == nil {
-		return AniListStats{}
-	}
-	return s.aniListStats()
 }
 
 // loadState loads the stored state; ok is false when it cannot be read, and

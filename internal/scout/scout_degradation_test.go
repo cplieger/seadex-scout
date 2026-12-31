@@ -10,7 +10,6 @@ import (
 
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/core/slogx/capture"
-	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
@@ -88,13 +87,12 @@ func TestCyclePartialWalkStreak(t *testing.T) {
 				failEpisodes: map[int]bool{8: true},
 			}
 			s := newScout(&Deps{
-				Logger:       logger,
-				Store:        store,
-				Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-				Mapping:      fakeMapping{},
-				SeaDex:       &fakeSeaDex{entries: append(seadexFrierenEntry(), secondSeaDexEntry())},
-				Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
-				AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
+				Logger:  logger,
+				Store:   store,
+				Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
+				Mapping: fakeMapping{},
+				SeaDex:  &fakeSeaDex{entries: append(seadexFrierenEntry(), secondSeaDexEntry())},
+				Matcher: match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
 			})
 
 			if healthy := timerPass(t.Context(), s); !healthy {
@@ -192,10 +190,9 @@ func TestCycleTagFilterEmptiedSideClosesDegraded(t *testing.T) {
 			Library: arrwalk.NewWalker(&arrwalk.Config{
 				Sonarr: onePass{sonarr}, IncludeTags: include, Logger: scoutTestLogger(),
 			}),
-			Mapping:      fakeMapping{},
-			SeaDex:       &fakeSeaDex{entries: seadexFrierenEntry()},
-			Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
-			AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
+			Mapping: fakeMapping{},
+			SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
+			Matcher: match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
 		})
 	}
 	// Sonarr lists a series but carries no tags at all, so the configured

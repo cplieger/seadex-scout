@@ -145,7 +145,7 @@ func observe(tx *store.Tx, id string, f facts, now time.Time) error {
 		on conflict (component) do update set facts = excluded.facts, since_at = excluded.since_at, told = excluded.told, told_at = excluded.told_at
 		where (facts, since_at, told, told_at) <> (excluded.facts, excluded.since_at, excluded.told, excluded.told_at)`,
 		id, store.JSON(f), store.MillisOf(next.since), string(next.told), store.MillisOrZero(next.toldAt))
-	// facts that move with every pass, such as when the map was last good, are
+	// Facts that move with every pass, such as when the map was last good, are
 	// no news for an open page.
 	if n > 0 && (!had || was.Verdict != j.Verdict || !sameFailure(was.failure, j.failure)) {
 		tx.Changed(store.TopicHealth)

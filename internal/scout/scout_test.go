@@ -19,7 +19,6 @@ import (
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/core/slogx/capture"
-	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
@@ -393,15 +392,6 @@ func refusedReleaseMapLoader(t *testing.T, logger *slog.Logger) *mapping.Loader 
 	t.Helper()
 	client, src := animapRelease(t, 0, []byte(`{"version":1,"records":[]}`))
 	return mapping.NewLoader(client, src, mapping.WithRefresh(time.Hour), mapping.WithLogger(logger))
-}
-
-// aniStatsFn adapts an AniList client's Stats to the Deps.AniListStats
-// callback, mirroring the composition root's wiring.
-func aniStatsFn(c *anilist.Client) func() AniListStats {
-	return func() AniListStats {
-		st := c.Stats()
-		return AniListStats{Calls: st.Calls, RateLimitWaits: st.RateLimitWaits}
-	}
 }
 
 // TestLoadStateCanceledContextIsNotAFault pins loadState's shutdown handling:
