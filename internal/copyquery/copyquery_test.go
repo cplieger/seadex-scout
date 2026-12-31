@@ -131,6 +131,16 @@ func TestOrders(t *testing.T) {
 			t.Errorf("order = %v, want %v", got, want)
 		}
 	})
+	t.Run("an unknown size change comes last in either direction", func(t *testing.T) {
+		big, small, unknown := judged("Big", "have_unlisted", "better_release"), judged("Small", "have_unlisted", "better_release"), judged("Unknown", "have_unlisted", "better_release")
+		big.SizeDelta, big.SizeKnown = 40, true
+		small.SizeDelta, small.SizeKnown = -2, true
+		for desc, want := range map[bool][]string{false: {"Small", "Big", "Unknown"}, true: {"Big", "Small", "Unknown"}} {
+			if got := titlesOf(match([]Row{unknown, big, small}, &Query{Sort: Sort{Column: "size", Desc: desc}})); !slices.Equal(got, want) {
+				t.Errorf("descending %t = %v, want %v", desc, got, want)
+			}
+		}
+	})
 	t.Run("a descending column then title", func(t *testing.T) {
 		a, b, c := judged("A", "have_best", "none_at_best"), judged("B", "have_best", "none_at_best"), judged("C", "have_best", "none_at_best")
 		a.StateSeq, b.StateSeq, c.StateSeq = 3, 7, 7

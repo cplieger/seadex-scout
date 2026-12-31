@@ -405,7 +405,11 @@ func compare(q *Query) func(a, b *Row) int {
 }
 
 func primary(q *Query, byTitle func(a, b *Row) int) func(a, b *Row) int {
-	if q.Sort.Column != "" {
+	switch q.Sort.Column {
+	case "":
+	case "size":
+		return bySize(q.Sort.Desc)
+	default:
 		by := column(q.Sort.Column, byTitle)
 		if q.Sort.Desc {
 			return func(a, b *Row) int { return -by(a, b) }
@@ -421,7 +425,7 @@ func primary(q *Query, byTitle func(a, b *Row) int) func(a, b *Row) int {
 			return cmp.Or(
 				cmp.Compare(rank(IsNew(b, q.Mark)), rank(IsNew(a, q.Mark))),
 				cmp.Compare(rank(b.Action == actionNewerRevision), rank(a.Action == actionNewerRevision)),
-				-compareSize(a, b),
+				bySize(true)(a, b),
 			)
 		}
 	}
@@ -454,8 +458,6 @@ func column(name string, byTitle func(a, b *Row) int) func(a, b *Row) int {
 		return func(a, b *Row) int {
 			return cmp.Compare(indexIn(actionCodes, a.Action), indexIn(actionCodes, b.Action))
 		}
-	case "size":
-		return compareSize
 	case "change":
 		return func(a, b *Row) int { return cmp.Compare(a.StateSeq, b.StateSeq) }
 	case "special":
@@ -464,12 +466,17 @@ func column(name string, byTitle func(a, b *Row) int) func(a, b *Row) int {
 	return byTitle
 }
 
-// compareSize orders by size change ascending, an unknown change lowest.
-func compareSize(a, b *Row) int {
-	if !a.SizeKnown || !b.SizeKnown {
-		return cmp.Compare(rank(a.SizeKnown), rank(b.SizeKnown))
+// bySize orders by size change, an unknown one last in either direction.
+func bySize(desc bool) func(a, b *Row) int {
+	return func(a, b *Row) int {
+		switch {
+		case !a.SizeKnown || !b.SizeKnown:
+			return cmp.Compare(rank(b.SizeKnown), rank(a.SizeKnown))
+		case desc:
+			return cmp.Compare(b.SizeDelta, a.SizeDelta)
+		}
+		return cmp.Compare(a.SizeDelta, b.SizeDelta)
 	}
-	return cmp.Compare(a.SizeDelta, b.SizeDelta)
 }
 
 func rank(b bool) int {
