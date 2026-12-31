@@ -115,7 +115,7 @@ func (s *Scout) tickInterrupted(ctx context.Context, stage string) bool {
 // streak), persists what the pass had learned, and degrades the pass.
 func (s *Scout) tickUnreadableUpstream(ctx context.Context, msg, reason string, err error, st *State, mapCache *mapping.Cache) bool {
 	s.unreachableRun++
-	s.missing = append(s.missing, passes.MissingSeaDex)
+	s.lacks(true, passes.MissingSeaDex)
 	s.unreachableCall = callfail.Of(err)
 	s.warnUnreachableUpstream(msg, err)
 	return s.closeDegradedTick(ctx, reason, st, mapCache)

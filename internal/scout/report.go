@@ -58,14 +58,14 @@ func (s *Scout) Run(ctx context.Context, req passes.Request) Report {
 		s.fetchAt = s.now()
 	}
 	var rep Report
-	switch {
-	case kind == passes.KindReevaluate:
+	switch kind {
+	case passes.KindReevaluate:
 		req.Follow(passes.PipelineReevaluate)
 		rep.Failed = !s.reevaluate(ctx)
-	case kind == passes.KindEntry:
+	case passes.KindEntry:
 		req.Follow(passes.PipelineEntry)
 		rep.Failed = !s.recheck(ctx, req.AniListIDs)
-	case kind == passes.KindQuick:
+	case passes.KindQuick:
 		req.Follow(passes.PipelineQuick)
 		rep.Failed = !s.tick(ctx)
 	default:

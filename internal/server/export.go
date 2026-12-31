@@ -219,18 +219,17 @@ func csvCells(r *exportRow) []string {
 			return cmp.Or(joined(b.Notes, ", ", func(n wire.ReleaseNote) string { return string(n) }), "none")
 		})
 	}
-	cells := []string{
+	return slices.Concat([]string{
 		strconv.FormatInt(int64(r.ALID), 10), string(r.Arr), plain(r.Title), string(r.Verdict), string(r.Action),
 		string(r.HiddenReason), yesNoOf(r.Monitored), yesNo(r.Special), string(r.LastChange),
 		scopeCode(&r.Scope), episodeLabel(r.Scope.Missing), joined(r.Holds.Groups, "; ", plain),
 		r.Holds.Revision, r.Holds.NewestRevision,
 		joined(bests, "; ", func(b *wire.SeaDexRelease) string { return plain(b.Group) }), notes, hidden,
-	}
-	return append(append(cells, upgradeCells(r.Upgrade)...),
+	}, upgradeCells(r.Upgrade), []string{
 		string(r.MatchedBy), yesNo(r.BySize), yesNo(r.Approx),
 		cmp.Or(r.Withheld, string(r.PlaceCause), r.KeptReason, r.Filter, r.ActionReason),
 		r.ArrURL, r.SeaDexURL, joined(linkedBests(&r.Copy), " ", func(b *wire.SeaDexRelease) string { return b.URL }),
-	)
+	})
 }
 
 func upgradeCells(u *wire.CopyUpgrade) []string {

@@ -202,6 +202,13 @@ type Scout struct {
 // start that begins without one. Call it before the first Run.
 func (s *Scout) Resume() { s.ready = true }
 
+// lacks notes, when it is so, that the running pass could not read m.
+func (s *Scout) lacks(so bool, m passes.Missing) {
+	if so {
+		s.missing = append(s.missing, m)
+	}
+}
+
 // degrade sets the running pass's degraded reason, which its pass finished
 // line carries (Report.Degraded). A shutdown-interrupted pass sets none,
 // because it did not complete.
@@ -289,12 +296,8 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 	s.req.Reached(passes.PhaseFetchingCatalogue)
 	entries, seaErr := s.seadex.FetchEntries(ctx, seadexapi.Options{Mode: seadexapi.FetchFull})
 	s.warnCatalogueLinkQuality(entries)
-	if mapErr != nil {
-		s.missing = append(s.missing, passes.MissingMap)
-	}
-	if seaErr != nil || len(entries) == 0 {
-		s.missing = append(s.missing, passes.MissingSeaDex)
-	}
+	s.lacks(mapErr != nil, passes.MissingMap)
+	s.lacks(seaErr != nil || len(entries) == 0, passes.MissingSeaDex)
 	if seaErr == nil {
 		st.Catalogue = &CatalogueFetch{FetchedAt: s.now(), Entries: entries}
 	}
@@ -417,18 +420,17 @@ func (s *Scout) skipArrs(ctx context.Context, st *State, snap *library.Snapshot,
 		case i >= 0:
 			class, _ := arrwalk.Classify(failures[i].Err)
 			s.skipped = append(s.skipped, skippedArr{Arr: arr, Reason: SkipWalkFailed, Failure: class})
-			s.missing = append(s.missing, passes.MissingLibrary(arr))
+			s.lacks(true, passes.MissingLibrary(arr))
 			s.log.Warn("library walk failed; that arr's library stays as last read", walkFailureAttrs(arr, failures[i].Err)...)
 		case counts[arr] == 0:
 			s.skipped = append(s.skipped, skippedArr{Arr: arr, Reason: skipWalkEmpty})
-			s.missing = append(s.missing, passes.MissingTitle(arr, 0))
+			s.lacks(true, passes.MissingTitle(arr, 0))
 			s.log.Warn("library walk listed no item; that arr's library stays as last read", "arr", arr)
 		}
 	}
 	for i := range snap.FetchFailures {
-		if f := &snap.FetchFailures[i]; !slices.ContainsFunc(s.skipped, func(sk skippedArr) bool { return sk.Arr == f.Arr }) {
-			s.missing = append(s.missing, passes.MissingTitle(f.Arr, f.ArrID))
-		}
+		f := &snap.FetchFailures[i]
+		s.lacks(!slices.ContainsFunc(s.skipped, func(sk skippedArr) bool { return sk.Arr == f.Arr }), passes.MissingTitle(f.Arr, f.ArrID))
 	}
 	observeWalks(st, snap, enabled, s.skipped)
 	if len(enabled) > 0 && len(s.skipped) == len(enabled) {
@@ -687,9 +689,7 @@ func (s *Scout) finishCompletedCycle(ctx context.Context, p *completedPass) bool
 	}
 
 	s.recordAniListDegradation(st, result)
-	if result.Degraded {
-		s.missing = append(s.missing, passes.MissingAniList)
-	}
+	s.lacks(result.Degraded, passes.MissingAniList)
 	reason := completionReason(p.staleAt, snap, result, p.mapErr, s.skipped)
 	st.Finish = s.fullFinish(reason, p, failedByArr(result.Matches))
 	st.Library, st.Mapping, st.Memo = *snap, *p.mapCache, result.Memo

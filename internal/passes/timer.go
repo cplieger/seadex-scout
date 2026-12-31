@@ -49,20 +49,28 @@ func RunTimer(ctx context.Context, src *CadenceSource, ex *Executor, due func() 
 		})
 	})
 	for ctx.Err() == nil {
-		c, _, changed := src.watch()
-		loop, cancel := context.WithCancel(ctx)
-		wg.Go(func() {
-			select {
-			case <-changed:
-				cancel()
-			case <-loop.Done():
-			}
+		onCadence(ctx, src, func(ctx context.Context, every time.Duration) {
+			wakes(ctx, every, timerJitter, func() { submit(KindQuick, false) })
 		})
-		if interval, scheduled := c.Interval(); scheduled {
-			wakes(loop, interval, timerJitter, func() { submit(KindQuick, false) })
-		}
-		<-loop.Done()
-		cancel()
 	}
 	wg.Wait()
+}
+
+// onCadence runs quick with src's interval until src changes or ctx ends, and nothing on a
+// TriggerOnly cadence.
+func onCadence(ctx context.Context, src *CadenceSource, quick func(ctx context.Context, every time.Duration)) {
+	c, _, changed := src.watch()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-changed:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	if interval, scheduled := c.Interval(); scheduled {
+		quick(ctx, interval)
+	}
+	<-ctx.Done()
 }
