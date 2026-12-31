@@ -75,7 +75,7 @@ func TestMatchSpecialsOffReadsTheTranslatedPairs(t *testing.T) {
 			snap := &library.Snapshot{Items: []library.Item{tc.item}}
 			res := New(Config{AniList: &countingAniList{}, ExcludeSpecials: true}).Match(t.Context(), []seadex.Entry{{AniListID: 15689}}, snap, orderIndex(), Memo{})
 			reason, hidden := hiddenReason(&res, 15689, library.ArrSonarr)
-			if hidden != tc.wantHidden || hidden && reason != HiddenSpecialsOff {
+			if hidden != tc.wantHidden || hidden && reason != hiddenSpecialsOff {
 				t.Errorf("hidden = %v (%q), want hidden for specials off: %v", hidden, reason, tc.wantHidden)
 			}
 		})

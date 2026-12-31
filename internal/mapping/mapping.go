@@ -400,10 +400,10 @@ func indexedRecordCount(records []Record) int {
 	return len(seen)
 }
 
-// IndexedRecords reports how many of the cached records survive into the served
+// indexedRecords reports how many of the cached records survive into the served
 // index (distinct positive AniList IDs) - the one count every mapping log
 // attribute reports.
-func (c *Cache) IndexedRecords() int {
+func (c *Cache) indexedRecords() int {
 	if c == nil {
 		return 0
 	}
@@ -561,7 +561,7 @@ func (e *StaleMapError) LogAttrs() []any {
 // map. The age is clamped to zero, so a future FetchedAt cannot report a
 // misleading negative age.
 func (l *Loader) staleOrFail(prev *Cache, staleMsg string, cause, noCache error) (Cache, error) {
-	if prev.IndexedRecords() > 0 {
+	if prev.indexedRecords() > 0 {
 		return *prev, &StaleMapError{
 			cause:   cause,
 			msg:     staleMsg,
@@ -626,7 +626,7 @@ func (l *Loader) refreshCache(ctx context.Context, prev *Cache) (Cache, error) {
 	age := l.now().Sub(prev.FetchedAt)
 	// age >= 0 rejects a future FetchedAt (clock skew or a corrupt state file): a
 	// negative age is never fresh, forcing a check.
-	usable := prev.IndexedRecords() > 0
+	usable := prev.indexedRecords() > 0
 	current := usable && prev.Build == l.refresher.BuildID
 	if age >= 0 && age < l.refresh && current {
 		l.log.Debug("mapping: cache fresh, skipping fetch", "records", indexedRecordCount(prev.Records), "age", age.Round(time.Second))
@@ -637,7 +637,7 @@ func (l *Loader) refreshCache(ctx context.Context, prev *Cache) (Cache, error) {
 	case mapread.Unchanged:
 		return l.reuseCachedRecords(prev), nil
 	case mapread.Loaded:
-		l.log.Info("mapping: refreshed", "tag", held.Tag, "records", len(p.records), "previous_records", prev.IndexedRecords())
+		l.log.Info("mapping: refreshed", "tag", held.Tag, "records", len(p.records), "previous_records", prev.indexedRecords())
 		return Cache{
 			FetchedAt: l.now(), Tag: held.Tag, Build: l.refresher.BuildID, Records: p.records,
 			Mappings: p.mappings, AniListMappings: p.aniListMappings,

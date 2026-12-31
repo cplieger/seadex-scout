@@ -23,16 +23,16 @@ import (
 // Shapes, as the view stores them.
 const (
 	ShapeJudged = "judged"
-	ShapeHidden = "hidden"
+	shapeHidden = "hidden"
 	ShapeKept   = "kept"
 )
 
 // Need groups, in the rail's order.
 const (
-	NeedUpgrade  = "upgrade"
-	NeedManual   = "manual"
-	NeedMaybe    = "maybe"
-	NeedWithheld = "withheld"
+	needUpgrade  = "upgrade"
+	needManual   = "manual"
+	needMaybe    = "maybe"
+	needWithheld = "withheld"
 )
 
 // The verdict, action and column codes the rule branches on.
@@ -47,15 +47,15 @@ const (
 
 // The code vocabularies the rule reads, in their wire order.
 var (
-	NeedGroups  = []string{NeedUpgrade, NeedManual, NeedMaybe, NeedWithheld}
-	SinceGroups = []string{"resolved", "verdict", "cleared", "added", "hidden", "kept"}
-	SortColumns = []string{"title", "arr", columnVerdict, "action", "size", "change", "special"}
-	Arrs        = []string{"sonarr", "radarr"}
-	Verdicts    = []string{
+	NeedGroups   = []string{needUpgrade, needManual, needMaybe, needWithheld}
+	sinceGroups  = []string{"resolved", "verdict", "cleared", "added", "hidden", "kept"}
+	SortColumns  = []string{"title", "arr", columnVerdict, "action", "size", "change", "special"}
+	arrOrder     = []string{"sonarr", "radarr"}
+	verdictCodes = []string{
 		"have_best", verdictHaveAlt, "have_older_revision", "have_unlisted", "unverified",
 		verdictUnattributed, verdictWithheld, "no_file", "not_on_seadex",
 	}
-	Actions = []string{
+	actionCodes = []string{
 		actionBetter, actionNewerRevision, "mixed_group_manual", "unverifiable", "incomplete",
 		"theoretical_best", "none_at_best", "none_filtered", "none_unobtainable", "none_not_judged",
 	}
@@ -109,18 +109,18 @@ type Tri int8
 
 // The Tri values.
 const (
-	Any Tri = iota
-	Yes
-	No
+	triAny Tri = iota
+	triYes
+	triNo
 )
 
-func (t Tri) holds(v bool) bool { return t == Any || (t == Yes) == v }
+func (t Tri) holds(v bool) bool { return t == triAny || (t == triYes) == v }
 
 // Seen kinds.
 const (
-	SeenNone    = ""
-	SeenNew     = "new"
-	SeenChanged = "changed"
+	seenNone    = ""
+	seenNew     = "new"
+	seenChanged = "changed"
 	SeenGroups  = "groups"
 )
 
@@ -162,8 +162,8 @@ type Counts struct {
 	Matched int
 }
 
-// Match is the rows q keeps, in q's order.
-func Match(rows []Row, q *Query) []Row {
+// match is the rows q keeps, in q's order.
+func match(rows []Row, q *Query) []Row {
 	find := finder(q.Q)
 	kept := make([]*Row, 0, len(rows))
 	for i := range rows {
@@ -171,7 +171,7 @@ func Match(rows []Row, q *Query) []Row {
 			kept = append(kept, &rows[i])
 		}
 	}
-	slices.SortFunc(kept, Compare(q))
+	slices.SortFunc(kept, compare(q))
 	out := make([]Row, len(kept))
 	for i, r := range kept {
 		out[i] = *r
@@ -183,11 +183,11 @@ func Match(rows []Row, q *Query) []Row {
 // the copies hidden=1 matches under q's other filters, each part in q's
 // order. The hidden part is the one the hidden facet counts.
 func Export(rows []Row, q *Query, withHidden bool) []Row {
-	out := Match(rows, q)
+	out := match(rows, q)
 	if withHidden && !q.Hidden {
 		h := *q
 		h.Hidden = true
-		out = append(out, Match(rows, &h)...)
+		out = append(out, match(rows, &h)...)
 	}
 	return out
 }
@@ -198,10 +198,10 @@ func Export(rows []Row, q *Query, withHidden bool) []Row {
 // not be a current row: its place in the order is read from its fields, so a
 // page stays exact while rows commit.
 func Page(rows []Row, q *Query, at *Row, backward bool, limit int) (items []Row, offset, total int) {
-	all := Match(rows, q)
+	all := match(rows, q)
 	i := len(all)
 	if at != nil {
-		c := Compare(q)
+		c := compare(q)
 		i = sort.Search(len(all), func(k int) bool { return c(&all[k], at) >= 0 })
 		if !backward && i < len(all) && c(&all[i], at) == 0 {
 			i++
@@ -222,7 +222,7 @@ func Count(rows []Row, q *Query) Counts {
 	found := make([]*Row, 0, len(rows))
 	out := Counts{Facets: make(map[string]map[string]int, len(facets))}
 	for i := range rows {
-		if rows[i].Shape != ShapeHidden {
+		if rows[i].Shape != shapeHidden {
 			out.Total++
 		}
 		if find(&rows[i]) {
@@ -261,19 +261,19 @@ type facet struct {
 // TriOf is on as a Tri.
 func TriOf(on bool) Tri {
 	if on {
-		return Yes
+		return triYes
 	}
-	return No
+	return triNo
 }
 
 var facets = []facet{
 	{group: FacetNeed, values: NeedGroups, set: func(q *Query, v string) { q.Need = []string{v} }},
-	{group: FacetVerdict, values: Verdicts, set: func(q *Query, v string) { q.Verdict = []string{v} }},
-	{group: FacetAction, values: Actions, set: func(q *Query, v string) { q.Action = []string{v} }},
-	{group: FacetArr, values: Arrs, set: func(q *Query, v string) { q.Arr = []string{v} }},
-	{group: FacetSeen, values: append([]string{SeenNew, SeenChanged}, SinceGroups...), set: func(q *Query, v string) {
+	{group: FacetVerdict, values: verdictCodes, set: func(q *Query, v string) { q.Verdict = []string{v} }},
+	{group: FacetAction, values: actionCodes, set: func(q *Query, v string) { q.Action = []string{v} }},
+	{group: FacetArr, values: arrOrder, set: func(q *Query, v string) { q.Arr = []string{v} }},
+	{group: FacetSeen, values: append([]string{seenNew, seenChanged}, sinceGroups...), set: func(q *Query, v string) {
 		q.Seen, q.SeenGroups = v, nil
-		if v != SeenNew && v != SeenChanged {
+		if v != seenNew && v != seenChanged {
 			q.Seen, q.SeenGroups = SeenGroups, []string{v}
 		}
 	}},
@@ -296,34 +296,34 @@ func held(r *Row) bool { return r.Dismissed || r.Ignored }
 
 // needGroup is the copy's not-aligned group, "" when it is in none.
 func needGroup(r *Row, alt bool) string {
-	if r.Shape == ShapeHidden || held(r) {
+	if r.Shape == shapeHidden || held(r) {
 		return ""
 	}
 	switch r.Verdict {
 	case verdictWithheld:
-		return NeedWithheld
+		return needWithheld
 	case verdictUnattributed:
-		return NeedMaybe
+		return needMaybe
 	}
 	switch r.Action {
 	case actionNewerRevision:
-		return NeedUpgrade
+		return needUpgrade
 	case actionBetter:
 		if r.Verdict == verdictHaveAlt && !alt {
 			return ""
 		}
-		return NeedUpgrade
+		return needUpgrade
 	case "mixed_group_manual", "unverifiable":
-		return NeedManual
+		return needManual
 	case "incomplete", "theoretical_best", "none_unobtainable":
-		return NeedMaybe
+		return needMaybe
 	}
 	return ""
 }
 
 // keeps reports whether r meets q's filters, but for its text (finder).
 func keeps(r *Row, q *Query) bool {
-	return (r.Shape == ShapeHidden) == q.Hidden && keepsCodes(r, q) && keepsState(r, q)
+	return (r.Shape == shapeHidden) == q.Hidden && keepsCodes(r, q) && keepsState(r, q)
 }
 
 func keepsCodes(r *Row, q *Query) bool {
@@ -333,7 +333,7 @@ func keepsCodes(r *Row, q *Query) bool {
 		}
 	}
 	return inSet(q.Arr, r.Arr) && inSet(q.Verdict, r.Verdict) && inSet(q.Action, r.Action) && q.Special.holds(r.Special) &&
-		(q.Monitored == Any || q.Monitored == r.Monitored)
+		(q.Monitored == triAny || q.Monitored == r.Monitored)
 }
 
 func keepsState(r *Row, q *Query) bool {
@@ -344,16 +344,16 @@ func keepsState(r *Row, q *Query) bool {
 func inSet(set []string, v string) bool { return len(set) == 0 || slices.Contains(set, v) }
 
 func seenHolds(r *Row, q *Query) bool {
-	if q.Seen == SeenNone {
+	if q.Seen == seenNone {
 		return true
 	}
 	if !aboveMark(r, q.Mark) {
 		return false
 	}
 	switch q.Seen {
-	case SeenNew:
+	case seenNew:
 		return r.LastChange == "found" && !held(r)
-	case SeenChanged:
+	case seenChanged:
 		return true
 	}
 	return slices.Contains(q.SeenGroups, r.LastChange)
@@ -397,9 +397,9 @@ func titleKey(t string) string {
 	return t[:end]
 }
 
-// Compare is q's order over rows: total, so two rows compare 0 only when
+// compare is q's order over rows: total, so two rows compare 0 only when
 // they name one copy.
-func Compare(q *Query) func(a, b *Row) int {
+func compare(q *Query) func(a, b *Row) int {
 	col := collate.New(language.Und, collate.Loose, collate.Numeric)
 	byTitle := func(a, b *Row) int {
 		ta, tb := titleKey(a.Title), titleKey(b.Title)
@@ -450,13 +450,15 @@ func textRank(r *Row, text string) int {
 func column(name string, byTitle func(a, b *Row) int) func(a, b *Row) int {
 	switch name {
 	case "arr":
-		return func(a, b *Row) int { return cmp.Compare(indexIn(Arrs, a.Arr), indexIn(Arrs, b.Arr)) }
+		return func(a, b *Row) int { return cmp.Compare(indexIn(arrOrder, a.Arr), indexIn(arrOrder, b.Arr)) }
 	case columnVerdict:
 		return func(a, b *Row) int {
 			return cmp.Compare(indexIn(verdictOrder, a.Verdict), indexIn(verdictOrder, b.Verdict))
 		}
 	case "action":
-		return func(a, b *Row) int { return cmp.Compare(indexIn(Actions, a.Action), indexIn(Actions, b.Action)) }
+		return func(a, b *Row) int {
+			return cmp.Compare(indexIn(actionCodes, a.Action), indexIn(actionCodes, b.Action))
+		}
 	case "size":
 		return compareSize
 	case "change":

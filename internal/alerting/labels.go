@@ -16,14 +16,14 @@ type Class string
 
 // The release finding classes.
 const (
-	BetterRelease Class = "better_release"
-	MixedGroup    Class = "mixed_group"
+	betterRelease Class = "better_release"
+	mixedGroup    Class = "mixed_group"
 	Unverifiable  Class = "unverifiable"
 )
 
-// LabelNames returns the release family's 18 label names in the order
-// Labels.Values gives their values.
-func LabelNames() []string {
+// labelNames returns the release family's 18 label names in the order
+// labels.Values gives their values.
+func labelNames() []string {
 	return []string{
 		"class", "al_id", "arr", "season", "finding", "title", "recommended_group",
 		"public_tracker", "ab_tracker", "seadex_url", "arr_url", "nyaa_url", "public_url",
@@ -31,8 +31,8 @@ func LabelNames() []string {
 	}
 }
 
-// Labels is one finding's 18 label values. An absent value is "".
-type Labels struct {
+// labels is one finding's 18 label values. An absent value is "".
+type labels struct {
 	Class            string
 	AniListID        string
 	Arr              string
@@ -53,8 +53,8 @@ type Labels struct {
 	Order            string
 }
 
-// Values returns l's values in LabelNames order.
-func (l *Labels) Values() []string {
+// values returns l's values in labelNames order.
+func (l *labels) values() []string {
 	return []string{
 		l.Class, l.AniListID, l.Arr, l.Season, l.Finding, l.Title, l.RecommendedGroup,
 		l.PublicTracker, l.ABTracker, l.SeadexURL, l.ArrURL, l.NyaaURL, l.PublicURL,
@@ -111,11 +111,11 @@ func (r *Release) Finding() string {
 	return hex.EncodeToString(sum[:6])
 }
 
-// Labels returns the label values of r, whose id is finding: community text
+// labels returns the label values of r, whose id is finding: community text
 // through alertText, URLs through alertURL, and "" for a season of 0 and for
 // cause and order outside Unverifiable.
-func (r *Release) Labels(finding string) Labels {
-	l := Labels{
+func (r *Release) labels(finding string) labels {
+	l := labels{
 		Class:            string(r.Class),
 		AniListID:        strconv.Itoa(r.AniListID),
 		Arr:              logattr.Cap(r.Arr),

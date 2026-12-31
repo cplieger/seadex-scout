@@ -80,13 +80,13 @@ const NoticeKept = 7 * 24 * time.Hour
 // Restored is the newest restore, as the store was opened with it.
 func (st *Store) Restored() Restore { return st.restored }
 
-// OpStart is the start transaction's op.
-var OpStart = Op{Name: "start.close"}
+// opStart is the start transaction's op.
+var opStart = Op{Name: "start.close"}
 
 // Start runs closers in the first write after Open: each closes what the
 // last process left open. After a restore one WARN says when the backup was made.
 func (st *Store) Start(ctx context.Context, closers ...func(*Tx) error) error {
-	return st.Write(ctx, OpStart, func(tx *Tx) error {
+	return st.Write(ctx, opStart, func(tx *Tx) error {
 		n, err := tx.Exec("update meta set restore_told = 1 where restore_told = 0")
 		if err != nil {
 			return err

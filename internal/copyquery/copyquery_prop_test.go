@@ -37,7 +37,7 @@ func rowsGen() *rapid.Generator[[]Row] {
 				ALID:       rapid.IntRange(1, 30).Draw(t, "alid"),
 				Arr:        rapid.SampledFrom(arrCodes).Draw(t, "arr"),
 				Title:      rapid.SampledFrom(titles).Draw(t, "title"),
-				Shape:      rapid.SampledFrom([]string{ShapeJudged, ShapeJudged, ShapeKept, ShapeHidden}).Draw(t, "shape"),
+				Shape:      rapid.SampledFrom([]string{ShapeJudged, ShapeJudged, ShapeKept, shapeHidden}).Draw(t, "shape"),
 				LastChange: rapid.SampledFrom(lastChanges).Draw(t, "change"),
 				AltTitles:  rapid.SliceOfN(rapid.SampledFrom(titles), 0, 2).Draw(t, "alt"),
 				Groups:     rapid.SliceOfN(rapid.SampledFrom(groupPool), 0, 2).Draw(t, "groups"),
@@ -50,7 +50,7 @@ func rowsGen() *rapid.Generator[[]Row] {
 				Dismissed:  rapid.Bool().Draw(t, "dismissed"),
 				Ignored:    rapid.Bool().Draw(t, "ignored"),
 			}
-			if r.Shape != ShapeHidden {
+			if r.Shape != shapeHidden {
 				r.Verdict = rapid.SampledFrom(verdicts).Draw(t, "verdict")
 				r.Action = rapid.SampledFrom(actions).Draw(t, "action")
 			}
@@ -89,11 +89,11 @@ func queryGen() *rapid.Generator[Query] {
 		}
 		switch rapid.IntRange(0, 7).Draw(t, "seen") {
 		case 1:
-			q.Seen = SeenNew
+			q.Seen = seenNew
 		case 2:
-			q.Seen = SeenChanged
+			q.Seen = seenChanged
 		case 3:
-			q.Seen, q.SeenGroups = SeenGroups, rapid.SliceOfNDistinct(rapid.SampledFrom(SinceGroups), 1, 2, rapid.ID[string]).Draw(t, "since")
+			q.Seen, q.SeenGroups = SeenGroups, rapid.SliceOfNDistinct(rapid.SampledFrom(sinceGroups), 1, 2, rapid.ID[string]).Draw(t, "since")
 		}
 		if rapid.Float64Range(0, 1).Draw(t, "hasChanges") < 0.2 {
 			q.Changes, q.HasChanges = rapid.Uint64Range(1, 20).Draw(t, "changes"), true
@@ -123,7 +123,7 @@ func keys(rows []Row) []key {
 func TestMatchIsSubsetInOrder(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		rows, q := rowsGen().Draw(t, "rows"), queryGen().Draw(t, "q")
-		got := Match(rows, &q)
+		got := match(rows, &q)
 		in := map[key]bool{}
 		for _, k := range keys(rows) {
 			in[k] = true
@@ -133,7 +133,7 @@ func TestMatchIsSubsetInOrder(t *testing.T) {
 				t.Fatalf("Match kept %v, which is not in its input", k)
 			}
 		}
-		less := Compare(&q)
+		less := compare(&q)
 		for i := 1; i < len(got); i++ {
 			if less(&got[i-1], &got[i]) >= 0 {
 				t.Fatalf("Match rows %d and %d out of order: %v then %v", i-1, i, keyOf(&got[i-1]), keyOf(&got[i]))
@@ -145,8 +145,8 @@ func TestMatchIsSubsetInOrder(t *testing.T) {
 func TestMatchIsIdempotent(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		rows, q := rowsGen().Draw(t, "rows"), queryGen().Draw(t, "q")
-		once := Match(rows, &q)
-		if twice := Match(once, &q); !slices.Equal(keys(twice), keys(once)) {
+		once := match(rows, &q)
+		if twice := match(once, &q); !slices.Equal(keys(twice), keys(once)) {
 			t.Fatalf("Match twice = %v, once = %v", keys(twice), keys(once))
 		}
 	})
@@ -157,14 +157,14 @@ func TestMatchIsIdempotent(t *testing.T) {
 func TestSeenNewExcludesBaseline(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		rows := rowsGen().Draw(t, "rows")
-		q := Query{Seen: SeenNew, Mark: rapid.Uint64Range(0, 20).Draw(t, "mark")}
+		q := Query{Seen: seenNew, Mark: rapid.Uint64Range(0, 20).Draw(t, "mark")}
 		kept := map[key]bool{}
-		for _, k := range keys(Match(rows, &q)) {
+		for _, k := range keys(match(rows, &q)) {
 			kept[k] = true
 		}
 		for i := range rows {
 			r := &rows[i]
-			want := !r.Baseline && r.StateSeq > q.Mark && r.LastChange == "found" && !r.Ignored && !r.Dismissed && r.Shape != ShapeHidden
+			want := !r.Baseline && r.StateSeq > q.Mark && r.LastChange == "found" && !r.Ignored && !r.Dismissed && r.Shape != shapeHidden
 			if kept[keyOf(r)] != want {
 				t.Fatalf("seen=new at mark %d keeps %+v = %v, want %v", q.Mark, *r, kept[keyOf(r)], want)
 			}
@@ -176,8 +176,8 @@ func TestHeldCopiesLeaveEveryNeedGroup(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		rows, q := rowsGen().Draw(t, "rows"), queryGen().Draw(t, "q")
 		q.Need = rapid.SliceOfNDistinct(rapid.SampledFrom(NeedGroups), 1, 4, rapid.ID[string]).Draw(t, "need")
-		for _, r := range Match(rows, &q) {
-			if r.Ignored || r.Dismissed || r.Shape == ShapeHidden {
+		for _, r := range match(rows, &q) {
+			if r.Ignored || r.Dismissed || r.Shape == shapeHidden {
 				t.Fatalf("need=%v kept a held or hidden copy %+v", q.Need, r)
 			}
 		}
@@ -188,16 +188,16 @@ func TestHeldCopiesLeaveEveryNeedGroup(t *testing.T) {
 // the package so the facet property checks Count against Match.
 var facetValues = map[string][]string{
 	FacetNeed: NeedGroups, FacetVerdict: verdicts, FacetAction: actions, FacetArr: arrCodes,
-	FacetSeen:    append([]string{SeenNew, SeenChanged}, SinceGroups...),
+	FacetSeen:    append([]string{seenNew, seenChanged}, sinceGroups...),
 	FacetSpecial: {"1", "0"}, FacetMonitored: {"1", "0"},
 	FacetIgnored: {"1"}, FacetDismissed: {"1"}, FacetHidden: {"1"},
 }
 
 func tri(v string) Tri {
 	if v == "1" {
-		return Yes
+		return triYes
 	}
-	return No
+	return triNo
 }
 
 func withFacet(q Query, group, v string) Query {
@@ -212,7 +212,7 @@ func withFacet(q Query, group, v string) Query {
 		q.Arr = []string{v}
 	case FacetSeen:
 		q.Seen, q.SeenGroups = v, nil
-		if v != SeenNew && v != SeenChanged {
+		if v != seenNew && v != seenChanged {
 			q.Seen, q.SeenGroups = SeenGroups, []string{v}
 		}
 	case FacetSpecial:
@@ -233,12 +233,12 @@ func TestFacetsCountTheirOwnURL(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		rows, q := rowsGen().Draw(t, "rows"), queryGen().Draw(t, "q")
 		c := Count(rows, &q)
-		if c.Matched != len(Match(rows, &q)) {
-			t.Fatalf("Matched = %d, want %d", c.Matched, len(Match(rows, &q)))
+		if c.Matched != len(match(rows, &q)) {
+			t.Fatalf("Matched = %d, want %d", c.Matched, len(match(rows, &q)))
 		}
 		var counted int
 		for i := range rows {
-			if rows[i].Shape != ShapeHidden {
+			if rows[i].Shape != shapeHidden {
 				counted++
 			}
 		}
@@ -251,7 +251,7 @@ func TestFacetsCountTheirOwnURL(t *testing.T) {
 			}
 			for _, v := range values {
 				fq := withFacet(q, group, v)
-				if want := len(Match(rows, &fq)); c.Facets[group][v] != want {
+				if want := len(match(rows, &fq)); c.Facets[group][v] != want {
 					t.Fatalf("facets[%s][%s] = %d, want %d", group, v, c.Facets[group][v], want)
 				}
 			}
@@ -273,7 +273,7 @@ func TestTextRank(t *testing.T) {
 			}
 			return 2
 		}
-		got := Match(rows, &q)
+		got := match(rows, &q)
 		for i := 1; i < len(got); i++ {
 			if rank(&got[i-1]) > rank(&got[i]) {
 				t.Fatalf("q=%q ranks %v (%d) before %v (%d)", q.Q, keyOf(&got[i-1]), rank(&got[i-1]), keyOf(&got[i]), rank(&got[i]))
@@ -295,7 +295,7 @@ func TestPagesWalkTheMatch(t *testing.T) {
 			q = Query{Sort: q.Sort, Need: q.Need, Mark: q.Mark}
 		}
 		limit := rapid.IntRange(1, 7).Draw(t, "limit")
-		all := Match(rows, &q)
+		all := match(rows, &q)
 		var walked []Row
 		var at *Row
 		for {

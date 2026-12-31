@@ -1096,7 +1096,7 @@ func TestCompareNonAiredOrderSeries(t *testing.T) {
 	})
 	t.Run("not placed", func(t *testing.T) {
 		out := comparer(filter.Options{}).Compare([]match.Match{copyOf(orderedSeries(0, 0))})
-		if len(out) != 1 || out[0].Finding != nil || out[0].NoAction != NoneNotJudged || out[0].NotJudged != NotJudgedNotPlaced {
+		if len(out) != 1 || out[0].Finding != nil || out[0].NoAction != noneNotJudged || out[0].NotJudged != notJudgedNotPlaced {
 			t.Errorf("Compare(not placed) = %+v, want no finding, not judged as not placed", out)
 		}
 	})
@@ -1132,11 +1132,11 @@ func TestCompareNonAiredOrderSeries(t *testing.T) {
 		item.HasFile, item.Groups, item.SeasonGroups = false, nil, nil
 		item.Listed = map[int]map[int]library.ListedEpisode{2: {1: {}, 2: {}}}
 		out := comparer(filter.Options{}).Compare([]match.Match{copyOf(item)})[0]
-		if out.NotJudged != NotJudgedNoFile || out.Unplaced != nil {
+		if out.NotJudged != notJudgedNoFile || out.Unplaced != nil {
 			t.Errorf("Compare(no file) = %+v, want not judged for want of a file, and nothing told", out)
 		}
 		item.Listed = nil
-		if out := comparer(filter.Options{}).Compare([]match.Match{copyOf(item)})[0]; out.NotJudged != NotJudgedNotPlaced {
+		if out := comparer(filter.Options{}).Compare([]match.Match{copyOf(item)})[0]; out.NotJudged != notJudgedNotPlaced {
 			t.Errorf("Compare(a list that names a file Sonarr did not send) = %+v, want it not placed, never without a file", out)
 		}
 	})

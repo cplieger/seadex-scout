@@ -178,8 +178,8 @@ func TestAPartlyBestSeasonNamesWhatHidesTheRest(t *testing.T) {
 			item: fromRemux, cfg: Config{Filter: filter.Options{ExcludeRemux: true}}, rest: first,
 			more: []seadex.Torrent{from("MTBB", "Nyaa", "https://nyaa.si/view/9", pack(7, 12, 3))}, code: "none_at_best",
 		},
-		"a remux, left out":                                          {cfg: Config{Filter: filter.Options{ExcludeRemux: true}}, rest: remux, code: "none_filtered", filter: FilterRemux},
-		"on AnimeBytes, which is off":                                {rest: from("PMR", "AB", "/torrents.php?id=1&torrentid=2", pack(6, 12, 2)), code: "none_filtered", filter: FilterAnimeBytes},
+		"a remux, left out":                                          {cfg: Config{Filter: filter.Options{ExcludeRemux: true}}, rest: remux, code: "none_filtered", filter: filterRemux},
+		"on AnimeBytes, which is off":                                {rest: from("PMR", "AB", "/torrents.php?id=1&torrentid=2", pack(6, 12, 2)), code: "none_filtered", filter: filterAnimeBytes},
 		"on a tracker with no link":                                  {cfg: Config{AnimeBytes: true}, rest: from("X", "Unknown", "https://example.invalid/7", pack(6, 12, 2)), code: "none_unobtainable"},
 		"in no release: the rest is at best as far as anybody knows": {rest: from("X", "Nyaa", "https://nyaa.si/view/8", pack(6, 11, 2)), code: "none_at_best"},
 	} {

@@ -1145,7 +1145,7 @@ func (s *Scout) save(ctx context.Context, st *State) bool {
 	if err != nil {
 		s.saveErr = err
 	}
-	if errors.Is(err, ErrSaveRefused) {
+	if errors.Is(err, errSaveRefused) {
 		s.log.Warn("state save refused; the last state load failed")
 		return false
 	}

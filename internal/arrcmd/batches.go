@@ -113,11 +113,11 @@ type Batch struct {
 	ID         uint64     `json:"-"`
 }
 
-// BatchesKept is how long an ended batch is kept.
-const BatchesKept = 7 * 24 * time.Hour
+// batchesKept is how long an ended batch is kept.
+const batchesKept = 7 * 24 * time.Hour
 
-// Prune deletes batches that ended BatchesKept ago; a running one has no end.
-var Prune = store.Prune("delete from grab_batches where id in (select id from grab_batches where ended_at > 0 and ended_at < ? limit ?)", BatchesKept, store.TopicGrabBatch)
+// Prune deletes batches that ended batchesKept ago; a running one has no end.
+var Prune = store.Prune("delete from grab_batches where id in (select id from grab_batches where ended_at > 0 and ended_at < ? limit ?)", batchesKept, store.TopicGrabBatch)
 
 // Tables is the one writer of the batches.
 type Tables struct {

@@ -168,7 +168,7 @@ func TestFetchIDsDoesNotTouchTheShrinkBaseline(t *testing.T) {
 // TestFetchIDsRejectsBadOptions: each refusal comes before any request, since
 // an empty set would render no filter and walk the whole catalogue unguarded.
 func TestFetchIDsRejectsBadOptions(t *testing.T) {
-	tooMany := make([]int, MaxFetchIDs+1)
+	tooMany := make([]int, maxFetchIDs+1)
 	for i := range tooMany {
 		tooMany[i] = i + 1
 	}
@@ -179,7 +179,7 @@ func TestFetchIDsRejectsBadOptions(t *testing.T) {
 		"no ids":       {ids: nil, want: "FetchIDs needs at least one AniList id"},
 		"zero id":      {ids: []int{5, 0}, want: "invalid AniList id 0"},
 		"negative id":  {ids: []int{-3}, want: "invalid AniList id -3"},
-		"too many ids": {ids: tooMany, want: fmt.Sprintf("at most %d AniList ids", MaxFetchIDs)},
+		"too many ids": {ids: tooMany, want: fmt.Sprintf("at most %d AniList ids", maxFetchIDs)},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -207,7 +207,7 @@ func TestFetchIDsRejectsBadOptions(t *testing.T) {
 
 // TestFetchIDsAcceptsMaxFetchIDs is the boundary's other side.
 func TestFetchIDsAcceptsMaxFetchIDs(t *testing.T) {
-	ids := make([]int, MaxFetchIDs)
+	ids := make([]int, maxFetchIDs)
 	for i := range ids {
 		ids[i] = i + 1
 	}
@@ -218,16 +218,16 @@ func TestFetchIDsAcceptsMaxFetchIDs(t *testing.T) {
 
 	if _, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context(),
 		Options{Mode: FetchIDs, AniListIDs: ids}); err != nil {
-		t.Errorf("FetchEntries with %d ids returned error: %v", MaxFetchIDs, err)
+		t.Errorf("FetchEntries with %d ids returned error: %v", maxFetchIDs, err)
 	}
 }
 
 // TestFetchIDsFilterFitsPocketBaseLimits: PocketBase refuses a filter over
 // 3500 bytes or 200 expressions (tools/search MaxFilterLength and
 // DefaultFilterExprLimit, https://github.com/pocketbase/pocketbase/blob/master/tools/search/provider.go).
-// The worst case is MaxFetchIDs seven-digit ids behind the longest cursor.
+// The worst case is maxFetchIDs seven-digit ids behind the longest cursor.
 func TestFetchIDsFilterFitsPocketBaseLimits(t *testing.T) {
-	ids := make([]int, MaxFetchIDs)
+	ids := make([]int, maxFetchIDs)
 	for i := range ids {
 		ids[i] = 9_000_000 + i
 	}

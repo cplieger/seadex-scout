@@ -344,7 +344,7 @@ func (h *harvester) updateHarvestScopeState(scope string, outcome harvestOutcome
 		if l.malformed[scope] >= consecutiveMalformedLatch {
 			h.log.Warn("indexer title harvest: repeated malformed responses; skipping this upstream's remaining shows this rebuild",
 				"upstream", scope, "consecutive", l.malformed[scope])
-			l.failed[scope], l.kind[scope] = true, LatchMalformed
+			l.failed[scope], l.kind[scope] = true, latchMalformed
 		}
 	case harvestShowFailed:
 		// A request-scoped rejection is a definitive upstream answer for ONE show
@@ -357,7 +357,7 @@ func (h *harvester) updateHarvestScopeState(scope string, outcome harvestOutcome
 		if l.rejected[scope] >= consecutiveRejectedLatch {
 			h.log.Warn("indexer title harvest: repeated request rejections; skipping this upstream's remaining shows this rebuild",
 				"upstream", scope, "consecutive", l.rejected[scope])
-			l.failed[scope], l.kind[scope] = true, LatchRejected
+			l.failed[scope], l.kind[scope] = true, latchRejected
 		}
 	default:
 		// The query itself succeeded, so both per-kind runs reset. The

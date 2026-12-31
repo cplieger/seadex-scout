@@ -16,20 +16,20 @@ import (
 type NoAction string
 
 const (
-	// NoneAtBest means the copy holds a best at its listed revision, whatever
+	// noneAtBest means the copy holds a best at its listed revision, whatever
 	// filter or tracker keeps that best out; or the entry lists no best.
-	NoneAtBest NoAction = "none_at_best"
-	// NoneFiltered means one of the operator's filters, named in
+	noneAtBest NoAction = "none_at_best"
+	// noneFiltered means one of the operator's filters, named in
 	// [Outcome.Filter], hides a better release: a best the copy does not hold,
 	// or a newer revision of a group it holds.
-	NoneFiltered NoAction = "none_filtered"
-	// NoneUnobtainable means the better release, another group's best or a newer
+	noneFiltered NoAction = "none_filtered"
+	// noneUnobtainable means the better release, another group's best or a newer
 	// revision of a group the copy holds, is only on a tracker the app cannot
 	// announce.
-	NoneUnobtainable NoAction = "none_unobtainable"
-	// NoneNotJudged means the comparison stopped before a verdict, for the reason
+	noneUnobtainable NoAction = "none_unobtainable"
+	// noneNotJudged means the comparison stopped before a verdict, for the reason
 	// in [Outcome.NotJudged].
-	NoneNotJudged NoAction = "none_not_judged"
+	noneNotJudged NoAction = "none_not_judged"
 )
 
 // Filter names the operator filter that hid a better release.
@@ -37,23 +37,23 @@ type Filter string
 
 // The filters, in the order the comparer applies them.
 const (
-	FilterTag        Filter = "tag"
-	FilterRemux      Filter = "remux"
-	FilterDualAudio  Filter = "dual_audio"
-	FilterAnimeBytes Filter = "animebytes"
+	filterTag        Filter = "tag"
+	filterRemux      Filter = "remux"
+	filterDualAudio  Filter = "dual_audio"
+	filterAnimeBytes Filter = "animebytes"
 )
 
 // NotJudged is why a copy's comparison stopped before a verdict.
 type NotJudged string
 
 const (
-	// NotJudgedNoFile means the copy holds no file in the judged scope.
-	NotJudgedNoFile NotJudged = "no_file"
-	// NotJudgedWithheld means Sonarr's AniList ids exclude the entry.
-	NotJudgedWithheld NotJudged = "withheld"
-	// NotJudgedNotPlaced means the copy's files cannot be placed on the entry's
+	// notJudgedNoFile means the copy holds no file in the judged scope.
+	notJudgedNoFile NotJudged = "no_file"
+	// notJudgedWithheld means Sonarr's AniList ids exclude the entry.
+	notJudgedWithheld NotJudged = "withheld"
+	// notJudgedNotPlaced means the copy's files cannot be placed on the entry's
 	// episodes (an offered season bucket).
-	NotJudgedNotPlaced NotJudged = "not_placed"
+	notJudgedNotPlaced NotJudged = "not_placed"
 )
 
 // Option is one best or alt torrent SeaDex lists for the entry, with its size
@@ -116,7 +116,7 @@ func Findings(outcomes []Outcome) []Finding {
 // listed revision.
 func silentOutcome(m *match.Match, bests []candidate, heldAtBest bool) (NoAction, Filter) {
 	if len(bests) == 0 {
-		return NoneAtBest, ""
+		return noneAtBest, ""
 	}
 	// Judged against every best, whatever keeps one out of recommended, so a copy
 	// on a best gets none_at_best rather than a code saying a better release exists.
@@ -126,17 +126,17 @@ func silentOutcome(m *match.Match, bests []candidate, heldAtBest bool) (NoAction
 	}
 	ed := align.Decide(m.Item, m.AlignEntry(), &every)
 	if ed.Outcome == align.OutcomeAligned {
-		return NoneAtBest, ""
+		return noneAtBest, ""
 	}
 	if by := hidingFilter(bests, &ed, heldAtBest); by != "" {
-		return NoneFiltered, by
+		return noneFiltered, by
 	}
 	if slices.ContainsFunc(ed.From, func(i int) bool { return bests[i].kept }) {
 		// One that can be had has some of the episodes at least, and the copy is at
 		// best among those the filters keep.
-		return NoneAtBest, ""
+		return noneAtBest, ""
 	}
-	return NoneUnobtainable, ""
+	return noneUnobtainable, ""
 }
 
 // hidingFilter returns the first filter, in torrent order, that hid a best
@@ -176,11 +176,11 @@ func (c *Comparer) contentFilter(t *seadex.Torrent, rel *release.Release) Filter
 	// identity-wide closure in internal/indexer's splitCurationWarned.
 	switch {
 	case c.tags.Excludes(t.Tags, tagfilter.SurfaceFindings):
-		return FilterTag
+		return filterTag
 	case !filter.KeepNonTracker(rel, filter.Options{ExcludeRemux: c.opts.ExcludeRemux}):
-		return FilterRemux
+		return filterRemux
 	case !filter.KeepNonTracker(rel, c.opts):
-		return FilterDualAudio
+		return filterDualAudio
 	default:
 		return ""
 	}

@@ -1035,7 +1035,7 @@ func TestAReadThatFailedKeepsItsRefusal(t *testing.T) {
 			t.Errorf("reading %s after it = nil, want the failure of before", name)
 		}
 	}
-	if err := st.Save(t.Context(), &state); !errors.Is(err, ErrSaveRefused) {
+	if err := st.Save(t.Context(), &state); !errors.Is(err, errSaveRefused) {
 		t.Errorf("Save = %v, want ErrSaveRefused", err)
 	}
 	if _, err := st.LoadBare(t.Context()); err != nil {

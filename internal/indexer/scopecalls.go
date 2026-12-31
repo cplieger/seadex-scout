@@ -17,11 +17,11 @@ const (
 	// ClassCredentials is a refused key: an answer the scope gate's switch
 	// reads as Refused (GateAnswer).
 	ClassCredentials = "credentials"
-	ClassRateLimited = "rate_limited"
-	// ClassMalformed is a 2xx answer whose body would not decode.
-	ClassMalformed = "malformed"
-	// ClassRejected is a request the upstream refused for this query alone.
-	ClassRejected = "rejected"
+	classRateLimited = "rate_limited"
+	// classMalformed is a 2xx answer whose body would not decode.
+	classMalformed = "malformed"
+	// classRejected is a request the upstream refused for this query alone.
+	classRejected = "rejected"
 	// ClassUnavailable is any other failure: a 5xx, a timeout, a transport
 	// error.
 	ClassUnavailable = "unavailable"
@@ -29,8 +29,8 @@ const (
 
 // The harvest latches a run can leave on a scope.
 const (
-	LatchMalformed  = "malformed"
-	LatchRejected   = "rejected"
+	latchMalformed  = "malformed"
+	latchRejected   = "rejected"
 	LatchNoProgress = "no_progress"
 )
 
@@ -154,12 +154,12 @@ func callClass(err error) string {
 	case GateAnswer(err).Kind == callgate.Refused:
 		return ClassCredentials
 	case malformedUpstreamBody(err):
-		return ClassMalformed
+		return classMalformed
 	case requestScopedHarvestError(err):
-		return ClassRejected
+		return classRejected
 	}
 	if statusErr, ok := errors.AsType[*httpclient.StatusError](err); ok && statusErr.Code == http.StatusTooManyRequests {
-		return ClassRateLimited
+		return classRateLimited
 	}
 	return ClassUnavailable
 }

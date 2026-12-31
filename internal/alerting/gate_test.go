@@ -50,7 +50,7 @@ func (f *ledgerFixture) rows(t *testing.T) map[string]row {
 			var id string
 			var w row
 			err := scan(&id, store.JSON(&w.Facts), store.JSON(&w.Releases), &w.AnnouncedAt, &w.ResolvedAt, &w.GoneAt, &w.Forfeited)
-			w.Labels = w.Facts.Labels(id)
+			w.Labels = w.Facts.labels(id)
 			out[id] = w
 			return err
 		}, "select finding, facts, releases, announced_at, resolved_at, gone_at, forfeited from alerts")
@@ -143,8 +143,8 @@ func TestAlertLedger(t *testing.T) {
 		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
 		_, r := one(t, f)
 		want := c.Release
-		if r.Labels != want.Labels(want.Finding()) || r.AnnouncedAt != store.MillisOf(t0) || r.Forfeited || r.ResolvedAt != 0 {
-			t.Errorf("row %+v, want announced at %v with %+v", r, t0, want.Labels(want.Finding()))
+		if r.Labels != want.labels(want.Finding()) || r.AnnouncedAt != store.MillisOf(t0) || r.Forfeited || r.ResolvedAt != 0 {
+			t.Errorf("row %+v, want announced at %v with %+v", r, t0, want.labels(want.Finding()))
 		}
 		if got := f.exported(t, t0); !slices.Equal(got, []float64{1}) {
 			t.Errorf("exported %v, want [1]", got)
@@ -153,9 +153,9 @@ func TestAlertLedger(t *testing.T) {
 
 	t.Run("each alerted action maps to its class", func(t *testing.T) {
 		for action, class := range map[wire.Action]Class{
-			wire.ActionBetterRelease:    BetterRelease,
-			wire.ActionNewerRevision:    BetterRelease,
-			wire.ActionMixedGroupManual: MixedGroup,
+			wire.ActionBetterRelease:    betterRelease,
+			wire.ActionNewerRevision:    betterRelease,
+			wire.ActionMixedGroupManual: mixedGroup,
 		} {
 			f := newLedger(t)
 			c := firing("f1", "r1")

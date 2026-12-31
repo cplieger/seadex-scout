@@ -135,7 +135,7 @@ func (m *Metrics) collect(ctx context.Context, e *measure.Emitter) error {
 	}
 	var in *Inputs
 	err := src.st.View(ctx, func(r *store.ReadTx) (err error) {
-		in, err = src.tables.Read(r)
+		in, err = src.tables.read(r)
 		return err
 	})
 	if err != nil {

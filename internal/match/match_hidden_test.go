@@ -32,22 +32,22 @@ func TestMatchReportsWhyACopyIsHidden(t *testing.T) {
 		{
 			name: "a special with specials excluded", excludeSpecials: true, specials: []int{9},
 			items:     []library.Item{radarrFilm(true), sonarrSeries(true)},
-			hiddenArr: library.ArrSonarr, hiddenArrID: 7, want: HiddenSpecialsOff,
+			hiddenArr: library.ArrSonarr, hiddenArrID: 7, want: hiddenSpecialsOff,
 		},
 		{
 			name: "a series the film is placed on no unit of", specials: nil,
 			items:     []library.Item{sonarrSeries(true)},
-			hiddenArr: library.ArrSonarr, hiddenArrID: 7, want: HiddenNotPlacedInSeries,
+			hiddenArr: library.ArrSonarr, hiddenArrID: 7, want: hiddenNotPlacedInSeries,
 		},
 		{
 			name: "a fileless film beside a judged special", specials: []int{9},
 			items:     []library.Item{radarrFilm(false), sonarrSeries(true)},
-			hiddenArr: library.ArrRadarr, hiddenArrID: 3, want: HiddenOtherCopyJudged,
+			hiddenArr: library.ArrRadarr, hiddenArrID: 3, want: hiddenOtherCopyJudged,
 		},
 		{
 			name: "a fileless special beside the judged film", specials: []int{9},
 			items:     []library.Item{radarrFilm(false), sonarrSeries(false)},
-			hiddenArr: library.ArrSonarr, hiddenArrID: 7, want: HiddenOtherCopyJudged,
+			hiddenArr: library.ArrSonarr, hiddenArrID: 7, want: hiddenOtherCopyJudged,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -80,7 +80,7 @@ func TestWithExcludeSpecialsDecidesTheSpecialsPolicy(t *testing.T) {
 	base := New(Config{AniList: &countingAniList{}})
 	for _, on := range []bool{true, false} {
 		res := base.WithExcludeSpecials(on).Match(t.Context(), []seadex.Entry{{AniListID: 1}}, snap, copiesIndex(placedFilm, []int{9}), Memo{})
-		hidden := len(res.Hidden) == 1 && res.Hidden[0].Reason == HiddenSpecialsOff
+		hidden := len(res.Hidden) == 1 && res.Hidden[0].Reason == hiddenSpecialsOff
 		if hidden != on {
 			t.Errorf("WithExcludeSpecials(%t): Hidden = %+v, want the special hidden for specials off: %t", on, res.Hidden, on)
 		}

@@ -14,8 +14,8 @@ import (
 func FuzzURL(f *testing.F) {
 	for _, s := range []string{
 		"", "http://other:8989/base?q=1#f", "https://u:p@other/", "http://[fe80::1%25eth0]:8989", "http://[::ffff:192.0.2.1]:80",
-		"http://%41bc.lan", "http://ex%C3%A4mple.lan", "ftp://other", "https://" + strings.Repeat("a", MaxURLBytes-8),
-		"https://" + strings.Repeat("a", MaxURLBytes-7), "http://[2001:DB8::1]", "http://my_sonarr:8989",
+		"http://%41bc.lan", "http://ex%C3%A4mple.lan", "ftp://other", "https://" + strings.Repeat("a", maxURLBytes-8),
+		"https://" + strings.Repeat("a", maxURLBytes-7), "http://[2001:DB8::1]", "http://my_sonarr:8989",
 	} {
 		f.Add(s)
 	}
@@ -28,7 +28,7 @@ func FuzzURL(f *testing.F) {
 			return
 		}
 		if !originRule(got) {
-			t.Fatalf("URL(%q) = %q, want NotShown or an http(s) origin within %d bytes", s, got, MaxURLBytes)
+			t.Fatalf("URL(%q) = %q, want NotShown or an http(s) origin within %d bytes", s, got, maxURLBytes)
 		}
 	})
 }
@@ -36,10 +36,10 @@ func FuzzURL(f *testing.F) {
 // originRule is the test's own reading of what URL may emit: http or https,
 // a host of ASCII letters, digits, dots, hyphens and underscores, a bracketed
 // zone-less IPv6 literal or a dotted IPv4 one, an optional decimal port, and
-// nothing after it, within MaxURLBytes.
+// nothing after it, within maxURLBytes.
 func originRule(s string) bool {
 	scheme, rest, ok := strings.Cut(s, "://")
-	if !ok || (scheme != "http" && scheme != "https") || len(s) > MaxURLBytes || strings.ContainsAny(rest, "/?#@%\\ ") {
+	if !ok || (scheme != "http" && scheme != "https") || len(s) > maxURLBytes || strings.ContainsAny(rest, "/?#@%\\ ") {
 		return false
 	}
 	host := rest

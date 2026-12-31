@@ -175,9 +175,9 @@ type Tables struct {
 	Now func() time.Time
 }
 
-// Read is the condition family's inputs but the store's own facts: the
+// read is the condition family's inputs but the store's own facts: the
 // stored ones as r holds them, and the keys the gates have turned off.
-func (t *Tables) Read(r *store.ReadTx) (*Inputs, error) {
+func (t *Tables) read(r *store.ReadTx) (*Inputs, error) {
 	in := &Inputs{}
 	now := time.Now()
 	if t.Now != nil {

@@ -200,8 +200,8 @@ func codes[T ~string](in []T) []string {
 
 var errLibraryCursor = &httpwire.Error{Code: wire.CodeCursorInvalid, Message: "the cursor names no place in the Library"}
 
-// LibraryGet answers GET /api/library: one page of the query's match.
-func (rd *Reads) LibraryGet(ctx context.Context, c httpwire.Call[none, wire.LibraryQuery, none, none]) (wire.Library, error) {
+// libraryGet answers GET /api/library: one page of the query's match.
+func (rd *Reads) libraryGet(ctx context.Context, c httpwire.Call[none, wire.LibraryQuery, none, none]) (wire.Library, error) {
 	var at *copyquery.Row
 	place, backward, err := openPlace(rd, &c)
 	if err != nil {

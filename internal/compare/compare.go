@@ -64,9 +64,9 @@ const (
 type findingTier string
 
 const (
-	// TierAlt means the unit holds a group the entry lists but does not recommend
+	// tierAlt means the unit holds a group the entry lists but does not recommend
 	// under the operator's filters: a SeaDex alt, or a best the filters exclude.
-	TierAlt findingTier = "alt"
+	tierAlt findingTier = "alt"
 	// tierUnlisted means every group the unit holds is known and the entry lists
 	// none of them.
 	tierUnlisted findingTier = "unlisted"
@@ -222,7 +222,7 @@ func (c *Comparer) compareOne(m *match.Match) Outcome {
 	// arm's emptyResult would publish a theoretical_best row carrying a bucket
 	// group the app cannot attribute to this entry.
 	if d.Kind == align.ScopeOffered || d.Outcome == align.OutcomeNotPlaced {
-		o.NoAction, o.NotJudged = NoneNotJudged, NotJudgedNotPlaced
+		o.NoAction, o.NotJudged = noneNotJudged, notJudgedNotPlaced
 		o.Options = c.options(m, &d, false)
 		if d.Outcome == align.OutcomeNotPlaced && d.Translated.Cause != align.NotPlaced {
 			o.Unplaced = ranked(recommended)
@@ -235,11 +235,11 @@ func (c *Comparer) compareOne(m *match.Match) Outcome {
 	}
 	switch d.Outcome {
 	case align.OutcomeNoFile:
-		o.NoAction, o.NotJudged = NoneNotJudged, NotJudgedNoFile
+		o.NoAction, o.NotJudged = noneNotJudged, notJudgedNoFile
 		o.Options = c.options(m, &d, false)
 		return o
 	case align.OutcomeWithheld:
-		o.NoAction, o.NotJudged = NoneNotJudged, NotJudgedWithheld
+		o.NoAction, o.NotJudged = noneNotJudged, notJudgedWithheld
 		o.Options = c.options(m, &d, false)
 		return o
 	case align.OutcomeNotPlaced, align.OutcomeNoBest, align.OutcomeAligned, align.OutcomeSuperseded, align.OutcomeUnverifiable, align.OutcomeMixed, align.OutcomeDiverged:
@@ -324,7 +324,7 @@ func (c *Comparer) bests(entry *seadex.Entry, film bool) []candidate {
 		case !classify.Obtainable(&b.rel, t, true):
 			b.by = ""
 		case b.holdable:
-			b.by = FilterAnimeBytes
+			b.by = filterAnimeBytes
 		}
 		out = append(out, b)
 	}
@@ -422,7 +422,7 @@ func tierOf(m *match.Match, best *align.Listing, listed []string) findingTier {
 	listing := align.Listing{Best: best.Best, Alt: listed, BestSizes: best.BestSizes, Sizes: best.Sizes, Downloads: best.Downloads}
 	switch align.Decide(m.Item, m.AlignEntry(), &listing).Standing {
 	case align.StandingAlt:
-		return TierAlt
+		return tierAlt
 	case align.StandingUnlisted:
 		return tierUnlisted
 	default:

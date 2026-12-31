@@ -40,15 +40,15 @@ const (
 	ListenVar      = "LISTEN_ADDR"
 	PlainListenVar = "PLAIN_LISTEN_ADDR"
 	OpsListenVar   = "OPS_LISTEN_ADDR"
-	DefaultAddr    = ":9119"
-	DefaultPlain   = ":9118"
-	DefaultOpsAddr = ":8119"
+	defaultAddr    = ":9119"
+	defaultPlain   = ":9118"
+	defaultOpsAddr = ":8119"
 )
 
 // OpsAddr is the ops listener's address from OPS_LISTEN_ADDR's raw value:
-// edge spaces cut, and [DefaultOpsAddr] for a blank one. The daemon and the
+// edge spaces cut, and [defaultOpsAddr] for a blank one. The daemon and the
 // health subcommand both read it here.
-func OpsAddr(raw string) string { return httpserver.ListenAddr(raw, DefaultOpsAddr) }
+func OpsAddr(raw string) string { return httpserver.ListenAddr(raw, defaultOpsAddr) }
 
 // Listeners are the bound ports, served by [Listeners.Serve].
 type Listeners struct {
@@ -67,7 +67,7 @@ func (s *Server) Listen(ctx context.Context) (l *Listeners, err error) {
 	setting := func(name, addr, fallback string) httpserver.ListenSetting {
 		return httpserver.ListenSetting{Name: name, Addr: httpserver.ListenAddr(addr, fallback)}
 	}
-	https, plain, ops := setting(ListenVar, s.cfg.Addr, DefaultAddr), setting(PlainListenVar, s.cfg.PlainAddr, DefaultPlain), setting(OpsListenVar, s.cfg.OpsAddr, DefaultOpsAddr)
+	https, plain, ops := setting(ListenVar, s.cfg.Addr, defaultAddr), setting(PlainListenVar, s.cfg.PlainAddr, defaultPlain), setting(OpsListenVar, s.cfg.OpsAddr, defaultOpsAddr)
 	if clash := httpserver.CheckListenAddrs(https, plain, ops); clash != nil {
 		return nil, &PortError{Err: clash}
 	}

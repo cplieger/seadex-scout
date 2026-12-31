@@ -43,7 +43,7 @@ func (s *Scout) judgeFetched(ctx context.Context, r *store.ReadTx, pol *Policy, 
 	}
 	clean := splitFailedMatches(f.result.Matches)
 	outcomes := pol.comparer(s.log).Compare(clean)
-	j := s.judgeUnder(pol, &JudgeInputs{
+	j := s.judgeUnder(pol, &judgeInputs{
 		Result: f.result, Library: f.judged, Index: f.idx, Listed: f.listed, Outcomes: outcomes,
 		Now: s.now(), StaleAt: f.staleAt,
 	})
@@ -121,7 +121,7 @@ func (s *Scout) judgeStored(ctx context.Context, r *store.ReadTx, pol *Policy, i
 	}
 	clean := splitFailedMatches(result.Matches)
 	outcomes := pol.comparer(s.log).Compare(clean)
-	j := s.judgeUnder(pol, &JudgeInputs{
+	j := s.judgeUnder(pol, &judgeInputs{
 		Result: &result, Library: in.library, Index: idx, Listed: listedIDs(in.catalogue), Outcomes: outcomes,
 		Now: s.now(), StaleAt: in.staleAt,
 	})
@@ -131,9 +131,9 @@ func (s *Scout) judgeStored(ctx context.Context, r *store.ReadTx, pol *Policy, i
 
 // judgeUnder is Judge under pol with the scout's build, recording the
 // versions pol was read at.
-func (s *Scout) judgeUnder(pol *Policy, in *JudgeInputs) *Judgement {
+func (s *Scout) judgeUnder(pol *Policy, in *judgeInputs) *Judgement {
 	in.Build, in.FeedConfigured = s.build, pol.Switches.Configured()
-	j := Judge(pol.auditor(), in)
+	j := judge(pol.auditor(), in)
 	j.FiltersTag, j.OverridesVersion = pol.FiltersTag, pol.OverridesVersion
 	j.Ignore = pol.Filters.IgnoreSet()
 	return j

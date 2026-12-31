@@ -90,7 +90,7 @@ const (
 // ArrFacts are one arr's walk component's facts: the last full check's walk
 // and the consecutive full checks that ended walk-empty and partial. Unread
 // are the series that walk could not fetch episodes for; the stored facts
-// keep the UnreadKept lowest item ids and count the rest in UnreadMore.
+// keep the unreadKept lowest item ids and count the rest in UnreadMore.
 // Failure is a failed walk's own class.
 type ArrFacts struct {
 	Failure       *arrwalk.ArrFailure `json:"failure,omitempty"`
@@ -109,9 +109,9 @@ type SeriesFailure struct {
 	ArrID   int                `json:"arr_id"`
 }
 
-// UnreadKept bounds the unread series an arr's stored facts keep, so they
+// unreadKept bounds the unread series an arr's stored facts keep, so they
 // stay a few kilobytes whatever the walk met.
-const UnreadKept = 50
+const unreadKept = 50
 
 // Arr is an arr's walk component's rule.
 func Arr(f *ArrFacts) Verdict {

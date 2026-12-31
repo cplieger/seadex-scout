@@ -94,7 +94,7 @@ type FileEpisode struct {
 	// no other census file sits under. Shared: it has none, but a folder it
 	// shares with other census files carries one.
 	Owned, Shared bool
-	// Absolute: the owned token is a number with no season.
+	// absolute: the owned token is a number with no season.
 	// InName: it sits in the base name.
 	Absolute, InName bool
 	// Counted: that number could be the title's own, and is believed because the
@@ -195,7 +195,7 @@ type folder struct {
 // seasoned is d or the nearest folder above it that states an episode of a
 // season, nil with none.
 func (d *folder) seasoned() *folder {
-	for d != nil && (!d.Stated() || d.Absolute()) {
+	for d != nil && (!d.Stated() || d.absolute()) {
 		d = d.up
 	}
 	return d
@@ -206,7 +206,7 @@ func (d *folder) seasoned() *folder {
 func (d *folder) owned() *folder {
 	var own *folder
 	for ; d != nil && d.files == 1; d = d.up {
-		if d.Stated() && (own == nil || own.Absolute() && !d.Absolute()) {
+		if d.Stated() && (own == nil || own.absolute() && !d.absolute()) {
 			own = d
 		}
 	}
@@ -374,7 +374,7 @@ func readFile(name string, n *NameReading, in *folder) FileEpisode {
 		return f
 	}
 	from, number, end := at+n.Marks[n.At].From, at+n.number, at+n.Marks[n.At].To
-	f.Owned, f.Absolute = true, n.Absolute()
+	f.Owned, f.Absolute = true, n.absolute()
 	f.Frame = full[:from] + "\x00" + full[end:strings.IndexByte(full[end:]+"/", '/')+end]
 	f.Span, f.SpanOK = n.Span, n.SpanOK
 	f.key = identityKey(full[from:number], &f)

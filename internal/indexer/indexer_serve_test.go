@@ -29,7 +29,7 @@ import (
 // document.
 func TestWriteRefusalEscapes(t *testing.T) {
 	rec := httptest.NewRecorder()
-	WriteRefusal(rec, http.StatusOK, codeUnknown, `boom & <panic> "quoted"`)
+	writeRefusal(rec, http.StatusOK, codeUnknown, `boom & <panic> "quoted"`)
 	want := `<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<error code="900" description="boom &amp; &lt;panic&gt; &#34;quoted&#34;"/>`
 	if got := rec.Body.String(); got != want {
 		t.Errorf("body = %q, want %q", got, want)

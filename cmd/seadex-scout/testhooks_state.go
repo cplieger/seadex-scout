@@ -16,24 +16,24 @@ import (
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
-// testStateCommand is the tagged binary's subcommand that prints TestState
+// testStateCommand is the tagged binary's subcommand that prints testState
 // for the store at the daemon's path, so a test in another process reads
 // what a start left without an authenticated route.
 const testStateCommand = "test-state"
 
-// TestState is what the stopped daemon's store holds of the settings, the
+// testState is what the stopped daemon's store holds of the settings, the
 // overrides and the runs.
-type TestState struct {
+type testState struct {
 	Connections settings.Connections
 	Indexer     settings.Indexer
 	Overrides   []overrides.Override
-	Runs        []TestRun
+	Runs        []testRun
 	Filters     settings.Filters
 	Checks      settings.Checks
 }
 
-// TestRun is one run: its kind, what asked for it and how it ended.
-type TestRun struct {
+// testRun is one run: its kind, what asked for it and how it ended.
+type testRun struct {
 	Kind    passes.Kind
 	Trigger passes.Source
 	Result  passes.Result
@@ -47,7 +47,7 @@ func runTestCommand(args []string) (int, bool) {
 		return 0, false
 	}
 	dir, err := readDataDir()
-	var st TestState
+	var st testState
 	if err == nil {
 		st, err = readTestState(context.Background(), dir)
 	}
@@ -61,17 +61,17 @@ func runTestCommand(args []string) (int, bool) {
 	return 0, true
 }
 
-func readTestState(ctx context.Context, dir string) (TestState, error) {
+func readTestState(ctx context.Context, dir string) (testState, error) {
 	s := newStoreSchema(time.Now)
 	db, err := store.Open(ctx, dir, store.Options{Build: buildName()})
 	if err != nil {
 		if oerr, ok := errors.AsType[*store.OpenError](err); ok {
 			_ = oerr.Release()
 		}
-		return TestState{}, err
+		return testState{}, err
 	}
 	defer func() { _ = db.Close() }()
-	var out TestState
+	var out testState
 	err = db.View(ctx, func(r *store.ReadTx) error {
 		if serr := readTestSettings(r, s.settings, &out); serr != nil {
 			return serr
@@ -81,7 +81,7 @@ func readTestState(ctx context.Context, dir string) (TestState, error) {
 	return out, err
 }
 
-func readTestRecords(r *store.ReadTx, s *storeSchema, out *TestState) (err error) {
+func readTestRecords(r *store.ReadTx, s *storeSchema, out *testState) (err error) {
 	if out.Overrides, err = s.overrides.List(r); err != nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func readTestRecords(r *store.ReadTx, s *storeSchema, out *TestState) (err error
 	return err
 }
 
-func readTestSettings(r *store.ReadTx, t *settings.Sections, out *TestState) error {
+func readTestSettings(r *store.ReadTx, t *settings.Sections, out *testState) error {
 	var errs [4]error
 	out.Connections, errs[0] = t.Connections(r.SQL())
 	out.Checks, errs[1] = settings.Valid(t.Checks.Get(r.SQL()))
@@ -99,13 +99,13 @@ func readTestSettings(r *store.ReadTx, t *settings.Sections, out *TestState) err
 }
 
 // readTestRuns reads every run row, by id from 1.
-func readTestRuns(r *store.ReadTx, t *passes.Tables) ([]TestRun, error) {
-	var out []TestRun
+func readTestRuns(r *store.ReadTx, t *passes.Tables) ([]testRun, error) {
+	var out []testRun
 	for id := uint64(1); ; id++ {
 		rec, found, err := t.Run(r, id)
 		if err != nil || !found {
 			return out, err
 		}
-		out = append(out, TestRun{Kind: rec.Kind, Trigger: rec.Trigger, Result: rec.Result})
+		out = append(out, testRun{Kind: rec.Kind, Trigger: rec.Trigger, Result: rec.Result})
 	}
 }

@@ -12,9 +12,9 @@ import (
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
-// Facts are what was last seen of one component, kept as JSON; judge is its
+// facts are what was last seen of one component, kept as JSON; judge is its
 // kind's rule over them.
-type Facts interface {
+type facts interface {
 	judge(now time.Time) judged
 }
 
@@ -29,15 +29,15 @@ type judged struct {
 }
 
 var (
-	_ Facts = (*ScoutFacts)(nil)
-	_ Facts = (*ArrFacts)(nil)
-	_ Facts = (*ArrWatchFacts)(nil)
-	_ Facts = (*SeaDexFacts)(nil)
-	_ Facts = (*AniListFacts)(nil)
-	_ Facts = (*MappingFacts)(nil)
-	_ Facts = (*IndexerFacts)(nil)
-	_ Facts = (*ProwlarrFacts)(nil)
-	_ Facts = (*CredentialsFacts)(nil)
+	_ facts = (*ScoutFacts)(nil)
+	_ facts = (*ArrFacts)(nil)
+	_ facts = (*ArrWatchFacts)(nil)
+	_ facts = (*SeaDexFacts)(nil)
+	_ facts = (*AniListFacts)(nil)
+	_ facts = (*MappingFacts)(nil)
+	_ facts = (*IndexerFacts)(nil)
+	_ facts = (*ProwlarrFacts)(nil)
+	_ facts = (*CredentialsFacts)(nil)
 )
 
 func (f *ScoutFacts) judge(now time.Time) judged {
@@ -73,12 +73,12 @@ func (f *ProwlarrFacts) judge(time.Time) judged { return judged{Verdict: Prowlar
 func (f *CredentialsFacts) judge(time.Time) judged { return judged{Verdict: Credentials(f)} }
 
 // decodeFacts reads component id's facts from text.
-func decodeFacts(id, text string) (Facts, error) {
+func decodeFacts(id, text string) (facts, error) {
 	kind, _, err := ParseComponentID(id)
 	if err != nil {
 		return nil, err
 	}
-	var f Facts
+	var f facts
 	switch kind {
 	case KindScout:
 		f = &ScoutFacts{}
@@ -120,9 +120,9 @@ func (t *Tables) ObserveArr(tx *store.Tx, arr string, f *ArrFacts, failure *arrw
 		kept.Unread[i].Failure.Detail = ""
 	}
 	slices.SortStableFunc(kept.Unread, func(a, b SeriesFailure) int { return cmp.Compare(a.ArrID, b.ArrID) })
-	if over := len(kept.Unread) - UnreadKept; over > 0 {
+	if over := len(kept.Unread) - unreadKept; over > 0 {
 		kept.UnreadMore += over
-		kept.Unread = kept.Unread[:UnreadKept]
+		kept.Unread = kept.Unread[:unreadKept]
 	}
 	return observe(tx, ComponentID(KindArr, arr), &kept, now)
 }

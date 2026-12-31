@@ -11,8 +11,8 @@ import (
 	"github.com/cplieger/go/httpclient/v2"
 )
 
-// Tries is how often Read sends at most.
-const Tries = 3
+// tries is how often Read sends at most.
+const tries = 3
 
 // Pause is the wait before the second try, about twice as long before the third. The tests
 // shorten it.
@@ -30,7 +30,7 @@ func Read[T any](ctx context.Context, log *slog.Logger, what string, read func(c
 		}
 		return v, err
 	},
-		httpclient.WithLogger(log), httpclient.WithMaxAttempts(Tries), httpclient.WithBaseDelay(Pause), httpclient.WithLabel(what),
+		httpclient.WithLogger(log), httpclient.WithMaxAttempts(tries), httpclient.WithBaseDelay(Pause), httpclient.WithLabel(what),
 		httpclient.WithExhaustedLevel(slog.LevelDebug)) // each caller has a line of its own
 	if sent != nil && refused(err) {
 		return v, sent

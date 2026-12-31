@@ -36,7 +36,7 @@ func New(redact arrwalk.Redact) *Tables { return &Tables{redact: redact} }
 // row is one component as stored: since is when its facts first gave the
 // state they give, and told with toldAt the trouble a log line has told of.
 type row struct {
-	facts  Facts
+	facts  facts
 	since  time.Time
 	toldAt time.Time
 	id     string
@@ -113,7 +113,7 @@ func (*Tables) Conditions(r *store.ReadTx, now time.Time) ([]Condition, error) {
 
 // observe stores f as component id's facts at now, and tells the log of a
 // trouble that starts, worsens or ends with them.
-func observe(tx *store.Tx, id string, f Facts, now time.Time) error {
+func observe(tx *store.Tx, id string, f facts, now time.Time) error {
 	old, had, err := load(tx.Read(), id)
 	if err != nil {
 		return err
@@ -145,7 +145,7 @@ func observe(tx *store.Tx, id string, f Facts, now time.Time) error {
 		on conflict (component) do update set facts = excluded.facts, since_at = excluded.since_at, told = excluded.told, told_at = excluded.told_at
 		where (facts, since_at, told, told_at) <> (excluded.facts, excluded.since_at, excluded.told, excluded.told_at)`,
 		id, store.JSON(f), store.MillisOf(next.since), string(next.told), store.MillisOrZero(next.toldAt))
-	// Facts that move with every pass, such as when the map was last good, are
+	// facts that move with every pass, such as when the map was last good, are
 	// no news for an open page.
 	if n > 0 && (!had || was.Verdict != j.Verdict || !sameFailure(was.failure, j.failure)) {
 		tx.Changed(store.TopicHealth)

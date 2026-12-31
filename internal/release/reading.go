@@ -19,7 +19,7 @@ const (
 	SourceBluray Source = "BluRay"
 	SourceWebDL  Source = "WEB-DL"
 	SourceWebRip Source = "WEBRip"
-	SourceTV     Source = "HDTV"
+	sourceTV     Source = "HDTV"
 	SourceDVD    Source = "DVD"
 )
 
@@ -28,8 +28,8 @@ const (
 var families = map[releasename.Source]Source{
 	releasename.BluRay: SourceBluray, releasename.BDRip: SourceBluray, releasename.BRRip: SourceBluray,
 	releasename.WebDL: SourceWebDL, releasename.WebRip: SourceWebRip,
-	releasename.HDTV: SourceTV, releasename.SDTV: SourceTV, releasename.PDTV: SourceTV,
-	releasename.DSR: SourceTV, releasename.TVRip: SourceTV, releasename.RawHD: SourceTV,
+	releasename.HDTV: sourceTV, releasename.SDTV: sourceTV, releasename.PDTV: sourceTV,
+	releasename.DSR: sourceTV, releasename.TVRip: sourceTV, releasename.RawHD: sourceTV,
 	releasename.DVDSource: SourceDVD, releasename.DVDR: SourceDVD, releasename.Regional: SourceDVD,
 }
 

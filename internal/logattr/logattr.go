@@ -49,10 +49,10 @@ var linkDestEscaper = strings.NewReplacer(
 func EscapeLinkDestination(s string) string { return linkDestEscaper.Replace(s) }
 
 // MaxTextBytes bounds upstream or user text in a line attribute, and
-// MaxURLBytes a URL's rendering.
+// maxURLBytes a URL's rendering.
 const (
 	MaxTextBytes = 512
-	MaxURLBytes  = 256
+	maxURLBytes  = 256
 )
 
 // Text renders upstream or user text (a title, a group name, a key name)
@@ -85,7 +85,7 @@ const plainHost = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012345678
 
 // URL renders a URL for a line attribute as scheme://host[:port], only when
 // the scheme is http or https, the host is a plain DNS name or an IP address
-// without a zone (in canonical form), and the whole fits MaxURLBytes. Any
+// without a zone (in canonical form), and the whole fits maxURLBytes. Any
 // other non-empty value renders as NotShown, so no path, query, fragment or
 // user information reaches a line, in any encoding; "" stays "".
 func URL(s string) string {
@@ -112,7 +112,7 @@ func URL(s string) string {
 	if port := u.Port(); port != "" {
 		shown += ":" + port
 	}
-	if len(shown) > MaxURLBytes {
+	if len(shown) > maxURLBytes {
 		return NotShown
 	}
 	return shown

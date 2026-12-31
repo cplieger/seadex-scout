@@ -58,8 +58,8 @@ func (*Tables) Get(r *store.ReadTx, id string) (t Told, found bool, err error) {
 func (*Tables) Collector(v Viewer, now func() time.Time) *measure.Collector {
 	desc := measure.NewGaugeDesc("seadex_scout_release_finding",
 		"One series per exported release finding: 1 while open, 0 for 12 hours after it resolves.",
-		measure.UnitNone, LabelNames(),
-		measure.WithValues("class", string(BetterRelease), string(MixedGroup), string(Unverifiable)),
+		measure.UnitNone, labelNames(),
+		measure.WithValues("class", string(betterRelease), string(mixedGroup), string(Unverifiable)),
 		measure.WithValues("cause", append([]string{""}, wire.PlaceCause("").Values()...)...))
 	return measure.NewCollector(func(ctx context.Context, e *measure.Emitter) error {
 		var out []Told
@@ -75,8 +75,8 @@ func (*Tables) Collector(v Viewer, now func() time.Time) *measure.Collector {
 			if out[i].ResolvedAt.IsZero() {
 				value = 1
 			}
-			labels := out[i].Labels(out[i].ID)
-			e.Emit(desc, value, labels.Values()...)
+			vals := out[i].labels(out[i].ID)
+			e.Emit(desc, value, vals.values()...)
 		}
 		return nil
 	}, desc)

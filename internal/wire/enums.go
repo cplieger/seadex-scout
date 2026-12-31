@@ -81,14 +81,14 @@ type Scope string
 const (
 	ScopeSeason   Scope = "season"
 	ScopeEpisodes Scope = "episodes"
-	ScopeSeries   Scope = "series"
-	ScopeMovie    Scope = "movie"
-	ScopeOffered  Scope = "offered"
+	scopeSeries   Scope = "series"
+	scopeMovie    Scope = "movie"
+	scopeOffered  Scope = "offered"
 )
 
 // Values lists the Scope members in wire order.
 func (Scope) Values() []string {
-	return []string{string(ScopeSeason), string(ScopeEpisodes), string(ScopeSeries), string(ScopeMovie), string(ScopeOffered)}
+	return []string{string(ScopeSeason), string(ScopeEpisodes), string(scopeSeries), string(scopeMovie), string(scopeOffered)}
 }
 
 // CopyShape says whether a copy is judged, hidden or kept as the owner set it.
@@ -127,11 +127,11 @@ type Numbering string
 // Numbering values.
 const (
 	NumberingSame    Numbering = "same"
-	NumberingDiffers Numbering = "differs"
+	numberingDiffers Numbering = "differs"
 )
 
 // Values lists the Numbering members in wire order.
-func (Numbering) Values() []string { return []string{string(NumberingSame), string(NumberingDiffers)} }
+func (Numbering) Values() []string { return []string{string(NumberingSame), string(numberingDiffers)} }
 
 // MatchedBy names how a copy was tied to its SeaDex entry.
 type MatchedBy string
@@ -139,11 +139,11 @@ type MatchedBy string
 // MatchedBy values.
 const (
 	MatchedByMapping MatchedBy = "mapping"
-	MatchedByTitle   MatchedBy = "title"
+	matchedByTitle   MatchedBy = "title"
 )
 
 // Values lists the MatchedBy members in wire order.
-func (MatchedBy) Values() []string { return []string{string(MatchedByMapping), string(MatchedByTitle)} }
+func (MatchedBy) Values() []string { return []string{string(MatchedByMapping), string(matchedByTitle)} }
 
 // ReleaseNote is what keeps a release SeaDex lists from being had, or trusted, as it stands.
 type ReleaseNote string
@@ -174,25 +174,25 @@ type LastChange string
 
 // LastChange values.
 const (
-	LastChangeAdded    LastChange = "added"
+	lastChangeAdded    LastChange = "added"
 	LastChangeFound    LastChange = "found"
-	LastChangeResolved LastChange = "resolved"
-	LastChangeCleared  LastChange = "cleared"
-	LastChangeVerdict  LastChange = "verdict"
+	lastChangeResolved LastChange = "resolved"
+	lastChangeCleared  LastChange = "cleared"
+	lastChangeVerdict  LastChange = "verdict"
 	LastChangeHidden   LastChange = "hidden"
-	LastChangeKept     LastChange = "kept"
+	lastChangeKept     LastChange = "kept"
 )
 
 // Values lists the LastChange members in wire order.
 func (LastChange) Values() []string {
 	return []string{
-		string(LastChangeAdded),
+		string(lastChangeAdded),
 		string(LastChangeFound),
-		string(LastChangeResolved),
-		string(LastChangeCleared),
-		string(LastChangeVerdict),
+		string(lastChangeResolved),
+		string(lastChangeCleared),
+		string(lastChangeVerdict),
 		string(LastChangeHidden),
-		string(LastChangeKept),
+		string(lastChangeKept),
 	}
 }
 
@@ -202,16 +202,16 @@ type HiddenReason string
 // HiddenReason values.
 const (
 	HiddenSpecialsOff       HiddenReason = "specials_off"
-	HiddenNotPlacedInSeries HiddenReason = "not_placed_in_series"
-	HiddenOtherCopyJudged   HiddenReason = "other_copy_judged"
+	hiddenNotPlacedInSeries HiddenReason = "not_placed_in_series"
+	hiddenOtherCopyJudged   HiddenReason = "other_copy_judged"
 )
 
 // Values lists the HiddenReason members in wire order.
 func (HiddenReason) Values() []string {
 	return []string{
 		string(HiddenSpecialsOff),
-		string(HiddenNotPlacedInSeries),
-		string(HiddenOtherCopyJudged),
+		string(hiddenNotPlacedInSeries),
+		string(hiddenOtherCopyJudged),
 	}
 }
 
@@ -221,15 +221,15 @@ type PlaceCause string
 // PlaceCause values.
 const (
 	PlaceNotPlaced        PlaceCause = "not_placed"
-	PlaceOrderNoMappingID PlaceCause = "order_no_mapping_id"
-	PlaceOrderNoSonarrID  PlaceCause = "order_no_sonarr_id"
+	placeOrderNoMappingID PlaceCause = "order_no_mapping_id"
+	placeOrderNoSonarrID  PlaceCause = "order_no_sonarr_id"
 	PlaceOrderNotInOrder  PlaceCause = "order_not_in_order"
 )
 
 // Order reports a cause the series' own episode order gives.
 func (c PlaceCause) Order() bool {
 	switch c {
-	case PlaceOrderNoMappingID, PlaceOrderNoSonarrID, PlaceOrderNotInOrder:
+	case placeOrderNoMappingID, placeOrderNoSonarrID, PlaceOrderNotInOrder:
 		return true
 	case PlaceNotPlaced:
 	}
@@ -240,8 +240,8 @@ func (c PlaceCause) Order() bool {
 func (PlaceCause) Values() []string {
 	return []string{
 		string(PlaceNotPlaced),
-		string(PlaceOrderNoMappingID),
-		string(PlaceOrderNoSonarrID),
+		string(placeOrderNoMappingID),
+		string(placeOrderNoSonarrID),
 		string(PlaceOrderNotInOrder),
 	}
 }
@@ -252,20 +252,20 @@ type FeedWithheld string
 // FeedWithheld values.
 const (
 	WithheldNoStatedRun       FeedWithheld = "no_stated_run"
-	WithheldSeriesNotInSonarr FeedWithheld = "series_not_in_sonarr"
-	WithheldNoMapping         FeedWithheld = "no_mapping"
-	WithheldFiltered          FeedWithheld = "filtered"
-	WithheldUnobtainable      FeedWithheld = "unobtainable"
+	withheldSeriesNotInSonarr FeedWithheld = "series_not_in_sonarr"
+	withheldNoMapping         FeedWithheld = "no_mapping"
+	withheldFiltered          FeedWithheld = "filtered"
+	withheldUnobtainable      FeedWithheld = "unobtainable"
 )
 
 // Values lists the FeedWithheld members in wire order.
 func (FeedWithheld) Values() []string {
 	return []string{
 		string(WithheldNoStatedRun),
-		string(WithheldSeriesNotInSonarr),
-		string(WithheldNoMapping),
-		string(WithheldFiltered),
-		string(WithheldUnobtainable),
+		string(withheldSeriesNotInSonarr),
+		string(withheldNoMapping),
+		string(withheldFiltered),
+		string(withheldUnobtainable),
 	}
 }
 
@@ -355,10 +355,10 @@ type RunOutcome string
 const (
 	RunOK          RunOutcome = "ok"
 	RunDegraded    RunOutcome = "degraded"
-	RunFailed      RunOutcome = "failed"
-	RunCancelled   RunOutcome = "cancelled"
-	RunSkipped     RunOutcome = "skipped"
-	RunInterrupted RunOutcome = "interrupted"
+	runFailed      RunOutcome = "failed"
+	runCancelled   RunOutcome = "cancelled"
+	runSkipped     RunOutcome = "skipped"
+	runInterrupted RunOutcome = "interrupted"
 )
 
 // Values lists the RunOutcome members in wire order.
@@ -366,10 +366,10 @@ func (RunOutcome) Values() []string {
 	return []string{
 		string(RunOK),
 		string(RunDegraded),
-		string(RunFailed),
-		string(RunCancelled),
-		string(RunSkipped),
-		string(RunInterrupted),
+		string(runFailed),
+		string(runCancelled),
+		string(runSkipped),
+		string(runInterrupted),
 	}
 }
 
@@ -378,18 +378,18 @@ type PassPhase string
 
 // PassPhase values, in the order a pass runs them.
 const (
-	PhaseQueued            PassPhase = "queued"
+	phaseQueued            PassPhase = "queued"
 	PhaseStarted           PassPhase = "started"
-	PhaseProbing           PassPhase = "probing"
+	phaseProbing           PassPhase = "probing"
 	PhaseWalkingSonarr     PassPhase = "walking_sonarr"
 	PhaseWalkingRadarr     PassPhase = "walking_radarr"
 	PhaseCheckingMapping   PassPhase = "checking_mapping"
 	PhaseFetchingCatalogue PassPhase = "fetching_catalogue"
-	PhaseFetchingWindow    PassPhase = "fetching_window"
-	PhaseFetchingEntries   PassPhase = "fetching_entries"
-	PhaseReadingItems      PassPhase = "reading_items"
+	phaseFetchingWindow    PassPhase = "fetching_window"
+	phaseFetchingEntries   PassPhase = "fetching_entries"
+	phaseReadingItems      PassPhase = "reading_items"
 	PhaseBuildingFeed      PassPhase = "building_feed"
-	PhaseAdvancingFeed     PassPhase = "advancing_feed"
+	phaseAdvancingFeed     PassPhase = "advancing_feed"
 	PhaseMatching          PassPhase = "matching"
 	PhasePublishing        PassPhase = "publishing"
 )
@@ -397,18 +397,18 @@ const (
 // Values lists the PassPhase members in wire order.
 func (PassPhase) Values() []string {
 	return []string{
-		string(PhaseQueued),
+		string(phaseQueued),
 		string(PhaseStarted),
-		string(PhaseProbing),
+		string(phaseProbing),
 		string(PhaseWalkingSonarr),
 		string(PhaseWalkingRadarr),
 		string(PhaseCheckingMapping),
 		string(PhaseFetchingCatalogue),
-		string(PhaseFetchingWindow),
-		string(PhaseFetchingEntries),
-		string(PhaseReadingItems),
+		string(phaseFetchingWindow),
+		string(phaseFetchingEntries),
+		string(phaseReadingItems),
 		string(PhaseBuildingFeed),
-		string(PhaseAdvancingFeed),
+		string(phaseAdvancingFeed),
 		string(PhaseMatching),
 		string(PhasePublishing),
 	}
@@ -434,37 +434,37 @@ type GrabState string
 
 // GrabState values.
 const (
-	GrabSending        GrabState = "sending"
-	GrabUnconfirmed    GrabState = "unconfirmed"
+	grabSending        GrabState = "sending"
+	grabUnconfirmed    GrabState = "unconfirmed"
 	GrabGrabbed        GrabState = "grabbed"
 	GrabDownloading    GrabState = "downloading"
-	GrabDownloaded     GrabState = "downloaded"
-	GrabImportBlocked  GrabState = "import_blocked"
-	GrabDownloadFailed GrabState = "download_failed"
+	grabDownloaded     GrabState = "downloaded"
+	grabImportBlocked  GrabState = "import_blocked"
+	grabDownloadFailed GrabState = "download_failed"
 	GrabNotInQueue     GrabState = "not_in_queue"
 	GrabImported       GrabState = "imported"
 	GrabFailed         GrabState = "failed"
-	GrabIgnored        GrabState = "ignored"
+	grabIgnored        GrabState = "ignored"
 	GrabRefused        GrabState = "refused"
-	GrabNotSeen        GrabState = "not_seen"
+	grabNotSeen        GrabState = "not_seen"
 )
 
 // Values lists the GrabState members in wire order.
 func (GrabState) Values() []string {
 	return []string{
-		string(GrabSending),
-		string(GrabUnconfirmed),
+		string(grabSending),
+		string(grabUnconfirmed),
 		string(GrabGrabbed),
 		string(GrabDownloading),
-		string(GrabDownloaded),
-		string(GrabImportBlocked),
-		string(GrabDownloadFailed),
+		string(grabDownloaded),
+		string(grabImportBlocked),
+		string(grabDownloadFailed),
 		string(GrabNotInQueue),
 		string(GrabImported),
 		string(GrabFailed),
-		string(GrabIgnored),
+		string(grabIgnored),
 		string(GrabRefused),
-		string(GrabNotSeen),
+		string(grabNotSeen),
 	}
 }
 
@@ -492,38 +492,24 @@ func (OpenCheck) Values() []string {
 // OfferVerdict is the arr's verdict on a grab offer.
 type OfferVerdict string
 
-// OfferVerdict values.
-const (
-	OfferApproved            OfferVerdict = "approved"
-	OfferRejected            OfferVerdict = "rejected"
-	OfferTemporarilyRejected OfferVerdict = "temporarily_rejected"
-)
-
 // Values lists the OfferVerdict members in wire order.
 func (OfferVerdict) Values() []string {
 	return []string{
-		string(OfferApproved),
-		string(OfferRejected),
-		string(OfferTemporarilyRejected),
+		"approved",
+		"rejected",
+		"temporarily_rejected",
 	}
 }
 
 // SearchNote is a note on how a release search was asked.
 type SearchNote string
 
-// SearchNote values.
-const (
-	NoteAnimeSeasonQuery    SearchNote = "anime_season_query"
-	NoteSingleEpisodeSeason SearchNote = "single_episode_season"
-	NoteAbsoluteSpecial     SearchNote = "absolute_special"
-)
-
 // Values lists the SearchNote members in wire order.
 func (SearchNote) Values() []string {
 	return []string{
-		string(NoteAnimeSeasonQuery),
-		string(NoteSingleEpisodeSeason),
-		string(NoteAbsoluteSpecial),
+		"anime_season_query",
+		"single_episode_season",
+		"absolute_special",
 	}
 }
 
@@ -577,9 +563,9 @@ type ProwlarrClass string
 // ProwlarrClass values.
 const (
 	ProwlarrCredentials ProwlarrClass = "credentials"
-	ProwlarrRateLimited ProwlarrClass = "rate_limited"
+	prowlarrRateLimited ProwlarrClass = "rate_limited"
 	ProwlarrMalformed   ProwlarrClass = "malformed"
-	ProwlarrRejected    ProwlarrClass = "rejected"
+	prowlarrRejected    ProwlarrClass = "rejected"
 	ProwlarrUnavailable ProwlarrClass = "unavailable"
 )
 
@@ -587,9 +573,9 @@ const (
 func (ProwlarrClass) Values() []string {
 	return []string{
 		string(ProwlarrCredentials),
-		string(ProwlarrRateLimited),
+		string(prowlarrRateLimited),
 		string(ProwlarrMalformed),
-		string(ProwlarrRejected),
+		string(prowlarrRejected),
 		string(ProwlarrUnavailable),
 	}
 }
@@ -600,7 +586,7 @@ type HarvestLatch string
 // HarvestLatch values.
 const (
 	HarvestMalformed  HarvestLatch = "malformed"
-	HarvestRejected   HarvestLatch = "rejected"
+	harvestRejected   HarvestLatch = "rejected"
 	HarvestNoProgress HarvestLatch = "no_progress"
 )
 
@@ -608,7 +594,7 @@ const (
 func (HarvestLatch) Values() []string {
 	return []string{
 		string(HarvestMalformed),
-		string(HarvestRejected),
+		string(harvestRejected),
 		string(HarvestNoProgress),
 	}
 }
@@ -656,9 +642,9 @@ const (
 	CauseDNS      UnreachableCause = "dns"
 	CauseRefused  UnreachableCause = "refused"
 	CauseReset    UnreachableCause = "reset"
-	CauseTLS      UnreachableCause = "tls"
+	causeTLS      UnreachableCause = "tls"
 	CauseRedirect UnreachableCause = "redirect"
-	CauseUnknown  UnreachableCause = "unknown"
+	causeUnknown  UnreachableCause = "unknown"
 )
 
 // Values lists the UnreachableCause members in wire order.
@@ -667,9 +653,9 @@ func (UnreachableCause) Values() []string {
 		string(CauseDNS),
 		string(CauseRefused),
 		string(CauseReset),
-		string(CauseTLS),
+		string(causeTLS),
 		string(CauseRedirect),
-		string(CauseUnknown),
+		string(causeUnknown),
 	}
 }
 
@@ -678,18 +664,18 @@ type CallCause string
 
 // CallCause values.
 const (
-	CallDNS      CallCause = "dns"
-	CallRefused  CallCause = "refused"
-	CallReset    CallCause = "reset"
+	callDNS      CallCause = "dns"
+	callRefused  CallCause = "refused"
+	callReset    CallCause = "reset"
 	CallTimeout  CallCause = "timeout"
-	CallTLS      CallCause = "tls"
-	CallTooLarge CallCause = "too_large"
+	callTLS      CallCause = "tls"
+	callTooLarge CallCause = "too_large"
 )
 
 // Values lists the CallCause members in wire order.
 func (CallCause) Values() []string {
 	return []string{
-		string(CallDNS), string(CallRefused), string(CallReset), string(CallTimeout), string(CallTLS), string(CallTooLarge),
+		string(callDNS), string(callRefused), string(callReset), string(CallTimeout), string(callTLS), string(callTooLarge),
 	}
 }
 
@@ -697,7 +683,7 @@ func (CallCause) Values() []string {
 // failure carries. For arr_unsupported it is why the arr's API cannot be
 // read; for arr_not_sent it is the code the arr's gate refused the call with,
 // or key_missing while the arr is turned on without a usable API key.
-// ReasonUnknown stands for a reason arrapi adds later or a refusal no arr
+// reasonUnknown stands for a reason arrapi adds later or a refusal no arr
 // gate gives.
 type ArrFailureReason string
 
@@ -705,15 +691,15 @@ type ArrFailureReason string
 const (
 	ReasonV5Unreachable      ArrFailureReason = "v5_unreachable"
 	ReasonUnsupportedVersion ArrFailureReason = "unsupported_version"
-	ReasonUnknownGeneration  ArrFailureReason = "unknown_generation"
+	reasonUnknownGeneration  ArrFailureReason = "unknown_generation"
 	ReasonWrongApp           ArrFailureReason = "wrong_app"
-	ReasonNotAPI             ArrFailureReason = "not_api"
-	ReasonNoVersionHeader    ArrFailureReason = "no_version_header"
-	ReasonUnknown            ArrFailureReason = "unknown"
+	reasonNotAPI             ArrFailureReason = "not_api"
+	reasonNoVersionHeader    ArrFailureReason = "no_version_header"
+	reasonUnknown            ArrFailureReason = "unknown"
 	ReasonHeld               ArrFailureReason = "upstream_held"
 	ReasonCooling            ArrFailureReason = "upstream_cooling"
-	ReasonCredentialWait     ArrFailureReason = "upstream_credential_wait"     //nolint:gosec // G101: a refusal code, not a credential
-	ReasonCredentialDisabled ArrFailureReason = "upstream_credential_disabled" //nolint:gosec // G101: a refusal code, not a credential
+	reasonCredentialWait     ArrFailureReason = "upstream_credential_wait"     //nolint:gosec // G101: a refusal code, not a credential
+	reasonCredentialDisabled ArrFailureReason = "upstream_credential_disabled" //nolint:gosec // G101: a refusal code, not a credential
 	ReasonDestinationRefused ArrFailureReason = "destination_refused"
 	ReasonKeyMissing         ArrFailureReason = "key_missing"
 )
@@ -723,15 +709,15 @@ func (ArrFailureReason) Values() []string {
 	return []string{
 		string(ReasonV5Unreachable),
 		string(ReasonUnsupportedVersion),
-		string(ReasonUnknownGeneration),
+		string(reasonUnknownGeneration),
 		string(ReasonWrongApp),
-		string(ReasonNotAPI),
-		string(ReasonNoVersionHeader),
-		string(ReasonUnknown),
+		string(reasonNotAPI),
+		string(reasonNoVersionHeader),
+		string(reasonUnknown),
 		string(ReasonHeld),
 		string(ReasonCooling),
-		string(ReasonCredentialWait),
-		string(ReasonCredentialDisabled),
+		string(reasonCredentialWait),
+		string(reasonCredentialDisabled),
 		string(ReasonDestinationRefused),
 		string(ReasonKeyMissing),
 	}
@@ -744,12 +730,12 @@ type GateHealth string
 const (
 	GateOK       GateHealth = "ok"
 	GateDegraded GateHealth = "degraded"
-	GateDisabled GateHealth = "disabled"
+	gateDisabled GateHealth = "disabled"
 )
 
 // Values lists the GateHealth members in wire order.
 func (GateHealth) Values() []string {
-	return []string{string(GateOK), string(GateDegraded), string(GateDisabled)}
+	return []string{string(GateOK), string(GateDegraded), string(gateDisabled)}
 }
 
 // GateCode is why an upstream gate is not ok, callgate's state code: held
@@ -760,23 +746,23 @@ type GateCode string
 
 // GateCode values.
 const (
-	GateHeld               GateCode = "held"
+	gateHeld               GateCode = "held"
 	GateSlowed             GateCode = "slowed"
 	GateUnreachable        GateCode = "unreachable"
 	GateCredentialWait     GateCode = "credential_wait"     //nolint:gosec // G101: a state code, not a credential
 	GateCredentialDisabled GateCode = "credential_disabled" //nolint:gosec // G101: a state code, not a credential
-	GatePaced              GateCode = "paced"
+	gatePaced              GateCode = "paced"
 )
 
 // Values lists the GateCode members in wire order.
 func (GateCode) Values() []string {
 	return []string{
-		string(GateHeld),
+		string(gateHeld),
 		string(GateSlowed),
 		string(GateUnreachable),
 		string(GateCredentialWait),
 		string(GateCredentialDisabled),
-		string(GatePaced),
+		string(gatePaced),
 	}
 }
 

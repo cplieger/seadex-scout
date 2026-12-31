@@ -8,7 +8,7 @@ import (
 // The triage writes.
 var (
 	OpDismissals = store.Op{Name: "triage.dismissals"}
-	OpSeen       = store.Op{Name: "triage.seen"}
+	opSeen       = store.Op{Name: "triage.seen"}
 )
 
 // Owner maps a dismissal's and an Undo of the seen mark's refusals to the

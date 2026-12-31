@@ -225,7 +225,7 @@ var wallClockAllowed = map[string]string{
 	"internal/indexer/indexer.go:New":                         "Config.Now's nil default; the root passes the daemon's clock",
 	"internal/indexer/writer.go:NewFeedWriter":                "FeedWriterConfig.Now's nil default; the root passes the daemon's clock",
 	"internal/server/reads.go:(*Reads).now":                   "Reads.Now's nil default; the root passes the daemon's clock",
-	"internal/obs/conditions.go:(*Tables).Read":               "Tables.Now's nil default; the root passes the daemon's clock",
+	"internal/obs/conditions.go:(*Tables).read":               "Tables.Now's nil default; the root passes the daemon's clock",
 	"internal/store/backup.go:(*Store).BackupFault":           "whether a backup is late, by the clock sqlitestore makes them on",
 	"internal/store/store.go:(*Options).now":                  "Options.Now's nil default; the root passes the daemon's clock",
 }

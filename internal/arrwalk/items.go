@@ -17,10 +17,10 @@ import (
 	"github.com/cplieger/seadex-scout/internal/library"
 )
 
-// ErrNoItemReader is ReadItem's and WalkItems' answer for an arr the walker
+// errNoItemReader is ReadItem's and WalkItems' answer for an arr the walker
 // has no by-id reader for: not configured, or its client serves no by-id
 // reads (Config).
-var ErrNoItemReader = errors.New("arrwalk: no by-id reader for this arr")
+var errNoItemReader = errors.New("arrwalk: no by-id reader for this arr")
 
 // ErrNoKey is a read's answer for an arr that is turned on and has no usable
 // API key (Config.Keyless): nothing was sent.
@@ -30,7 +30,7 @@ func (w *Walker) noReader(arr string) error {
 	if slices.Contains(w.keyless, arr) {
 		return ErrNoKey
 	}
-	return ErrNoItemReader
+	return errNoItemReader
 }
 
 // SonarrItemPass is the pinned Sonarr surface of the by-id reads.
@@ -41,21 +41,21 @@ type SonarrItemPass interface {
 
 var _ SonarrItemPass = (*sonarr.Pinned)(nil)
 
-// SonarrItemClient opens the pass of one ReadItem or WalkItems call, so a
+// sonarrItemClient opens the pass of one ReadItem or WalkItems call, so a
 // series and its episodes come from one Sonarr version.
-type SonarrItemClient interface {
+type sonarrItemClient interface {
 	PinItems(ctx context.Context) (SonarrItemPass, error)
 }
 
-var _ SonarrItemClient = sonarrPins{}
+var _ sonarrItemClient = sonarrPins{}
 
-// RadarrItemClient is the Radarr surface of the by-id reads.
-type RadarrItemClient interface {
+// radarrItemClient is the Radarr surface of the by-id reads.
+type radarrItemClient interface {
 	MovieByID(ctx context.Context, id int) (radarr.Movie, bool, error)
 	Tags(ctx context.Context) ([]arrapi.Tag, error)
 }
 
-var _ RadarrItemClient = radarrBound{}
+var _ radarrItemClient = radarrBound{}
 
 // ItemRef names one arr item: its arr (library.ArrSonarr or library.ArrRadarr)
 // and its id in that arr.

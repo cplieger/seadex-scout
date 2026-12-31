@@ -337,7 +337,7 @@ func judgeOrderCase(t *testing.T, f orderFixture, oc orderCase) (*Judgement, vie
 	res := match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger(), ExcludeSpecials: oc.excludeSpecials}).
 		Match(t.Context(), []seadex.Entry{entry}, &snap, idx, match.Memo{})
 	outcomes := compare.New(compare.Config{Logger: scoutTestLogger()}).Compare(res.Matches)
-	j := Judge(audit.New(audit.Config{}), &JudgeInputs{Result: &res, Index: idx, Outcomes: outcomes, Now: time.Now()})
+	j := judge(audit.New(audit.Config{}), &judgeInputs{Result: &res, Index: idx, Outcomes: outcomes, Now: time.Now()})
 	return j, view.Key{Arr: library.ArrSonarr, AniListID: alID}
 }
 

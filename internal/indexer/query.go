@@ -408,11 +408,11 @@ func refuseFunction(w http.ResponseWriter, q url.Values) bool {
 	case servedFunctions[t]:
 		return false
 	case t == "":
-		WriteRefusal(w, http.StatusOK, codeMissingParameter, "Missing parameter: t")
+		writeRefusal(w, http.StatusOK, codeMissingParameter, "Missing parameter: t")
 	case unofferedFunctions[t]:
-		WriteRefusal(w, http.StatusOK, codeNotAvailable, "Function not available")
+		writeRefusal(w, http.StatusOK, codeNotAvailable, "Function not available")
 	default:
-		WriteRefusal(w, http.StatusOK, codeNoSuchFunction, "No such function")
+		writeRefusal(w, http.StatusOK, codeNoSuchFunction, "No such function")
 	}
 	return true
 }
@@ -854,9 +854,9 @@ const (
 func (r requester) class() Class {
 	switch r {
 	case requesterTV:
-		return ClassTV
+		return classTV
 	case requesterMovies:
-		return ClassMovies
+		return classMovies
 	default:
 		return ""
 	}

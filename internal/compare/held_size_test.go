@@ -51,8 +51,8 @@ func TestTheSameGroupsOtherReleaseIsAnUpgrade(t *testing.T) {
 			if len(findings) != 1 || findings[0].Status != tc.status {
 				t.Fatalf("findings = %+v, want one %q", findings, tc.status)
 			}
-			if tc.status == StatusBetter && findings[0].Tier != TierAlt {
-				t.Errorf("tier = %q, want %q", findings[0].Tier, TierAlt)
+			if tc.status == StatusBetter && findings[0].Tier != tierAlt {
+				t.Errorf("tier = %q, want %q", findings[0].Tier, tierAlt)
 			}
 		})
 	}

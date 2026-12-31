@@ -72,14 +72,14 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 		f.gateKeys(t, t0, sonarr21)
 		k, r := one(t, f)
 		want := Release{
-			Class: BetterRelease, AniListID: 21, Arr: "sonarr", Season: 2, Title: "One Piece",
+			Class: betterRelease, AniListID: 21, Arr: "sonarr", Season: 2, Title: "One Piece",
 			RecommendedGroup: "Group", NyaaURL: "https://nyaa.si/view/1",
 			ABTracker: "AB", ABURL: "https://animebytes.tv/torrent/2/group",
 			SeadexURL: "https://seadex.moe/21/", ArrURL: "http://sonarr:8989/series/one-piece",
 			EntryURL: "https://scout.example/entry/21#sonarr", Action: "better_release", FindingIdentity: "f1",
 		}
-		if r.Labels != want.Labels(want.Finding()) {
-			t.Errorf("labels\n%+v\nwant\n%+v", r.Labels, want.Labels(want.Finding()))
+		if r.Labels != want.labels(want.Finding()) {
+			t.Errorf("labels\n%+v\nwant\n%+v", r.Labels, want.labels(want.Finding()))
 		}
 		if k != want.Finding() {
 			t.Errorf("key %v, want the finding identity's %v", k, want.Finding())
@@ -354,7 +354,7 @@ func TestFrozenLabelSources(t *testing.T) {
 		{"cause", "the copy, unverifiable only", ""},
 		{"order", "the copy, unverifiable only", ""},
 	}
-	names, got := LabelNames(), r.Labels.Values()
+	names, got := labelNames(), r.Labels.values()
 	if len(sources) != len(names) {
 		t.Fatalf("the table lists %d labels, the family has %d: give every label its source", len(sources), len(names))
 	}

@@ -118,15 +118,15 @@ func (f *ArrFailure) SameClass(g *ArrFailure) bool {
 	return a == b
 }
 
-// EpisodeBudgetError is a Sonarr walk stopped by its own episode reads: Failed
+// episodeBudgetError is a Sonarr walk stopped by its own episode reads: Failed
 // of its Kept series failed, reaching the walk's failure budget or every kept
 // series. It wraps no arr error; each series' own read failure is logged.
-type EpisodeBudgetError struct {
+type episodeBudgetError struct {
 	Failed int
 	Kept   int
 }
 
-func (e *EpisodeBudgetError) Error() string {
+func (e *episodeBudgetError) Error() string {
 	if e.Failed >= episodeFailureBudget {
 		return fmt.Sprintf("episode fetches: %d of %d kept series failed, hitting the walk failure budget of %d", e.Failed, e.Kept, episodeFailureBudget)
 	}
@@ -220,7 +220,7 @@ func Classify(err error) (f ArrFailure, ok bool) {
 	if errors.Is(err, ErrNoKey) {
 		return ArrFailure{Code: FailureNotSent, Reason: reasonKeyMissing}, true
 	}
-	if e, ok := errors.AsType[*EpisodeBudgetError](err); ok {
+	if e, ok := errors.AsType[*episodeBudgetError](err); ok {
 		return ArrFailure{Code: FailureEpisodesFailed, Failed: e.Failed, Kept: e.Kept}, true
 	}
 	if e, ok := errors.AsType[*callgate.RefusedError](err); ok {
@@ -320,7 +320,7 @@ func answered(err error) bool {
 	_, unsupported := errors.AsType[*arrapi.UnsupportedAPIError](err)
 	_, undecoded := errors.AsType[*arrapi.DecodeError](err)
 	_, tooLarge := errors.AsType[*arrapi.ResponseTooLargeError](err)
-	_, episodes := errors.AsType[*EpisodeBudgetError](err)
+	_, episodes := errors.AsType[*episodeBudgetError](err)
 	return unsupported || undecoded || tooLarge || episodes
 }
 

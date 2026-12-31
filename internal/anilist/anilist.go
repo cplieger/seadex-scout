@@ -159,13 +159,13 @@ type Stats struct {
 	RateLimitWaits int64
 }
 
-// Budget is the client's last view of AniList's rate budget. Remaining, Limit
+// budget is the client's last view of AniList's rate budget. Remaining, Limit
 // and Reset come from the last response that carried a parsable
 // X-RateLimit-Remaining, X-RateLimit-Limit or X-RateLimit-Reset, each kept until
 // a later response replaces it; Limit is 0 until one reports it. PenaltyUntil is
 // the end of the longest back-off the client has applied, zero before the first;
 // a time in the past means no penalty is active.
-type Budget struct {
+type budget struct {
 	Reset          time.Time
 	PenaltyUntil   time.Time
 	Remaining      int
@@ -253,10 +253,10 @@ func (c *Client) Stats() Stats {
 	return Stats{Calls: c.calls.Load(), RateLimitWaits: c.rlWaits.Load()}
 }
 
-// Budget returns a snapshot of the rate budget.
-func (c *Client) Budget() Budget {
+// rateBudget returns a snapshot of the rate budget.
+func (c *Client) rateBudget() budget {
 	c.budget.mu.Lock()
-	b := Budget{
+	b := budget{
 		Reset:          c.budget.reset,
 		Remaining:      c.budget.remaining,
 		Limit:          c.budget.limit,
@@ -267,10 +267,10 @@ func (c *Client) Budget() Budget {
 	return b
 }
 
-// Pools is Budget's figures as the client's gate's one pool, none before a
+// Pools is rateBudget's figures as the client's gate's one pool, none before a
 // response reports the remaining figure.
 func (c *Client) Pools() []callgate.Pool {
-	b := c.Budget()
+	b := c.rateBudget()
 	if !b.RemainingKnown {
 		return nil
 	}

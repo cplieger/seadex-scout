@@ -32,20 +32,20 @@ var (
 	arrLabels          = map[Arr]string{ArrSonarr: "Sonarr", ArrRadarr: "Radarr"}
 	hiddenReasonLabels = map[HiddenReason]string{
 		HiddenSpecialsOff:       "hidden: specials off",
-		HiddenNotPlacedInSeries: "hidden: the series does not place the film",
-		HiddenOtherCopyJudged:   "hidden: another copy is judged",
+		hiddenNotPlacedInSeries: "hidden: the series does not place the film",
+		hiddenOtherCopyJudged:   "hidden: another copy is judged",
 	}
 	lastChangeLabels = map[LastChange]string{
-		LastChangeAdded:    "Added",
+		lastChangeAdded:    "Added",
 		LastChangeFound:    "Found",
-		LastChangeResolved: "Resolved",
-		LastChangeCleared:  "Cleared",
-		LastChangeVerdict:  "Verdict changed",
+		lastChangeResolved: "Resolved",
+		lastChangeCleared:  "Cleared",
+		lastChangeVerdict:  "Verdict changed",
 		LastChangeHidden:   "Hidden",
-		LastChangeKept:     "Kept",
+		lastChangeKept:     "Kept",
 	}
 	scopeLabels = map[Scope]string{
-		ScopeSeason: "Season", ScopeEpisodes: "Episodes", ScopeSeries: "Whole series", ScopeMovie: "Film", ScopeOffered: "Among the specials",
+		ScopeSeason: "Season", ScopeEpisodes: "Episodes", scopeSeries: "Whole series", scopeMovie: "Film", scopeOffered: "Among the specials",
 	}
 	releaseNoteLabels = map[ReleaseNote]string{
 		NoteBroken: "broken", NoteIncomplete: "incomplete", NoteURLError: "url error",

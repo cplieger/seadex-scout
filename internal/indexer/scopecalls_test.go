@@ -214,8 +214,8 @@ func TestScopeCallsHarvestLatch(t *testing.T) {
 
 	w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, map[string]string{}, info, "")
 	got := calls.Snapshot()[upstreamNyaa]
-	if got.HarvestLatch != LatchMalformed || got.LastClass != ClassMalformed {
-		t.Fatalf("after a malformed run: facts = %+v, want latch %q and class %q", got, LatchMalformed, ClassMalformed)
+	if got.HarvestLatch != latchMalformed || got.LastClass != classMalformed {
+		t.Fatalf("after a malformed run: facts = %+v, want latch %q and class %q", got, latchMalformed, classMalformed)
 	}
 
 	malformed = false
@@ -231,17 +231,17 @@ func TestScopeCallsBindStartsTheLatchAnew(t *testing.T) {
 	calls, saved := NewScopeCalls(), &callgate.Binding{}
 	latch := func() string { return calls.Snapshot()[upstreamNyaa].HarvestLatch }
 	old := &upstream{name: upstreamNyaa}
-	calls.harvested(old, LatchMalformed)
+	calls.harvested(old, latchMalformed)
 	calls.Bind(upstreamNyaa, saved)
 	if got := latch(); got != "" {
 		t.Errorf("the latch after Bind = %q, want none", got)
 	}
-	calls.harvested(old, LatchMalformed)
+	calls.harvested(old, latchMalformed)
 	if got := latch(); got != "" {
 		t.Errorf("the latch after a run on the replaced binding = %q, want none", got)
 	}
-	calls.harvested(&upstream{name: upstreamNyaa, bind: saved}, LatchRejected)
-	if got := latch(); got != LatchRejected {
-		t.Errorf("the latch after a run on the saved binding = %q, want %q", got, LatchRejected)
+	calls.harvested(&upstream{name: upstreamNyaa, bind: saved}, latchRejected)
+	if got := latch(); got != latchRejected {
+		t.Errorf("the latch after a run on the saved binding = %q, want %q", got, latchRejected)
 	}
 }

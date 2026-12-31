@@ -25,7 +25,7 @@ func TestPositionKeepsThePlace(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ParsePosition(Position(r)) = %v", err)
 		}
-		if c := Compare(&q)(&got, &r); c != 0 {
+		if c := compare(&q)(&got, &r); c != 0 {
 			t.Fatalf("the parsed position compares %d against its row, want 0", c)
 		}
 		for _, backward := range []bool{false, true} {

@@ -436,14 +436,14 @@ const (
 	FetchIDs
 )
 
-// MaxFetchIDs is the most distinct AniList ids one FetchIDs takes. At it the filter,
+// maxFetchIDs is the most distinct AniList ids one FetchIDs takes. At it the filter,
 // behind the longest cursor, stays under PocketBase's 3500-byte and 200-expression
 // limits (tools/search/provider.go MaxFilterLength and DefaultFilterExprLimit).
-const MaxFetchIDs = 100
+const maxFetchIDs = 100
 
 // validateFinishedFetch's FetchIDs count check rests on the walk being one chunk, which
 // holds only while the asked set cannot fill a page.
-const _ = uint(perPage - 1 - MaxFetchIDs)
+const _ = uint(perPage - 1 - maxFetchIDs)
 
 // Options selects what a fetch retrieves and how its result is judged.
 // The zero value is a full-catalogue walk.
@@ -453,7 +453,7 @@ type Options struct {
 	// zero time is also what a failed timestamp parse yields.
 	Since time.Time
 	// AniListIDs selects a FetchIDs walk's entries; ignored by the other modes. Each id
-	// is positive, repeats count once, and at most MaxFetchIDs remain. An empty set is
+	// is positive, repeats count once, and at most maxFetchIDs remain. An empty set is
 	// an error: no id conjunct would make it a whole-catalogue walk without its guards.
 	AniListIDs []int
 	Mode       FetchMode
@@ -477,8 +477,8 @@ func checkOptions(opts Options) (Options, error) {
 		if ids[0] <= 0 {
 			return opts, fmt.Errorf("seadex: FetchIDs got invalid AniList id %d", ids[0])
 		}
-		if len(ids) > MaxFetchIDs {
-			return opts, fmt.Errorf("seadex: FetchIDs takes at most %d AniList ids, got %d", MaxFetchIDs, len(ids))
+		if len(ids) > maxFetchIDs {
+			return opts, fmt.Errorf("seadex: FetchIDs takes at most %d AniList ids, got %d", maxFetchIDs, len(ids))
 		}
 		opts.AniListIDs = ids
 	case FetchFull:

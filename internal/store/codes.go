@@ -13,18 +13,18 @@ type Failure struct {
 	Code string
 }
 
-// ReadCodes are the failures of a route that only reads.
-var ReadCodes = []Failure{
+// readCodes are the failures of a route that only reads.
+var readCodes = []Failure{
 	{ErrStopping, "ErrStopping", codeUnavailable},
 	{sqlitestore.ErrClosed, "ErrClosed", codeUnavailable},
 	{sqlitestore.ErrDamaged, "ErrDamaged", "store_damaged"},
 }
 
 // Codes are the failures of a route that writes, in match order, then
-// ReadCodes. A broken rule of a table is a bug, so it has no code and answers
+// readCodes. A broken rule of a table is a bug, so it has no code and answers
 // internal_error.
 var Codes = append([]Failure{
 	{sqlitestore.ErrUnknown, "ErrUnknown", "outcome_unknown"},
 	{sqlitestore.ErrFull, "ErrFull", "store_full"},
 	{sqlitestore.ErrBusy, "ErrBusy", codeUnavailable},
-}, ReadCodes...)
+}, readCodes...)

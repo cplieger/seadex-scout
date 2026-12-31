@@ -351,7 +351,7 @@ func TestCompareNewerRevisionBehindAFilter(t *testing.T) {
 	}{
 		{
 			name: "v2 only on AnimeBytes, AnimeBytes off", torrents: []seadex.Torrent{remuxV2("AnimeBytes", abURL), encodeV1},
-			wantCode: "none_filtered", wantFilter: FilterAnimeBytes,
+			wantCode: "none_filtered", wantFilter: filterAnimeBytes,
 		},
 		{
 			name: "v2 only on AnimeBytes, AnimeBytes on", cfg: Config{AnimeBytes: true}, torrents: []seadex.Torrent{remuxV2("AnimeBytes", abURL), encodeV1},
@@ -359,12 +359,12 @@ func TestCompareNewerRevisionBehindAFilter(t *testing.T) {
 		},
 		{
 			name: "v2 a remux, remux excluded", cfg: Config{Filter: filter.Options{ExcludeRemux: true}}, torrents: []seadex.Torrent{remuxV2("Nyaa", "https://nyaa.si/view/2"), encodeV1},
-			wantCode: "none_filtered", wantFilter: FilterRemux,
+			wantCode: "none_filtered", wantFilter: filterRemux,
 		},
 		{
 			name: "v2 a remux, remux excluded, after another group's AnimeBytes best", cfg: Config{Filter: filter.Options{ExcludeRemux: true}},
 			torrents: []seadex.Torrent{otherOnAB, remuxV2("Nyaa", "https://nyaa.si/view/2"), encodeV1},
-			wantCode: "none_filtered", wantFilter: FilterRemux,
+			wantCode: "none_filtered", wantFilter: filterRemux,
 		},
 		{
 			name: "v2 only on AnimeBytes, after the group's v1 remux, remux excluded", cfg: Config{Filter: filter.Options{ExcludeRemux: true}},
@@ -373,7 +373,7 @@ func TestCompareNewerRevisionBehindAFilter(t *testing.T) {
 				g("AnimeBytes", abURL, "[G] 91 Days - 04v2 (BD 1080p x264).mkv"),
 				encodeV1,
 			},
-			wantCode: "none_filtered", wantFilter: FilterAnimeBytes,
+			wantCode: "none_filtered", wantFilter: filterAnimeBytes,
 		},
 		{
 			name: "v2 a remux, remux kept", torrents: []seadex.Torrent{remuxV2("Nyaa", "https://nyaa.si/view/2"), encodeV1},
@@ -391,27 +391,27 @@ func TestCompareNewerRevisionBehindAFilter(t *testing.T) {
 		{
 			name: "v2 on an unknown tracker, another group's best a remux, remux excluded", cfg: excludeRemux,
 			torrents: []seadex.Torrent{otherRemux, encodeV2Unknown},
-			wantCode: "none_filtered", wantFilter: FilterRemux,
+			wantCode: "none_filtered", wantFilter: filterRemux,
 		},
 		{
 			name:     "v2 on an unknown tracker, another group's best on AnimeBytes, AnimeBytes off",
 			torrents: []seadex.Torrent{otherOnAB, encodeV2Unknown},
-			wantCode: "none_filtered", wantFilter: FilterAnimeBytes,
+			wantCode: "none_filtered", wantFilter: filterAnimeBytes,
 		},
 		{
 			name: "v2 on an unknown tracker listed first, another group's best a remux, remux excluded", cfg: excludeRemux,
 			torrents: []seadex.Torrent{encodeV2Unknown, otherRemux},
-			wantCode: "none_filtered", wantFilter: FilterRemux,
+			wantCode: "none_filtered", wantFilter: filterRemux,
 		},
 		{
 			name: "held v1 only on an unknown tracker, v2 a remux, remux excluded, after another group's AnimeBytes best", cfg: excludeRemux,
 			torrents: []seadex.Torrent{otherOnAB, remuxV2("Nyaa", "https://nyaa.si/view/2"), g("SomePrivateTracker", "https://tracker.example/view/1", "[G] 91 Days - 04 (BD 1080p x264).mkv")},
-			wantCode: "none_filtered", wantFilter: FilterRemux,
+			wantCode: "none_filtered", wantFilter: filterRemux,
 		},
 		{
 			name:     "v2 on an unknown tracker, another group's best a remux, remux kept",
 			torrents: []seadex.Torrent{otherRemux, encodeV2Unknown},
-			wantCode: "better_release", wantURL: "https://nyaa.si/view/6", wantKind: release.KindRemux, wantTier: TierAlt,
+			wantCode: "better_release", wantURL: "https://nyaa.si/view/6", wantKind: release.KindRemux, wantTier: tierAlt,
 		},
 	}
 	for _, tc := range tests {
@@ -493,7 +493,7 @@ func TestCompareOlderRevisionSilentCode(t *testing.T) {
 	}{
 		{
 			name: "another group's best can be announced", held: gOnly, torrents: []seadex.Torrent{kNyaa, gV2Unknown},
-			wantCode: "better_release", wantTier: TierAlt, wantVerdict: audit.VerdictOlderRevision,
+			wantCode: "better_release", wantTier: tierAlt, wantVerdict: audit.VerdictOlderRevision,
 		},
 		{
 			name: "also holds a best the remux filter hides", cfg: excludeRemux, held: gAndK, torrents: []seadex.Torrent{kNyaa, gV2Unknown},
@@ -505,34 +505,34 @@ func TestCompareOlderRevisionSilentCode(t *testing.T) {
 		},
 		{
 			name: "another group's best behind the remux filter", cfg: excludeRemux, held: gOnly, torrents: []seadex.Torrent{kNyaa, gV2Unknown},
-			wantCode: "none_filtered", wantFilter: FilterRemux, wantVerdict: audit.VerdictOlderRevision,
+			wantCode: "none_filtered", wantFilter: filterRemux, wantVerdict: audit.VerdictOlderRevision,
 		},
 		{
 			name: "another group's best on AnimeBytes, AnimeBytes off", held: gOnly, torrents: []seadex.Torrent{kAB, gV2Unknown},
-			wantCode: "none_filtered", wantFilter: FilterAnimeBytes, wantVerdict: audit.VerdictOlderRevision,
+			wantCode: "none_filtered", wantFilter: filterAnimeBytes, wantVerdict: audit.VerdictOlderRevision,
 		},
 		{
 			name: "newer revision on AnimeBytes, AnimeBytes off", held: gOnly, torrents: []seadex.Torrent{gV2AB, gV3Unknown},
-			wantCode: "none_filtered", wantFilter: FilterAnimeBytes, wantVerdict: audit.VerdictOlderRevision,
+			wantCode: "none_filtered", wantFilter: filterAnimeBytes, wantVerdict: audit.VerdictOlderRevision,
 		},
 		{
 			name: "newer revision on AnimeBytes, AnimeBytes off, after the held revision a remux, remux excluded", cfg: excludeRemux, held: gOnly,
 			torrents: []seadex.Torrent{gV1Remux, gV2AB, gV3Unknown},
-			wantCode: "none_filtered", wantFilter: FilterAnimeBytes, wantVerdict: audit.VerdictOlderRevision,
+			wantCode: "none_filtered", wantFilter: filterAnimeBytes, wantVerdict: audit.VerdictOlderRevision,
 		},
 		{
 			name: "newer revision behind the remux filter, after the held revision on AnimeBytes, AnimeBytes off", cfg: excludeRemux, held: gOnly,
 			torrents: []seadex.Torrent{gV1AB, gV2Remux, gV3Unknown},
-			wantCode: "none_filtered", wantFilter: FilterRemux, wantVerdict: audit.VerdictOlderRevision,
+			wantCode: "none_filtered", wantFilter: filterRemux, wantVerdict: audit.VerdictOlderRevision,
 		},
 		{
 			name: "newer revision behind the tag filter, after the held revision on AnimeBytes, AnimeBytes off", cfg: excludeBroken, held: gOnly,
 			torrents: []seadex.Torrent{gV1AB, gV2Broken, gV3Unknown},
-			wantCode: "none_filtered", wantFilter: FilterTag, wantVerdict: audit.VerdictOlderRevision,
+			wantCode: "none_filtered", wantFilter: filterTag, wantVerdict: audit.VerdictOlderRevision,
 		},
 		{
 			name: "the first of two filters hiding a better best", cfg: excludeRemux, held: gOnly, torrents: []seadex.Torrent{gV2AB, kNyaa, gV3Unknown},
-			wantCode: "none_filtered", wantFilter: FilterAnimeBytes, wantVerdict: audit.VerdictOlderRevision,
+			wantCode: "none_filtered", wantFilter: filterAnimeBytes, wantVerdict: audit.VerdictOlderRevision,
 		},
 		{
 			name: "no other best", held: gOnly, torrents: []seadex.Torrent{gV2Unknown},
@@ -548,15 +548,15 @@ func TestCompareOlderRevisionSilentCode(t *testing.T) {
 		},
 		{
 			name: "two groups held, the older one's newer revision on AnimeBytes, AnimeBytes off", held: gV1HV2, torrents: []seadex.Torrent{gV2AB, hV3Unknown},
-			wantCode: "none_filtered", wantFilter: FilterAnimeBytes, wantVerdict: audit.VerdictOlderRevision,
+			wantCode: "none_filtered", wantFilter: filterAnimeBytes, wantVerdict: audit.VerdictOlderRevision,
 		},
 		{
 			name: "two groups held, the older one's newer revision a remux, remux excluded", cfg: excludeRemux, held: gV1HV2, torrents: []seadex.Torrent{gV2Remux, hV3Unknown},
-			wantCode: "none_filtered", wantFilter: FilterRemux, wantVerdict: audit.VerdictOlderRevision,
+			wantCode: "none_filtered", wantFilter: filterRemux, wantVerdict: audit.VerdictOlderRevision,
 		},
 		{
 			name: "two groups held, the older second one's newer revision on AnimeBytes, AnimeBytes off", held: gV2HV1, torrents: []seadex.Torrent{hV2AB, gV3Unknown},
-			wantCode: "none_filtered", wantFilter: FilterAnimeBytes, wantVerdict: audit.VerdictOlderRevision,
+			wantCode: "none_filtered", wantFilter: filterAnimeBytes, wantVerdict: audit.VerdictOlderRevision,
 		},
 		{
 			name: "two groups held, the newer one's held revision on AnimeBytes, AnimeBytes off", held: gV2HV1, torrents: []seadex.Torrent{gV2AB, gV3Unknown, hV2Unknown},

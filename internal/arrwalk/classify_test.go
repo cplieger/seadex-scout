@@ -94,9 +94,9 @@ func TestClassify(t *testing.T) {
 		{name: "tls", err: tlsErr(), want: ArrFailure{Code: FailureUnreachable, Cause: "tls", Sentence: "The server's certificate comes from an authority that this app does not trust."}},
 		{name: "a sign-in page in front", err: &arrapi.RedirectRefusedError{Path: "/api", Origin: "https://auth.example", Reason: arrapi.RedirectOtherOrigin}, want: ArrFailure{Code: FailureUnreachable, Cause: "redirect", Detail: "https://auth.example"}},
 		{name: "other", err: errors.New("boom"), want: ArrFailure{Code: FailureUnreachable, Cause: "unknown"}},
-		{name: "episode budget", err: &EpisodeBudgetError{Failed: 5, Kept: 40}, want: ArrFailure{Code: FailureEpisodesFailed, Failed: 5, Kept: 40}},
-		{name: "every kept series below the budget", err: &EpisodeBudgetError{Failed: 3, Kept: 3}, want: ArrFailure{Code: FailureEpisodesFailed, Failed: 3, Kept: 3}},
-		{name: "wrapped episode budget", err: fmt.Errorf("walking sonarr: %w", &EpisodeBudgetError{Failed: 5, Kept: 9}), want: ArrFailure{Code: FailureEpisodesFailed, Failed: 5, Kept: 9}},
+		{name: "episode budget", err: &episodeBudgetError{Failed: 5, Kept: 40}, want: ArrFailure{Code: FailureEpisodesFailed, Failed: 5, Kept: 40}},
+		{name: "every kept series below the budget", err: &episodeBudgetError{Failed: 3, Kept: 3}, want: ArrFailure{Code: FailureEpisodesFailed, Failed: 3, Kept: 3}},
+		{name: "wrapped episode budget", err: fmt.Errorf("walking sonarr: %w", &episodeBudgetError{Failed: 5, Kept: 9}), want: ArrFailure{Code: FailureEpisodesFailed, Failed: 5, Kept: 9}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -120,7 +120,7 @@ func TestClassifyCancelIsNoFailure(t *testing.T) {
 		{name: "canceled", err: context.Canceled},
 		{name: "wrapped canceled", err: fmt.Errorf("series: %w", context.Canceled)},
 		{name: "canceled beside a refused dial", err: errors.Join(context.Canceled, refusedErr())},
-		{name: "canceled beside an episode budget", err: errors.Join(context.Canceled, &EpisodeBudgetError{Failed: 5, Kept: 9})},
+		{name: "canceled beside an episode budget", err: errors.Join(context.Canceled, &episodeBudgetError{Failed: 5, Kept: 9})},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -345,7 +345,7 @@ func TestLogAttrs(t *testing.T) {
 		{name: "a read's 500", got: LogAttrs(Classify(statusErr)), want: []any{"class", "arr_status", "status", 500}},
 		{name: "a refused dial with userinfo", got: LogAttrs(Classify(userinfoErr)), want: []any{"class", "arr_unreachable", "cause", "refused"}},
 		{name: "an unsupported API", got: LogAttrs(Classify(&arrapi.UnsupportedAPIError{Reason: arrapi.ReasonWrongApp, App: "Radarr", Version: sentinel})), want: []any{"class", "arr_unsupported", "reason", "wrong_app"}},
-		{name: "an episode budget", got: LogAttrs(Classify(&EpisodeBudgetError{Failed: 5, Kept: 40})), want: []any{"class", "arr_episodes_failed", "failed", 5, "kept", 40}},
+		{name: "an episode budget", got: LogAttrs(Classify(&episodeBudgetError{Failed: 5, Kept: 40})), want: []any{"class", "arr_episodes_failed", "failed", 5, "kept", 40}},
 		{name: "a command's timeout after its request", got: LogAttrs(ClassifyCommand(rescanResult(t, newArrGate(t), &cmdSonarr{answer: hangs}, 50*time.Millisecond))), want: []any{"class", "arr_timeout", "cause", "timeout", "may_have_run", true}},
 		{name: "a command's reset after its request", got: LogAttrs(ClassifyCommand(rescanResult(t, newArrGate(t), &cmdSonarr{answer: resets}, 0))), want: []any{"class", "arr_unreachable", "cause", "reset", "may_have_run", true}},
 		{name: "a command's header-less 503", got: LogAttrs(ClassifyCommand(rescanResult(t, newArrGate(t), &cmdSonarr{answer: answers(503, "")}, 0))), want: []any{"class", "arr_status", "status", 503, "may_have_run", true}},

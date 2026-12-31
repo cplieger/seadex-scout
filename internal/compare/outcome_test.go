@@ -79,26 +79,26 @@ func TestCompareActionCodes(t *testing.T) {
 		{name: "a theoretical best only", code: "theoretical_best", m: theoretical},
 		{name: "on the best", code: "none_at_best", m: seasonCopy(7, []string{"subsplease"}, subsPlease)},
 		{name: "on a best a filter hides", code: "none_at_best", cfg: Config{Filter: filter.Options{ExcludeRemux: true}}, m: seasonCopy(8, []string{"remuxgrp"}, remux)},
-		{name: "a remux best filtered", code: "none_filtered", filter: FilterRemux, cfg: Config{Filter: filter.Options{ExcludeRemux: true}}, m: seasonCopy(9, []string{"erai-raws"}, remux)},
-		{name: "a single-audio best filtered", code: "none_filtered", filter: FilterDualAudio, cfg: Config{Filter: filter.Options{RequireDualAudio: true}}, m: seasonCopy(10, []string{"erai-raws"}, subsPlease)},
-		{name: "a tagged best filtered", code: "none_filtered", filter: FilterTag, cfg: Config{TagFilter: excludeBroken}, m: seasonCopy(11, []string{"erai-raws"}, broken)},
-		{name: "an AnimeBytes best with AnimeBytes off", code: "none_filtered", filter: FilterAnimeBytes, m: seasonCopy(12, []string{"erai-raws"}, animeBytes)},
+		{name: "a remux best filtered", code: "none_filtered", filter: filterRemux, cfg: Config{Filter: filter.Options{ExcludeRemux: true}}, m: seasonCopy(9, []string{"erai-raws"}, remux)},
+		{name: "a single-audio best filtered", code: "none_filtered", filter: filterDualAudio, cfg: Config{Filter: filter.Options{RequireDualAudio: true}}, m: seasonCopy(10, []string{"erai-raws"}, subsPlease)},
+		{name: "a tagged best filtered", code: "none_filtered", filter: filterTag, cfg: Config{TagFilter: excludeBroken}, m: seasonCopy(11, []string{"erai-raws"}, broken)},
+		{name: "an AnimeBytes best with AnimeBytes off", code: "none_filtered", filter: filterAnimeBytes, m: seasonCopy(12, []string{"erai-raws"}, animeBytes)},
 		{name: "a best on no usable tracker", code: "none_unobtainable", cfg: Config{AnimeBytes: true}, m: seasonCopy(13, []string{"erai-raws"}, unknownTracker)},
 		{name: "an entry listing no best", code: "none_at_best", m: seasonCopy(14, []string{"erai-raws"}, noBest)},
 		{name: "a remux best on no usable tracker, remux excluded", code: "none_unobtainable", cfg: excludeRemux, m: seasonCopy(16, []string{"erai-raws"}, remuxUnknownTracker)},
-		{name: "a filtered best beside a best on no usable tracker", code: "none_filtered", filter: FilterRemux, cfg: Config{Filter: filter.Options{ExcludeRemux: true}, AnimeBytes: true}, m: seasonCopy(19, []string{"erai-raws"}, unknownAndRemux)},
+		{name: "a filtered best beside a best on no usable tracker", code: "none_filtered", filter: filterRemux, cfg: Config{Filter: filter.Options{ExcludeRemux: true}, AnimeBytes: true}, m: seasonCopy(19, []string{"erai-raws"}, unknownAndRemux)},
 		{name: "on a best on no usable tracker", code: "none_at_best", cfg: Config{AnimeBytes: true}, m: seasonCopy(17, []string{"subsplease"}, unknownTracker)},
 		{name: "on a remux best on no usable tracker, remux excluded", code: "none_at_best", cfg: excludeRemux, m: seasonCopy(18, []string{"remuxgrp"}, remuxUnknownTracker)},
-		{name: "an older revision of a remux best filtered", code: "none_filtered", filter: FilterRemux, cfg: excludeRemux, m: udfSeasonMatch(revOriginal, udfRemux)},
-		{name: "an older revision of a tagged best filtered", code: "none_filtered", filter: FilterTag, cfg: Config{TagFilter: excludeBroken}, m: udfSeasonMatch(revOriginal, udfBroken)},
+		{name: "an older revision of a remux best filtered", code: "none_filtered", filter: filterRemux, cfg: excludeRemux, m: udfSeasonMatch(revOriginal, udfRemux)},
+		{name: "an older revision of a tagged best filtered", code: "none_filtered", filter: filterTag, cfg: Config{TagFilter: excludeBroken}, m: udfSeasonMatch(revOriginal, udfBroken)},
 		{name: "the listed revision of a remux best filtered", code: "none_at_best", cfg: excludeRemux, m: udfSeasonMatch(revV2, udfRemux)},
-		{name: "no file in the scope", code: "none_not_judged", notJudged: NotJudgedNoFile, m: func() match.Match {
+		{name: "no file in the scope", code: "none_not_judged", notJudged: notJudgedNoFile, m: func() match.Match {
 			m := seasonCopy(15, []string{"a"}, subsPlease)
 			m.Record.SeasonTvdb = 3
 			return m
 		}()},
-		{name: "withheld for AniList", code: "none_not_judged", notJudged: NotJudgedWithheld, m: withheld},
-		{name: "not placed on the entry's episodes", code: "none_not_judged", notJudged: NotJudgedNotPlaced, m: offered},
+		{name: "withheld for AniList", code: "none_not_judged", notJudged: notJudgedWithheld, m: withheld},
+		{name: "not placed on the entry's episodes", code: "none_not_judged", notJudged: notJudgedNotPlaced, m: offered},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := New(tc.cfg).Compare([]match.Match{tc.m})

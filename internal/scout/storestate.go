@@ -27,10 +27,10 @@ import (
 // OpPublish is the pass's write of what it fetched.
 var OpPublish = store.Op{Name: "pass.publish"}
 
-// ErrSaveRefused is Save's answer, with nothing written, while the last Load
+// errSaveRefused is Save's answer, with nothing written, while the last Load
 // failed: the state a failed Load leaves is empty, and saving it would delete
 // the stored library, mapping cache and memo. A successful Load lifts it.
-var ErrSaveRefused = errors.New("state save refused: the last state load failed")
+var errSaveRefused = errors.New("state save refused: the last state load failed")
 
 // StoreState is the StateStore over the store. It is not safe for
 // concurrent use: the executor runs one pass at a time. A save's re-judge
@@ -188,10 +188,10 @@ func (s *StoreState) readCatalogue(r *store.ReadTx, st *State) (err error) {
 // library but st.SkippedArrs', the mapping cache and memo), the judgement
 // st.Judge makes under the policy the transaction holds, and st.Feed. The
 // in-memory fields change only once it committed.
-// It returns ErrSaveRefused while the last Load failed.
+// It returns errSaveRefused while the last Load failed.
 func (s *StoreState) Save(ctx context.Context, st *State) error {
 	if s.loadErr != nil {
-		return fmt.Errorf("%w: %w", ErrSaveRefused, s.loadErr)
+		return fmt.Errorf("%w: %w", errSaveRefused, s.loadErr)
 	}
 	att := st.attempt()
 	if err := s.judgeAhead(ctx, att); err != nil {

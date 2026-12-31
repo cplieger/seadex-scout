@@ -99,7 +99,7 @@ func renderCaps() string {
 	return b.String()
 }
 
-// WriteRefusal answers a Torznab refusal at status: the XML declaration and a
+// writeRefusal answers a Torznab refusal at status: the XML declaration and a
 // Newznab <error> element with code and description, on application/xml, and
 // Retry-After: 5 on a 503. A refusal is 200 unless it is the limiter's 429 or a
 // store fault's 503, since Sonarr reads a Torznab error only at 200: its HTTP
@@ -107,7 +107,7 @@ func renderCaps() string {
 // (https://github.com/Sonarr/Sonarr/blob/5c6c271/src/NzbDrone.Common/Http/HttpClient.cs#L106),
 // and its RSS parser refuses a 2xx or 3xx other than 200
 // (https://github.com/Sonarr/Sonarr/blob/5c6c271/src/NzbDrone.Core/Indexers/RssParser.cs#L125).
-func WriteRefusal(w http.ResponseWriter, status, code int, description string) {
+func writeRefusal(w http.ResponseWriter, status, code int, description string) {
 	h := w.Header()
 	h.Set("Content-Type", "application/xml; charset=utf-8")
 	if status == http.StatusServiceUnavailable {
@@ -123,13 +123,13 @@ func WriteRefusal(w http.ResponseWriter, status, code int, description string) {
 // WriteError answers 200 with Newznab's code 900 and description: a refusal
 // the arrs show with its text.
 func WriteError(w http.ResponseWriter, description string) {
-	WriteRefusal(w, http.StatusOK, codeUnknown, description)
+	writeRefusal(w, http.StatusOK, codeUnknown, description)
 }
 
-// WriteDisabled answers 200 with code 910, "API Disabled: " and why: the
+// writeDisabled answers 200 with code 910, "API Disabled: " and why: the
 // feed serves nothing until the step why names is taken.
-func WriteDisabled(w http.ResponseWriter, why string) {
-	WriteRefusal(w, http.StatusOK, codeAPIDisabled, "API Disabled: "+why)
+func writeDisabled(w http.ResponseWriter, why string) {
+	writeRefusal(w, http.StatusOK, codeAPIDisabled, "API Disabled: "+why)
 }
 
 // renderFeed returns the Torznab RSS feed for items plus how many it actually
@@ -654,7 +654,7 @@ type attrXML struct {
 }
 
 // errorXML mirrors a Newznab/Torznab <error> document an upstream can return in
-// place of an RSS feed - the same shape WriteRefusal emits. Decoding is custom so
+// place of an RSS feed - the same shape writeRefusal emits. Decoding is custom so
 // every attribute is bounded BEFORE assignment.
 type errorXML struct {
 	Code        string

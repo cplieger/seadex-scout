@@ -63,12 +63,12 @@ func TestAFailedSearchIsLoggedByItsKind(t *testing.T) {
 		msg    string
 		want   map[string]string
 	}{
-		"a refused search":   {refusing(key), "upstream query failed", map[string]string{"class": ClassRejected, "cause": "torznab_error"}},
+		"a refused search":   {refusing(key), "upstream query failed", map[string]string{"class": classRejected, "cause": "torznab_error"}},
 		"a refused key":      {refusing("100"), "upstream query failed", map[string]string{"class": ClassCredentials, "cause": "torznab_error"}},
 		"another error":      {refusing("900"), "upstream query failed", map[string]string{"class": ClassUnavailable, "cause": "torznab_error"}},
 		"a status":           {status(http.StatusBadGateway), "upstream query failed", map[string]string{"class": ClassUnavailable, "status": "502"}},
-		"no feed":            {func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, "<rss><Hatchin") }, "upstream query failed", map[string]string{"class": ClassMalformed}},
-		"without the season": {nil, "search without the season failed", map[string]string{"class": ClassRejected, "cause": "torznab_error"}},
+		"no feed":            {func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, "<rss><Hatchin") }, "upstream query failed", map[string]string{"class": classMalformed}},
+		"without the season": {nil, "search without the season failed", map[string]string{"class": classRejected, "cause": "torznab_error"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -102,9 +102,9 @@ func TestAFailedHarvestIsLoggedByItsKind(t *testing.T) {
 		msg    string
 		want   map[string]string
 	}{
-		"rejected":  {refusing(key), "indexer title harvest request rejected; show keeps its synthesized title this rebuild", map[string]string{"class": ClassRejected, "cause": "torznab_error"}},
+		"rejected":  {refusing(key), "indexer title harvest request rejected; show keeps its synthesized title this rebuild", map[string]string{"class": classRejected, "cause": "torznab_error"}},
 		"failed":    {refusing("900"), "indexer title harvest query failed; skipping this upstream's remaining shows this rebuild", map[string]string{"class": ClassUnavailable, "cause": "torznab_error"}},
-		"malformed": {func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, "<rss><Hatchin") }, "indexer title harvest response malformed; show keeps its synthesized title this rebuild", map[string]string{"class": ClassMalformed}},
+		"malformed": {func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, "<rss><Hatchin") }, "indexer title harvest response malformed; show keeps its synthesized title this rebuild", map[string]string{"class": classMalformed}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := httptest.NewServer(tc.answer)

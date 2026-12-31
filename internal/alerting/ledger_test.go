@@ -38,7 +38,7 @@ func newLedger(t *testing.T) *ledgerFixture {
 // row is one alerts row beside its id, and the labels its facts give.
 type row struct {
 	Facts       Release
-	Labels      Labels
+	Labels      labels
 	Releases    []string
 	AnnouncedAt store.Millis
 	ResolvedAt  store.Millis
@@ -157,7 +157,7 @@ func TestCollector(t *testing.T) {
 		f := newLedger(t)
 		rel := release(21, "sonarr", "id")
 		rel.NyaaURL, rel.EntryURL, rel.Season = "", "", 0
-		frozen := rel.Labels(rel.Finding())
+		frozen := rel.labels(rel.Finding())
 		f.put(t, rel.Finding(), &row{Facts: rel, AnnouncedAt: store.MillisOf(scrapeAt)})
 		samples := f.scrape(t, f.st, scrapeAt)
 		if len(samples) != 1 {
@@ -167,23 +167,23 @@ func TestCollector(t *testing.T) {
 		for _, l := range samples[0].Labels {
 			names = append(names, l.Name)
 		}
-		if !slices.Equal(names, LabelNames()) {
-			t.Errorf("label names = %v, want %v", names, LabelNames())
+		if !slices.Equal(names, labelNames()) {
+			t.Errorf("label names = %v, want %v", names, labelNames())
 		}
-		if got := sampleValues(&samples[0]); !slices.Equal(got, frozen.Values()) {
-			t.Errorf("label values\n got %q\nwant %q", got, frozen.Values())
+		if got := sampleValues(&samples[0]); !slices.Equal(got, frozen.values()) {
+			t.Errorf("label values\n got %q\nwant %q", got, frozen.values())
 		}
 	})
 
 	t.Run("the stored facts are served, not the copy's of now", func(t *testing.T) {
 		f := newLedger(t)
 		rel := release(21, "sonarr", "id")
-		frozen := rel.Labels(rel.Finding())
+		frozen := rel.labels(rel.Finding())
 		f.put(t, rel.Finding(), &row{Facts: rel, AnnouncedAt: store.MillisOf(scrapeAt)})
 		rel.Title, rel.ArrURL, rel.EntryURL = "Edited Title", "http://new.example/", "https://new.example/e/21"
 		samples := f.scrape(t, f.st, scrapeAt)
-		if got := sampleValues(&samples[0]); !slices.Equal(got, frozen.Values()) {
-			t.Errorf("after a title and URL change\n got %q\nwant the frozen %q", got, frozen.Values())
+		if got := sampleValues(&samples[0]); !slices.Equal(got, frozen.values()) {
+			t.Errorf("after a title and URL change\n got %q\nwant the frozen %q", got, frozen.values())
 		}
 	})
 

@@ -117,7 +117,7 @@ func (ix *Indexer) admit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a := &admission{cfg: ix.wire.ups.Live()}
 		if !a.cfg.Configured() {
-			WriteDisabled(w, notSetUp)
+			writeDisabled(w, notSetUp)
 			return
 		}
 		a.key, a.err = ix.verifyKey(r.Context(), r.URL.Query().Get(KeyParam))
@@ -163,7 +163,7 @@ func missingKeyLimiter() httpserver.Middleware {
 
 // refuseLimit is both limiters' Torznab refusal.
 func refuseLimit(w http.ResponseWriter, _ *http.Request, status int, _ errcode.Code, _ string) {
-	WriteRefusal(w, status, codeUnknown, limitReached)
+	writeRefusal(w, status, codeUnknown, limitReached)
 }
 
 // verifyKey is the id of the presented key from ix.keys, or ErrNoneSet with
@@ -217,20 +217,20 @@ func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, a *a
 		// gate, and "API Disabled" stays distinct from the wrong-key answer, which
 		// an arr shows as an invalid API key.
 		ix.log.Error("indexer request rejected", "reason", feedKeyNotSet, "scope", feedscope.For(r.Host, r.URL.Path))
-		WriteDisabled(w, feedKeyNotSet)
+		writeDisabled(w, feedKeyNotSet)
 		return false
 	case errors.Is(err, feedkeys.ErrRefused):
 		// The two limiters answer before this line and the access logger, so it is
 		// capped for each address and for the requests without a key.
 		ix.log.Info("indexer request rejected", "reason", "bad apikey", "scope", feedscope.For(r.Host, r.URL.Path), "client_ip", ix.clientIP(r))
-		WriteRefusal(w, http.StatusOK, codeBadCredentials, badCredentials)
+		writeRefusal(w, http.StatusOK, codeBadCredentials, badCredentials)
 		ix.facts.refuse(ix.now())
 		return false
 	case err != nil:
 		// A key the table cannot be read for is neither verified nor refused:
 		// the bad-key answer would tell the arr its key is stale.
 		ix.log.Warn("indexer request failed: the feed keys could not be read", "scope", feedscope.For(r.Host, r.URL.Path), "error", err)
-		WriteRefusal(w, http.StatusServiceUnavailable, codeUnknown, "the feed keys could not be read")
+		writeRefusal(w, http.StatusServiceUnavailable, codeUnknown, "the feed keys could not be read")
 		return false
 	}
 	ix.facts.use(key, ix.now())
@@ -245,7 +245,7 @@ func (ix *Indexer) requireScope(w http.ResponseWriter, r *http.Request) (string,
 	scope := feedscope.For(r.Host, r.URL.Path)
 	if scope == "" {
 		ix.log.Info("indexer request rejected", "reason", "no tracker scope", "client_ip", ix.clientIP(r))
-		WriteRefusal(w, http.StatusOK, codeNoSuchItem, "No such item: address a tracker feed at /nyaa or /ab")
+		writeRefusal(w, http.StatusOK, codeNoSuchItem, "No such item: address a tracker feed at /nyaa or /ab")
 		return "", false
 	}
 	return scope, true
@@ -288,7 +288,7 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 	// silently recording the fault as a successful search. One arm here means a new
 	// fault cannot be forgotten into a false-empty feed.
 	if fault != nil {
-		WriteRefusal(w, fault.status, codeUnknown, fault.detail)
+		writeRefusal(w, fault.status, codeUnknown, fault.detail)
 		ix.log.Info("indexer request rejected", "scope", scope, "reason", fault.summary)
 		return
 	}

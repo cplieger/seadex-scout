@@ -144,7 +144,7 @@ func TestPublishGatesTheAlertLedger(t *testing.T) {
 func TestTheAlertLedgerJudgesUnderThePassPolicy(t *testing.T) {
 	t.Run("a judgement carries the ignore set of the policy it was made under", func(t *testing.T) {
 		s := &Scout{}
-		j := s.judgeUnder(&Policy{Filters: settings.Filters{Ignore: settings.Ignored{9, 5}}}, &JudgeInputs{Result: &match.Result{}, Index: mapping.NewIndex(mapping.Source{})})
+		j := s.judgeUnder(&Policy{Filters: settings.Filters{Ignore: settings.Ignored{9, 5}}}, &judgeInputs{Result: &match.Result{}, Index: mapping.NewIndex(mapping.Source{})})
 		if !maps.Equal(j.Ignore, map[int]struct{}{5: {}, 9: {}}) {
 			t.Errorf("Ignore = %v, want {5 9}", j.Ignore)
 		}

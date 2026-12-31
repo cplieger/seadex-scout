@@ -166,14 +166,14 @@ type Result struct {
 type HiddenReason string
 
 const (
-	// HiddenSpecialsOff means the copy is a special and specials are excluded.
-	HiddenSpecialsOff HiddenReason = "specials_off"
-	// HiddenNotPlacedInSeries means the entry has a Radarr route and the map places
+	// hiddenSpecialsOff means the copy is a special and specials are excluded.
+	hiddenSpecialsOff HiddenReason = "specials_off"
+	// hiddenNotPlacedInSeries means the entry has a Radarr route and the map places
 	// it on no unit of this series.
-	HiddenNotPlacedInSeries HiddenReason = "not_placed_in_series"
-	// HiddenOtherCopyJudged means the entry's copy in the other arr is judged and
+	hiddenNotPlacedInSeries HiddenReason = "not_placed_in_series"
+	// hiddenOtherCopyJudged means the entry's copy in the other arr is judged and
 	// this one holds no file for the entry (the judged match's Uncompared).
-	HiddenOtherCopyJudged HiddenReason = "other_copy_judged"
+	hiddenOtherCopyJudged HiddenReason = "other_copy_judged"
 )
 
 // HiddenCopy is one in-library copy the matcher leaves unjudged.
@@ -448,13 +448,13 @@ func (r *matchRun) copies(radarr, sonarr *Match) []Match {
 		return []Match{*radarr, *sonarr}
 	case series:
 		sonarr.Uncompared = radarr.Item
-		r.hide(radarr, HiddenOtherCopyJudged)
+		r.hide(radarr, hiddenOtherCopyJudged)
 		return []Match{*sonarr}
 	default:
 		// With no file in either, the Radarr copy is judged: a TMDB route means
 		// every episode of the entry states that film.
 		radarr.Uncompared = sonarr.Item
-		r.hide(sonarr, HiddenOtherCopyJudged)
+		r.hide(sonarr, hiddenOtherCopyJudged)
 		return []Match{*radarr}
 	}
 }
@@ -467,12 +467,12 @@ func (r *matchRun) keptSonarr(radarr, sonarr *Match) *Match {
 	case sonarr == nil:
 		return nil
 	case r.m.excludeSpecials && sonarr.Special():
-		r.hide(sonarr, HiddenSpecialsOff)
+		r.hide(sonarr, hiddenSpecialsOff)
 		return nil
 	// A film's series is a copy only where the map places the film on some
 	// unit of it: otherwise the series' other files would be judged as its own.
 	case radarr != nil && !align.PlacedInSeries(sonarr.AlignEntry()) && !sonarr.translates():
-		r.hide(sonarr, HiddenNotPlacedInSeries)
+		r.hide(sonarr, hiddenNotPlacedInSeries)
 		return nil
 	default:
 		return sonarr

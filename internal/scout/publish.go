@@ -28,8 +28,8 @@ import (
 
 // The kept reasons a publish writes.
 const (
-	KeptAniListFailed = "anilist_failed"
-	KeptWalkPartial   = "walk_partial"
+	keptAniListFailed = "anilist_failed"
+	keptWalkPartial   = "walk_partial"
 )
 
 // Judgement is the view half of one publish: the copies a pass judged, the
@@ -64,9 +64,9 @@ type Judgement struct {
 	Sweep bool
 }
 
-// JudgeInputs is what a judgement reads: the copies' matches and their
+// judgeInputs is what a judgement reads: the copies' matches and their
 // comparison, over the library and catalogue they were made from.
-type JudgeInputs struct {
+type judgeInputs struct {
 	Result *match.Result
 	// Library is the library the matches were made over; nil judges no
 	// copy SeaDex does not list.
@@ -85,16 +85,16 @@ type JudgeInputs struct {
 	FeedConfigured bool
 }
 
-// Judge builds the judgement of in: each in-library match's verdict and
+// judge builds the judgement of in: each in-library match's verdict and
 // action, each hidden copy, and with a library each not_on_seadex copy,
 // keyed by every AniList id the mapping routes to that item and the
 // catalogue does not list. A copy whose evidence is incomplete is kept.
-func Judge(a *audit.Auditor, in *JudgeInputs) *Judgement {
+func judge(a *audit.Auditor, in *judgeInputs) *Judgement {
 	j := &Judgement{
 		Now: in.Now, Build: in.Build, Copies: map[view.Key]view.Copy{}, Kept: map[view.Key]string{}, KeptIDs: map[int]string{},
 	}
 	for id := range in.Result.IncompleteIDs {
-		j.KeptIDs[id] = KeptAniListFailed
+		j.KeptIDs[id] = keptAniListFailed
 	}
 	uncovered := j.judgeMatches(a.Verdicts(in.Result.Matches, in.Library, in.Index), in)
 	for i := range in.Result.Hidden {
@@ -112,7 +112,7 @@ func Judge(a *audit.Auditor, in *JudgeInputs) *Judgement {
 
 // judgeMatches adds the copy of each matched verdict and returns the
 // verdicts of the items no match covers.
-func (j *Judgement) judgeMatches(verdicts []audit.CopyVerdict, in *JudgeInputs) (uncovered []*audit.CopyVerdict) {
+func (j *Judgement) judgeMatches(verdicts []audit.CopyVerdict, in *judgeInputs) (uncovered []*audit.CopyVerdict) {
 	outcomes := make(map[view.Key]*compare.Outcome, len(in.Outcomes))
 	for i := range in.Outcomes {
 		o := &in.Outcomes[i]
@@ -126,7 +126,7 @@ func (j *Judgement) judgeMatches(verdicts []audit.CopyVerdict, in *JudgeInputs) 
 		}
 		k := view.Key{Arr: cv.Match.Arr, AniListID: cv.Match.Entry.AniListID}
 		if partial(cv.Match) {
-			j.Kept[k] = KeptWalkPartial
+			j.Kept[k] = keptWalkPartial
 			continue
 		}
 		c := judgedCopy(cv, outcomes[k])
@@ -159,7 +159,7 @@ func (j *Judgement) judgeNotListed(uncovered []*audit.CopyVerdict, r routes, lis
 				continue
 			}
 			if !cv.Item.Comparable() {
-				j.Kept[k] = KeptWalkPartial
+				j.Kept[k] = keptWalkPartial
 				continue
 			}
 			j.Copies[k] = notListedCopy(cv)

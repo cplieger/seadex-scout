@@ -31,9 +31,9 @@ func TestFactsOfRequests(t *testing.T) {
 		used    bool
 		refused int
 	}{
-		"Sonarr's rss check":      {"/nyaa?t=tvsearch&cat=5000,5070&apikey=k", map[Class]time.Time{ClassTV: at}, true, 0},
-		"Radarr's rss check":      {"/nyaa?t=search&cat=2000&apikey=k", map[Class]time.Time{ClassMovies: at}, true, 0},
-		"Sonarr's search":         {"/nyaa?t=tvsearch&q=Frieren&season=1&cat=5070&apikey=k", map[Class]time.Time{ClassTV: at}, true, 0},
+		"Sonarr's rss check":      {"/nyaa?t=tvsearch&cat=5000,5070&apikey=k", map[Class]time.Time{classTV: at}, true, 0},
+		"Radarr's rss check":      {"/nyaa?t=search&cat=2000&apikey=k", map[Class]time.Time{classMovies: at}, true, 0},
+		"Sonarr's search":         {"/nyaa?t=tvsearch&q=Frieren&season=1&cat=5070&apikey=k", map[Class]time.Time{classTV: at}, true, 0},
 		"a search of no app":      {"/nyaa?t=search&q=Frieren&apikey=k", map[Class]time.Time{}, true, 0},
 		"the capabilities":        {"/nyaa?t=caps&cat=5070&apikey=k", map[Class]time.Time{}, true, 0},
 		"a tracker that is off":   {"/ab?t=search&cat=5070&apikey=k", map[Class]time.Time{}, true, 0},
@@ -73,13 +73,13 @@ func TestFactsKeepTheLatest(t *testing.T) {
 	f, late := NewFacts(), time.Date(2026, 12, 28, 4, 0, 0, 0, time.UTC)
 	for _, at := range []time.Time{late, late.Add(-time.Minute)} {
 		f.use(1, at)
-		f.read(ClassTV, at)
+		f.read(classTV, at)
 		f.refuse(at)
 		f.cut(at)
 	}
 	n, refused := f.Refused()
-	if !f.LastUses()[1].Equal(late) || !f.LastReads()[ClassTV].Equal(late) || !refused.Equal(late) || n != 2 || f.CutLately(late.Add(24*time.Hour-time.Second)) != true {
-		t.Errorf("after an earlier request ended last: use %v, read %v, refused %d at %v", f.LastUses()[1], f.LastReads()[ClassTV], n, refused)
+	if !f.LastUses()[1].Equal(late) || !f.LastReads()[classTV].Equal(late) || !refused.Equal(late) || n != 2 || f.CutLately(late.Add(24*time.Hour-time.Second)) != true {
+		t.Errorf("after an earlier request ended last: use %v, read %v, refused %d at %v", f.LastUses()[1], f.LastReads()[classTV], n, refused)
 	}
 }
 

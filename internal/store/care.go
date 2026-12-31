@@ -9,8 +9,8 @@ import (
 	"github.com/cplieger/go/sqlitestore"
 )
 
-// OpCarePrune is the op of each retention function's writes.
-var OpCarePrune = Op{Name: "care.prune"}
+// opCarePrune is the op of each retention function's writes.
+var opCarePrune = Op{Name: "care.prune"}
 
 // RetainFunc deletes at most 1,000 of its table's expired rows and reports
 // whether more remain, so a person's save never waits long.
@@ -35,7 +35,7 @@ func (st *Store) RunCare(ctx context.Context, now time.Time, beat func()) {
 	for _, r := range st.care {
 		for ctx.Err() == nil {
 			var more bool
-			err := st.Write(ctx, OpCarePrune, func(tx *Tx) (err error) {
+			err := st.Write(ctx, opCarePrune, func(tx *Tx) (err error) {
 				more, err = r.fn(tx, now)
 				return err
 			})

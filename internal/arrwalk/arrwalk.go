@@ -113,7 +113,7 @@ type RadarrClient interface {
 }
 
 // FromRadarr adapts c, which sends through b's gate, to RadarrClient and
-// RadarrItemClient.
+// radarrItemClient.
 func FromRadarr(c *radarr.Client, b *callgate.Binding) RadarrClient {
 	return radarrBound{Client: c, b: b}
 }
@@ -131,8 +131,8 @@ func (r radarrBound) Binding() *callgate.Binding { return r.b }
 type Walker struct {
 	sonarr      SonarrClient
 	radarr      RadarrClient
-	sonarrItems SonarrItemClient
-	radarrItems RadarrItemClient
+	sonarrItems sonarrItemClient
+	radarrItems radarrItemClient
 	log         *slog.Logger
 	sonarrURL   string
 	radarrURL   string
@@ -145,7 +145,7 @@ type Walker struct {
 // Config configures a Walker. Sonarr/Radarr may be nil to disable that side.
 // SonarrURL / RadarrURL are the instance base URLs used to build per-item
 // deep-link URLs (empty disables the link for that side). A Sonarr or Radarr
-// client that also implements SonarrItemClient or RadarrItemClient (FromSonarr's
+// client that also implements sonarrItemClient or radarrItemClient (FromSonarr's
 // and *radarr.Client do) serves ReadItem and WalkItems for that arr.
 type Config struct {
 	Sonarr SonarrClient
@@ -184,8 +184,8 @@ func NewWalker(cfg *Config) *Walker {
 		includeTags: cfg.IncludeTags,
 		excludeTags: cfg.ExcludeTags,
 	}
-	w.sonarrItems, _ = cfg.Sonarr.(SonarrItemClient)
-	w.radarrItems, _ = cfg.Radarr.(RadarrItemClient)
+	w.sonarrItems, _ = cfg.Sonarr.(sonarrItemClient)
+	w.radarrItems, _ = cfg.Radarr.(radarrItemClient)
 	return w
 }
 
@@ -345,7 +345,7 @@ func (w *Walker) walkSonarr(ctx context.Context) (sideResult, error) {
 	case endsWalk(err):
 		return sideResult{fetchFailures: failures}, err
 	case failed >= episodeFailureBudget || failed > 0 && failed == len(kept):
-		return sideResult{fetchFailures: failures}, &EpisodeBudgetError{Failed: failed, Kept: len(kept)}
+		return sideResult{fetchFailures: failures}, &episodeBudgetError{Failed: failed, Kept: len(kept)}
 	}
 	if failed > 0 {
 		// The attr keys ("skipped", "kept") and the "snapshot is partial"

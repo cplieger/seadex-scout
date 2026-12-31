@@ -83,7 +83,7 @@ func bindings(d *Deps, b *binder, log *slog.Logger) []httpwire.Binding {
 	or := &overrideRoutes{rd: rd, w: d.Overrides, p: d.Previewer}
 	return []httpwire.Binding{
 		bindJSON(b, "bootstrap.get", rd.bootstrap),
-		bindJSON(b, "library.list", rd.LibraryGet),
+		bindJSON(b, "library.list", rd.libraryGet),
 		bindJSON(b, "library.counts", rd.libraryCounts),
 		bindRaw(b, "library.export", rd.libraryExport),
 		bindJSON(b, "entries.get", rd.entry),

@@ -49,8 +49,8 @@ func ActorOf(ctx context.Context) (string, bool) {
 	return a, a != ""
 }
 
-// RunOf returns the run WithRun set on ctx.
-func RunOf(ctx context.Context) (uint64, bool) {
+// runOf returns the run WithRun set on ctx.
+func runOf(ctx context.Context) (uint64, bool) {
 	id, _ := ctx.Value(runKey{}).(uint64)
 	return id, id != 0
 }
@@ -63,7 +63,7 @@ func LineAttrs(ctx context.Context) []any {
 	if a, ok := ActorOf(ctx); ok {
 		out = append(out, slog.String("actor", a))
 	}
-	if id, ok := RunOf(ctx); ok {
+	if id, ok := runOf(ctx); ok {
 		out = append(out, slog.Uint64("run_id", id))
 	}
 	return out

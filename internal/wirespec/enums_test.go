@@ -17,7 +17,6 @@ import (
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/seadex-scout/internal/passes"
-	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
@@ -135,7 +134,6 @@ var wantEnums = map[string][]string{
 }
 
 func TestEnumsHoldExactlyTheirCodes(t *testing.T) {
-	wirePkg := reflect.TypeFor[wire.Verdict]().PkgPath()
 	members := wireConstants(t)
 
 	registered := map[string]bool{"Code": true}
@@ -158,9 +156,10 @@ func TestEnumsHoldExactlyTheirCodes(t *testing.T) {
 		if !slices.Equal(values, want) {
 			t.Errorf("enum %s's Values lists %v, want %v", name, values, want)
 		}
-		// The words of the settings are the settings' own, and need no constant.
-		if got := slices.Sorted(slices.Values(members[name])); typ.PkgPath() == wirePkg && !slices.Equal(got, want) {
-			t.Errorf("enum %s has the constants %v, want %v", name, got, want)
+		for _, c := range members[name] {
+			if !slices.Contains(want, c) {
+				t.Errorf("enum %s has the constant %q, which its Values lacks", name, c)
+			}
 		}
 	}
 	codes := slices.Sorted(slices.Values(members["Code"]))

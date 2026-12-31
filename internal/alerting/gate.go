@@ -35,9 +35,9 @@ type judgement struct {
 func classOf(r *Release) (Class, bool) {
 	switch wire.Action(r.Action) {
 	case wire.ActionBetterRelease, wire.ActionNewerRevision:
-		return BetterRelease, true
+		return betterRelease, true
 	case wire.ActionMixedGroupManual:
-		return MixedGroup, true
+		return mixedGroup, true
 	case wire.ActionNoneNotJudged:
 		if wire.PlaceCause(r.Cause).Order() && r.ReleaseKey != "" {
 			return Unverifiable, true
@@ -171,6 +171,6 @@ func allGone(gone inputs.Gone, releases []string) bool {
 
 // lineArgs is a finding line's attributes: the labels that name its series.
 func (r *Release) lineArgs(finding string) []any {
-	l := r.Labels(finding)
+	l := r.labels(finding)
 	return []any{"class", l.Class, "al_id", l.AniListID, "arr", l.Arr, "season", l.Season, "finding", l.Finding}
 }

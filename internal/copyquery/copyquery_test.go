@@ -14,17 +14,17 @@ func TestNeedGroups(t *testing.T) {
 		alt                   bool
 		want                  string
 	}{
-		{"newer revision", "have_older_revision", "newer_revision", false, NeedUpgrade},
-		{"better release", "have_unlisted", "better_release", false, NeedUpgrade},
+		{"newer revision", "have_older_revision", "newer_revision", false, needUpgrade},
+		{"better release", "have_unlisted", "better_release", false, needUpgrade},
 		{"better release on an alt without alt", "have_alt", "better_release", false, ""},
-		{"better release on an alt with alt", "have_alt", "better_release", true, NeedUpgrade},
-		{"several groups", "have_unlisted", "mixed_group_manual", false, NeedManual},
-		{"untagged", "unverified", "unverifiable", false, NeedManual},
-		{"incomplete", "have_best", "incomplete", false, NeedMaybe},
-		{"theoretical best", "have_unlisted", "theoretical_best", false, NeedMaybe},
-		{"unobtainable", "have_unlisted", "none_unobtainable", false, NeedMaybe},
-		{"unattributed", "unattributed", "none_not_judged", false, NeedMaybe},
-		{"withheld", "withheld", "none_not_judged", false, NeedWithheld},
+		{"better release on an alt with alt", "have_alt", "better_release", true, needUpgrade},
+		{"several groups", "have_unlisted", "mixed_group_manual", false, needManual},
+		{"untagged", "unverified", "unverifiable", false, needManual},
+		{"incomplete", "have_best", "incomplete", false, needMaybe},
+		{"theoretical best", "have_unlisted", "theoretical_best", false, needMaybe},
+		{"unobtainable", "have_unlisted", "none_unobtainable", false, needMaybe},
+		{"unattributed", "unattributed", "none_not_judged", false, needMaybe},
+		{"withheld", "withheld", "none_not_judged", false, needWithheld},
 		{"at best", "have_best", "none_at_best", false, ""},
 		{"filtered", "have_unlisted", "none_filtered", false, ""},
 		{"no file", "no_file", "none_not_judged", false, ""},
@@ -35,7 +35,7 @@ func TestNeedGroups(t *testing.T) {
 			rows := []Row{{Arr: "sonarr", ALID: 1, Title: "A", Shape: ShapeJudged, Verdict: c.verdict, Action: c.action}}
 			var got []string
 			for _, g := range NeedGroups {
-				if len(Match(rows, &Query{Need: []string{g}, Alt: c.alt})) == 1 {
+				if len(match(rows, &Query{Need: []string{g}, Alt: c.alt})) == 1 {
 					got = append(got, g)
 				}
 			}
@@ -77,7 +77,7 @@ func TestTextMatch(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := len(Match([]Row{r}, &Query{Q: httpwire.Search(c.q)})) == 1; got != c.want {
+			if got := len(match([]Row{r}, &Query{Q: httpwire.Search(c.q)})) == 1; got != c.want {
 				t.Errorf("q=%q matches = %v, want %v", c.q, got, c.want)
 			}
 		})
@@ -106,13 +106,13 @@ func TestOrders(t *testing.T) {
 			judged("Gone", "not_on_seadex", "none_not_judged"),
 		}
 		want := []string{"Unlisted A", "Unlisted B", "Alt", "Best", "Gone"}
-		if got := titlesOf(Match(rows, &Query{})); !slices.Equal(got, want) {
+		if got := titlesOf(match(rows, &Query{})); !slices.Equal(got, want) {
 			t.Errorf("order = %v, want %v", got, want)
 		}
 	})
 	t.Run("titles sort by number", func(t *testing.T) {
 		rows := []Row{judged("Season 10", "have_best", "none_at_best"), judged("season 2", "have_best", "none_at_best")}
-		if got := titlesOf(Match(rows, &Query{})); !slices.Equal(got, []string{"season 2", "Season 10"}) {
+		if got := titlesOf(match(rows, &Query{})); !slices.Equal(got, []string{"season 2", "Season 10"}) {
 			t.Errorf("order = %v", got)
 		}
 	})
@@ -127,7 +127,7 @@ func TestOrders(t *testing.T) {
 		unknown := judged("Unknown", "have_unlisted", "better_release")
 		rows := []Row{unknown, small, big, rev, newOne}
 		want := []string{"New", "Revision", "Big", "Small", "Unknown"}
-		if got := titlesOf(Match(rows, &Query{Need: []string{NeedUpgrade}, Mark: 5})); !slices.Equal(got, want) {
+		if got := titlesOf(match(rows, &Query{Need: []string{needUpgrade}, Mark: 5})); !slices.Equal(got, want) {
 			t.Errorf("order = %v, want %v", got, want)
 		}
 	})
@@ -135,17 +135,17 @@ func TestOrders(t *testing.T) {
 		a, b, c := judged("A", "have_best", "none_at_best"), judged("B", "have_best", "none_at_best"), judged("C", "have_best", "none_at_best")
 		a.StateSeq, b.StateSeq, c.StateSeq = 3, 7, 7
 		want := []string{"B", "C", "A"}
-		if got := titlesOf(Match([]Row{a, b, c}, &Query{Sort: Sort{Column: "change", Desc: true}})); !slices.Equal(got, want) {
+		if got := titlesOf(match([]Row{a, b, c}, &Query{Sort: Sort{Column: "change", Desc: true}})); !slices.Equal(got, want) {
 			t.Errorf("order = %v, want %v", got, want)
 		}
 	})
 	t.Run("hidden copies list only under hidden", func(t *testing.T) {
-		h := Row{Arr: "sonarr", ALID: 1, Title: "H", Shape: ShapeHidden}
+		h := Row{Arr: "sonarr", ALID: 1, Title: "H", Shape: shapeHidden}
 		j := judged("J", "have_best", "none_at_best")
-		if got := titlesOf(Match([]Row{h, j}, &Query{})); !slices.Equal(got, []string{"J"}) {
+		if got := titlesOf(match([]Row{h, j}, &Query{})); !slices.Equal(got, []string{"J"}) {
 			t.Errorf("default = %v, want [J]", got)
 		}
-		if got := titlesOf(Match([]Row{h, j}, &Query{Hidden: true})); !slices.Equal(got, []string{"H"}) {
+		if got := titlesOf(match([]Row{h, j}, &Query{Hidden: true})); !slices.Equal(got, []string{"H"}) {
 			t.Errorf("hidden=1 = %v, want [H]", got)
 		}
 	})
@@ -168,20 +168,20 @@ func TestStateFilters(t *testing.T) {
 		want []int
 	}{
 		{"no filter lists held copies", Query{}, []int{1, 2, 3, 4}},
-		{"special=1", Query{Special: Yes}, []int{1}},
-		{"special=0", Query{Special: No}, []int{2, 3, 4}},
+		{"special=1", Query{Special: triYes}, []int{1}},
+		{"special=0", Query{Special: triNo}, []int{2, 3, 4}},
 		{"dismissed=1", Query{Dismissed: true}, []int{2}},
 		{"ignored=1", Query{Ignored: true}, []int{3}},
 		{"changes", Query{Changes: 11, HasChanges: true}, []int{4}},
 		{"changes with no copy", Query{Changes: 5, HasChanges: true}, nil},
-		{"need drops held copies", Query{Need: []string{NeedUpgrade}}, []int{1, 4}},
-		{"seen=changed above the mark", Query{Seen: SeenChanged, Mark: 4}, []int{4}},
+		{"need drops held copies", Query{Need: []string{needUpgrade}}, []int{1, 4}},
+		{"seen=changed above the mark", Query{Seen: seenChanged, Mark: 4}, []int{4}},
 		{"seen group", Query{Seen: SeenGroups, SeenGroups: []string{"added"}}, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var got []int
-			for _, r := range Match(rows, &c.q) {
+			for _, r := range match(rows, &c.q) {
 				got = append(got, r.ALID)
 			}
 			if !slices.Equal(got, c.want) {

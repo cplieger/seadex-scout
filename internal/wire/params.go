@@ -1,6 +1,8 @@
 package wire
 
 import (
+	"slices"
+
 	"github.com/cplieger/go/httpwire"
 )
 
@@ -41,15 +43,9 @@ func (ActivityKinds) Set() bool { return true }
 // ActivityFilter is one kind the activity log's kind filter keeps.
 type ActivityFilter string
 
-// ActivityFilter values.
-const (
-	ActivityFilterPass ActivityFilter = "pass"
-	ActivityFilterGrab ActivityFilter = "grab"
-)
-
 // Values lists the ActivityFilter members in wire order.
 func (ActivityFilter) Values() []string {
-	return []string{string(ActivityFilterPass), string(ActivityFilterGrab)}
+	return []string{"pass", "grab"}
 }
 
 // Bytes bounds an ActivityFilter for the generated decoder and the binder.
@@ -58,11 +54,8 @@ func (ActivityFilter) Bytes() (lo, hi int) { return 4, 4 }
 // SinceMark is the since parameter, whose one value is mark.
 type SinceMark string
 
-// SinceMarkMark is the one SinceMark.
-const SinceMarkMark SinceMark = "mark"
-
 // Values lists the SinceMark members in wire order.
-func (SinceMark) Values() []string { return []string{string(SinceMarkMark)} }
+func (SinceMark) Values() []string { return []string{"mark"} }
 
 // Bytes bounds a SinceMark for the generated decoder and the binder.
 func (SinceMark) Bytes() (lo, hi int) { return 4, 4 }
@@ -96,16 +89,9 @@ func (TrackerFilter) Bytes() (lo, hi int) { return 2, 4 }
 // LibraryFilter is the Releases library filter.
 type LibraryFilter string
 
-// LibraryFilter values.
-const (
-	LibraryIn          LibraryFilter = "in"
-	LibraryOut         LibraryFilter = "out"
-	LibraryUnmonitored LibraryFilter = "unmonitored"
-)
-
 // Values lists the LibraryFilter members in wire order.
 func (LibraryFilter) Values() []string {
-	return []string{string(LibraryIn), string(LibraryOut), string(LibraryUnmonitored)}
+	return []string{"in", "out", "unmonitored"}
 }
 
 // Bytes bounds a LibraryFilter for the generated decoder and the binder.
@@ -126,44 +112,15 @@ func (ReleaseStatuses) Set() bool { return true }
 // read.
 type ReleaseStatus string
 
-// ReleaseStatus values: not_grabbed, each grab state, then unknown.
+// The ReleaseStatus values that no GrabState is.
 const (
-	ReleaseNotGrabbed     ReleaseStatus = "not_grabbed"
-	ReleaseSending        ReleaseStatus = ReleaseStatus(GrabSending)
-	ReleaseUnconfirmed    ReleaseStatus = ReleaseStatus(GrabUnconfirmed)
-	ReleaseGrabbed        ReleaseStatus = ReleaseStatus(GrabGrabbed)
-	ReleaseDownloading    ReleaseStatus = ReleaseStatus(GrabDownloading)
-	ReleaseDownloaded     ReleaseStatus = ReleaseStatus(GrabDownloaded)
-	ReleaseImportBlocked  ReleaseStatus = ReleaseStatus(GrabImportBlocked)
-	ReleaseDownloadFailed ReleaseStatus = ReleaseStatus(GrabDownloadFailed)
-	ReleaseNotInQueue     ReleaseStatus = ReleaseStatus(GrabNotInQueue)
-	ReleaseImported       ReleaseStatus = ReleaseStatus(GrabImported)
-	ReleaseFailed         ReleaseStatus = ReleaseStatus(GrabFailed)
-	ReleaseIgnored        ReleaseStatus = ReleaseStatus(GrabIgnored)
-	ReleaseRefused        ReleaseStatus = ReleaseStatus(GrabRefused)
-	ReleaseNotSeen        ReleaseStatus = ReleaseStatus(GrabNotSeen)
-	ReleaseUnknown        ReleaseStatus = "unknown"
+	ReleaseNotGrabbed ReleaseStatus = "not_grabbed"
+	ReleaseUnknown    ReleaseStatus = "unknown"
 )
 
-// Values lists the ReleaseStatus members in wire order.
+// Values lists the ReleaseStatus members in wire order: not_grabbed, each grab state, then unknown.
 func (ReleaseStatus) Values() []string {
-	return []string{
-		string(ReleaseNotGrabbed),
-		string(ReleaseSending),
-		string(ReleaseUnconfirmed),
-		string(ReleaseGrabbed),
-		string(ReleaseDownloading),
-		string(ReleaseDownloaded),
-		string(ReleaseImportBlocked),
-		string(ReleaseDownloadFailed),
-		string(ReleaseNotInQueue),
-		string(ReleaseImported),
-		string(ReleaseFailed),
-		string(ReleaseIgnored),
-		string(ReleaseRefused),
-		string(ReleaseNotSeen),
-		string(ReleaseUnknown),
-	}
+	return slices.Concat([]string{string(ReleaseNotGrabbed)}, GrabState("").Values(), []string{string(ReleaseUnknown)})
 }
 
 // Bytes bounds a ReleaseStatus for the generated decoder and the binder.
@@ -172,14 +129,8 @@ func (ReleaseStatus) Bytes() (lo, hi int) { return 6, 15 }
 // SeaDexFilter is the Releases SeaDex filter.
 type SeaDexFilter string
 
-// SeaDexFilter values.
-const (
-	SeaDexBest SeaDexFilter = "best"
-	SeaDexAlt  SeaDexFilter = "alt"
-)
-
 // Values lists the SeaDexFilter members in wire order.
-func (SeaDexFilter) Values() []string { return []string{string(SeaDexBest), string(SeaDexAlt)} }
+func (SeaDexFilter) Values() []string { return []string{"best", "alt"} }
 
 // Bytes bounds a SeaDexFilter for the generated decoder and the binder.
 func (SeaDexFilter) Bytes() (lo, hi int) { return 3, 4 }

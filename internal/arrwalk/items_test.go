@@ -320,11 +320,11 @@ func TestReadItemWithoutAReaderForTheArr(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			w := NewWalker(tc.cfg)
-			if _, _, err := w.ReadItem(t.Context(), tc.ref, readDeadline); !errors.Is(err, ErrNoItemReader) {
+			if _, _, err := w.ReadItem(t.Context(), tc.ref, readDeadline); !errors.Is(err, errNoItemReader) {
 				t.Errorf("ReadItem error = %v, want ErrNoItemReader", err)
 			}
 			got := w.WalkItems(t.Context(), []ItemRef{tc.ref})
-			if len(got) != 1 || !errors.Is(got[0].Err, ErrNoItemReader) {
+			if len(got) != 1 || !errors.Is(got[0].Err, errNoItemReader) {
 				t.Errorf("WalkItems = %+v, want one read failing with ErrNoItemReader", got)
 			}
 		})

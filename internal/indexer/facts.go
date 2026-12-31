@@ -12,8 +12,8 @@ type Class string
 
 // The classes: Sonarr reads TV, Radarr movies.
 const (
-	ClassTV     Class = "tv"
-	ClassMovies Class = "movies"
+	classTV     Class = "tv"
+	classMovies Class = "movies"
 )
 
 // noticeKept is how long a refused request or a cut answer counts.

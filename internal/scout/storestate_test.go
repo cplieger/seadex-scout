@@ -91,7 +91,7 @@ func TestStoreStateRefusesASaveAfterAFailedLoad(t *testing.T) {
 		}
 		before := storetest.Rev(t, s.db)
 		var st State
-		if err := s.Save(t.Context(), &st); !errors.Is(err, ErrSaveRefused) {
+		if err := s.Save(t.Context(), &st); !errors.Is(err, errSaveRefused) {
 			t.Errorf("Save after a cancelled Load = %v, want ErrSaveRefused", err)
 		}
 		if after := storetest.Rev(t, s.db); after != before {
@@ -130,7 +130,7 @@ func TestStoreStateRefusesASaveAfterAFailedLoad(t *testing.T) {
 		}
 		undo()
 		var st State
-		if err := s.Save(t.Context(), &st); !errors.Is(err, ErrSaveRefused) {
+		if err := s.Save(t.Context(), &st); !errors.Is(err, errSaveRefused) {
 			t.Errorf("Save after a failed Load = %v, want ErrSaveRefused", err)
 		}
 		if after := storetest.Rev(t, s.db); after != before {
@@ -192,10 +192,10 @@ func TestKeptFromIsTheJudgingRunsFinish(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := newStoreState(t)
 			publish(t, s, &Judgement{Now: judgedAt, Copies: map[view.Key]view.Copy{k: judged}}, tc.finished)
-			publish(t, s, &Judgement{Now: keptAt, Kept: map[view.Key]string{k: KeptAniListFailed}}, false)
+			publish(t, s, &Judgement{Now: keptAt, Kept: map[view.Key]string{k: keptAniListFailed}}, false)
 			c := keptFrom(t, s)
-			if c.Shape != view.ShapeKept || c.KeptReason != KeptAniListFailed || !c.KeptFrom.Equal(tc.want) {
-				t.Errorf("copy = shape %q, reason %q, kept_from %v; want kept %s from %v", c.Shape, c.KeptReason, c.KeptFrom, KeptAniListFailed, tc.want)
+			if c.Shape != view.ShapeKept || c.KeptReason != keptAniListFailed || !c.KeptFrom.Equal(tc.want) {
+				t.Errorf("copy = shape %q, reason %q, kept_from %v; want kept %s from %v", c.Shape, c.KeptReason, c.KeptFrom, keptAniListFailed, tc.want)
 			}
 		})
 	}

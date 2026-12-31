@@ -15,16 +15,16 @@ import (
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
-// OpTick is a tick's write, made only when the watch's health changes.
-var OpTick = store.Op{Name: "arrwatch.tick"}
+// opTick is a tick's write, made only when the watch's health changes.
+var opTick = store.Op{Name: "arrwatch.tick"}
 
 // Interval is the watch's tick.
 const Interval = 60 * time.Second
 
-// FailedTicks is for how many ticks' time an arr has to go without an answer
+// failedTicks is for how many ticks' time an arr has to go without an answer
 // before its watch component turns Degraded: one slow answer or an arr's own
 // restart never does.
-const FailedTicks = 8
+const failedTicks = 8
 
 // Sources are what a tick reads and writes through. Current reports whether
 // the settings still have arr turned on, at tag. FeedItem is the feed's
@@ -179,7 +179,7 @@ func failureOf(err error, prev *arrwalk.ArrFailure) (arrwalk.ArrFailure, bool) {
 
 // observe writes arr's watch component when a tick from start, failed for
 // the reason err or good for nil, changes it: a run of failures begins, its
-// failure's class changes, it reaches FailedTicks, or it ends. Both ends of
+// failure's class changes, it reaches failedTicks, or it ends. Both ends of
 // the run are tick start times, so how long a read takes never moves the
 // boundary.
 func (w *Watch) observe(ctx context.Context, tg Target, start time.Time, err error) error {
@@ -201,7 +201,7 @@ func (w *Watch) observe(ctx context.Context, tg Target, start time.Time, err err
 		if next.FailingSince.IsZero() {
 			next.FailingSince = start
 		}
-		next.Failing = start.Sub(next.FailingSince) >= (FailedTicks-1)*Interval
+		next.Failing = start.Sub(next.FailingSince) >= (failedTicks-1)*Interval
 		if prev.Failure == nil || !prev.Failure.SameClass(&f) {
 			line = func(tx *store.Tx) {
 				tx.Line(slog.LevelWarn, "arr status reads failing", append([]any{"arr", arr}, arrwalk.LogAttrs(f, ok)...)...)
@@ -215,7 +215,7 @@ func (w *Watch) observe(ctx context.Context, tg Target, start time.Time, err err
 		next = healthstate.ArrWatchFacts{AnswersSince: start}
 		line = func(tx *store.Tx) { tx.Line(slog.LevelInfo, "arr status reads answer again", "arr", arr) }
 	}
-	return w.st.Write(ctx, OpTick, func(tx *store.Tx) error {
+	return w.st.Write(ctx, opTick, func(tx *store.Tx) error {
 		// A save since then deleted the health of an arr it turned off or moved.
 		if on, err := w.src.Current(tx.Read(), arr, tg.Tag); err != nil || !on {
 			return err

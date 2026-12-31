@@ -172,7 +172,7 @@ func TestHoldsCoverTheJudgedUnit(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			in := &JudgeInputs{Result: &match.Result{}}
+			in := &judgeInputs{Result: &match.Result{}}
 			if tc.unlisted {
 				in.Library = &library.Snapshot{Items: []library.Item{tc.item}}
 				in.Index = mapping.NewIndex(mapping.Source{Records: []mapping.Record{tc.rec}})
@@ -181,7 +181,7 @@ func TestHoldsCoverTheJudgedUnit(t *testing.T) {
 					Entry: seadex.Entry{AniListID: 1}, Item: &tc.item, Arr: tc.arr, Record: tc.rec, Episodes: tc.place, SiblingSeasons: tc.siblings,
 				}}
 			}
-			j := Judge(audit.New(audit.Config{}), in)
+			j := judge(audit.New(audit.Config{}), in)
 			c, ok := j.Copies[view.Key{Arr: tc.arr, AniListID: 1}]
 			if !ok || c.Shape != view.ShapeJudged {
 				t.Fatalf("Judge wrote %+v, want one judged copy", j.Copies)

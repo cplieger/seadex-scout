@@ -254,7 +254,7 @@ func TestFaultsAmongManyReads(t *testing.T) {
 			if reads := n.Load(); err != nil || len(failures) != 1 || reads > int64(tc.most) {
 				t.Fatalf("the walk = %v, %v after %d reads; want Sonarr failed after %d at most", failures, err, reads, tc.most)
 			}
-			var budget *EpisodeBudgetError
+			var budget *episodeBudgetError
 			if errors.As(failures[0].Err, &budget) != (tc.status == http.StatusServiceUnavailable) {
 				t.Errorf("Sonarr failed with %v", failures[0].Err)
 			}
@@ -296,5 +296,5 @@ func TestAPersonsReadEndsInTime(t *testing.T) {
 
 type slowClient struct {
 	onePass
-	SonarrItemClient
+	sonarrItemClient
 }

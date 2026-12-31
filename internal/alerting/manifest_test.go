@@ -18,8 +18,8 @@ type shippedRule struct {
 
 // classRules are the shipped rules that alert on each class's series.
 var classRules = map[Class]string{
-	BetterRelease: "SeadexScoutBetterReleaseFound",
-	MixedGroup:    "SeadexScoutMixedGroupManual",
+	betterRelease: "SeadexScoutBetterReleaseFound",
+	mixedGroup:    "SeadexScoutMixedGroupManual",
 	Unverifiable:  "SeadexScoutReleaseUnverifiable",
 }
 
@@ -65,7 +65,7 @@ func TestManifestCoversEveryDeployedRule(t *testing.T) {
 			for name, text := range r.Annotations {
 				for _, m := range labelRef.FindAllStringSubmatch(text, -1) {
 					joined := strings.Contains(r.Expr, "group_left ("+m[1]+")")
-					if !slices.Contains(LabelNames(), m[1]) && !joined {
+					if !slices.Contains(labelNames(), m[1]) && !joined {
 						t.Errorf("annotation %s reads $labels.%s, which the release family does not export and the expr does not join", name, m[1])
 					}
 				}

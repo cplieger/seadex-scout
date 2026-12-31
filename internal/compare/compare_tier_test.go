@@ -27,7 +27,7 @@ func TestCompareTierOnBetterRelease(t *testing.T) {
 		{
 			name: "holds a SeaDex alt", held: "erai-raws",
 			others:   []seadex.Torrent{{ReleaseGroup: "Erai-raws", Tracker: "Nyaa", URL: "https://nyaa.si/view/2"}},
-			wantTier: TierAlt,
+			wantTier: tierAlt,
 		},
 		{
 			name: "holds nothing SeaDex lists", held: "horriblesubs",
@@ -38,7 +38,7 @@ func TestCompareTierOnBetterRelease(t *testing.T) {
 			name: "holds a best the filters exclude", held: "judas",
 			others:   []seadex.Torrent{{IsBest: true, ReleaseGroup: "Judas", Tracker: "Nyaa", URL: "https://nyaa.si/view/3"}},
 			opts:     filter.Options{RequireDualAudio: true},
-			wantTier: TierAlt,
+			wantTier: tierAlt,
 		},
 		{
 			name: "an untagged alt leaves the tier undecided", held: "horriblesubs",
@@ -116,8 +116,8 @@ func TestCompareTierCountsAnimeBytesWhenOff(t *testing.T) {
 		c    *Comparer
 		want findingTier
 	}{
-		{c: comparer(filter.Options{}), want: TierAlt},
-		{c: abComparer(), want: TierAlt},
+		{c: comparer(filter.Options{}), want: tierAlt},
+		{c: abComparer(), want: tierAlt},
 	} {
 		got := Findings(tc.c.Compare([]match.Match{m}))
 		if len(got) != 1 || got[0].Status != StatusBetter {

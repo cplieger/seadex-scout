@@ -81,13 +81,13 @@ func TestCompareTrackerRule(t *testing.T) {
 			name:       "older revision of an AnimeBytes-only best on a theoretical entry takes no note with AnimeBytes off",
 			m:          udfSeasonMatch(revOriginal, udfOnlyAt(abBest("UDF"), theoretical)),
 			wantCode:   "none_filtered",
-			wantFilter: FilterAnimeBytes,
+			wantFilter: filterAnimeBytes,
 		},
 		{
 			name:       "older revision of an AnimeBytes-only best on an incomplete entry takes no note with AnimeBytes off",
 			m:          udfSeasonMatch(revOriginal, udfOnlyAt(abBest("UDF"), incomplete)),
 			wantCode:   "none_filtered",
-			wantFilter: FilterAnimeBytes,
+			wantFilter: filterAnimeBytes,
 		},
 		{
 			name:     "older revision of an unknown-tracker best on a theoretical entry takes no note",
@@ -111,7 +111,7 @@ func TestCompareTrackerRule(t *testing.T) {
 			name:       "unheld AnimeBytes-only best is not announced with AnimeBytes off",
 			m:          seasonCopy(6, []string{"erai-raws"}, seadex.Entry{Torrents: []seadex.Torrent{abBest("PMR")}}),
 			wantCode:   "none_filtered",
-			wantFilter: FilterAnimeBytes,
+			wantFilter: filterAnimeBytes,
 		},
 		{
 			name:         "unheld AnimeBytes-only best is announced with AnimeBytes on",

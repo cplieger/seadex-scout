@@ -140,7 +140,7 @@ func (c *Commands) bulk(ctx context.Context, n int, msg string, apply func(tx *s
 // MarkSeen is Tables.MarkSeen for v in its own transaction.
 func (c *Commands) MarkSeen(ctx context.Context, v Visitor, seq uint64) (Mark, error) {
 	var m Mark
-	err := c.st.Write(ctx, OpSeen, func(tx *store.Tx) (err error) {
+	err := c.st.Write(ctx, opSeen, func(tx *store.Tx) (err error) {
 		m, err = c.t.MarkSeen(tx, v, seq, c.now())
 		return err
 	})
@@ -150,7 +150,7 @@ func (c *Commands) MarkSeen(ctx context.Context, v Visitor, seq uint64) (Mark, e
 // UndoSeen is Tables.UndoSeen for userID in its own transaction.
 func (c *Commands) UndoSeen(ctx context.Context, userID string, undoOf uint64) (Mark, error) {
 	var m Mark
-	err := c.st.Write(ctx, OpSeen, func(tx *store.Tx) (err error) {
+	err := c.st.Write(ctx, opSeen, func(tx *store.Tx) (err error) {
 		m, err = c.t.UndoSeen(tx, userID, undoOf)
 		return err
 	})

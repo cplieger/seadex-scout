@@ -54,7 +54,7 @@ func TestTitleReadsTheSourceFamily(t *testing.T) {
 		"Show S01 1080p [Web] [x264] [Grp]":               SourceWebDL,
 		"[Grp] Show - 02 (WEB 1080p x264 10-bit AAC).mkv": SourceWebDL,
 		"Show.S01E01.1080p.WEBRip.x265-Grp.mkv":           SourceWebRip,
-		"[Grp] Show - 07 [HDTV-720p].mkv":                 SourceTV,
+		"[Grp] Show - 07 [HDTV-720p].mkv":                 sourceTV,
 		"[Grp] Show - 01 [R2DVD 480p].mkv":                SourceDVD,
 		"[Grp] Show - 01 (1080p) [BD3390B4].mkv":          "",
 	} {

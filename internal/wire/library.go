@@ -12,15 +12,15 @@ type NeedFilter string
 // NeedFilter values.
 const (
 	NeedAny      NeedFilter = "any"
-	NeedUpgrade  NeedFilter = "upgrade"
-	NeedManual   NeedFilter = "manual"
-	NeedMaybe    NeedFilter = "maybe"
-	NeedWithheld NeedFilter = "withheld"
+	needUpgrade  NeedFilter = "upgrade"
+	needManual   NeedFilter = "manual"
+	needMaybe    NeedFilter = "maybe"
+	needWithheld NeedFilter = "withheld"
 )
 
 // Values lists the NeedFilter members in wire order.
 func (NeedFilter) Values() []string {
-	return []string{string(NeedAny), string(NeedUpgrade), string(NeedManual), string(NeedMaybe), string(NeedWithheld)}
+	return []string{string(NeedAny), string(needUpgrade), string(needManual), string(needMaybe), string(needWithheld)}
 }
 
 // Bytes bounds a NeedFilter for the generated decoder and the binder.
@@ -43,19 +43,19 @@ type SeenFilter string
 const (
 	SeenNew      SeenFilter = "new"
 	SeenChanged  SeenFilter = "changed"
-	SeenResolved SeenFilter = "resolved"
-	SeenVerdict  SeenFilter = "verdict"
-	SeenCleared  SeenFilter = "cleared"
-	SeenAdded    SeenFilter = "added"
-	SeenHidden   SeenFilter = "hidden"
-	SeenKept     SeenFilter = "kept"
+	seenResolved SeenFilter = "resolved"
+	seenVerdict  SeenFilter = "verdict"
+	seenCleared  SeenFilter = "cleared"
+	seenAdded    SeenFilter = "added"
+	seenHidden   SeenFilter = "hidden"
+	seenKept     SeenFilter = "kept"
 )
 
 // Values lists the SeenFilter members in wire order.
 func (SeenFilter) Values() []string {
 	return []string{
-		string(SeenNew), string(SeenChanged), string(SeenResolved), string(SeenVerdict),
-		string(SeenCleared), string(SeenAdded), string(SeenHidden), string(SeenKept),
+		string(SeenNew), string(SeenChanged), string(seenResolved), string(seenVerdict),
+		string(seenCleared), string(seenAdded), string(seenHidden), string(seenKept),
 	}
 }
 
@@ -121,11 +121,8 @@ func (Flag) Bytes() (lo, hi int) { return 1, 1 }
 // Only is a filter whose one value, 1, lists only the copies it names.
 type Only string
 
-// OnlyOn is the one Only.
-const OnlyOn Only = "1"
-
 // Values lists the Only members in wire order.
-func (Only) Values() []string { return []string{string(OnlyOn)} }
+func (Only) Values() []string { return []string{"1"} }
 
 // Bytes bounds an Only for the generated decoder and the binder.
 func (Only) Bytes() (lo, hi int) { return 1, 1 }
@@ -133,31 +130,13 @@ func (Only) Bytes() (lo, hi int) { return 1, 1 }
 // LibrarySort is a column code, with a - prefix for descending.
 type LibrarySort string
 
-// LibrarySort values: each column ascending, then its descending form.
-const (
-	SortTitle       LibrarySort = "title"
-	SortTitleDesc   LibrarySort = "-title"
-	SortArr         LibrarySort = "arr"
-	SortArrDesc     LibrarySort = "-arr"
-	SortVerdict     LibrarySort = "verdict"
-	SortVerdictDesc LibrarySort = "-verdict"
-	SortAction      LibrarySort = "action"
-	SortActionDesc  LibrarySort = "-action"
-	SortSize        LibrarySort = "size"
-	SortSizeDesc    LibrarySort = "-size"
-	SortChange      LibrarySort = "change"
-	SortChangeDesc  LibrarySort = "-change"
-	SortSpecial     LibrarySort = "special"
-	SortSpecialDesc LibrarySort = "-special"
-)
-
 // Values lists the LibrarySort members in wire order.
 func (LibrarySort) Values() []string {
 	return []string{
-		string(SortTitle), string(SortTitleDesc), string(SortArr), string(SortArrDesc),
-		string(SortVerdict), string(SortVerdictDesc), string(SortAction), string(SortActionDesc),
-		string(SortSize), string(SortSizeDesc), string(SortChange), string(SortChangeDesc),
-		string(SortSpecial), string(SortSpecialDesc),
+		"title", "-title", "arr", "-arr",
+		"verdict", "-verdict", "action", "-action",
+		"size", "-size", "change", "-change",
+		"special", "-special",
 	}
 }
 

@@ -179,7 +179,7 @@ func TestJudgeKeepsOnlyPlacedEntriesOnAnUnreadSeries(t *testing.T) {
 		{Entry: seadex.Entry{AniListID: 4}, Specials: []int{9}},
 		{Entry: seadex.Entry{AniListID: 7}, Item: &failedRadarr, Arr: library.ArrRadarr},
 	}
-	j := Judge(audit.New(audit.Config{}), &JudgeInputs{Result: &match.Result{Matches: matches, IncompleteIDs: map[int]struct{}{8: {}}}})
+	j := judge(audit.New(audit.Config{}), &judgeInputs{Result: &match.Result{Matches: matches, IncompleteIDs: map[int]struct{}{8: {}}}})
 	got := keptOf(j)
 	want := map[view.Key]struct{}{
 		{Arr: library.ArrSonarr, AniListID: 1}: {},
@@ -222,7 +222,7 @@ func TestJudgeKeepsOnlyTheArrCopyWithoutEvidence(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			j := Judge(audit.New(audit.Config{}), &JudgeInputs{Result: &match.Result{Matches: tc.matches}})
+			j := judge(audit.New(audit.Config{}), &judgeInputs{Result: &match.Result{Matches: tc.matches}})
 			want := map[view.Key]struct{}{{Arr: tc.want, AniListID: placedOVAID}: {}}
 			if got := keptOf(j); !maps.Equal(got, want) {
 				t.Errorf("kept = %v, want only %v", got, want)

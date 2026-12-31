@@ -8,13 +8,13 @@ import (
 )
 
 func values(r *Release) []string {
-	l := r.Labels(r.Finding())
-	return l.Values()
+	l := r.labels(r.Finding())
+	return l.values()
 }
 
 func fullRelease() Release {
 	return Release{
-		Class:            BetterRelease,
+		Class:            betterRelease,
 		AniListID:        21,
 		Arr:              "sonarr",
 		Season:           2,
@@ -41,7 +41,7 @@ func TestLabelNames(t *testing.T) {
 		"public_tracker", "ab_tracker", "seadex_url", "arr_url", "nyaa_url", "public_url",
 		"ab_url", "entry_url", "seadex_tags", "cause", "order",
 	}
-	if got := LabelNames(); !slices.Equal(got, want) {
+	if got := labelNames(); !slices.Equal(got, want) {
 		t.Errorf("LabelNames = %v, want the 18 of the release family %v", got, want)
 	}
 }
@@ -49,7 +49,7 @@ func TestLabelNames(t *testing.T) {
 func TestReleaseLabels(t *testing.T) {
 	t.Run("every label of a full better_release finding", func(t *testing.T) {
 		r := fullRelease()
-		l := r.Labels(r.Finding())
+		l := r.labels(r.Finding())
 		want := []string{
 			"better_release", "21", "sonarr", "2", r.Finding(), "One Piece", "Group",
 			"AnimeTosho", "AB", "https://releases.moe/21/", "http://sonarr.example/series/one-piece",
@@ -57,7 +57,7 @@ func TestReleaseLabels(t *testing.T) {
 			"https://animebytes.tv/torrents.php?id=1", "https://scout.example/entries/21",
 			"best · remux · 1080p", "", "",
 		}
-		if got := l.Values(); !slices.Equal(got, want) {
+		if got := l.values(); !slices.Equal(got, want) {
 			t.Errorf("values\n got %q\nwant %q", got, want)
 		}
 	})
@@ -65,18 +65,18 @@ func TestReleaseLabels(t *testing.T) {
 	t.Run("an absent value is the empty string", func(t *testing.T) {
 		r := fullRelease()
 		r.Season, r.NyaaURL, r.ABURL, r.ABTracker, r.EntryURL = 0, "", "", "", ""
-		l := r.Labels(r.Finding())
+		l := r.labels(r.Finding())
 		got := map[string]string{}
-		for i, n := range LabelNames() {
-			got[n] = l.Values()[i]
+		for i, n := range labelNames() {
+			got[n] = l.values()[i]
 		}
 		for _, n := range []string{"season", "nyaa_url", "ab_url", "ab_tracker", "entry_url"} {
 			if got[n] != "" {
 				t.Errorf("%s = %q, want \"\"", n, got[n])
 			}
 		}
-		if len(l.Values()) != 18 {
-			t.Errorf("%d values, want 18 whatever is absent", len(l.Values()))
+		if len(l.values()) != 18 {
+			t.Errorf("%d values, want 18 whatever is absent", len(l.values()))
 		}
 	})
 
@@ -106,7 +106,7 @@ func TestFinding(t *testing.T) {
 		"a better release's identity":            {change: func(r *Release) { r.FindingIdentity = "other" }},
 		"its AniList entry":                      {change: func(r *Release) { r.AniListID = 22 }},
 		"its arr":                                {change: func(r *Release) { r.Arr = "radarr" }},
-		"its class":                              {change: func(r *Release) { r.Class = MixedGroup }},
+		"its class":                              {change: func(r *Release) { r.Class = mixedGroup }},
 		"its release key":                        {change: func(r *Release) { r.ReleaseKey = "other" }, same: true},
 		"its title":                              {change: func(r *Release) { r.Title = "other" }, same: true},
 		"an unverifiable one's release key":      {base: unverifiable, change: func(r *Release) { r.ReleaseKey = "other" }},

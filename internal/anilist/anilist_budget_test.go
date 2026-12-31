@@ -28,7 +28,7 @@ func near(got, want time.Time) bool {
 
 func TestBudgetBeforeAnyResponseIsUnknown(t *testing.T) {
 	c := NewClient(http.DefaultClient, "https://example.test")
-	got := c.Budget()
+	got := c.rateBudget()
 	if got.RemainingKnown {
 		t.Errorf("RemainingKnown = true before any response (Remaining %d)", got.Remaining)
 	}
@@ -53,7 +53,7 @@ func TestBudgetRecordsTheLastRateHeaders(t *testing.T) {
 	if _, err := c.Fetch(t.Context(), 1); err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
-	got := c.Budget()
+	got := c.rateBudget()
 	if !got.RemainingKnown || got.Remaining != 87 {
 		t.Errorf("Remaining = %d (known %v), want 87 (known)", got.Remaining, got.RemainingKnown)
 	}
@@ -84,7 +84,7 @@ func TestBudgetKeepsTheLastValuesAcrossAResponseWithoutHeaders(t *testing.T) {
 			t.Fatalf("Fetch: %v", err)
 		}
 	}
-	got := c.Budget()
+	got := c.rateBudget()
 	if !got.RemainingKnown || got.Remaining != 50 {
 		t.Errorf("Remaining = %d (known %v), want 50 from the first response", got.Remaining, got.RemainingKnown)
 	}
@@ -105,7 +105,7 @@ func TestBudgetIgnoresMalformedHeaders(t *testing.T) {
 	if _, err := c.Fetch(t.Context(), 1); err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
-	got := c.Budget()
+	got := c.rateBudget()
 	if got.RemainingKnown {
 		t.Errorf("RemainingKnown = true from a malformed header (Remaining %d)", got.Remaining)
 	}
@@ -127,7 +127,7 @@ func TestBudgetLowRemainingShowsThePenalty(t *testing.T) {
 	if _, err := c.Fetch(t.Context(), 1); err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
-	got := c.Budget()
+	got := c.rateBudget()
 	if !got.RemainingKnown || got.Remaining != 1 {
 		t.Errorf("Remaining = %d (known %v), want 1", got.Remaining, got.RemainingKnown)
 	}
@@ -150,7 +150,7 @@ func TestBudgetRateLimitedResponseRecordsBudgetAndPenalty(t *testing.T) {
 	if _, err := c.do(t.Context(), []byte(`{}`)); err == nil {
 		t.Fatal("do() on a 429 returned nil error")
 	}
-	got := c.Budget()
+	got := c.rateBudget()
 	if !got.RemainingKnown || got.Remaining != 0 {
 		t.Errorf("Remaining = %d (known %v), want 0", got.Remaining, got.RemainingKnown)
 	}
@@ -175,7 +175,7 @@ func TestBudgetEnvelopeRateLimitRecordsBudget(t *testing.T) {
 	if _, err := c.do(t.Context(), []byte(`{}`)); err == nil {
 		t.Fatal("do() on an envelope 429 returned nil error")
 	}
-	got := c.Budget()
+	got := c.rateBudget()
 	if !got.RemainingKnown || got.Remaining != 0 {
 		t.Errorf("Remaining = %d (known %v), want 0", got.Remaining, got.RemainingKnown)
 	}
@@ -195,7 +195,7 @@ func TestBudgetErrorStatusRecordsBudget(t *testing.T) {
 	if _, err := c.do(t.Context(), []byte(`{}`)); err == nil {
 		t.Fatal("do() on a 400 returned nil error")
 	}
-	if got := c.Budget(); !got.RemainingKnown || got.Remaining != 42 {
+	if got := c.rateBudget(); !got.RemainingKnown || got.Remaining != 42 {
 		t.Errorf("Remaining = %d (known %v), want 42 from the error answer", got.Remaining, got.RemainingKnown)
 	}
 }

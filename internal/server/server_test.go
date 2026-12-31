@@ -157,7 +157,7 @@ func TestTorznabIgnoresASessionCookie(t *testing.T) {
 }
 
 // torznabError is the whole Torznab error document with code and
-// description, as indexer.WriteRefusal writes it.
+// description, as the indexer writes a refusal.
 func torznabError(code int, description string) string {
 	return `<?xml version="1.0" encoding="UTF-8"?>` + "\n" + fmt.Sprintf(`<error code="%d" description="%s"/>`, code, description)
 }

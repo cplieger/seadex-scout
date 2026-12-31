@@ -32,8 +32,8 @@ type NameReading struct {
 // Stated reports whether the name states an episode.
 func (n *NameReading) Stated() bool { return n.At >= 0 }
 
-// Absolute reports whether the episode is a number with no season.
-func (n *NameReading) Absolute() bool { return n.Season == AbsoluteSeason }
+// absolute reports whether the episode is a number with no season.
+func (n *NameReading) absolute() bool { return n.Season == AbsoluteSeason }
 
 // ReadName reads one path component without its extension. A number that can be
 // the title's own is an episode only with counted (FileEpisode.Counted).
@@ -69,7 +69,7 @@ func readName(name string) NameReading {
 			n.Span = span
 		}
 	}
-	if n.Stated() && n.Absolute() && r.Extra != 0 && episode.Read(name[n.Marks[n.At].From:n.number]).Extra != 0 {
+	if n.Stated() && n.absolute() && r.Extra != 0 && episode.Read(name[n.Marks[n.At].From:n.number]).Extra != 0 {
 		// "OVA2" and "SP01" name an extra and no episode.
 		n.Marks, n.At = slices.Delete(n.Marks, n.At, n.At+1), -1
 	}

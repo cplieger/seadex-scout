@@ -57,7 +57,7 @@ func (s *Scout) judgeEntry(ctx context.Context, pol *Policy, in *storedInputs, i
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	j := s.judgeUnder(pol, &JudgeInputs{
+	j := s.judgeUnder(pol, &judgeInputs{
 		Result: &result, Library: in.library, Index: idx, Listed: listedIDs(in.catalogue),
 		Outcomes: pol.comparer(s.log).Compare(splitFailedMatches(result.Matches)),
 		Now:      now, StaleAt: in.staleAt,
