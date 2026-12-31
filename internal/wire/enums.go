@@ -643,7 +643,7 @@ func (UnreachableCause) Values() []string {
 	}
 }
 
-// CallCause is why a call failed below HTTP.
+// CallCause is why a call failed below HTTP, by httpclient's name for it.
 type CallCause string
 
 // CallCause values.
@@ -818,7 +818,6 @@ const (
 	CodeOverridesInvalid    errcode.Code = "overrides_invalid"
 	CodeOverrideNotFound    errcode.Code = "override_not_found"
 	CodeInvalidBody         errcode.Code = "invalid_body"
-	CodeAuthRightRequired   errcode.Code = "auth_right_required"
 	CodeAccountsUnavailable errcode.Code = "accounts_unavailable"
 	CodeOverridesTooLarge   errcode.Code = "overrides_too_large"
 	CodeArrRejected         errcode.Code = "arr_rejected"

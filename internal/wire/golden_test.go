@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
@@ -87,7 +88,7 @@ var errorGoldens = map[string]*httpwire.Error{
 		RetryAfter: 5 * time.Second,
 		Detail:     wire.ArrFailure{Code: wire.ArrStatus, Status: 503, Transient: true, Detail: "Service Unavailable"},
 	},
-	"error_reason": {Code: wire.CodeAuthRightRequired, Message: `the settings part checks needs the right "settings"`, Reason: "settings"},
+	"error_reason": {Code: access.CodeRightRequired, Message: `the settings part checks needs the right "settings"`, Reason: "settings"},
 	"error_failure": {
 		Code: wire.CodeArrUnauthorized, Message: "Sonarr refused access (403): forbidden by proxy",
 		Detail: wire.ArrFailure{Code: wire.ArrUnauthorized, Status: 403, Detail: "forbidden by proxy"},

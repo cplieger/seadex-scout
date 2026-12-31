@@ -102,14 +102,13 @@ func TestSectionsSavedThroughTheAPIAreInForce(t *testing.T) {
 
 // saveThrough saves v as section name through the API, and holds the answer to what a
 // read answers then.
-func saveThrough[T any](t harnessT, p *passHarness, c credential, name string, v T, secrets ...string) settingsapi.View[T] {
+func saveThrough[T any](t harnessT, p *passHarness, c credential, name string, v T, secrets ...string) {
 	t.Helper()
 	w := p.putSection(t, c, name, section[T](t, p, c, name).Tag, v, secrets...)
 	saved := decodeAnswer[settingsapi.View[T]](t, "the save of "+name, w, http.StatusOK)
 	if got, want := asJSON(t, saved), asJSON(t, section[T](t, p, c, name)); got != want || asJSON(t, saved.Value) != asJSON(t, v) {
 		t.Errorf("the save of %s answered %s, a read then %s", name, got, want)
 	}
-	return saved
 }
 
 // TestAFileOfSettingsMovesToAnotherInstallation: a second, empty one takes the exported
@@ -145,21 +144,21 @@ func TestAFileOfSettingsMovesToAnotherInstallation(t *testing.T) {
 }
 
 // TestAFiltersSaveJudgesAnew: once a save of the filters is answered, every copy stands
-// as they judge it.
+// as they judge it, changed in one step.
 func TestAFiltersSaveJudgesAnew(t *testing.T) {
 	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	triageFixture(t, p)
 	owner, before := p.ownerSession(t, time.Now()), p.copies(t)
 	saveThrough(t, p, owner, settings.SectionFilters, wholeFilters(&settings.Filters{RequireDualAudio: true}))
-	changed := 0
+	steps := map[uint64]bool{}
 	for k, c := range p.copies(t) {
 		if before[k].StateSeq != c.StateSeq {
-			changed++
+			steps[c.StateSeq] = true
 		}
 	}
-	if changed == 0 {
-		t.Error("no copy has another state after require_dual_audio")
+	if len(steps) != 1 {
+		t.Errorf("require_dual_audio changed copies in the steps %v, want one", steps)
 	}
 }
 

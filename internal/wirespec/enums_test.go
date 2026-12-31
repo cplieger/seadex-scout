@@ -124,7 +124,7 @@ var wantEnums = map[string][]string{
 		"cooldown_active",
 		"queue_full", "held_limit", "job_running", "pass_not_found", "pass_publishing", "offer_expired",
 		"bad_offer", "bad_release", "bad_release_key", "duplicate_item", "feed_key_name_taken", "feed_key_invalid",
-		"overrides_invalid", "overrides_too_large", "override_not_found", "invalid_body", "auth_right_required", "accounts_unavailable", "arr_rejected",
+		"overrides_invalid", "overrides_too_large", "override_not_found", "invalid_body", "accounts_unavailable", "arr_rejected",
 		"arr_refused", "arr_search_busy", "batch_running", "batch_too_large", "keep_days_needs_person", "copy_changed",
 		"finding_changed", "grab_in_progress", "no_grab_scope", "no_search_scope",
 		"nothing_to_dismiss", "outcome_unknown", "release_unavailable", "arr_changed",

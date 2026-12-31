@@ -25,8 +25,8 @@ func BackupConfig(dir string, o *Options) backup.Config {
 	}
 }
 
-// HasBackup reports whether a backup lies in the store's folder.
-func (st *Store) HasBackup(ctx context.Context) (bool, error) {
+// hasBackup reports whether a backup lies in the store's folder.
+func (st *Store) hasBackup(ctx context.Context) (bool, error) {
 	f, err := st.backups.List(ctx)
 	return len(f.Backups) > 0, err
 }

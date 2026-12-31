@@ -44,7 +44,7 @@ func (*stubTester) TestProwlarr(context.Context, string, string, masked.Secret) 
 }
 
 // sonarrTest tests the connection to Sonarr at url with key over f's settings.
-func sonarrTest(t *testing.T, f *readsFixture, tester ConnectionTester, log *slog.Logger, url, key string) (wire.ConnectionCheck, error) {
+func sonarrTest(t *testing.T, f *readsFixture, tester ConnectionTester, log *slog.Logger, url, key string) error {
 	t.Helper()
 	test := newConnectionRoutes(f.rd, tester, log).testArr(wire.ArrSonarr, func(s *settings.Sections) *libsettings.Section[settings.ArrConnection] { return s.Sonarr })
 	var c httpwire.Call[none, none, settingsapi.Save[settings.ArrConnection, settings.ArrSecrets], none]
@@ -52,7 +52,8 @@ func sonarrTest(t *testing.T, f *readsFixture, tester ConnectionTester, log *slo
 		t.Fatal(err)
 	}
 	c.Body.Secrets.APIKey = settings.Key{Secret: httpwire.NewSecret(key)}
-	return test(t.Context(), c)
+	_, err := test(t.Context(), c)
+	return err
 }
 
 // failingHandler refuses every record.
@@ -67,7 +68,7 @@ func (failingHandler) Handle(context.Context, slog.Record) error {
 func TestConnectionTestLineGuardsTheSend(t *testing.T) {
 	never := &stubTester{onTest: func(ArrTarget) { t.Error("a refused test ran its check") }}
 	t.Run("an unwritable line sends nothing", func(t *testing.T) {
-		if _, err := sonarrTest(t, newReadsFixture(t), never, slog.New(failingHandler{slog.DiscardHandler}), "http://other:8989", "made-up"); err == nil {
+		if err := sonarrTest(t, newReadsFixture(t), never, slog.New(failingHandler{slog.DiscardHandler}), "http://other:8989", "made-up"); err == nil {
 			t.Error("a test with an unwritable line passed")
 		}
 	})
@@ -76,7 +77,7 @@ func TestConnectionTestLineGuardsTheSend(t *testing.T) {
 			var buf bytes.Buffer
 			f := newReadsFixture(t)
 			for range 2 {
-				_, err := sonarrTest(t, f, never, slog.New(slog.NewJSONHandler(&buf, nil)), c.url, c.key)
+				err := sonarrTest(t, f, never, slog.New(slog.NewJSONHandler(&buf, nil)), c.url, c.key)
 				if e, ok := errors.AsType[*httpwire.Error](err); !ok || e.Code != wire.CodeInvalidBody || len(e.Fields) != 1 || e.Fields[0].Path != c.want || e.Fields[0].Code != errcode.FieldRequired {
 					t.Errorf("= %v, want %s required each time", err, c.want)
 				}
@@ -97,7 +98,7 @@ func TestConnectionTestSendsTheStoredKeyToATypedAddress(t *testing.T) {
 		var buf bytes.Buffer
 		var sent ArrTarget
 		stub := &stubTester{onTest: func(t ArrTarget) { sent = t }, conn: arrwalk.Connection{Version: "4.0.20.3014", API: arrapi.APIv3}}
-		if _, err := sonarrTest(t, f, stub, slog.New(slog.NewJSONHandler(&buf, nil)), url, ""); err != nil {
+		if err := sonarrTest(t, f, stub, slog.New(slog.NewJSONHandler(&buf, nil)), url, ""); err != nil {
 			t.Fatal(err)
 		}
 		if sent.URL != url || sent.Key.Reveal() != keySentinel {
@@ -134,7 +135,7 @@ func TestConnectionTestLogsFirst(t *testing.T) {
 						t.Error("the check ran before the test's line was written")
 					}
 				}}
-				_, _ = sonarrTest(t, f, stub, log, "http://other:8989", "made-up")
+				_ = sonarrTest(t, f, stub, log, "http://other:8989", "made-up")
 				var line map[string]any
 				if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
 					t.Fatalf("the log holds %q, want one JSON line: %v", buf.String(), err)
@@ -169,7 +170,7 @@ func TestConnectionTestLineAddress(t *testing.T) {
 			var buf bytes.Buffer
 			stub := &stubTester{onTest: func(ArrTarget) {}, conn: arrwalk.Connection{Version: "4.0.20.3014", API: arrapi.APIv3}}
 			f.rd.Held = redacting(c.held)
-			_, _ = sonarrTest(t, f, stub, slog.New(slog.NewJSONHandler(&buf, nil)), c.address, "made-up")
+			_ = sonarrTest(t, f, stub, slog.New(slog.NewJSONHandler(&buf, nil)), c.address, "made-up")
 			var line map[string]any
 			if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
 				t.Fatalf("the log holds %q, want one JSON line: %v", buf.String(), err)

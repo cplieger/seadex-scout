@@ -211,7 +211,7 @@ func TestSectionsAskForTheirRight(t *testing.T) {
 		t.Run(section, func(t *testing.T) {
 			f.as, _ = f.creds.bearer(t, time.Time{}, access.RightView, other)
 			for _, w := range []*httptest.ResponseRecorder{f.get(t, "/api/settings/"+section, nil), f.put(t, section, body)} {
-				if env := decodeEnvelope(t, w.Body); w.Code != http.StatusForbidden || env.Code != wire.CodeAuthRightRequired || !strings.Contains(env.Message, needs) {
+				if env := decodeEnvelope(t, w.Body); w.Code != http.StatusForbidden || env.Code != access.CodeRightRequired || !strings.Contains(env.Message, needs) {
 					t.Errorf("without the right = %d %s %q, want 403 naming %s", w.Code, env.Code, env.Message, needs)
 				}
 			}

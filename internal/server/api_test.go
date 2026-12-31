@@ -21,10 +21,6 @@ import (
 // API answers to a write from another origin carrying the session cookie.
 const codeCrossOriginRefused errcode.Code = "cross_origin_refused"
 
-// codeIfMatchInvalid is httpwire's refusal of an If-Match that is not one
-// quoted tag.
-const codeIfMatchInvalid errcode.Code = "if_match_invalid"
-
 // wireVersion is the Wire-Version the shipped client sends: the committed
 // document's.
 var wireVersion = httpwire.APIVersion{Major: 1}.String()

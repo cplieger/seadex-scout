@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesswire/accesswiretest"
 	"github.com/cplieger/arrapi/v4"
 	"github.com/cplieger/go/core/errcode"
@@ -272,16 +273,16 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 	get("health.component.get", wire.CodeNotFound, owner, "/api/health/arr:nope")
 	for _, section := range f.rd.Settings.All.Names() {
 		get("settings."+section+".get", "", owner, "/api/settings/"+section)
-		get("settings."+section+".get", wire.CodeAuthRightRequired, readKey, "/api/settings/"+section)
+		get("settings."+section+".get", access.CodeRightRequired, readKey, "/api/settings/"+section)
 	}
 	for _, whole := range []string{"sections", "changes", "export"} {
 		get("settings."+whole, "", owner, "/api/settings/"+whole)
-		get("settings."+whole, wire.CodeAuthRightRequired, readKey, "/api/settings/"+whole)
+		get("settings."+whole, access.CodeRightRequired, readKey, "/api/settings/"+whole)
 	}
 	get("lists.now", "", readKey, "/api/lists/now?kind=library")
 	get("lists.now", wire.CodeAuthRequired, nil, "/api/lists/now?kind=library")
 	get("feed_keys.all", "", allKey, "/api/feed/keys/all")
-	get("feed_keys.all", wire.CodeAuthRightRequired, readKey, "/api/feed/keys/all")
+	get("feed_keys.all", access.CodeRightRequired, readKey, "/api/feed/keys/all")
 
 	add("feed_keys.create", "", owner, http.MethodPost, "/api/feed/keys", "", `{"name":"laptop"}`)
 	add("feed_keys.create", wire.CodeFeedKeyNameTaken, owner, http.MethodPost, "/api/feed/keys", "", `{"name":"Laptop"}`)
@@ -306,7 +307,7 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 	add("copies.dismiss", "", owner, http.MethodPost, one+"/dismiss", "", key)
 	add("copies.dismiss", wire.CodeNotFound, owner, http.MethodPost, "/api/copies/9/radarr/dismiss", "", key)
 	add("copies.restore", "", owner, http.MethodPost, one+"/restore", "", "")
-	add("copies.restore", wire.CodeAuthRightRequired, readKey, http.MethodPost, one+"/restore", "", "")
+	add("copies.restore", access.CodeRightRequired, readKey, http.MethodPost, one+"/restore", "", "")
 	add("copies.dismiss_many", "", workKey, http.MethodPost, "/api/copies/dismiss-many", "", `{"items":[`+item+`]}`)
 	add("copies.dismiss_many", wire.CodeDuplicateItem, owner, http.MethodPost, "/api/copies/dismiss-many", "", `{"items":[`+item+`,`+item+`]}`)
 	add("copies.restore_many", "", owner, http.MethodPost, "/api/copies/restore-many", "", `{"items":[`+restore+`]}`)
@@ -337,9 +338,9 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 	add("settings.import", "", owner, http.MethodPost, "/api/settings/import", "", exported(t, f))
 	add("settings.import", "settings_file_foreign", owner, http.MethodPost, "/api/settings/import", "", `{"app":"another"}`)
 	add("entries.ignore", "", owner, http.MethodPost, "/api/entries/"+al+"/ignore", "", "")
-	add("entries.ignore", wire.CodeAuthRightRequired, readKey, http.MethodPost, "/api/entries/"+al+"/ignore", "", "")
+	add("entries.ignore", access.CodeRightRequired, readKey, http.MethodPost, "/api/entries/"+al+"/ignore", "", "")
 	add("entries.unignore", "", owner, http.MethodPost, "/api/entries/"+al+"/unignore", "", "")
-	add("entries.unignore", wire.CodeAuthRightRequired, readKey, http.MethodPost, "/api/entries/"+al+"/unignore", "", "")
+	add("entries.unignore", access.CodeRightRequired, readKey, http.MethodPost, "/api/entries/"+al+"/unignore", "", "")
 	add("sonarr.test", "", allKey, http.MethodPost, "/api/settings/sonarr/test", "", fmt.Sprintf(arr, key2))
 	add("sonarr.test", wire.CodeCooldownActive, allKey, http.MethodPost, "/api/settings/sonarr/test", "", fmt.Sprintf(arr, key2))
 	add("radarr.test", codeInvalidBody, allKey, http.MethodPost, "/api/settings/radarr/test", "", fmt.Sprintf(arr, ""))
@@ -348,7 +349,7 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 	add("indexer.test", codeInvalidBody, allKey, http.MethodPost, "/api/settings/indexer/test", "", fmt.Sprintf(prowlarr, ""))
 	add("indexer.test", "", allKey, http.MethodPost, "/api/settings/indexer/test", "", fmt.Sprintf(prowlarr, `,"secrets":{"prowlarr_key":"made-up-key"}`))
 	add("store.verify", "", owner, http.MethodPost, "/api/store/verify", "", "")
-	add("store.verify", wire.CodeAuthRightRequired, workKey, http.MethodPost, "/api/store/verify", "", "")
+	add("store.verify", access.CodeRightRequired, workKey, http.MethodPost, "/api/store/verify", "", "")
 	add("store.verify", "", allKey, http.MethodPost, "/api/store/verify", "", "")
 	get("store.backup", "", owner, "/api/store/backup")
 	get("store.backup", codeSessionRequired, allKey, "/api/store/backup")

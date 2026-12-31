@@ -239,7 +239,7 @@ func (st *Store) firstStart(ctx context.Context) bool {
 	if st.opts.RanBefore {
 		return false
 	}
-	found, err := st.HasBackup(ctx)
+	found, err := st.hasBackup(ctx)
 	return err == nil && !found
 }
 

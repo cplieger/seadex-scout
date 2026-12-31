@@ -143,7 +143,7 @@ func TestRightTakenAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := recheck()
-	if env := envelopeOf(w); w.Code != http.StatusForbidden || env.Code != wire.CodeAuthRightRequired || !strings.Contains(env.Message, "triage") {
+	if env := envelopeOf(w); w.Code != http.StatusForbidden || env.Code != access.CodeRightRequired || !strings.Contains(env.Message, "triage") {
 		t.Errorf("without it = %d %s, want 403 auth_right_required naming triage", w.Code, w.Body)
 	}
 }

@@ -75,7 +75,7 @@ func (ix *Indexer) Handler() http.Handler {
 			}),
 		),
 		ix.admit,
-		ix.missingKeyLimiter(),
+		missingKeyLimiter(),
 		ix.authFailureLimiter(),
 		httpserver.Logging(httpserver.WithLogger(ix.log), httpserver.WithClientIPFunc(ix.clientIP),
 			// The path is the caller's text: a key pasted into it stands there.
@@ -140,7 +140,7 @@ func (ix *Indexer) authFailureLimiter() httpserver.Middleware {
 // missingKeyLimiter bounds the log lines of the requests without a key, of all callers
 // together: ten at once, and one more every six seconds. They guess nothing, so they
 // count against no address.
-func (ix *Indexer) missingKeyLimiter() httpserver.Middleware {
+func missingKeyLimiter() httpserver.Middleware {
 	return httpserver.RateLimiter(10, 6*time.Second,
 		httpserver.WithRateLimitWhen(func(r *http.Request) bool {
 			return r.URL.Query().Get(KeyParam) == "" && errors.Is(admissionOf(r).err, feedkeys.ErrRefused)

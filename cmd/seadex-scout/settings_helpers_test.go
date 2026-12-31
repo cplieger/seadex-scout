@@ -9,7 +9,6 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strconv"
 
 	"github.com/cplieger/go/sqlitestore"
@@ -220,24 +219,3 @@ func movieOverride(id, tmdb int) string {
 // movedTMDB is a TMDB movie no fixture library lists: an override routing
 // a movie entry to it takes the entry's copy away.
 func movedTMDB(id int) int { return id*10 + 1 }
-
-// wantRejudgeStamped fails t unless the copies a save's re-judge began a
-// state for, from before to after, are exactly changed many and each
-// carries the save's seq as its state_seq.
-func wantRejudgeStamped(t harnessT, what string, before, after map[view.Key]view.Copy, changed int, seq uint64) {
-	t.Helper()
-	var began []view.Key
-	for _, k := range slices.SortedFunc(maps.Keys(after), compareCopyKeys) {
-		c := after[k]
-		if old, ok := before[k]; ok && old.StateSeq == c.StateSeq {
-			continue
-		}
-		began = append(began, k)
-		if c.StateSeq != seq {
-			t.Errorf("%s: %v began a state at seq %d, want the save's %d", what, k, c.StateSeq, seq)
-		}
-	}
-	if len(began) != changed {
-		t.Errorf("%s: the save answered %d changed copies, but %v began a state", what, changed, began)
-	}
-}
