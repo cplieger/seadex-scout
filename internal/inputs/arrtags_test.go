@@ -23,7 +23,8 @@ func TestArrTags(t *testing.T) {
 			t.Error("LibraryTags found a list before any walk")
 		}
 		f.write(t, func(tx *store.Tx) error {
-			return f.in.ReplaceLibrary(tx, library.ArrSonarr, []library.Item{sonarrItem()})
+			_, err := f.in.ReplaceLibrary(tx, library.ArrSonarr, []library.Item{sonarrItem()})
+			return err
 		})
 		if got, found := tagsOf(t); !found || len(got) != 0 {
 			t.Errorf("LibraryTags = %v, %t, want an empty list, found", got, found)
@@ -38,7 +39,7 @@ func TestArrTags(t *testing.T) {
 		}
 	})
 	t.Run("a new library keeps the stored list", func(t *testing.T) {
-		f.write(t, func(tx *store.Tx) error { return f.in.ReplaceLibrary(tx, library.ArrSonarr, nil) })
+		f.write(t, func(tx *store.Tx) error { _, err := f.in.ReplaceLibrary(tx, library.ArrSonarr, nil); return err })
 		if got, _ := tagsOf(t); !slices.Equal(got, []string{"anime", "keep"}) {
 			t.Errorf("tags = %v, want the list kept", got)
 		}

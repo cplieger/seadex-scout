@@ -26,25 +26,51 @@ func (*Tables) LibraryTags(r *store.ReadTx, arr string) (labels []string, found 
 	return store.One(r, store.Body[[]string], "select tags from libraries where arr = ?", arr)
 }
 
+// LibraryChange counts the titles that came, went and are not as they were, among those
+// whose files both reads knew.
+type LibraryChange struct{ Added, Removed, Changed int }
+
 // ReplaceLibrary stores arr's whole list as returned: its items absent from
 // items are deleted. Every item's Arr must be arr.
-func (t *Tables) ReplaceLibrary(tx *store.Tx, arr string, items []library.Item) error {
+func (t *Tables) ReplaceLibrary(tx *store.Tx, arr string, items []library.Item) (c LibraryChange, err error) {
+	type stored struct {
+		id     int
+		failed bool
+	}
+	rows, err := store.All(tx.Read(), func(scan store.Scan) (s stored, err error) { return s, scan(&s.id, &s.failed) },
+		"select id, coalesce(body ->> '$.failed', 0) from library_items where arr = ?", arr)
+	if err != nil {
+		return c, err
+	}
+	failed := make(map[int]bool, len(rows))
+	for _, r := range rows {
+		failed[r.id] = r.failed
+	}
 	ids := make([]int, len(items))
 	for i := range items {
-		if items[i].Arr != arr {
-			return fmt.Errorf("inputs: %s library holds item %s/%d", arr, items[i].Arr, items[i].ArrID)
+		it := &items[i]
+		if it.Arr != arr {
+			return c, fmt.Errorf("inputs: %s library holds item %s/%d", arr, it.Arr, it.ArrID)
 		}
-		if err := t.PutLibraryItem(tx, &items[i]); err != nil {
-			return err
+		wrote, err := putItem(tx, it)
+		if err != nil {
+			return c, err
 		}
-		ids[i] = items[i].ArrID
+		switch unread, was := failed[it.ArrID]; {
+		case !was:
+			c.Added++
+		case wrote && !unread && !it.Failed:
+			c.Changed++
+		}
+		ids[i] = it.ArrID
 	}
+	c.Removed = len(rows) + c.Added - len(ids)
 	if _, err := deleteAbsent(tx, itemTopics,
 		"delete from library_items where arr = ? and id not in (select value from json_each(?))", ids, arr); err != nil {
-		return err
+		return c, err
 	}
-	_, err := tx.ExecFor(libraryTopics, "insert into libraries (arr) values (?) on conflict do nothing", arr)
-	return err
+	_, err = tx.ExecFor(libraryTopics, "insert into libraries (arr) values (?) on conflict do nothing", arr)
+	return c, err
 }
 
 // ReplaceArrTags stores labels as arr's tag list.
@@ -64,9 +90,14 @@ func (*Tables) LibraryItem(r *store.ReadTx, arr string, id int) (it library.Item
 
 // PutLibraryItem stores it as its arr's item, keeping the arr's other items.
 func (*Tables) PutLibraryItem(tx *store.Tx, it *library.Item) error {
-	_, err := tx.ExecFor(itemTopics, `insert into library_items (arr, id, body) values (?, ?, ?)
-		on conflict (arr, id) do update set body = excluded.body where body <> excluded.body`, it.Arr, it.ArrID, store.JSON(it))
+	_, err := putItem(tx, it)
 	return err
+}
+
+func putItem(tx *store.Tx, it *library.Item) (wrote bool, err error) {
+	n, err := tx.ExecFor(itemTopics, `insert into library_items (arr, id, body) values (?, ?, ?)
+		on conflict (arr, id) do update set body = excluded.body where body <> excluded.body`, it.Arr, it.ArrID, store.JSON(it))
+	return n > 0, err
 }
 
 // MarkListed stores that arr's present address listed each of arr's stored

@@ -668,6 +668,7 @@ func (s *Scout) finishCompletedCycle(ctx context.Context, p *completedPass) bool
 	reason := completionReason(p.staleAt, snap, result, p.mapErr, s.skipped)
 	st.Finish = s.fullFinish(reason, p, failedByArr(result.Matches))
 	st.Library, st.Mapping, st.Memo = *snap, *p.mapCache, result.Memo
+	st.Mapped, st.Unmapped = result.Coverage.Hits, result.Coverage.Unmapped
 	saved := s.publish(ctx, st, func() {
 		// The only site that sets ready: every other reconcile exit gated
 		// before the compare, was interrupted, or did not commit.

@@ -131,8 +131,7 @@ func (m *Match) AlignEntry() *align.Entry {
 	}
 }
 
-// coverage counts ID-mapping outcomes per arr for the cycle-complete coverage
-// log line. Hits counts route copies, so a both-routes entry is a hit in each
+// coverage counts ID-mapping outcomes per arr for the library summary's line. Hits counts route copies, so a both-routes entry is a hit in each
 // arr, whether or not the item is in the library (a routed id absent from the
 // library is a missing item, not a mapping gap).
 type coverage struct {

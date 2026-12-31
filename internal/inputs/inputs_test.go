@@ -156,10 +156,11 @@ func TestLibrary(t *testing.T) {
 	f := openStore(t)
 	unknown := library.Item{Arr: library.ArrSonarr, ArrID: 2, Title: "Unread", Failed: true, SpecialsFileUnknown: true}
 	f.write(t, func(tx *store.Tx) error {
-		if err := f.in.ReplaceLibrary(tx, library.ArrSonarr, []library.Item{sonarrItem(), unknown}); err != nil {
+		if _, err := f.in.ReplaceLibrary(tx, library.ArrSonarr, []library.Item{sonarrItem(), unknown}); err != nil {
 			return err
 		}
-		return f.in.ReplaceLibrary(tx, library.ArrRadarr, []library.Item{radarrItem()})
+		_, err := f.in.ReplaceLibrary(tx, library.ArrRadarr, []library.Item{radarrItem()})
+		return err
 	})
 
 	libraryOf := func(t *testing.T, arr string) []library.Item {
@@ -179,7 +180,8 @@ func TestLibrary(t *testing.T) {
 
 	t.Run("a new list replaces that arr's items and keeps the other arr's", func(t *testing.T) {
 		f.write(t, func(tx *store.Tx) error {
-			return f.in.ReplaceLibrary(tx, library.ArrSonarr, []library.Item{sonarrItem()})
+			_, err := f.in.ReplaceLibrary(tx, library.ArrSonarr, []library.Item{sonarrItem()})
+			return err
 		})
 		if got, want := libraryOf(t, library.ArrSonarr), []library.Item{sonarrItem()}; !reflect.DeepEqual(got, want) {
 			t.Errorf("Library(sonarr) = %+v, want %+v", got, want)
@@ -192,7 +194,8 @@ func TestLibrary(t *testing.T) {
 	t.Run("an unchanged list writes nothing", func(t *testing.T) {
 		before := storetest.Rev(t, f.st)
 		f.write(t, func(tx *store.Tx) error {
-			return f.in.ReplaceLibrary(tx, library.ArrSonarr, []library.Item{sonarrItem()})
+			_, err := f.in.ReplaceLibrary(tx, library.ArrSonarr, []library.Item{sonarrItem()})
+			return err
 		})
 		if after := storetest.Rev(t, f.st); after != before {
 			t.Errorf("an unchanged library moved rev %d -> %d", before, after)
@@ -208,7 +211,8 @@ func TestLibrary(t *testing.T) {
 		item.Listed = map[int]map[int]library.ListedEpisode{}
 		item.EpisodeTVDB = map[int]map[int]int{}
 		f.write(t, func(tx *store.Tx) error {
-			return f.in.ReplaceLibrary(tx, library.ArrSonarr, []library.Item{item})
+			_, err := f.in.ReplaceLibrary(tx, library.ArrSonarr, []library.Item{item})
+			return err
 		})
 		if got, want := libraryOf(t, library.ArrSonarr), []library.Item{item}; !reflect.DeepEqual(got, want) {
 			t.Errorf("Library(sonarr) = %#v\nwant %#v", got, want)
@@ -389,7 +393,7 @@ func TestReadTimes(t *testing.T) {
 	put := func(at time.Time, ids ...int) {
 		t.Helper()
 		f.write(t, func(tx *store.Tx) error {
-			if err := f.in.ReplaceLibrary(tx, library.ArrSonarr, []library.Item{sonarrItem(), {Arr: library.ArrSonarr, ArrID: 2, Title: at.String(), Failed: true}}); err != nil {
+			if _, err := f.in.ReplaceLibrary(tx, library.ArrSonarr, []library.Item{sonarrItem(), {Arr: library.ArrSonarr, ArrID: 2, Title: at.String(), Failed: true}}); err != nil {
 				return err
 			}
 			if err := f.in.MarkListed(tx, library.ArrSonarr); err != nil {

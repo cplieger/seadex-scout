@@ -494,9 +494,11 @@ func (s *StoreState) saveInputs(tx *store.Tx, st *State) error {
 	if err := s.saveCatalogue(tx, st.Catalogue); err != nil {
 		return err
 	}
-	if err := s.saveLibrary(tx, &st.Library, st.SkippedArrs); err != nil {
+	titles, err := s.saveLibrary(tx, &st.Library, st.SkippedArrs)
+	if err != nil {
 		return err
 	}
+	st.Titles = titles
 	for _, arr := range st.Listed {
 		if err := s.t.Inputs.MarkListed(tx, arr); err != nil {
 			return err
@@ -555,9 +557,9 @@ func saveFeed(tx *store.Tx, st *State, gone inputs.Gone, full bool) error {
 }
 
 // saveLibrary replaces each arr's stored items with the ones snap holds,
-// and its tag list where the walk read one, but for the skipped arrs. An
-// arr with no item and no stored walk stays unstored.
-func (s *StoreState) saveLibrary(tx *store.Tx, snap *library.Snapshot, skipped []string) error {
+// and its tag list where the walk read one, but for the skipped arrs, and tells
+// what that changed. An arr with no item and no stored walk stays unstored.
+func (s *StoreState) saveLibrary(tx *store.Tx, snap *library.Snapshot, skipped []string) (titles inputs.LibraryChange, err error) {
 	byArr := map[string][]library.Item{}
 	for i := range snap.Items {
 		byArr[snap.Items[i].Arr] = append(byArr[snap.Items[i].Arr], snap.Items[i])
@@ -566,11 +568,11 @@ func (s *StoreState) saveLibrary(tx *store.Tx, snap *library.Snapshot, skipped [
 		if slices.Contains(skipped, arr) {
 			continue
 		}
-		if err := s.saveArrLibrary(tx, arr, byArr[arr], snap.ArrTags); err != nil {
-			return err
+		if err := s.saveArrLibrary(tx, arr, byArr[arr], snap.ArrTags, &titles); err != nil {
+			return titles, err
 		}
 	}
-	return nil
+	return titles, nil
 }
 
 // notListed reports whether one of gone was never listed by its arr's present
@@ -601,18 +603,20 @@ func (s *StoreState) markRead(tx *store.Tx, refs []arrwalk.ItemRef, at time.Time
 }
 
 // saveArrLibrary replaces arr's stored items with items, and its tag list
-// when tags holds one; an empty walk of an arr with no stored walk writes
-// nothing.
-func (s *StoreState) saveArrLibrary(tx *store.Tx, arr string, items []library.Item, tags map[string][]string) error {
+// when tags holds one, and adds to titles what that changed; an empty walk of an
+// arr with no stored walk writes nothing.
+func (s *StoreState) saveArrLibrary(tx *store.Tx, arr string, items []library.Item, tags map[string][]string, titles *inputs.LibraryChange) error {
 	if len(items) == 0 {
 		_, found, err := s.t.Inputs.LibraryTags(tx.Read(), arr)
 		if err != nil || !found {
 			return err
 		}
 	}
-	if err := s.t.Inputs.ReplaceLibrary(tx, arr, items); err != nil {
+	c, err := s.t.Inputs.ReplaceLibrary(tx, arr, items)
+	if err != nil {
 		return err
 	}
+	titles.Added, titles.Removed, titles.Changed = titles.Added+c.Added, titles.Removed+c.Removed, titles.Changed+c.Changed
 	if labels, ok := tags[arr]; ok {
 		return s.t.Inputs.ReplaceArrTags(tx, arr, labels)
 	}

@@ -3,6 +3,7 @@ package scout
 import (
 	"log/slog"
 
+	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -107,6 +108,17 @@ func (s *StoreState) summarize(tx *store.Tx, att *State) error {
 	tx.Line(slog.LevelInfo, "library summary", append(args,
 		"anime", len(now.titles), "all_best", best, "all_best_or_alt", bestOrAlt,
 		"upgrades", now.upgrades, "optional_upgrades", now.optional, "manual_review", now.manual,
-		"nyaa_feed", feed.PerTracker["nyaa"], "ab_feed", feed.PerTracker["ab"], "ab_held", feed.HeldAB)...)
+		"nyaa_feed", feed.PerTracker["nyaa"], "ab_feed", feed.PerTracker["ab"], "ab_held", feed.HeldAB,
+		"mapped", total(att.Mapped), "unmapped", total(att.Unmapped),
+		"sonarr_mapped", att.Mapped[library.ArrSonarr], "sonarr_unmapped", att.Unmapped[library.ArrSonarr],
+		"radarr_mapped", att.Mapped[library.ArrRadarr], "radarr_unmapped", att.Unmapped[library.ArrRadarr],
+		"added", att.Titles.Added, "removed", att.Titles.Removed, "changed", att.Titles.Changed)...)
 	return nil
+}
+
+func total(byArr map[string]int) (n int) {
+	for _, of := range byArr {
+		n += of
+	}
+	return n
 }

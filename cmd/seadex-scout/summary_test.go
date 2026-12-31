@@ -15,7 +15,8 @@ import (
 )
 
 // TestAFullCheckSumsUpTheLibrary: one INFO line with the copies at each judgement, the
-// titles, what there is to do without what the owner put aside, and what each feed offers.
+// titles, what there is to do without what the owner put aside, what each feed offers, how
+// SeaDex's entries reached the arrs, and which titles came, went and changed.
 // A quick check and one that compared nothing write none.
 func TestAFullCheckSumsUpTheLibrary(t *testing.T) {
 	const line = "library summary"
@@ -46,6 +47,7 @@ func TestAFullCheckSumsUpTheLibrary(t *testing.T) {
 	want := map[string]string{
 		"have_best": "1", "have_unlisted": "2", "withheld": "1", "not_on_seadex": "1",
 		"anime": "5", "all_best": "1", "all_best_or_alt": "1", "upgrades": "1", "manual_review": "1",
+		"mapped": "4", "sonarr_mapped": "4", "added": "5",
 	}
 
 	p.runExecuted(t, passes.KindFull)
@@ -68,7 +70,15 @@ func TestAFullCheckSumsUpTheLibrary(t *testing.T) {
 		return p.deps.schema.triage.Dismiss(tx, mixed, c.ReleaseKey(), p.clock.now())
 	})
 	p.clock.advance(time.Hour)
+	series := slices.Clone(up.series)
+	series[1].Files = slices.Clone(series[1].Files)
+	series[1].Files[0].Group = "someone else"
+	up.setSeries(append(series[1:], fakeSeries{Title: "New here", ID: 90, TVDBID: 9000, Files: []fakeFile{{Path: "New here - 01.mkv", Group: "new", Season: 1, Episodes: []int{1}, Size: gib}}})...)
 	p.runExecuted(t, passes.KindFull)
+	want["added"], want["removed"], want["changed"], want["anime"] = "1", "1", "1", "4"
+	for _, gone := range []string{"have_best", "all_best", "all_best_or_alt"} {
+		delete(want, gone)
+	}
 	delete(want, "upgrades")
 	delete(want, "manual_review")
 	if got := sum(); !maps.Equal(got, want) {
