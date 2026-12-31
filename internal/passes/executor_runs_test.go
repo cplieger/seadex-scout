@@ -511,7 +511,8 @@ func TestFirstPass(t *testing.T) {
 		"an older full check and a new build":   {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Hour), BuildChanged: true}, passes.KindFull},
 		"a younger full check":                  {passes.StartFacts{Now: now, CompletedFull: now.Add(-15*time.Minute + time.Millisecond), Whole: true}, passes.KindQuick},
 		"a younger one that read not all":       {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Minute)}, passes.KindFull},
-		"a younger full check and a new build":  {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Minute), BuildChanged: true}, passes.KindReevaluate},
+		"a younger full check and a new build":  {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Minute), BuildChanged: true, Whole: true}, passes.KindReevaluate},
+		"one that read not all and a new build": {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Minute), BuildChanged: true}, passes.KindFull},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := passes.FirstPass(tc.facts); got != tc.want {

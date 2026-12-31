@@ -10,8 +10,8 @@ type StartFacts struct {
 	NoCatalogue bool
 	// BuildChanged is set when another build judged the copies.
 	BuildChanged bool
-	// Whole is set when the store holds what that check read: all of SeaDex and the
-	// library of each arr that is on now, at the address it has now.
+	// Whole is set when that check read all it should, and no save since then asks for
+	// another.
 	Whole bool
 	// CutShort is when the older of the last two full checks began, zero unless the end
 	// of the process cut both short.
@@ -19,17 +19,15 @@ type StartFacts struct {
 }
 
 // FirstPass is the first pass after a start: a full check, unless the last completed one
-// is younger than MinInterval and the store holds what it read, so that a container that
-// restarts in a loop does not fetch all of SeaDex each time. Then it is a quick check, or a
-// re-evaluate when another build judged the copies.
+// was whole and is younger than MinInterval, so that a container that restarts in a loop
+// does not fetch all of SeaDex each time. Then it is a quick check, or a re-evaluate when
+// another build judged the copies.
 func FirstPass(f StartFacts) Kind {
 	switch {
-	case f.NoCatalogue, f.CompletedFull.IsZero(), f.Now.Sub(f.CompletedFull) >= MinInterval:
+	case f.NoCatalogue, !f.Whole, f.CompletedFull.IsZero(), f.Now.Sub(f.CompletedFull) >= MinInterval:
 		return KindFull
 	case f.BuildChanged:
 		return KindReevaluate
-	case !f.Whole:
-		return KindFull
 	default:
 		return KindQuick
 	}
