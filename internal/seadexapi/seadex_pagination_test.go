@@ -750,7 +750,7 @@ func TestFinishFetchWarnsWhenBudgetMostlySpent(t *testing.T) {
 			if len(entries) != 1 {
 				t.Errorf("finishFetch returned %d entries, want 1", len(entries))
 			}
-			const msg = "seadex fetch budget mostly spent; raise the caps before the catalogue outgrows them"
+			const msg = "the SeaDex list has nearly outgrown what this version reads; report it at https://github.com/cplieger/seadex-scout/issues before full checks begin to fail"
 			if got := recorder.CountExact(msg); got != tc.want {
 				t.Errorf("budget WARN count = %d, want %d", got, tc.want)
 			}

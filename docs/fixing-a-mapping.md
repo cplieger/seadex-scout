@@ -106,7 +106,7 @@ A record that cannot be used is refused, with an error naming its field, and not
 
 A record with neither `tmdb_movies` nor `tvdb_id` leaves its entry matched to nothing. It is saved all the same, and the preview, the save and the import name such entries in `unmapped`. When you override only a season, repeat the `tvdb_id`.
 
-If the log says `override records unreadable; the ones last read stay applied`, the store cannot read the saved overrides. Checks keep running with the overrides this process read last. After a restart nothing has been read, so every check fails as `store-corrupt` and leaves the library, its copies and the feed as they were until the store is restored. Settings, Data names the damaged table.
+When the store cannot read the saved overrides, every check fails, because it would judge without them. The log says `stored state not read; the check ends`, or `the store is damaged; stop the container and restore a backup`. The library, its copies and the feed stay as they were until a check can read the store again. Settings, Data names the damaged table.
 
 ### Importing and exporting overrides.json
 

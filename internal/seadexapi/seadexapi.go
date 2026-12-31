@@ -690,7 +690,7 @@ func (c *Client) logFinishedFetchWarnings(count int, tot fetchTotals) {
 	}
 	if tot.bytes*budgetWarnDenominator >= maxTotalBytes*budgetWarnNumerator ||
 		tot.elements*budgetWarnDenominator >= maxTotalElements*budgetWarnNumerator {
-		c.log.Warn("seadex fetch budget mostly spent; raise the caps before the catalogue outgrows them",
+		c.log.Warn("the SeaDex list has nearly outgrown what this version reads; report it at https://github.com/cplieger/seadex-scout/issues before full checks begin to fail",
 			"bytes", tot.bytes, "max_bytes", maxTotalBytes,
 			"elements", tot.elements, "max_elements", maxTotalElements)
 	}
