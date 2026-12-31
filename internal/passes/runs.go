@@ -113,7 +113,8 @@ type Record struct {
 }
 
 // Latest is the last pass of any kind that ended, the last full check that
-// ended and the last completed (ok or degraded) full check. A cancelled or
+// ended, the last completed (ok or degraded) full check, and how many ended failed or
+// degraded since the last one that was whole. A cancelled or
 // interrupted pass did not finish its work and one that never started did
 // none, so none of those counts: a deadline goes on from the pass before.
 type Latest struct {
@@ -121,6 +122,7 @@ type Latest struct {
 	Full          time.Time
 	CompletedFull time.Time
 	FinishedRun   uint64
+	FailedFulls   int
 }
 
 var latestKinds = []Kind{KindQuick, KindFull, KindReevaluate, KindEntry}
@@ -228,7 +230,13 @@ func (*Tables) Latest(r *store.ReadTx) (Latest, error) {
 	}
 	l.Full = full.TimeOrZero()
 	at, err := store.Value[store.Millis](r, "select finished_at from runs "+lastOfKind+completed+newest, string(KindFull))
+	if err != nil {
+		return Latest{}, err
+	}
 	l.CompletedFull = at.TimeOrZero()
+	l.FailedFulls, err = store.Value[int](r, "select count(*) from runs "+lastOfKind+
+		"and result in ('failed', 'degraded') and id > coalesce((select max(id) from runs where kind = ? and result = 'ok'), 0)",
+		string(KindFull), string(KindFull))
 	return l, err
 }
 

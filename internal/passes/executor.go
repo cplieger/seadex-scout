@@ -387,6 +387,14 @@ func (e *Executor) LastFullFinished() time.Time {
 	return e.latest.Full
 }
 
+// FailedFulls is how many full checks ended failed or degraded since the last whole one,
+// as runs_latest holds it.
+func (e *Executor) FailedFulls() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.latest.FailedFulls
+}
+
 // LastCompletedFull is when the last full check that ended ok or degraded
 // finished, as runs_latest holds it; zero before the first.
 func (e *Executor) LastCompletedFull() time.Time {

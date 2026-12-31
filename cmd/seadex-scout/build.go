@@ -1553,10 +1553,11 @@ func (c *composed) waitQuiet(ctx context.Context) bool {
 }
 
 // fullDue reports whether the timer's next pass is a full check: a day has
-// passed since the last one, or the connections were saved after it.
+// passed since the last one, less after one that failed (passes.FullCheckDue), or a save
+// owes one.
 func (c *composed) fullDue(now time.Time) bool {
 	last := c.ex.LastFullFinished()
-	return passes.FullCheckDue(last, now) || c.fetch.fullCheckOwed(last)
+	return passes.FullCheckDue(last, now, c.ex.FailedFulls()) || c.fetch.fullCheckOwed(last)
 }
 
 // backAsks is how often askWhenBack asked for one arr since its library was last read,

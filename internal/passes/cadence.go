@@ -87,8 +87,18 @@ func deadline(c Cadence, lastFinished, lastFullFinished time.Time) time.Time {
 	return quick
 }
 
+// retryWaits are the waits after a full check that was not whole, by how many before it were
+// not either: four short ones for an upstream that is away for a moment, then longer ones,
+// since each check fetches all of SeaDex, and then FullCheckInterval as ever.
+var retryWaits = []time.Duration{MinInterval, MinInterval, MinInterval, MinInterval, time.Hour, 4 * time.Hour}
+
 // FullCheckDue reports whether a full check is due at now, given when the last
-// one completed; a zero lastFull (none yet) is due.
-func FullCheckDue(lastFull, now time.Time) bool {
-	return lastFull.IsZero() || now.Sub(lastFull) >= FullCheckInterval
+// one ended and how many ended failed or degraded since the last whole one; a zero lastFull
+// (none yet) is due.
+func FullCheckDue(lastFull, now time.Time, failed int) bool {
+	wait := FullCheckInterval
+	if failed > 0 && failed <= len(retryWaits) {
+		wait = retryWaits[failed-1]
+	}
+	return lastFull.IsZero() || now.Sub(lastFull) >= wait
 }

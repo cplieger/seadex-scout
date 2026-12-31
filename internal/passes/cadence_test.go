@@ -101,18 +101,28 @@ func TestDeadline_BeforeAnyPassCountsFromTheStart(t *testing.T) {
 func TestFullCheckDue(t *testing.T) {
 	last := time.Date(2026, 11, 4, 3, 0, 0, 0, time.UTC)
 	for name, tc := range map[string]struct {
-		last time.Time
-		now  time.Time
-		want bool
+		last   time.Time
+		now    time.Time
+		failed int
+		want   bool
 	}{
-		"no full check yet":         {time.Time{}, last, true},
-		"one minute short of a day": {last, last.Add(24*time.Hour - time.Minute), false},
-		"a day after the last":      {last, last.Add(24 * time.Hour), true},
-		"well past a day after it":  {last, last.Add(30 * time.Hour), true},
+		"no full check yet":                 {time.Time{}, last, 0, true},
+		"one minute short of a day":         {last, last.Add(24*time.Hour - time.Minute), 0, false},
+		"a day after the last":              {last, last.Add(24 * time.Hour), 0, true},
+		"well past a day after it":          {last, last.Add(30 * time.Hour), 0, true},
+		"14 minutes after the first failed": {last, last.Add(14 * time.Minute), 1, false},
+		"15 minutes after the first failed": {last, last.Add(15 * time.Minute), 1, true},
+		"15 minutes after the fourth":       {last, last.Add(15 * time.Minute), 4, true},
+		"59 minutes after the fifth":        {last, last.Add(59 * time.Minute), 5, false},
+		"an hour after the fifth":           {last, last.Add(time.Hour), 5, true},
+		"3 hours after the sixth":           {last, last.Add(3 * time.Hour), 6, false},
+		"4 hours after the sixth":           {last, last.Add(4 * time.Hour), 6, true},
+		"23 hours after the seventh":        {last, last.Add(23 * time.Hour), 7, false},
+		"a day after the hundredth":         {last, last.Add(24 * time.Hour), 100, true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := passes.FullCheckDue(tc.last, tc.now); got != tc.want {
-				t.Errorf("FullCheckDue(%v, %v) = %t, want %t", tc.last, tc.now, got, tc.want)
+			if got := passes.FullCheckDue(tc.last, tc.now, tc.failed); got != tc.want {
+				t.Errorf("FullCheckDue(%v, %v, %d) = %t, want %t", tc.last, tc.now, tc.failed, got, tc.want)
 			}
 		})
 	}
@@ -225,7 +235,7 @@ func startDaemon(t *testing.T, c passes.Cadence, passTime map[passes.Kind]time.D
 }
 
 func dueByAge(ex *passes.Executor, now time.Time) bool {
-	return passes.FullCheckDue(ex.LastFullFinished(), now)
+	return passes.FullCheckDue(ex.LastFullFinished(), now, ex.FailedFulls())
 }
 
 func TestTriggerOnly_DailyFullChecksKeepTheContainerHealthy(t *testing.T) {
@@ -363,8 +373,8 @@ func TestTriggerOnly_FailingFullChecksKeepTheContainerHealthy(t *testing.T) {
 		}
 		d.stop()
 
-		if n := countKind(d.log.kinds(), passes.KindFull); n != 3 {
-			t.Errorf("%d full checks in 72 hours, want 3: a failed full check is due again a day later, not at the next wake", n)
+		if n := countKind(d.log.kinds(), passes.KindFull); n != 9 {
+			t.Errorf("%d full checks in 72 hours, want 9: seven in the first hours, then one a day", n)
 		}
 	})
 }
@@ -385,8 +395,8 @@ func TestScheduled_FailingPassesKeepTheContainerHealthy(t *testing.T) {
 		}
 		d.stop()
 
-		if n := countKind(d.log.kinds(), passes.KindFull); n != 2 {
-			t.Errorf("%d full checks in 25 hours, want 2 (boot and a day later)", n)
+		if n := countKind(d.log.kinds(), passes.KindFull); n != 7 {
+			t.Errorf("%d full checks in 25 hours, want 7 with growing waits between them", n)
 		}
 	})
 }

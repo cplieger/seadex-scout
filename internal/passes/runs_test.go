@@ -255,6 +255,9 @@ func TestLatest(t *testing.T) {
 			f := openRuns(t)
 			id := f.ran(t, passes.KindFull, res, t0)
 			want := passes.Latest{Finished: t0, FinishedRun: id, Full: t0, CompletedFull: t0}
+			if res == passes.ResultDegraded {
+				want.FailedFulls = 1
+			}
 			if l := f.latest(t); l != want {
 				t.Errorf("latest = %+v, want %+v", l, want)
 			}
@@ -277,7 +280,7 @@ func TestLatest(t *testing.T) {
 		f.ran(t, passes.KindFull, passes.ResultOK, t0)
 		day := t0.Add(24 * time.Hour)
 		failed := f.ran(t, passes.KindFull, passes.ResultFailed, day)
-		want := passes.Latest{Finished: day, FinishedRun: failed, Full: day, CompletedFull: t0}
+		want := passes.Latest{Finished: day, FinishedRun: failed, Full: day, CompletedFull: t0, FailedFulls: 1}
 		if l := f.latest(t); l != want {
 			t.Errorf("latest = %+v, want %+v", l, want)
 		}
