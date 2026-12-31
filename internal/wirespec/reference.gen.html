@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="document-digest" content="24ec0205160e628e">
+<meta name="document-digest" content="6cf261ee4002defa">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 1.0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -6087,12 +6087,14 @@ footer { margin-top: 3rem; color: var(--muted); }
 <dd>an API key with scope <code>settings</code></dd>
 <dt>Credentials</dt>
 <dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>settings</code> or <code>key</code> (HTTP bearer) with scope <code>settings</code></dd>
+<dt>Person only</dt>
+<dd>Reachable only by a person&#39;s own session, stepped up where the row requires recent authentication, or by the owner&#39;s admin principal; never by an API key. Actions: <code>keep_checks_shorter</code>.</dd>
 <dt>Adapter</dt>
 <dd><code>settingsapi</code></dd>
 <dt>After a lost answer</dt>
 <dd><a href="#conceptResend"><code>x-resend</code></a> a client sends it again by itself, with the same tag</dd>
 <dt>Check</dt>
-<dd><a href="#opSettingsChecksSaveCheck"><code>settings.checks.save.check</code></a> takes the same request, changes nothing and says what this call would refuse</dd>
+<dd><a href="#opSettingsChecksSaveCheck"><code>settings.checks.save.check</code></a> takes the same request, changes nothing and says what this call would refuse; it warns with <code>save_deletes</code></dd>
 <dt>Request body</dt>
 <dd>JSON <a href="#shapeSaveChecksNoSecrets"><code>Save_Checks_NoSecrets</code></a></dd>
 </dl>
@@ -6122,9 +6124,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
 </thead>
 <tbody>
-<tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>keep_days_needs_person</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>if_match_invalid</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>if_match_invalid</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
-<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>auth_recent_auth_required</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
 <tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
 <tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
 <tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
@@ -6180,7 +6182,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
 </thead>
 <tbody>
-<tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>keep_days_needs_person</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
 <tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
 <tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
@@ -6205,6 +6207,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <dd>an API key with scope <code>settings</code></dd>
 <dt>Credentials</dt>
 <dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>settings</code> or <code>key</code> (HTTP bearer) with scope <code>settings</code></dd>
+<dt>Person only</dt>
+<dd>Reachable only by a person&#39;s own session, stepped up where the row requires recent authentication, or by the owner&#39;s admin principal; never by an API key. Actions: <code>keep_checks_shorter</code>.</dd>
 <dt>Adapter</dt>
 <dd><code>settingsapi</code></dd>
 <dt>After a lost answer</dt>
@@ -6247,7 +6251,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td>400 Bad Request</td><td><a href="#errors"><code>if_match_invalid</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
-<tr><td>403 Forbidden</td><td><a href="#errors"><code>right_missing</code></a>, <a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>right_missing</code></a>, <a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>auth_recent_auth_required</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
 <tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
 <tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
 <tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
@@ -6638,6 +6642,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <dd>an API key with scope <code>settings</code></dd>
 <dt>Credentials</dt>
 <dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>settings</code> or <code>key</code> (HTTP bearer) with scope <code>settings</code></dd>
+<dt>Person only</dt>
+<dd>Reachable only by a person&#39;s own session, stepped up where the row requires recent authentication, or by the owner&#39;s admin principal; never by an API key. Actions: <code>keep_checks_shorter</code>.</dd>
 <dt>Adapter</dt>
 <dd><code>settingsapi</code></dd>
 <dt>After a lost answer</dt>
@@ -6679,9 +6685,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
 </thead>
 <tbody>
-<tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>address_host</code></a>, <a href="#errors"><code>address_malformed</code></a>, <a href="#errors"><code>address_path</code></a>, <a href="#errors"><code>address_port</code></a>, <a href="#errors"><code>address_query</code></a>, <a href="#errors"><code>address_scheme</code></a>, <a href="#errors"><code>address_torznab_query</code></a>, <a href="#errors"><code>address_user_info</code></a>, <a href="#errors"><code>keep_days_needs_person</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>address_host</code></a>, <a href="#errors"><code>address_malformed</code></a>, <a href="#errors"><code>address_path</code></a>, <a href="#errors"><code>address_port</code></a>, <a href="#errors"><code>address_query</code></a>, <a href="#errors"><code>address_scheme</code></a>, <a href="#errors"><code>address_torznab_query</code></a>, <a href="#errors"><code>address_user_info</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
-<tr><td>403 Forbidden</td><td><a href="#errors"><code>right_missing</code></a>, <a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>right_missing</code></a>, <a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>auth_recent_auth_required</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
 <tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
 <tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
 <tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
@@ -7743,7 +7749,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>invalid_body</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Fix the fields the error names, then send the request again.</td></tr>
 <tr><td><code>invalid_path</code></td><td>404</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Check the path&#39;s values; nothing is served at them.</td></tr>
 <tr><td><code>job_running</code></td><td>409</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry once the conflicting job finishes.</td></tr>
-<tr><td><code>keep_days_needs_person</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Only a person can keep finished checks for a shorter time, since that deletes the older ones.</td></tr>
 <tr><td><code>loopback_only</code></td><td>403</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Call this endpoint from the server&#39;s own host.</td></tr>
 <tr><td><code>method_not_allowed</code></td><td>405</td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Resend with a method the Allow header lists.</td></tr>
 <tr><td><code>non_canonical_path</code></td><td>400</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Resend the path exactly as the API documents it, with no empty, &#34;.&#34; or &#34;..&#34; segment, written or percent-encoded, no percent-encoded &#34;/&#34; or &#34;\&#34; inside a segment, and every byte but a letter, a digit and -._~!$&amp;&#39;()*&#43;,;=:@ percent-encoded.</td></tr>

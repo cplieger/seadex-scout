@@ -791,7 +791,6 @@ const (
 	CodeInvalidBody         errcode.Code = "invalid_body"
 	CodeAccountsUnavailable errcode.Code = "accounts_unavailable"
 	CodeOverridesTooLarge   errcode.Code = "overrides_too_large"
-	CodeKeepDaysPerson      errcode.Code = "keep_days_needs_person"
 	CodeFindingChanged      errcode.Code = "finding_changed"
 	CodeNothingToDismiss    errcode.Code = "nothing_to_dismiss"
 	CodeOutcomeUnknown      errcode.Code = "outcome_unknown"

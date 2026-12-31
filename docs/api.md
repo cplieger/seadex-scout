@@ -62,7 +62,7 @@ A field that is refused is named in `fields` with its path and a code, such as `
 
 An import takes the values of the file in the place of those that are there. The section `log` belongs to the installation, so an import leaves it as it is and offers the file's values: `GET /api/settings/log` answers them as `offered` until the next save. The file says which secrets there were, and the answer lists in `secrets_missing` those you have to type. The version of seadex-scout that wrote it takes it, and so does every newer one. A file of a newer version is refused with `settings_file_newer`.
 
-A key may keep finished checks for a longer time, but only a signed-in person for a shorter one, since that deletes the older ones. A key is refused at `keep_days` with `keep_days_needs_person`.
+Fewer `keep_days` delete the older finished checks, so such a save takes a person who has signed in or confirmed it a moment ago. An API key is refused with `person_required`, and `fields` names `value.keep_days`. A key may keep them for a longer time. `POST /api/settings/checks/check` says before the save what goes, as the warning `save_deletes` with a `count` and the oldest in `oldest_at`. The first of them goes a day after the save, so a mistyped number can be set right.
 
 After a restore, and after an update that goes by a new number of days, seadex-scout deletes no finished check before somebody has confirmed the settings. Read `GET /api/settings/sections`, look at the values, then send its `tag` in `If-Match` to `POST /api/settings/confirm`. When a value has changed since that list, the answer is `stale_version` and nothing is confirmed.
 

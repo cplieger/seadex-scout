@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/cplieger/go/core/keylock"
 	"github.com/cplieger/go/health/v2"
@@ -11,6 +12,7 @@ import (
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -64,6 +66,8 @@ type SettingsBehind interface {
 	// SettingsSaved saves in tx what follows from a save of section, whose fields
 	// changed are new.
 	SettingsSaved(ctx context.Context, tx *sqlitestore.Tx, section string, changed []string, f *settings.Follows) error
+	// SettingsLosses counts the finished checks that go once each stays for kept.
+	SettingsLosses(ctx context.Context, q sqlitestore.Queryer, kept time.Duration) (settingsapi.Loss, error)
 	// TakeOver puts in force what is stored.
 	TakeOver(ctx context.Context) error
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
+	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
@@ -224,7 +225,7 @@ func TestSectionsAskForTheirRight(t *testing.T) {
 }
 
 // TestOnlyAPersonShortensTheHistory: an API key may keep finished checks longer, but not
-// for a shorter time, by a save and by a file alike; a person may.
+// for a shorter time, by a save and by a file alike; a person may, who has just signed in.
 func TestOnlyAPersonShortensTheHistory(t *testing.T) {
 	f := newSavesFixture(t)
 	person := f.as
@@ -238,15 +239,44 @@ func TestOnlyAPersonShortensTheHistory(t *testing.T) {
 		"checks.keep_days": f.send(t, http.MethodPost, "/api/settings/import", "", file),
 	} {
 		env := decodeEnvelope(t, w.Body)
-		if got := said(&env); w.Code != http.StatusBadRequest || !slices.Equal(got, []string{what + " keep_days_needs_person"}) {
-			t.Errorf("%s of a key = %d %q, want it refused there", what, w.Code, got)
+		if got := said(&env); w.Code != http.StatusForbidden || env.Code != access.CodePersonRequired || !slices.Equal(got, []string{what + " person_required"}) {
+			t.Errorf("%s of a key = %d %s %q, want it refused there", what, w.Code, env.Code, got)
 		}
 	}
 	var is settingsapi.View[settings.Checks]
 	if f.get(t, "/api/settings/checks", &is); is.Value.KeepDays != 60 {
 		t.Errorf("kept for %d days after the refusals, want 60", is.Value.KeepDays)
 	}
+	f.as = f.creds.sessionCaller(t, time.Now().Add(-12*time.Hour), time.Time{})
+	if w := f.put(t, "checks", keepBody(15, 59)); w.Code != http.StatusForbidden || decodeEnvelope(t, w.Body).Code != access.CodeRecentAuthRequired {
+		t.Errorf("a person who signed in this morning = %d %s, want it asked for once more", w.Code, w.Body)
+	}
 	f.as = person
+	storetest.Write(t, f.st, func(tx *store.Tx) error {
+		for i, days := range []int{10, 59, 200} {
+			rec := passes.Record{ID: uint64(i + 1), Kind: passes.KindQuick, Trigger: passes.SourceTimer, Started: readsT0.AddDate(0, 0, -days)}
+			rec.At, rec.Result = rec.Started, passes.ResultOK
+			if _, err := f.rd.Runs.Finish(tx, &rec); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	var checked struct {
+		Warnings []struct {
+			OldestAt time.Time `json:"oldest_at"`
+			Field    string    `json:"field"`
+			Count    int       `json:"count"`
+		} `json:"warnings"`
+	}
+	w := f.send(t, http.MethodPost, "/api/settings/checks/check", "", keepBody(15, 59))
+	if err := json.Unmarshal(w.Body.Bytes(), &checked); err != nil {
+		t.Fatal(err)
+	}
+	// The one of 59 days ago is too old by the time the first of them goes, a day later.
+	if got := checked.Warnings; len(got) != 1 || got[0].Field != "value.keep_days" || got[0].Count != 2 || !got[0].OldestAt.Equal(readsT0.AddDate(0, 0, -200)) {
+		t.Errorf("before the save the check says %s, want 2 and the oldest of 200 days ago", w.Body)
+	}
 	f.save(t, "checks", keepBody(15, 59))
 }
 

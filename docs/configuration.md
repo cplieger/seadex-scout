@@ -8,7 +8,7 @@ Settings live in seadex-scout's store, the folder `/data/sqlite-live`, in seven 
 
 A save is checked before anything is stored. A value that fails a check is refused with an error naming the field and why, and the section keeps what it has. A save made from a page loaded before another save of the same section is refused as stale, so two tabs never overwrite each other's change unseen. seadex-scout keeps the last 1,000 changes, each with who made it, when, and which fields, never a value.
 
-A section that cannot be read never stops the container from starting. The log names it. While Sonarr, Radarr, Filters, Indexer or the overrides cannot be read, every check fails and changes nothing, and a save that judges the copies again is refused. While Checks cannot be read, the default schedule applies and no finished check is deleted, and while Indexer cannot be read, the feed is not served either. Save the section again, or restore the store from a backup, to clear it.
+A section that cannot be read never stops the container from starting. The log names it. While seadex-scout runs, the values from before go on counting, and only the finished checks are no longer deleted while Checks cannot be read. After a restart nobody knows those values. While Sonarr, Radarr, Filters, Indexer or the overrides cannot be read then, every check fails and changes nothing, and a save that judges the copies again is refused. While Checks cannot be read, the default schedule applies and no finished check is deleted, and while Indexer cannot be read, the feed is not served either. Save the section again, or restore the store from a backup, to clear it.
 
 You can take all settings away as one file and bring them into another installation ([The HTTP API](api.md#the-settings)). The file holds no key: you type those again there.
 
@@ -72,7 +72,7 @@ Turning one off also clears its problems, so it never shows as failing.
 | Setting | Default | Description |
 | --- | --- | --- |
 | `quick_interval_minutes` | `15` | How often to check SeaDex for changes, from 15 minutes to 30 days. |
-| `keep_days` | `90` | How many days a finished check stays in the activity log, from 7 days to 3 years. A shorter time deletes the older ones within the hour, so it takes you, signed in, and no API key. After a restore nothing is deleted before you have confirmed the settings ([The HTTP API](api.md#the-settings)). |
+| `keep_days` | `90` | How many days a finished check stays in the activity log, from 7 days to 3 years. A shorter time deletes the older ones, the first of them a day after the save, so it takes you, signed in a moment ago, and no API key. After a restore nothing is deleted before you have confirmed the settings ([The HTTP API](api.md#the-settings)). |
 | `trigger_only` | off | On hands the quick checks to an outside scheduler, as [Scheduling](#scheduling) shows. |
 
 The daily full check is fixed and is not a setting.

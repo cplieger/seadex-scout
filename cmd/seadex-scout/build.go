@@ -614,12 +614,16 @@ func openStore(ctx context.Context, s *storeSchema, dir string, opts store.Optio
 }
 
 // oldChecks answers from when to when the finished checks ended that are too old, by the
-// settings of s as the deletion itself finds them: none while nobody has confirmed them.
+// settings of s as the deletion itself finds them: none while nobody has confirmed them, and
+// for a day after a save of fewer days none from before it.
 func oldChecks(s *settings.Sections) store.Expired {
 	return func(r *store.ReadTx, now time.Time) (from, to time.Time, err error) {
 		ctx, sq := r.SQL()
 		may, err := settingsapi.Confirmed(ctx, sq, settingsapi.Deletes)
 		if err != nil || !may {
+			return from, to, err
+		}
+		if from, err = settingsapi.SparedBefore(ctx, sq, settings.SectionChecks); err != nil {
 			return from, to, err
 		}
 		checks, err := settings.Valid(s.Checks.Get(ctx, sq))
@@ -1298,11 +1302,11 @@ func (c *composed) feedRound(ctx context.Context) {
 // feed, and what was noted of a refused key ends.
 func observeFeed(ctx context.Context, s *storeSchema, db *store.Store, facts *indexer.Facts, now time.Time) error {
 	return db.Write(ctx, opObserveFeed, func(tx *store.Tx) error {
-		st, err := s.settings.Indexer.Get(tx.Read().SQL())
-		part, err := settings.Valid(st, err)
+		st, err := s.settings.IndexerInUse(tx.Read().SQL())
 		if err != nil {
 			return err
 		}
+		part := st.Value
 		if !part.Configured() {
 			return s.health.ObserveFeedRefusals(tx, false, now)
 		}
@@ -1314,9 +1318,9 @@ func observeFeed(ctx context.Context, s *storeSchema, db *store.Store, facts *in
 		if oerr := s.health.ObserveFeedRefusals(tx, refused, now); oerr != nil {
 			return oerr
 		}
-		filters, unread := settings.Valid(s.settings.Filters.Get(tx.Read().SQL())) // each check fails for one that is unread
+		filters, unread := s.settings.FiltersInUse(tx.Read().SQL()) // each check fails for one that is unread
 		return s.health.ObserveIndexer(tx, healthstate.IndexerFacts{
-			NoFeedKey: noKey, Refused: refused, Cut: facts.CutLately(now), Hint: halfSet(&part, st.Secrets, unread != nil || filters.AnimeBytes),
+			NoFeedKey: noKey, Refused: refused, Cut: facts.CutLately(now), Hint: halfSet(&part, st.Secrets, unread != nil || filters.Value.AnimeBytes),
 		}, now)
 	})
 }

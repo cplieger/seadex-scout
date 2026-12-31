@@ -289,7 +289,7 @@ func TestASectionThatCanBeReadAgainIsInForceWithinAMinute(t *testing.T) {
 		if got := p.c.cadence.Load(); got != passes.Scheduled(15*time.Minute) {
 			t.Errorf("the cadence a minute after it could be read = %v, want the saved 15 minutes", got)
 		}
-		for _, line := range []string{"settings unreadable; the default schedule applies", "settings can be read again and are in force"} {
+		for _, line := range []string{"settings unreadable; the values from before count", "settings can be read again and are in force"} {
 			if n := rec.Count(line); n != 1 {
 				t.Errorf("%q logged %d times, want once", line, n)
 			}
@@ -338,10 +338,9 @@ func TestOneSectionHealsWhileAnotherBreaks(t *testing.T) {
 		}
 		set(settings.SectionFilters, bodies[settings.SectionFilters])
 		minutes(3, func(int) {})
-		for _, line := range []string{"settings unreadable; the default schedule applies", "settings unreadable; every check fails until"} {
-			if n := rec.Count(line); n != 1 {
-				t.Errorf("%q logged %d times, want once", line, n)
-			}
+		broken := rec.AttrValuesExact("settings unreadable; the values from before count until they are saved again", "section")
+		if want := []string{settings.SectionChecks, settings.SectionFilters}; !slices.Equal(broken, want) {
+			t.Errorf("sections said to be broken: %v, want %v", broken, want)
 		}
 		healed := rec.AttrValuesExact("settings can be read again and are in force", "section")
 		if want := []string{settings.SectionChecks, settings.SectionFilters}; !slices.Equal(healed, want) {

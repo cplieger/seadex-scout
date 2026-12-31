@@ -419,9 +419,10 @@ func testNewPathKeepsTheHold(t *testing.T) {
 	}
 }
 
-// TestABrokenSectionFailsTheCheck restarts over a section that no longer reads: the
-// start names it, and a full check fails, asks no app for its library and
-// changes nothing that is stored.
+// TestABrokenSectionFailsTheCheck: while the app runs, a section that no longer reads
+// counts as it was, for a check and for the pages. After a restart nobody knows it: the
+// start names it, and a full check fails, asks no app for its library and changes nothing
+// that is stored.
 func TestABrokenSectionFailsTheCheck(t *testing.T) {
 	for part, line := range map[string]capture.Message{
 		settings.SectionSonarr:  "settings unreadable; every check fails until they are saved again",
@@ -437,6 +438,14 @@ func TestABrokenSectionFailsTheCheck(t *testing.T) {
 				p.saveSettings(t, &settings.Filters{ArrTagsExclude: []settings.ArrTag{"4k"}})
 			}
 			p.breakSection(t, part)
+			p.clock.advance(time.Hour)
+			f.serve(t, up, p.clock.now())
+			if run := p.runExecuted(t, passes.KindFull); run.Result != passes.ResultOK {
+				t.Errorf("the full check while the values from before are known = %q %v, want it to go by them", run.Result, run.Reasons)
+			}
+			if w := p.call(t, p.ownerSession(t, time.Now()), http.MethodGet, "/api/library", nil); w.Code != http.StatusOK {
+				t.Errorf("the library beside the section that no longer reads = %d %s", w.Code, w.Body)
+			}
 			rec := capture.Default(t)
 			p.reopen(t, harnessOptions{feed: true, noSeed: true})
 			if got, ok := rec.AttrValueExact(line, "section"); !ok || got != part {
@@ -606,6 +615,38 @@ func TestKeepDaysDecideWhatGoes(t *testing.T) {
 				t.Errorf("the cadence beside an unreadable section = %v, want the default", got)
 			}
 		})
+	}
+}
+
+// TestAShorterHistoryWaitsADay: for a day after a save of fewer days nothing goes, so
+// whoever has mistyped the number sets it right.
+func TestAShorterHistoryWaitsADay(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	c := p.ownerSession(t, time.Now())
+	now := p.clock.now()
+	p.write(t, func(tx *store.Tx) error {
+		rec := passes.Record{ID: 1, Kind: passes.KindQuick, Trigger: passes.SourceTimer, Started: now.AddDate(0, 0, -30)}
+		rec.At, rec.Result = rec.Started, passes.ResultOK
+		_, err := p.deps.schema.runs.Finish(tx, &rec)
+		return err
+	})
+	is := section[settings.Checks](t, p, c, settings.SectionChecks)
+	if w := p.putSection(t, c, settings.SectionChecks, is.Tag, settings.Checks{QuickIntervalMinutes: 15, KeepDays: 7}); w.Code != http.StatusOK {
+		t.Fatalf("the save = %d %s", w.Code, w.Body)
+	}
+	care := func() int {
+		p.c.db.db.RunCare(t.Context(), now, func() {})
+		return len(p.runRows(t))
+	}
+	if n := care(); n != 1 {
+		t.Errorf("%d checks left right after the save, want the one of 30 days ago", n)
+	}
+	p.write(t, func(tx *store.Tx) error {
+		_, err := tx.Exec("update settingsapi_shorter set saved_at = ?", time.Now().Add(-25*time.Hour).UnixMilli())
+		return err
+	})
+	if n := care(); n != 0 {
+		t.Errorf("%d checks left a day later, want none", n)
 	}
 }
 

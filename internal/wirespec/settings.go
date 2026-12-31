@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesswire"
@@ -15,7 +16,6 @@ import (
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // SettingsBehind is what stands behind the calls of the settings.
@@ -27,6 +27,8 @@ type SettingsBehind struct {
 	Who func(ctx context.Context) string
 	// Saved saves in tx what follows from a save of section.
 	Saved func(ctx context.Context, tx *sqlitestore.Tx, section string, changed []string, f *settings.Follows) error
+	// Losses counts the finished checks that go once each stays for kept.
+	Losses func(ctx context.Context, q sqlitestore.Queryer, kept time.Duration) (settingsapi.Loss, error)
 	// Landed puts in force what is stored.
 	Landed func(ctx context.Context) error
 }
@@ -56,8 +58,11 @@ func SettingsSet(b *SettingsBehind) settingsapi.Set {
 				},
 			},
 			&settingsapi.Section[settings.Checks, settingsapi.NoSecrets]{
-				Section: s.Checks, Title: "Checks", Rule: keepsHistory(s.Checks.Default()), Codes: []errcode.Code{wire.CodeKeepDaysPerson},
+				Section: s.Checks, Title: "Checks", RemoveAction: keepShorter, Removes: shorterHistory,
 				Effects: []settingsapi.SectionEffect{{Effect: settingsapi.Deletes, Fields: []string{"keep_days"}}},
+				Losses: func(ctx context.Context, q sqlitestore.Queryer, now settings.Checks, _ string) (settingsapi.Loss, error) {
+					return b.Losses(ctx, q, now.Kept()-settingsapi.SpareTime)
+				},
 				Saved: func(ctx context.Context, tx *sqlitestore.Tx, st libsettings.Stored[settings.Checks]) error {
 					f := st.Value.Follows(st.Changed)
 					return b.Saved(ctx, tx, settings.SectionChecks, st.Changed, &f)
@@ -115,16 +120,13 @@ func (b *SettingsBehind) arr(s *libsettings.Section[settings.ArrConnection], tit
 	}
 }
 
-// keepsHistory refuses an API key that shortens how long finished checks stay, since that
-// deletes the older ones. unsaved is what holds before the first save.
-func keepsHistory(unsaved settings.Checks) func(context.Context, sqlitestore.Queryer, *settingsapi.Findings, *settings.Checks, settings.Checks) error {
-	return func(ctx context.Context, _ sqlitestore.Queryer, f *settingsapi.Findings, was *settings.Checks, now settings.Checks) error {
-		if was == nil {
-			was = &unsaved
-		}
-		if now.KeepDays < was.KeepDays && httpwire.PrincipalOf(ctx).Kind() == httpwire.ShapeKey {
-			f.Refuse("keep_days", wire.CodeKeepDaysPerson)
-		}
-		return nil
+// keepShorter is what a save is that keeps finished checks for a shorter time: it deletes the
+// older ones, so it takes a person who has just signed in.
+const keepShorter = "keep_checks_shorter"
+
+func shorterHistory(was, now settings.Checks) []string {
+	if now.KeepDays < was.KeepDays {
+		return []string{"keep_days"}
 	}
+	return nil
 }

@@ -41537,7 +41537,6 @@
                     "code": {
                       "enum": [
                         "invalid_body",
-                        "keep_days_needs_person",
                         "bad_body",
                         "if_match_invalid",
                         "idempotency_key_unsupported",
@@ -41556,7 +41555,6 @@
             "description": "Bad Request",
             "x-error-codes": [
               "invalid_body",
-              "keep_days_needs_person",
               "bad_body",
               "if_match_invalid",
               "idempotency_key_unsupported",
@@ -41602,9 +41600,11 @@
                   "properties": {
                     "code": {
                       "enum": [
+                        "person_required",
                         "auth_right_required",
                         "auth_https_required",
                         "auth_forbidden",
+                        "auth_recent_auth_required",
                         "host_not_allowed",
                         "loopback_only",
                         "cross_origin_refused"
@@ -41619,9 +41619,11 @@
             },
             "description": "Forbidden",
             "x-error-codes": [
+              "person_required",
               "auth_right_required",
               "auth_https_required",
               "auth_forbidden",
+              "auth_recent_auth_required",
               "host_not_allowed",
               "loopback_only",
               "cross_origin_refused"
@@ -41959,9 +41961,18 @@
         },
         "x-adapter": "settingsapi",
         "x-check": {
-          "operation": "settings.checks.save.check"
+          "operation": "settings.checks.save.check",
+          "warns": [
+            "save_deletes"
+          ]
         },
         "x-max-body-bytes": 65536,
+        "x-person-only": {
+          "actions": [
+            "keep_checks_shorter"
+          ],
+          "description": "Reachable only by a person's own session, stepped up where the row requires recent authentication, or by the owner's admin principal; never by an API key."
+        },
         "x-resend": {
           "by": "tag"
         }
@@ -42038,7 +42049,6 @@
                     "code": {
                       "enum": [
                         "invalid_body",
-                        "keep_days_needs_person",
                         "bad_body",
                         "idempotency_key_unsupported",
                         "auth_mixed_credentials",
@@ -42056,7 +42066,6 @@
             "description": "Bad Request",
             "x-error-codes": [
               "invalid_body",
-              "keep_days_needs_person",
               "bad_body",
               "idempotency_key_unsupported",
               "auth_mixed_credentials",
@@ -42562,9 +42571,11 @@
                     "code": {
                       "enum": [
                         "right_missing",
+                        "person_required",
                         "auth_right_required",
                         "auth_https_required",
                         "auth_forbidden",
+                        "auth_recent_auth_required",
                         "host_not_allowed",
                         "loopback_only",
                         "cross_origin_refused"
@@ -42580,9 +42591,11 @@
             "description": "Forbidden",
             "x-error-codes": [
               "right_missing",
+              "person_required",
               "auth_right_required",
               "auth_https_required",
               "auth_forbidden",
+              "auth_recent_auth_required",
               "host_not_allowed",
               "loopback_only",
               "cross_origin_refused"
@@ -42871,6 +42884,12 @@
           "scope": "settings"
         },
         "x-adapter": "settingsapi",
+        "x-person-only": {
+          "actions": [
+            "keep_checks_shorter"
+          ],
+          "description": "Reachable only by a person's own session, stepped up where the row requires recent authentication, or by the owner's admin principal; never by an API key."
+        },
         "x-reasons": {
           "right_missing": {
             "listed": [],
@@ -46068,7 +46087,6 @@
                         "address_scheme",
                         "address_torznab_query",
                         "address_user_info",
-                        "keep_days_needs_person",
                         "bad_body",
                         "idempotency_key_unsupported",
                         "auth_mixed_credentials",
@@ -46094,7 +46112,6 @@
               "address_scheme",
               "address_torznab_query",
               "address_user_info",
-              "keep_days_needs_person",
               "bad_body",
               "idempotency_key_unsupported",
               "auth_mixed_credentials",
@@ -46140,9 +46157,11 @@
                     "code": {
                       "enum": [
                         "right_missing",
+                        "person_required",
                         "auth_right_required",
                         "auth_https_required",
                         "auth_forbidden",
+                        "auth_recent_auth_required",
                         "host_not_allowed",
                         "loopback_only",
                         "cross_origin_refused"
@@ -46158,9 +46177,11 @@
             "description": "Forbidden",
             "x-error-codes": [
               "right_missing",
+              "person_required",
               "auth_right_required",
               "auth_https_required",
               "auth_forbidden",
+              "auth_recent_auth_required",
               "host_not_allowed",
               "loopback_only",
               "cross_origin_refused"
@@ -46483,6 +46504,12 @@
         },
         "x-adapter": "settingsapi",
         "x-max-body-bytes": 16778240,
+        "x-person-only": {
+          "actions": [
+            "keep_checks_shorter"
+          ],
+          "description": "Reachable only by a person's own session, stepped up where the row requires recent authentication, or by the owner's admin principal; never by an API key."
+        },
         "x-reasons": {
           "right_missing": {
             "listed": [],
@@ -55420,11 +55447,6 @@
       "no_effect": true,
       "remediation": "Retry once the conflicting job finishes.",
       "status": 409
-    },
-    "keep_days_needs_person": {
-      "no_effect": true,
-      "remediation": "Only a person can keep finished checks for a shorter time, since that deletes the older ones.",
-      "status": 400
     },
     "loopback_only": {
       "no_effect": true,

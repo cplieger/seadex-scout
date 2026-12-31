@@ -137,8 +137,6 @@ const ERROR_CODE: Labels<ErrorCode> = {
   address_query: "The address must not hold a ? or a #",
   address_path: "The address must not hold a part that is . or .., a backslash or %2F",
   address_torznab_query: "Behind the ? there must be no key, no passkey, no space and no #",
-  keep_days_needs_person:
-    "Only a person can keep finished checks for a shorter time, since that deletes the older ones.",
   secret_in_the_open: "This would keep a secret as plain text",
   settings_file_foreign: "This is no file of seadex-scout's settings",
   settings_file_newer: "A newer seadex-scout wrote this file. Update this one first.",

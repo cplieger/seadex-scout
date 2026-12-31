@@ -140,9 +140,11 @@ func (rd *Reads) bootstrap(ctx context.Context, _ httpwire.Call[none, none, none
 			return err
 		}
 		out.LastSeen = projectMark(&mark)
-		if out.Display, err = settings.Valid(rd.Settings.Display.Get(r.SQL())); err != nil {
+		display, err := rd.Settings.DisplayInUse(r.SQL())
+		if err != nil {
 			return err
 		}
+		out.Display = display.Value
 		if rd.PublicURL != nil {
 			out.PublicOrigin = rd.PublicURL()
 		}
@@ -296,11 +298,11 @@ var feedScopes = []string{feedscope.Nyaa, feedscope.AB}
 func (rd *Reads) feed(ctx context.Context, _ httpwire.Call[none, none, none, none]) (wire.Feed, error) {
 	out := wire.Feed{Scopes: []wire.FeedScope{}}
 	err := rd.read(ctx, &out.Envelope, func(r *store.ReadTx) error {
-		ix, err := settings.Valid(rd.Settings.Indexer.Get(r.SQL()))
+		ix, err := rd.Settings.IndexerInUse(r.SQL())
 		if err != nil {
 			return err
 		}
-		configured := map[string]bool{feedscope.Nyaa: ix.NyaaTorznabURL != "", feedscope.AB: ix.ABTorznabURL != ""}
+		configured := map[string]bool{feedscope.Nyaa: ix.Value.NyaaTorznabURL != "", feedscope.AB: ix.Value.ABTorznabURL != ""}
 		var snap *indexer.Snapshot
 		if rd.Feed != nil {
 			snap = rd.Feed.Current()

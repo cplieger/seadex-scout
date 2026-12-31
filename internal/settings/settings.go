@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/go/core/sealed"
@@ -89,6 +90,16 @@ type Sections struct {
 	Filters        *settings.Section[Filters]
 	Display        *settings.Section[Display]
 	Log            *settings.Section[Log]
+
+	held held
+}
+
+// held is what Hold kept of each section that a check or a page goes by, nil for none yet.
+type held struct {
+	sonarr, radarr atomic.Pointer[settings.Stored[ArrConnection]]
+	indexer        atomic.Pointer[settings.Stored[Indexer]]
+	filters        atomic.Pointer[settings.Stored[Filters]]
+	display        atomic.Pointer[settings.Stored[Display]]
 }
 
 // New describes the sections, whose secrets keys seals; with nil none opens. It panics on
@@ -135,6 +146,48 @@ func Valid[T any](st settings.Stored[T], err error) (T, error) { //nolint:gocrit
 	return st.Value, err
 }
 
+// Hold keeps what of the sections can be read now. While one cannot be, the app goes on by
+// what was kept of it: FiltersInUse and its like. Call it with what is in force, never in a
+// save, which can still be taken back.
+func (s *Sections) Hold(ctx context.Context, q sqlitestore.Queryer) error {
+	return errors.Join(
+		hold(ctx, q, s.Sonarr, &s.held.sonarr), hold(ctx, q, s.Radarr, &s.held.radarr), hold(ctx, q, s.Indexer, &s.held.indexer),
+		hold(ctx, q, s.Filters, &s.held.filters), hold(ctx, q, s.Display, &s.held.display),
+	)
+}
+
+func hold[T any](ctx context.Context, q sqlitestore.Queryer, section *settings.Section[T], last *atomic.Pointer[settings.Stored[T]]) error {
+	st, err := section.Get(ctx, q)
+	if err == nil && len(st.Invalid) == 0 {
+		last.Store(&st)
+	}
+	return err
+}
+
+func inUse[T any](ctx context.Context, q sqlitestore.Queryer, section *settings.Section[T], last *atomic.Pointer[settings.Stored[T]]) (settings.Stored[T], error) {
+	st, err := section.Get(ctx, q)
+	if was := last.Load(); err == nil && len(st.Invalid) > 0 && was != nil {
+		return *was, nil
+	}
+	_, err = Valid(st, err)
+	return st, err
+}
+
+// FiltersInUse are the filters that count.
+func (s *Sections) FiltersInUse(ctx context.Context, q sqlitestore.Queryer) (settings.Stored[Filters], error) {
+	return inUse(ctx, q, s.Filters, &s.held.filters)
+}
+
+// IndexerInUse is where the feed gets its releases, as it counts.
+func (s *Sections) IndexerInUse(ctx context.Context, q sqlitestore.Queryer) (settings.Stored[Indexer], error) {
+	return inUse(ctx, q, s.Indexer, &s.held.indexer)
+}
+
+// DisplayInUse is how the pages look.
+func (s *Sections) DisplayInUse(ctx context.Context, q sqlitestore.Queryer) (settings.Stored[Display], error) {
+	return inUse(ctx, q, s.Display, &s.held.display)
+}
+
 // Connections are Sonarr and Radarr as one moment of the store has them.
 type Connections struct {
 	// SonarrTag and RadarrTag change with every save.
@@ -159,14 +212,11 @@ func (c *Connections) Enabled(arr string) bool {
 	return a.Enabled
 }
 
-// Connections reads both.
-func (s *Sections) Connections(ctx context.Context, q sqlitestore.Queryer) (c Connections, err error) {
-	sonarr, err1 := s.Sonarr.Get(ctx, q)
-	radarr, err2 := s.Radarr.Get(ctx, q)
-	c.SonarrTag, c.RadarrTag = sonarr.Tag, radarr.Tag
-	c.Sonarr, err1 = Valid(sonarr, err1)
-	c.Radarr, err2 = Valid(radarr, err2)
-	return c, errors.Join(err1, err2)
+// Connections are both as they count.
+func (s *Sections) Connections(ctx context.Context, q sqlitestore.Queryer) (Connections, error) {
+	sonarr, err1 := inUse(ctx, q, s.Sonarr, &s.held.sonarr)
+	radarr, err2 := inUse(ctx, q, s.Radarr, &s.held.radarr)
+	return Connections{Sonarr: sonarr.Value, Radarr: radarr.Value, SonarrTag: sonarr.Tag, RadarrTag: radarr.Tag}, errors.Join(err1, err2)
 }
 
 // Interval is the time between two quick checks, and false while they come only when

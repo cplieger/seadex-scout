@@ -23,6 +23,7 @@ import (
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/sqlitestore"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
@@ -123,6 +124,8 @@ type stored struct {
 	unread map[string]error
 	fetchParts
 	log settings.Log
+	// read says that they were read before, so what cannot be read now has a good value.
+	read bool
 }
 
 // fetchParts are the settings a pass's fetch half and the feed's upstreams are built from.
@@ -139,7 +142,7 @@ type fetchParts struct {
 
 const checksFail = "every check fails"
 
-// unreadEffect is what the daemon does while a section cannot be read.
+// unreadEffect is what the daemon does while a section cannot be read since its start.
 var unreadEffect = map[string]string{
 	settings.SectionSonarr:  checksFail,
 	settings.SectionRadarr:  checksFail,
@@ -149,8 +152,9 @@ var unreadEffect = map[string]string{
 	settings.SectionLog:     "the log says as much as before",
 }
 
-// readStored reads the settings over from, whose values stay for what cannot be read. It
-// says of a section that it can no longer be read, or can be again, once.
+// readStored reads the settings over from, whose values stay for what cannot be read, as
+// Sections.Hold keeps them for the checks and the pages. It says of a section that it can no
+// longer be read, or can be again, once.
 func readStored(ctx context.Context, db *store.Store, t *settings.Sections, from stored) (stored, error) { //nolint:gocritic // hugeParam: it is changed and answered
 	var s stored
 	err := db.View(ctx, func(r *store.ReadTx) (err error) {
@@ -185,22 +189,27 @@ func readStored(ctx context.Context, db *store.Store, t *settings.Sections, from
 		if s.arrTagsAt, err = passes.ArrTagsAt(r); err != nil {
 			return err
 		}
-		s.secrets, err = t.Secrets(r.SQL())
-		return err
+		if s.secrets, err = t.Secrets(r.SQL()); err != nil {
+			return err
+		}
+		return t.Hold(r.SQL())
 	})
 	if err != nil {
 		return from, err
 	}
-	sayRead(ctx, from.unread, s.unread)
+	sayRead(ctx, &from, s.unread)
+	s.read = true
 	return s, nil
 }
 
 // sayRead writes which sections could be read before and cannot now, and the other way
 // round.
-func sayRead(ctx context.Context, before, now map[string]error) {
+func sayRead(ctx context.Context, before *stored, now map[string]error) {
 	for _, name := range slices.Sorted(maps.Keys(unreadEffect)) {
-		was, is := before[name], now[name]
+		was, is := before.unread[name], now[name]
 		switch {
+		case is != nil && was == nil && before.read:
+			slog.WarnContext(ctx, "settings unreadable; the values from before count until they are saved again", "section", name, "error", is)
 		case is != nil && was == nil:
 			sayUnread(ctx, name, is)
 		case is == nil && was != nil:
@@ -774,6 +783,12 @@ func (c *composed) SettingsSaved(ctx context.Context, sq *sqlitestore.Tx, sectio
 		}
 		return err
 	})
+}
+
+// SettingsLosses counts the finished checks that go once each stays for kept.
+func (c *composed) SettingsLosses(ctx context.Context, q sqlitestore.Queryer, kept time.Duration) (loss settingsapi.Loss, err error) {
+	loss.Count, loss.OldestAt, err = passes.Old(ctx, q, c.clock.Now().Add(-kept))
+	return loss, err
 }
 
 // TakeOver puts in force what is stored now, and then tells the open pages. Where that

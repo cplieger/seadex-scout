@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/activity"
 	"github.com/cplieger/seadex-scout/internal/alerting"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
@@ -89,6 +90,11 @@ func (f *readsFixture) SettingsSaved(ctx context.Context, tx *sqlitestore.Tx, se
 		f.saves = append(f.saves, settingsSaved{section, changed, *follows})
 		return nil
 	})
+}
+
+func (f *readsFixture) SettingsLosses(ctx context.Context, q sqlitestore.Queryer, kept time.Duration) (loss settingsapi.Loss, err error) {
+	loss.Count, loss.OldestAt, err = passes.Old(ctx, q, readsT0.Add(-kept))
+	return loss, err
 }
 
 func (f *readsFixture) TakeOver(ctx context.Context) error {

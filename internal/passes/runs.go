@@ -2,6 +2,8 @@ package passes
 
 import (
 	"cmp"
+	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
@@ -340,6 +343,20 @@ func (t *Tables) CloseInterrupted(tx *store.Tx) error {
 // Prune deletes the runs that finished when old says; an open one has no finish.
 func Prune(old store.Expired) store.RetainFunc {
 	return store.Prune("delete from runs where id in (select id from runs where finished_at > ? and finished_at < ? limit ?)", old, store.TopicRuns)
+}
+
+// Old counts what Prune deletes once everything before before is too old, and says when the
+// first of them finished.
+func Old(ctx context.Context, q sqlitestore.Queryer, before time.Time) (n int, first time.Time, err error) {
+	type old struct{ n, first int64 }
+	o, _, err := sqlitestore.One(ctx, q, func(r *sql.Rows) (o old, err error) {
+		err = r.Scan(&o.n, &o.first)
+		return o, err
+	}, "select count(*), coalesce(min(finished_at), 0) from runs where finished_at > 0 and finished_at < ?", before.UnixMilli())
+	if o.first > 0 {
+		first = time.UnixMilli(o.first)
+	}
+	return int(o.n), first, err
 }
 
 // NoteCadence says that a save gave the quick checks other times at at.

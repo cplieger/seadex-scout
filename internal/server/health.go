@@ -266,11 +266,11 @@ func (rd *Reads) unobserved(r *store.ReadTx, id string, g *healthstate.GateReads
 		c.Arr = wire.Arr(key)
 		return c, err == nil && conn.Enabled(key), err
 	case healthstate.KindProwlarr:
-		ix, err := settings.Valid(rd.Settings.Indexer.Get(r.SQL()))
-		return c, err == nil && slices.Contains(ix.Trackers(), key), err
+		ix, err := rd.Settings.IndexerInUse(r.SQL())
+		return c, err == nil && slices.Contains(ix.Value.Trackers(), key), err
 	case healthstate.KindIndexer:
-		ix, err := settings.Valid(rd.Settings.Indexer.Get(r.SQL()))
-		return c, err == nil && ix.Configured(), err
+		ix, err := rd.Settings.IndexerInUse(r.SQL())
+		return c, err == nil && ix.Value.Configured(), err
 	default:
 		return c, true, nil
 	}

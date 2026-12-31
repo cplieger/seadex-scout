@@ -38,15 +38,15 @@ func (p *Policy) sameVersions(q *Policy) bool {
 
 // policy reads the policy r holds.
 func (s *StoreState) policy(r *store.ReadTx) (p Policy, err error) {
-	filters, err := s.t.Settings.Filters.Get(r.SQL())
-	if p.Filters, err = settings.Valid(filters, err); err != nil {
+	filters, err := s.t.Settings.FiltersInUse(r.SQL())
+	if err != nil {
 		return p, err
 	}
 	connections, err := s.t.Settings.Connections(r.SQL())
 	if err != nil {
 		return p, err
 	}
-	p.FiltersTag, p.ConnectionsTag = filters.Tag, connections.Tag()
+	p.Filters, p.FiltersTag, p.ConnectionsTag = filters.Value, filters.Tag, connections.Tag()
 	if p.Switches, err = s.switches(r); err != nil {
 		return p, err
 	}
@@ -59,7 +59,7 @@ func (s *StoreState) policy(r *store.ReadTx) (p Policy, err error) {
 
 // switches are the indexer section's and its passkey's r holds.
 func (s *StoreState) switches(r *store.ReadTx) (indexer.Switches, error) {
-	ix, err := settings.Valid(s.t.Settings.Indexer.Get(r.SQL()))
+	ix, err := s.t.Settings.IndexerInUse(r.SQL())
 	if err != nil {
 		return indexer.Switches{}, err
 	}
@@ -68,7 +68,7 @@ func (s *StoreState) switches(r *store.ReadTx) (indexer.Switches, error) {
 		return indexer.Switches{}, err
 	}
 	cfg := indexer.UpstreamConfig{
-		NyaaTorznabURL: string(ix.NyaaTorznabURL), ABTorznabURL: string(ix.ABTorznabURL),
+		NyaaTorznabURL: string(ix.Value.NyaaTorznabURL), ABTorznabURL: string(ix.Value.ABTorznabURL),
 		ABPasskey: secrets[settings.SecretABPasskey].Value.Reveal(),
 	}
 	return cfg.Switches(), nil
@@ -78,8 +78,8 @@ func (s *StoreState) switches(r *store.ReadTx) (indexer.Switches, error) {
 // judges no copy (a dismissal) hands it to the alert ledger, so the ledger's
 // firing set never meets an ignore list the passes do not.
 func (s *StoreState) IgnoreSet(tx *store.Tx) (map[int]struct{}, error) {
-	f, err := settings.Valid(s.t.Settings.Filters.Get(tx.Read().SQL()))
-	return f.IgnoreSet(), err
+	f, err := s.t.Settings.FiltersInUse(tx.Read().SQL())
+	return f.Value.IgnoreSet(), err
 }
 
 // comparer is the compare policy p sets.

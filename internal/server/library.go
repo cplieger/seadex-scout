@@ -10,7 +10,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/copyquery"
 	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/library"
-	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/view"
@@ -37,22 +36,22 @@ func (rd *Reads) readLibrary(ctx context.Context, r *store.ReadTx, f *wire.Libra
 		return out, err
 	}
 	if f.Alt == nil {
-		d, derr := settings.Valid(rd.Settings.Display.Get(r.SQL()))
+		d, derr := rd.Settings.DisplayInUse(r.SQL())
 		if derr != nil {
 			return out, derr
 		}
-		q.Alt = d.IncludeAltUpgrades
+		q.Alt = d.Value.IncludeAltUpgrades
 	}
 	mark, err := rd.Triage.Visit(r, visitorOf(ctx))
 	if err != nil {
 		return out, err
 	}
 	q.Mark = mark.Seq
-	filters, err := settings.Valid(rd.Settings.Filters.Get(r.SQL()))
+	filters, err := rd.Settings.FiltersInUse(r.SQL())
 	if err != nil {
 		return out, err
 	}
-	ignored := filters.IgnoreSet()
+	ignored := filters.Value.IgnoreSet()
 	if out.dismissals, err = rd.Triage.Dismissals(r); err != nil {
 		return out, err
 	}
