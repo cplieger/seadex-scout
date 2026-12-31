@@ -124,8 +124,8 @@ type Next struct {
 //   - Sooner when that one could not read something, unless repeats is false. An arr or
 //     SeaDex is read once it answers, and while it answers and still cannot be read after the
 //     waits of waitAfter. An arr that was away again is read at once, MinInterval apart at
-//     least and maxRepeats times. What nothing tells of is tried after those waits, a title
-//     once. Every repeat in a row counts, whatever each lacked.
+//     least. What nothing tells of is tried after those waits, a title once. Every repeat in
+//     a row counts, whatever each lacked, and maxRepeats is the most for an arr's returns.
 //   - At once after a save that asks for it, MinInterval after the last one began at least.
 //   - MinInterval after one began that a save overtook.
 //   - Not for what a check that somebody cancelled was to make good, and not before
@@ -201,19 +201,18 @@ func (f *Facts) again(m Missing, ended []Record) (at time.Time, ok bool) {
 	last := &ended[0]
 	in := leading(ended, func(r *Record) bool { return slices.Contains(r.missing(), m) })
 	row := leading(ended, func(r *Record) bool { return r.Repeat })
-	repeats := 0 // for m, those before a daily check too
+	forM := 0 // those before a daily check too
 	for i := range in - 1 {
 		if ended[i].Repeat {
-			repeats++
+			forM++
 		}
 	}
-	repeats = max(repeats, row)
 	arr, whole := strings.CutPrefix(string(m), libraryPrefix)
 	switch {
 	case whole:
 		since, hears := f.Heard[arr]
 		if hears && since.After(last.Started) { // it was away
-			if row > 0 {
+			if forM > 0 {
 				since = latest(since, last.Started.Add(MinInterval))
 			}
 			return since, row < maxRepeats
@@ -226,8 +225,10 @@ func (f *Facts) again(m Missing, ended []Record) (at time.Time, ok bool) {
 	default:
 		return last.At.Add(waitAfter(max(in, 1+row))), true
 	}
-	if repeats > 0 { // it answers and cannot be read, and nothing tells when that ends
-		at = latest(at, last.At.Add(waitAfter(repeats)))
+	// It answers and cannot be read, and nothing tells when that ends. A repeat for something
+	// else does not hold the first one for m.
+	if n := max(forM, row-1); n > 0 {
+		at = latest(at, last.At.Add(waitAfter(n)))
 	}
 	return at, ok
 }

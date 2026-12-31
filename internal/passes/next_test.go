@@ -121,7 +121,7 @@ func TestNextFull(t *testing.T) {
 		},
 		"Sonarr goes during a repeat for the map": {
 			fulls: append([]passes.Record{repeated(lacks(t0, sonarrAway))}, lacks(t0.Add(-time.Hour), passes.MissingMap)),
-			facts: func(f *passes.Facts) { f.Heard, f.Round = hears(2*time.Minute, 2*time.Minute) }, want: again(quarter - 5*time.Minute), daily: new(in(day)),
+			facts: func(f *passes.Facts) { f.Heard, f.Round = hears(2*time.Minute, 2*time.Minute) }, want: again(2 * time.Minute), daily: new(in(day)),
 		},
 		"it had its four": {
 			fulls: repeatsOf(4, sonarrAway),
@@ -166,7 +166,10 @@ func TestNextFull(t *testing.T) {
 		"AniList fails after the map":                 {fulls: append([]passes.Record{lacks(t0, passes.MissingAniList)}, ending(4, func(at time.Time) passes.Record { return lacks(at.Add(-time.Hour), passes.MissingMap) })...), want: again(quarter), daily: new(in(day))},
 		"the map fails after AniList did in a repeat": {fulls: turns(2, passes.MissingAniList, passes.MissingMap), want: again(4 * time.Hour), daily: new(in(day))},
 		"SeaDex fails after the map did in a repeat": {
-			fulls: turns(2, passes.MissingMap, passes.MissingSeaDex), facts: func(f *passes.Facts) { f.SeaDexAnswered = t0.Add(time.Minute) }, want: again(time.Hour), daily: new(in(day)),
+			fulls: turns(2, passes.MissingMap, passes.MissingSeaDex), facts: func(f *passes.Facts) { f.SeaDexAnswered = t0.Add(time.Minute) }, want: again(quarter), daily: new(in(day)),
+		},
+		"SeaDex fails in the first repeat, which came for the map": {
+			fulls: turns(1, passes.MissingMap, passes.MissingSeaDex), facts: func(f *passes.Facts) { f.SeaDexAnswered = t0.Add(time.Minute) }, want: again(time.Minute), daily: new(in(day)),
 		},
 		"a check that says nothing": {fulls: ending(2, func(at time.Time) passes.Record { return fullAt(at, passes.ResultFailed) }), want: again(time.Hour), daily: new(in(day))},
 
