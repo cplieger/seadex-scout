@@ -19,7 +19,7 @@ require (
 
 require (
 	github.com/cplieger/go/health/v2 v2.1.0-dev.24 // indirect
-	github.com/cplieger/go/proxyrule v1.0.0-dev.4 // indirect
+	github.com/cplieger/go/proxyrule v1.0.0-dev.5 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.30 // indirect
 	golang.org/x/net v0.65.0 // indirect
 )
