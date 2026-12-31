@@ -230,10 +230,10 @@ func TestCycleErrorRuleExcludesStandingConditions(t *testing.T) {
 }
 
 // Loki 3 sorts the names of a grouping in place while it sends the same query to its other
-// nodes, and a swap in that moment ends the whole process
+// nodes, and a swap in that moment can end the whole process
 // (https://github.com/grafana/loki/issues/23376). Sorted names are never swapped.
 func TestGroupedLabelsAreSorted(t *testing.T) {
-	groupingRe := regexp.MustCompile(`\b(?:by|without) ?\(([^)]*,[^)]*)\)`)
+	groupingRe := regexp.MustCompile(`\b(?:by|without)\s*\(([^)]*,[^)]*)\)`)
 	for _, path := range []string{alertRulesPath, "../../grafana-dashboard.json"} {
 		raw, err := os.ReadFile(path)
 		if err != nil {
