@@ -42,7 +42,7 @@ var notAsked = slogx.NewLimited(time.Hour, 4)
 
 // Conditions are what is wrong now with the files, the backups and the settings. What nobody
 // can tell now, such as the room on a disk that does not answer, is as the last call had it.
-// Damage of the people's file is left out: PeopleDamagedAt.
+// Damage of the people's file is left out: PeopleLostAt.
 func (st *Store) Conditions(ctx context.Context) []health.Condition {
 	var all []health.Condition
 	var unknown []string
@@ -101,15 +101,19 @@ func (st *Store) ofFile(ctx context.Context, name string) (is []health.Condition
 	return s.Conditions, s.Unasked
 }
 
-// PeopleDamagedAt is since when the people's file is damaged, zero for a sound one and for
-// one that did not open, which the start has told.
-func (st *Store) PeopleDamagedAt() time.Time {
+// PeopleLostAt is since when the people's file is damaged, or was taken away while the app
+// runs, so that nobody can sign in. It is zero for a sound one, and for one that did not open,
+// which the start has told.
+func (st *Store) PeopleLostAt() time.Time {
 	db, err := st.People()
 	if err != nil {
 		return time.Time{}
 	}
 	s, _ := db.State(context.Background()) // what is known stands beside the error
-	return s.DamagedSince
+	if i := slices.IndexFunc(s.Conditions, func(c health.Condition) bool { return isDamage(c) || c.Code == sqlitestore.CondGone }); i >= 0 {
+		return s.Conditions[i].Since
+	}
+	return time.Time{}
 }
 
 // Check reads both files whole and answers each fault found, which the library logs.

@@ -2,6 +2,8 @@ package main
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -29,8 +31,11 @@ func (p *passHarness) unhealthy() (reasons []string) {
 // and nobody can sign in to change how long something stays. So neither a finished check nor
 // a backup goes, and the container is unhealthy.
 func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
-	for name, lost := range map[string]bool{"with the accounts": false, "without them": true} {
+	for name, how := range map[string]struct{ lost, running bool }{
+		"with the accounts": {}, "without them": {lost: true}, "taken away while it runs": {lost: true, running: true},
+	} {
 		t.Run(name, func(t *testing.T) {
+			lost := how.lost
 			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 			owner := p.ownerSession(t, time.Now())
 			is := section[backupapi.Settings](t, p, owner, settings.SectionBackups)
@@ -47,11 +52,20 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 				_, err := p.deps.schema.runs.Finish(tx, &rec)
 				return err
 			})
-			p.close(t)
-			if lost {
-				losePeopleFile(t, p.dir)
+			away := filepath.Join(p.dir, "away.db")
+			if how.running {
+				p.reopen(t, harnessOptions{noSeed: true})
+				if err := os.Rename(peopleFile(p.dir), away); err != nil {
+					t.Fatal(err)
+				}
+				p.c.lookAtAccounts(t.Context())
+			} else {
+				p.close(t)
+				if lost {
+					losePeopleFile(t, p.dir)
+				}
+				p.compose(t, harnessOptions{noSeed: true})
 			}
-			p.compose(t, harnessOptions{noSeed: true})
 
 			reason := func(r string) bool { return strings.HasPrefix(r, "the accounts cannot be read") }
 			if got := p.unhealthy(); slices.ContainsFunc(got, reason) != lost {
@@ -76,6 +90,20 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 			}
 			if hour, _ := p.c.copies.calls.Night(); hour != 4 {
 				t.Errorf("the nightly backup is at %d, want the saved 4", hour)
+			}
+			if !how.running {
+				return
+			}
+			if err := os.Rename(away, peopleFile(p.dir)); err != nil {
+				t.Fatal(err)
+			}
+			p.c.lookAtAccounts(t.Context())
+			if _, err := p.c.db.db.Files().Backups.Run(t.Context(), backup.ByHand, "anna"); err != nil {
+				t.Errorf("a backup once the file is back: %v", err)
+			}
+			p.c.db.db.RunCare(t.Context(), p.clock.now(), func() {})
+			if got := p.unhealthy(); slices.ContainsFunc(got, reason) || len(p.runRows(t)) != 0 || len(p.backupFiles(t)) != 2 {
+				t.Errorf("with the file back /healthz says %q, %d finished checks and the backups %v are left; want none, none and one of each file", got, len(p.runRows(t)), p.backupFiles(t))
 			}
 		})
 	}

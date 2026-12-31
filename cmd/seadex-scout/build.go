@@ -338,6 +338,22 @@ type composed struct {
 	// open tells the open pages, and told is what feedRound told them last.
 	open *pages
 	told feedNews
+	// keptAll is that every backup stays since the accounts are lost. runFeedWatch alone
+	// touches it.
+	keptAll bool
+}
+
+// lookAtAccounts has every backup stay from when the accounts are lost while the app runs, and
+// as many as the settings say once they are back.
+func (c *composed) lookAtAccounts(ctx context.Context) {
+	lost := c.reach.accountsLost()
+	if lost == c.keptAll {
+		return
+	}
+	if err := c.copies.keep(ctx, lost); err != nil {
+		return // the hourly care says so
+	}
+	c.keptAll = lost
 }
 
 // workLoops are the daemon's work loops on /healthz.
@@ -555,7 +571,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	}
 	people, perr := db.db.People()
 	if re, err = openReach(ctx, d, &reachInputs{
-		db: people, err: perr, keys: keys, copy: c.copies.calls.Found, damaged: db.db.PeopleDamagedAt,
+		db: people, err: perr, keys: keys, copy: c.copies.calls.Found, lost: db.db.PeopleLostAt,
 	}); err != nil {
 		return fail(err)
 	}
@@ -1320,6 +1336,7 @@ func runFeedWatch(ctx context.Context, c *composed) {
 	lp := c.loops.feed
 	for {
 		c.takeOwed(ctx)
+		c.lookAtAccounts(ctx)
 		c.tell(ctx)
 		lp.Beat()
 		c.feedRound(ctx)

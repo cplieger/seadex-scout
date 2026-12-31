@@ -40,8 +40,8 @@ type reach struct {
 	// people is nil while its file or its key does not open, which since says.
 	people *signin.Service
 	since  time.Time
-	// damaged is when its file was found damaged since, zero for never.
-	damaged func() time.Time
+	// lost is since when its file is damaged or gone, zero for a sound one.
+	lost    func() time.Time
 	certs   *httpserver.Certs
 	trusted *httpserver.TrustedProxies
 	names   httpserver.AuthorityRefusals
@@ -67,8 +67,8 @@ type reachInputs struct {
 	// copy reports that the app or a backup in its folder holds what people
 	// made, so that a first setup asks everybody for the code.
 	copy func(context.Context) bool
-	// damaged is reach's, nil in the hold state, which checks no file.
-	damaged func() time.Time
+	// lost is reach's, nil in the hold state, which checks no file.
+	lost func() time.Time
 }
 
 // openReach opens reach. A sign-in that does not open is one ERROR, and the
@@ -78,7 +78,7 @@ func openReach(ctx context.Context, d *composeDeps, in *reachInputs) (r *reach, 
 	// close ends what these start, not the end of ctx: the ports still drain.
 	ctx = context.WithoutCancel(ctx)
 	r = &reach{
-		damaged: in.damaged, hosts: make([]string, len(d.listen.hosts)),
+		lost: in.lost, hosts: make([]string, len(d.listen.hosts)),
 		byNumber: "https://<IP address of this server>:" + server.WebPort(d.listen.addr),
 	}
 	trusted, refused := httpserver.NewTrustedProxies(ctx, d.listen.proxies, slog.Default())
@@ -184,8 +184,8 @@ func (r *reach) accounts() *account.Service {
 // conditions are what is wrong now with how people reach the app.
 func (r *reach) conditions(ctx context.Context) []health.Condition {
 	certs, since := r.certs.Facts(), r.since
-	if since.IsZero() && r.damaged != nil {
-		since = r.damaged()
+	if since.IsZero() && r.lost != nil {
+		since = r.lost()
 	}
 	return (&healthstate.AccessFacts{AccountsSince: since, Certs: &certs, Proxies: r.trusted.Refused(), Names: r.names, SignIn: r.ofSignIn(ctx)}).Conditions()
 }
@@ -201,9 +201,9 @@ func (r *reach) ofSignIn(ctx context.Context) []health.Condition {
 	return r.known.Fill(is)
 }
 
-// accountsLost reports that the people's file cannot be read or is damaged.
+// accountsLost reports that the people's file cannot be read, is damaged or is gone.
 func (r *reach) accountsLost() bool {
-	return r.people == nil || r.damaged != nil && !r.damaged().IsZero()
+	return r.people == nil || r.lost != nil && !r.lost().IsZero()
 }
 
 // unowned reports that nobody has set the app up. Where nobody can tell, somebody has.

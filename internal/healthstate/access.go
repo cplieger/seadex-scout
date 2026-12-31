@@ -26,7 +26,7 @@ func AccessCodes() health.Codes {
 	})
 	return append(codes, health.Code{
 		Name: CodeAccountsUnavailable, Level: health.LevelProblem,
-		Meaning: "The accounts cannot be read or are damaged, or their key file is not the right one, so nobody can sign in and API keys do not work. The checks and the feed go on.",
+		Meaning: "The accounts are gone, cannot be read or are damaged, or their key file is not the right one, so nobody can sign in and API keys do not work. The checks and the feed go on.",
 	})
 }
 
@@ -34,7 +34,7 @@ func AccessCodes() health.Codes {
 // nil while no certificate is open.
 type AccessFacts struct {
 	Certs *httpserver.CertFacts
-	// AccountsSince is when the people's file was found unreadable or damaged,
+	// AccountsSince is when the people's file was found gone, unreadable or damaged,
 	// zero for a sound one.
 	AccountsSince time.Time
 	Names         httpserver.AuthorityRefusals
