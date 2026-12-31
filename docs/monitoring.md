@@ -15,7 +15,7 @@ seadex-scout serves a Prometheus metrics page on port `8119` and ships its alert
 
 seadex-scout serves `/metrics`, `/healthz` and `/readyz` on their own port, `8119`, which `OPS_LISTEN_ADDR` moves. The web UI on port `9119` and the [indexer](torznab-indexer.md) on `9118` do not serve these paths, so a reverse proxy that publishes the web UI never reaches them. The page needs no sign-in, and its labels name your shows, your Sonarr and Radarr addresses and your AnimeBytes links. Publish the port to your monitoring network only, never to the internet. The quick start's `compose.yaml` binds it to `127.0.0.1`; for a scraper on another machine, bind it to a LAN address, such as `192.0.2.10:8119:8119`. Scrape it as the job `seadex-scout`, the name `SeadexScoutDown` reads.
 
-The page answers only to an IP address, `localhost` and the names in `ALLOWED_HOSTS`. A scraper that calls the container by name, such as `seadex-scout:8119`, needs that name in `ALLOWED_HOSTS`, and any other host name gets `403` with the code `host_not_allowed`. Each refusal logs one warning, `httpserver: host not allowed`, with the host it was sent.
+The page answers only to an IP address, `localhost` and the names in `ALLOWED_HOSTS`. A scraper that calls the container by name, such as `seadex-scout:8119`, needs that name in `ALLOWED_HOSTS`, and any other host name gets `403` with the code `host_not_allowed`. Each refusal logs one warning, `httpserver.host.refused`, with the host it was sent.
 
 | Series | Type | Labels | Meaning |
 | --- | --- | --- | --- |
@@ -106,7 +106,7 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 - `settings in force` at start has every setting, for each secret only whether it is set, and in `own_mappings` the number of your overrides. `unreadable` names the sections that cannot be read, for which the defaults hold.
 - `reconcile started` opens each full pass, with the time between two of them in `interval`.
 - `indexer request` is one line for each search, each read of the RSS feed and each question what the indexer can do (`t` is `caps` then): the tracker in `scope`, the words of the search in `q`, `season` and `ep`, and in `returned` how many releases it answered.
-- `slow upstream response`, at `warn`, when Prowlarr took more than 10 seconds to answer for a tracker, with the tracker in `upstream` and the time in `duration`.
+- `httpclient.response.slow`, at `warn`, when Prowlarr took more than 10 seconds to answer for a tracker, with the tracker in `upstream` and the time in `duration`.
 - `the stored SeaDex list is older than the quick check's window reaches`, at `warn`, when no check has read SeaDex for about two days. The indexer stays as it is until the next full pass, because changes in between could be missing.
 - `problem started` and `problem ended` frame each problem of a `component`.
 - `backup.made`, `backup.removed` and `backup.failed` name each file of the [backups](../README.md#backups). `somebody acts on the backups` says who brings one back, deletes one or chooses their folder, with the act in `act`. After a restore was asked for, `seadex-scout ends now, and its next start brings the backup back` follows, and the next start says `store restored`.

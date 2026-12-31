@@ -218,7 +218,7 @@ func TestTorznabHostCheck(t *testing.T) {
 		strings.Contains(feedRefusal(wire.CodeHostNotAllowed), "Settings") {
 		t.Errorf("the feed's refusal %q, want the IP address and %s and no settings page", feedRefusal(wire.CodeHostNotAllowed), wire.AllowedHostsVar)
 	}
-	if n := strings.Count(buf.String(), "host not allowed"); n != 3 {
+	if n := strings.Count(buf.String(), "httpserver.host.refused"); n != 3 {
 		t.Errorf("%d host refusal lines for 3 refusals:\n%s", n, &buf)
 	}
 }
@@ -705,7 +705,7 @@ func TestRecovererAnswersTheEnvelope(t *testing.T) {
 		t.Errorf("a panic answered %d %s, want 500 internal_error", w.Code, env.Code)
 	}
 	checkPolicy(t, "the recovered 500", w.Header(), wantCSP)
-	if l := buf.String(); !strings.Contains(l, "level=ERROR") || !strings.Contains(l, "recovered from panic") || strings.Contains(l, "boom") {
+	if l := buf.String(); !strings.Contains(l, "level=ERROR") || !strings.Contains(l, "httpserver.handler.panicked") || strings.Contains(l, "boom") {
 		t.Errorf("the panic was not logged at ERROR by its type alone:\n%s", l)
 	}
 }

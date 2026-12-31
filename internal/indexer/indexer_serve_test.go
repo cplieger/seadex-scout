@@ -526,7 +526,7 @@ func TestServeThrottlesFailedAuth(t *testing.T) {
 		if got := wrong.Header().Get("Retry-After"); got != "360" {
 			t.Errorf("Retry-After = %q, want %q", got, "360")
 		}
-		if got := rec.CountExact("http"); got != 10 {
+		if got := rec.CountExact("httpserver.request.answered"); got != 10 {
 			t.Errorf("access lines = %d, want 10, none for a throttled request", got)
 		}
 		if got := rec.CountExact("indexer request rejected"); got != 10 {
@@ -564,7 +564,7 @@ func TestServeMissingKeyDoesNotLockOut(t *testing.T) {
 		if w := getCaps(h, other, ""); w.Code != http.StatusTooManyRequests {
 			t.Errorf("request 11 without a key, from another address, status = %d, want %d", w.Code, http.StatusTooManyRequests)
 		}
-		if got := rec.CountExact("http"); got != 10 {
+		if got := rec.CountExact("httpserver.request.answered"); got != 10 {
 			t.Errorf("access lines = %d, want 10, none for the throttled request", got)
 		}
 		if w := getCaps(h, proxy, "&apikey=k"); w.Code != http.StatusOK || w.Body.String() == badKeyBody {

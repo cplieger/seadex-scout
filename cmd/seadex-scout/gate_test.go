@@ -279,7 +279,7 @@ func checkAccessLine(t *testing.T, what string, recs []slog.Record, method, path
 	var lines []map[string]string
 	var repeated []string
 	for _, r := range recs {
-		if r.Message != "http" {
+		if r.Message != "httpserver.request.answered" {
 			continue
 		}
 		attrs := map[string]string{}

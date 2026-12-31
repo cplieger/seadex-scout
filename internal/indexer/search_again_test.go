@@ -291,10 +291,10 @@ func TestASlowAnswerIsNamed(t *testing.T) {
 				log, rec := capture.New()
 				ix := New(&Config{Feed: servedEmpty(), Keys: envKey("k"), Upstreams: on(UpstreamConfig{NyaaTorznabURL: "http://prowlarr.test/1/api"})}, log, &http.Client{Transport: rt})
 				serveRaw(ix, "/nyaa", "t=tvsearch&q=Frieren&cat=5070")
-				if n := rec.CountLevel(slog.LevelWarn, "slow upstream response"); answers == 0 || n != 0 && !slow || n != answers && slow {
+				if n := rec.CountLevel(slog.LevelWarn, "httpclient.response.slow"); answers == 0 || n != 0 && !slow || n != answers && slow {
 					t.Errorf("%d lines about %d answers after %v, want one for each: %t", n, answers, took, slow)
 				}
-				if slow && (!rec.HasAttr("slow upstream response", "upstream", "nyaa") || !rec.HasAttr("slow upstream response", "duration", "12s")) {
+				if slow && (!rec.HasAttr("httpclient.response.slow", "upstream", "nyaa") || !rec.HasAttr("httpclient.response.slow", "duration", "12s")) {
 					t.Errorf("the line does not name the tracker and the 12 seconds: %v", rec.Records())
 				}
 			})

@@ -39,11 +39,11 @@ func TestRequestExhaustedTerminalRecordIsDemoted(t *testing.T) {
 
 			// The library's generic terminal verdict must not be a WARN:
 			// exactly one layer warns, and it is the one with the app context.
-			if n := rec.CountLevel(slog.LevelWarn, "retries exhausted"); n != 0 {
+			if n := rec.CountLevel(slog.LevelWarn, "httpclient.request.exhausted"); n != 0 {
 				t.Errorf("httpclient terminal line logged at WARN %d times, want 0 (demoted to Debug): %v", n, rec.Messages())
 			}
 			// Demoted, not suppressed: the diagnosis stays available at Debug.
-			if !rec.Contains("retries exhausted") {
+			if !rec.Contains("httpclient.request.exhausted") {
 				t.Errorf("httpclient terminal line missing entirely, want it kept at Debug: %v", rec.Messages())
 			}
 		})

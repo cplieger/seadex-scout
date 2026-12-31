@@ -38,14 +38,14 @@ func TestAniListExhaustionWarnsOnceWithAppContext(t *testing.T) {
 	if !res.Degraded {
 		t.Error("Degraded = false, want true on a total AniList outage")
 	}
-	if n := recorder.CountLevel(slog.LevelWarn, "retries exhausted"); n != 0 {
+	if n := recorder.CountLevel(slog.LevelWarn, "httpclient.request.exhausted"); n != 0 {
 		t.Errorf("httpclient generic terminal line logged at WARN %d times, want 0 (the app's record is the one that warns): %v", n, recorder.Messages())
 	}
 	if n := recorder.CountExact("anilist batch prefetch failed; skipping per-id fallback for pending ids"); n != 1 {
 		t.Errorf("contextual total-outage WARN count = %d, want 1: %v", n, recorder.Messages())
 	}
 	// Demoted, not suppressed: the diagnosis stays available at Debug.
-	if !recorder.Contains("retries exhausted") {
+	if !recorder.Contains("httpclient.request.exhausted") {
 		t.Errorf("httpclient terminal line missing entirely, want it kept at Debug: %v", recorder.Messages())
 	}
 }

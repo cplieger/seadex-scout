@@ -31,7 +31,7 @@ func messagesOf(rs []slog.Record) []string {
 
 // handlerLines are rs without the access log's request lines.
 func handlerLines(rs []slog.Record) []slog.Record {
-	return slices.DeleteFunc(slices.Clone(rs), func(r slog.Record) bool { return r.Message == "http" })
+	return slices.DeleteFunc(slices.Clone(rs), func(r slog.Record) bool { return r.Message == "httpserver.request.answered" })
 }
 
 func dismissalPath(k view.Key) string {
