@@ -103,7 +103,7 @@ func New(keys *sealed.Sealer) *Sections {
 			{Name: "prowlarr_key", For: []string{"nyaa_torznab_url", "ab_torznab_url"}},
 			{Name: "ab_passkey", For: settings.Always}, // it goes only into links on the tracker's own site
 		}},
-		Checks: &settings.Section[Checks]{Name: SectionChecks, Default: func() Checks { return Checks{QuickIntervalMinutes: 15, KeepDays: 90} }},
+		Checks: &settings.Section[Checks]{Name: SectionChecks, Check: checkChecks, Default: func() Checks { return Checks{QuickIntervalMinutes: 15, KeepDays: 90} }},
 		Filters: &settings.Section[Filters]{Name: SectionFilters, Check: checkFilters, Default: func() Filters {
 			return Filters{ExcludeTags: map[Tag][]Surface{}, ArrTagsInclude: []ArrTag{}, ArrTagsExclude: []ArrTag{}, Ignore: Ignored{}}
 		}},

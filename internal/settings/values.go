@@ -120,6 +120,22 @@ func checkArr(f settings.Findings, a ArrConnection) {
 	checkAddress(f, "public_url", string(a.PublicURL), addressOf)
 }
 
+// checkChecks holds the two numbers to their ranges: the library reads a stored one as it
+// is, and with none every finished check would be too old and every quick check due.
+func checkChecks(f settings.Findings, c Checks) {
+	checkRange(f, "quick_interval_minutes", c.QuickIntervalMinutes)
+	checkRange(f, "keep_days", c.KeepDays)
+}
+
+func checkRange[N interface {
+	~int
+	Range() (lo, hi int64)
+}](f settings.Findings, at string, n N) {
+	if lo, hi := n.Range(); int64(n) < lo || int64(n) > hi {
+		f.RefuseRange(at, errcode.Range{Min: &lo, Max: &hi}, at)
+	}
+}
+
 func checkIndexer(f settings.Findings, ix Indexer) {
 	checkAddress(f, "nyaa_torznab_url", string(ix.NyaaTorznabURL), torznabOf)
 	checkAddress(f, "ab_torznab_url", string(ix.ABTorznabURL), torznabOf)
