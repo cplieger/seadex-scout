@@ -56,7 +56,7 @@ func (rd *Reads) libraryExport(w http.ResponseWriter, req *http.Request, c httpw
 		if rerr != nil {
 			return rerr
 		}
-		if rerr = file.restsOn(rd.Runs, r); rerr != nil {
+		if rerr := file.restsOn(rd.Runs, r); rerr != nil {
 			return rerr
 		}
 		match := copyquery.Export(lib.rows, &lib.q, q.WithHidden != nil)

@@ -52,9 +52,9 @@ func (t *Tables) ReplaceLibrary(tx *store.Tx, arr string, items []library.Item) 
 		if it.Arr != arr {
 			return c, fmt.Errorf("inputs: %s library holds item %s/%d", arr, it.Arr, it.ArrID)
 		}
-		wrote, err := putItem(tx, it)
-		if err != nil {
-			return c, err
+		wrote, perr := putItem(tx, it)
+		if perr != nil {
+			return c, perr
 		}
 		switch unread, was := failed[it.ArrID]; {
 		case !was:
@@ -65,7 +65,7 @@ func (t *Tables) ReplaceLibrary(tx *store.Tx, arr string, items []library.Item) 
 		ids[i] = it.ArrID
 	}
 	c.Removed = len(rows) + c.Added - len(ids)
-	if _, err := deleteAbsent(tx, itemTopics,
+	if _, err = deleteAbsent(tx, itemTopics,
 		"delete from library_items where arr = ? and id not in (select value from json_each(?))", ids, arr); err != nil {
 		return c, err
 	}

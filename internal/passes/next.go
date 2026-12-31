@@ -54,8 +54,12 @@ func MissingWords(missing []Missing) string {
 				titles++
 			}
 		}
-		if titles > 0 {
-			words = append(words, strconv.Itoa(titles)+" title"+map[bool]string{true: "s"}[titles > 1]+" of "+name)
+		switch titles {
+		case 0:
+		case 1:
+			words = append(words, "a title of "+name)
+		default:
+			words = append(words, strconv.Itoa(titles)+" titles of "+name)
 		}
 	}
 	if len(words) < 2 {
@@ -183,9 +187,9 @@ func (f *Facts) again(m Missing, ended []Record) (at time.Time, ok bool) {
 			repeats++
 		}
 	}
-	arr, library := strings.CutPrefix(string(m), libraryPrefix)
+	arr, whole := strings.CutPrefix(string(m), libraryPrefix)
 	switch {
-	case library:
+	case whole:
 		at, ok = f.Heard[arr]
 		// An arr that answered all along is read once more.
 		if !at.After(last.Started) {
