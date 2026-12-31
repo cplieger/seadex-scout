@@ -27,8 +27,20 @@ func (*Tables) CatalogueFetchedAt(r *store.ReadTx) (time.Time, error) {
 	return at.TimeOrZero(), err
 }
 
-// ReplaceCatalogue stores a complete catalogue: entries absent from it are
-// deleted, and its fetch time changes only when a row did.
+// CatalogueCoveredAt is until when the catalogue holds each change of SeaDex.
+func (*Tables) CatalogueCoveredAt(r *store.ReadTx) (time.Time, error) {
+	at, err := store.Value[store.Millis](r, "select covered_at from meta")
+	return at.TimeOrZero(), err
+}
+
+// CoverCatalogue sets CatalogueCoveredAt.
+func (*Tables) CoverCatalogue(tx *store.Tx, at time.Time) error {
+	_, err := tx.Exec("update meta set covered_at = ?", store.MillisOf(at))
+	return err
+}
+
+// ReplaceCatalogue stores a complete catalogue, which covers all until fetchedAt:
+// entries absent from it are deleted, and its fetch time changes only when a row did.
 func (t *Tables) ReplaceCatalogue(tx *store.Tx, entries []seadex.Entry, fetchedAt time.Time) error {
 	changed, err := t.PutEntries(tx, entries)
 	if err != nil {
@@ -44,7 +56,10 @@ func (t *Tables) ReplaceCatalogue(tx *store.Tx, entries []seadex.Entry, fetchedA
 	}
 	_, err = tx.ExecFor([]string{store.TopicUpstream}, "update catalogue_fetch set fetched_at = ? where fetched_at = 0 or ?",
 		store.MillisOrZero(fetchedAt), changed || deleted)
-	return err
+	if err != nil {
+		return err
+	}
+	return t.CoverCatalogue(tx, fetchedAt)
 }
 
 // PutEntries stores entries from a partial fetch (the quick check's window)

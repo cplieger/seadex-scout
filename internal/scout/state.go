@@ -23,6 +23,8 @@ import (
 type State struct {
 	// StoredCatalogueAt is when StoredCatalogue was fetched.
 	StoredCatalogueAt time.Time
+	// CoveredAt is until when StoredCatalogue holds each change of SeaDex.
+	CoveredAt time.Time
 	// Arrs is each arr's walk facts as the health rows hold them; a full
 	// check's walk replaces an arr's entry. Load fills it.
 	Arrs map[string]healthstate.ArrFacts
@@ -65,7 +67,7 @@ type State struct {
 	// with its dismissal; their library rows go with Library.
 	Gone []arrwalk.ItemRef
 	// StoredCatalogue is the catalogue as Load read it. Save never writes
-	// it or StoredCatalogueAt.
+	// it, StoredCatalogueAt or CoveredAt.
 	StoredCatalogue []seadex.Entry
 	Library         library.Snapshot
 	Mapping         mapping.Cache
@@ -115,4 +117,6 @@ type CatalogueFetch struct {
 	FetchedAt time.Time
 	Entries   []seadex.Entry
 	Window    bool
+	// Covers says of a window that with it the stored entries hold each change.
+	Covers bool
 }

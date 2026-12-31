@@ -155,7 +155,8 @@ CREATE TABLE meta (
   seq integer not null default 0,
   overrides_version integer not null default 0,
   restore_told integer not null default 1,
-  cadence_at integer not null default 0
+  cadence_at integer not null default 0,
+  covered_at integer not null default 0
 ) strict;
 CREATE TABLE overrides (
   al_id integer primary key check (al_id > 0),

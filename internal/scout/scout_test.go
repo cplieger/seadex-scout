@@ -274,7 +274,7 @@ func (f *fakeStore) LoadLibrary(_ context.Context, st *State, arrs []string) err
 
 func (f *fakeStore) LoadCatalogue(_ context.Context, st *State) error {
 	f.catalogues++
-	st.StoredCatalogue, st.StoredCatalogueAt = f.st.StoredCatalogue, f.st.StoredCatalogueAt
+	st.StoredCatalogue, st.StoredCatalogueAt, st.CoveredAt = f.st.StoredCatalogue, f.st.StoredCatalogueAt, f.st.CoveredAt
 	return f.listErr
 }
 
@@ -294,7 +294,10 @@ func (f *fakeStore) Save(ctx context.Context, st *State) error {
 	stored := f.st
 	f.st = *st
 	// As the store's tables do, a save leaves what st does not replace.
-	f.st.StoredCatalogue, f.st.StoredCatalogueAt = stored.StoredCatalogue, stored.StoredCatalogueAt
+	f.st.StoredCatalogue, f.st.StoredCatalogueAt, f.st.CoveredAt = stored.StoredCatalogue, stored.StoredCatalogueAt, stored.CoveredAt
+	if c := st.Catalogue; c != nil && (!c.Window || c.Covers) {
+		f.st.CoveredAt = c.FetchedAt
+	}
 	f.st.Library.Items = carryStoredItems(st.Library.Items, stored.Library.Items, st.SkippedArrs)
 	if st.KeepInputs {
 		f.st.Library, f.st.Mapping, f.st.Memo = stored.Library, stored.Mapping, stored.Memo

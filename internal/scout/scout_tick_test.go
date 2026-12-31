@@ -348,6 +348,54 @@ func TestATickTakesNoFeedFromAWindowThatIsNotWhole(t *testing.T) {
 	}
 }
 
+// TestATickLeavesTheFeedOfAnOldListAlone: a stored list that ends before the window
+// begins, an hour of skew included, has missed changes nobody will send again. What came is
+// stored and judged, and the feed waits for a full check. A window that reaches it moves
+// the end of the list on.
+func TestATickLeavesTheFeedOfAnOldListAlone(t *testing.T) {
+	const line = "the stored SeaDex list is older than the quick check's window reaches; the feed stays as it is until a full check"
+	for name, tc := range map[string]struct {
+		age   time.Duration
+		built int
+	}{
+		"46 hours, within the window": {46 * time.Hour, 2},
+		"47 and a half, in the skew":  {47*time.Hour + 30*time.Minute, 0},
+		"a week":                      {7 * 24 * time.Hour, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logger, rec := capture.New()
+			sea := &fakeSeaDex{entries: seadexFrierenEntry(), windowEntries: []seadex.Entry{windowEntry(1001, 501)}}
+			feed := &fakeFeed{}
+			s, st := newTickScout(logger, sea, feed, 96)
+			st.keepCatalogue = true
+			timerPass(t.Context(), s)
+			if time.Since(st.st.CoveredAt) > time.Hour {
+				t.Fatalf("the list is complete until %v after a full check, want now", st.st.CoveredAt)
+			}
+			old := time.Now().Add(-tc.age)
+			st.st.CoveredAt = old
+			before := len(st.st.StoredCatalogue)
+			for range 2 {
+				if !timerPass(t.Context(), s) {
+					t.Fatal("tick healthy=false, want true")
+				}
+			}
+			if feed.advanceCalls != tc.built {
+				t.Errorf("two quick checks built the feed %d times, want %d", feed.advanceCalls, tc.built)
+			}
+			if n := rec.CountLevel(slog.LevelWarn, line); n != 2-tc.built {
+				t.Errorf("%d warnings, want %d", n, 2-tc.built)
+			}
+			if moved := st.st.CoveredAt.After(old); moved != (tc.built > 0) {
+				t.Errorf("the list is complete until %v, want that moved: %t", st.st.CoveredAt, tc.built > 0)
+			}
+			if after := len(st.st.StoredCatalogue); after != before+1 {
+				t.Errorf("the list went from %d to %d entries, want the one that came", before, after)
+			}
+		})
+	}
+}
+
 // TestTickAdvancesTheFeedAndNeverRebuilds pins the feed dispatch in both
 // directions, because an inverted dispatch is silent: a full check builds the
 // feed with the title harvest, and a tick rebuilds it with none over the stored

@@ -175,6 +175,9 @@ func (s *StoreState) readCatalogue(r *store.ReadTx, st *State) (err error) {
 	if st.StoredCatalogueAt, err = s.t.Inputs.CatalogueFetchedAt(r); err != nil {
 		return err
 	}
+	if st.CoveredAt, err = s.t.Inputs.CatalogueCoveredAt(r); err != nil {
+		return err
+	}
 	st.StoredCatalogue, err = s.t.Inputs.Catalogue(r)
 	return err
 }
@@ -515,7 +518,10 @@ func (s *StoreState) saveCatalogue(tx *store.Tx, c *CatalogueFetch) error {
 	}
 	if c.Window {
 		_, err := s.t.Inputs.PutEntries(tx, c.Entries)
-		return err
+		if err != nil || !c.Covers {
+			return err
+		}
+		return s.t.Inputs.CoverCatalogue(tx, c.FetchedAt)
 	}
 	return s.t.Inputs.ReplaceCatalogue(tx, c.Entries, c.FetchedAt)
 }

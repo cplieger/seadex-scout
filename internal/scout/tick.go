@@ -23,6 +23,10 @@ const (
 	// proportional to the upstream's change RATE, not to its size.
 	changeWindow = 48 * time.Hour
 
+	// coverageSkew is how far this host's clock may stand apart from the one that
+	// stamps SeaDex's changes, and more than one fetch of the whole list takes.
+	coverageSkew = time.Hour
+
 	// frozenFastPathTolerance is how long the fast path may stay frozen before
 	// SeaDex turns Failing: a frozen fast path means no new RSS items and no new
 	// findings, with only the reconcile still working. It is the tolerance BOTH
@@ -207,17 +211,22 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time) bool {
 	s.resetUnreachable()
 	// What came is stored also when it is not all, since what is judged from it is: a
 	// save of the settings judges again from the stored entries.
-	st.Catalogue = &CatalogueFetch{FetchedAt: s.now(), Entries: entries, Window: true}
+	covered := !since.After(st.CoveredAt.Add(-coverageSkew))
+	st.Catalogue = &CatalogueFetch{FetchedAt: s.now(), Entries: entries, Window: true, Covers: whole && covered}
 	if !mapUsable(mapErr) {
 		// The gate runs BEFORE the feed advance deliberately; see
 		// tickMappingUnusable for the rule and for all three of its effects.
 		return s.tickMappingUnusable(ctx, mapErr, &st, &mapCache)
 	}
 	s.req.Reached(passes.PhaseAdvancingFeed)
-	if whole {
-		s.advanceFeed(ctx, entries, idx, &st)
-	} else {
+	switch {
+	case !whole:
 		s.log.Warn("SeaDex's changes did not come whole in one answer; the feed stays as it is", "entries", len(entries))
+	case !covered && len(st.StoredCatalogue) > 0:
+		s.log.Warn("the stored SeaDex list is older than the quick check's window reaches; the feed stays as it is until a full check",
+			"covered_until", st.CoveredAt, "window", changeWindow.String())
+	default:
+		s.advanceFeed(ctx, entries, idx, &st)
 	}
 	feedMemo := st.Memo
 	s.req.Reached(passes.PhaseMatching)
