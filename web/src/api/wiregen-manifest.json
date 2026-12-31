@@ -1665,26 +1665,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ActivityFilterGrab"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ActivityFilter"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ActivityFilterPass"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ActivityFilter"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "ActivityGrab"
       },
       "ts": {
@@ -2235,16 +2215,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "CallDNS"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "CallCause"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "CallFailure"
       },
       "ts": {
@@ -2275,47 +2245,7 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "CallRefused"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "CallCause"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "CallReset"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "CallCause"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "CallTLS"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "CallCause"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "CallTimeout"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "CallCause"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "CallTooLarge"
       },
       "ts": {
         "file": "types.gen.ts",
@@ -2396,26 +2326,6 @@
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "CauseReset"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "UnreachableCause"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "CauseTLS"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "UnreachableCause"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "CauseUnknown"
       },
       "ts": {
         "file": "types.gen.ts",
@@ -4045,16 +3955,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "GateDisabled"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "GateHealth"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "GateHealth"
       },
       "ts": {
@@ -4075,31 +3975,11 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "GateHeld"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "GateCode"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "GateOK"
       },
       "ts": {
         "file": "types.gen.ts",
         "export": "GateHealth"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "GatePaced"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "GateCode"
       }
     },
     {
@@ -4185,26 +4065,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "GrabDownloadFailed"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "GrabState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "GrabDownloaded"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "GrabState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "GrabDownloading"
       },
       "ts": {
@@ -4235,26 +4095,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "GrabIgnored"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "GrabState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "GrabImportBlocked"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "GrabState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "GrabImported"
       },
       "ts": {
@@ -4266,16 +4106,6 @@
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "GrabNotInQueue"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "GrabState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "GrabNotSeen"
       },
       "ts": {
         "file": "types.gen.ts",
@@ -4325,16 +4155,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "GrabSending"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "GrabState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "GrabSource"
       },
       "ts": {
@@ -4375,16 +4195,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "GrabUnconfirmed"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "GrabState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "HarvestLatch"
       },
       "ts": {
@@ -4416,16 +4226,6 @@
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "HarvestNoProgress"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "HarvestLatch"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "HarvestRejected"
       },
       "ts": {
         "file": "types.gen.ts",
@@ -4570,26 +4370,6 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "HealthState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "HiddenNotPlacedInSeries"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "HiddenReason"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "HiddenOtherCopyJudged"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "HiddenReason"
       }
     },
     {
@@ -4785,26 +4565,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "LastChangeAdded"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LastChange"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "LastChangeCleared"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LastChange"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "LastChangeFound"
       },
       "ts": {
@@ -4816,36 +4576,6 @@
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "LastChangeHidden"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LastChange"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "LastChangeKept"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LastChange"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "LastChangeResolved"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LastChange"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "LastChangeVerdict"
       },
       "ts": {
         "file": "types.gen.ts",
@@ -5115,26 +4845,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "LibraryIn"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LibraryFilter"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "LibraryOut"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LibraryFilter"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "LibraryQuery"
       },
       "ts": {
@@ -5170,16 +4880,6 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "LibrarySort"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "LibraryUnmonitored"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LibraryFilter"
       }
     },
     {
@@ -5245,16 +4945,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "MatchedByTitle"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "MatchedBy"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "NeedAny"
       },
       "ts": {
@@ -5285,66 +4975,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "NeedManual"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "NeedFilter"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "NeedMaybe"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "NeedFilter"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "NeedUpgrade"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "NeedFilter"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "NeedWithheld"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "NeedFilter"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "NoteAbsoluteSpecial"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SearchNote"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "NoteAnimeSeasonQuery"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SearchNote"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "NoteBroken"
       },
       "ts": {
@@ -5370,16 +5000,6 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "ReleaseNote"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "NoteSingleEpisodeSeason"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SearchNote"
       }
     },
     {
@@ -5495,51 +5115,11 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "NumberingDiffers"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "Numbering"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "NumberingSame"
       },
       "ts": {
         "file": "types.gen.ts",
         "export": "Numbering"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "OfferApproved"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "OfferVerdict"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "OfferRejected"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "OfferVerdict"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "OfferTemporarilyRejected"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "OfferVerdict"
       }
     },
     {
@@ -5576,16 +5156,6 @@
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "Only"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "Only"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "OnlyOn"
       },
       "ts": {
         "file": "types.gen.ts",
@@ -6075,16 +5645,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "PhaseAdvancingFeed"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "PassPhase"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "PhaseBuildingFeed"
       },
       "ts": {
@@ -6145,26 +5705,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "PhaseFetchingEntries"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "PassPhase"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "PhaseFetchingWindow"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "PassPhase"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "PhaseMatching"
       },
       "ts": {
@@ -6175,37 +5715,7 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "PhaseProbing"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "PassPhase"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "PhasePublishing"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "PassPhase"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "PhaseQueued"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "PassPhase"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "PhaseReadingItems"
       },
       "ts": {
         "file": "types.gen.ts",
@@ -6266,26 +5776,6 @@
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "PlaceNotPlaced"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "PlaceCause"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "PlaceOrderNoMappingID"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "PlaceCause"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "PlaceOrderNoSonarrID"
       },
       "ts": {
         "file": "types.gen.ts",
@@ -6405,26 +5895,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ProwlarrRateLimited"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ProwlarrClass"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ProwlarrRejected"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ProwlarrClass"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "ProwlarrUnavailable"
       },
       "ts": {
@@ -6475,26 +5945,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReasonCredentialDisabled"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ArrFailureReason"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReasonCredentialWait"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ArrFailureReason"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "ReasonDestinationRefused"
       },
       "ts": {
@@ -6516,46 +5966,6 @@
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "ReasonKeyMissing"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ArrFailureReason"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReasonNoVersionHeader"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ArrFailureReason"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReasonNotAPI"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ArrFailureReason"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReasonUnknown"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ArrFailureReason"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReasonUnknownGeneration"
       },
       "ts": {
         "file": "types.gen.ts",
@@ -6625,86 +6035,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReleaseDownloadFailed"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ReleaseStatus"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReleaseDownloaded"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ReleaseStatus"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReleaseDownloading"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ReleaseStatus"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReleaseFailed"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ReleaseStatus"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReleaseGrabbed"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ReleaseStatus"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReleaseIgnored"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ReleaseStatus"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReleaseImportBlocked"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ReleaseStatus"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReleaseImported"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ReleaseStatus"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "ReleaseItem"
       },
       "ts": {
@@ -6745,26 +6075,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReleaseNotInQueue"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ReleaseStatus"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReleaseNotSeen"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ReleaseStatus"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "ReleaseNote"
       },
       "ts": {
@@ -6785,26 +6095,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReleaseRefused"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ReleaseStatus"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReleaseSending"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ReleaseStatus"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "ReleaseStatus"
       },
       "ts": {
@@ -6816,16 +6106,6 @@
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "ReleaseStatus"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "ReleaseStatus"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ReleaseUnconfirmed"
       },
       "ts": {
         "file": "types.gen.ts",
@@ -6915,37 +6195,7 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "RunCancelled"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "RunOutcome"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "RunDegraded"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "RunOutcome"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "RunFailed"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "RunOutcome"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "RunInterrupted"
       },
       "ts": {
         "file": "types.gen.ts",
@@ -7015,16 +6265,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "RunSkipped"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "RunOutcome"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "RunningPass"
       },
       "ts": {
@@ -7085,61 +6325,11 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ScopeMovie"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "Scope"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ScopeOffered"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "Scope"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "ScopeSeason"
       },
       "ts": {
         "file": "types.gen.ts",
         "export": "Scope"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "ScopeSeries"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "Scope"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SeaDexAlt"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SeaDexFilter"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SeaDexBest"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SeaDexFilter"
       }
     },
     {
@@ -7245,27 +6435,7 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SeenAdded"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SeenFilter"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "SeenChanged"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SeenFilter"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SeenCleared"
       },
       "ts": {
         "file": "types.gen.ts",
@@ -7295,47 +6465,7 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SeenHidden"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SeenFilter"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SeenKept"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SeenFilter"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "SeenNew"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SeenFilter"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SeenResolved"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SeenFilter"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SeenVerdict"
       },
       "ts": {
         "file": "types.gen.ts",
@@ -7395,16 +6525,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SinceMarkMark"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "SinceMark"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "SkippedArr"
       },
       "ts": {
@@ -7430,146 +6550,6 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "SkippedArr"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SortAction"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LibrarySort"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SortActionDesc"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LibrarySort"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SortArr"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LibrarySort"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SortArrDesc"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LibrarySort"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SortChange"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LibrarySort"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SortChangeDesc"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LibrarySort"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SortSize"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LibrarySort"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SortSizeDesc"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LibrarySort"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SortSpecial"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LibrarySort"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SortSpecialDesc"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LibrarySort"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SortTitle"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LibrarySort"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SortTitleDesc"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LibrarySort"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SortVerdict"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LibrarySort"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "SortVerdictDesc"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "LibrarySort"
       }
     },
     {
@@ -8035,47 +7015,7 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "WithheldFiltered"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "FeedWithheld"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "WithheldNoMapping"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "FeedWithheld"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "WithheldNoStatedRun"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "FeedWithheld"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "WithheldSeriesNotInSonarr"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "FeedWithheld"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "WithheldUnobtainable"
       },
       "ts": {
         "file": "types.gen.ts",
@@ -8110,6 +7050,646 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "Work"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "callDNS"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CallCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "callRefused"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CallCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "callReset"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CallCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "callTLS"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CallCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "callTooLarge"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CallCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "causeTLS"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "UnreachableCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "causeUnknown"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "UnreachableCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "gateDisabled"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "GateHealth"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "gateHeld"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "GateCode"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "gatePaced"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "GateCode"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "grabDownloadFailed"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "GrabState"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "grabDownloaded"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "GrabState"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "grabIgnored"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "GrabState"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "grabImportBlocked"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "GrabState"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "grabNotSeen"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "GrabState"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "grabSending"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "GrabState"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "grabUnconfirmed"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "GrabState"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "harvestRejected"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "HarvestLatch"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "hiddenNotPlacedInSeries"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "HiddenReason"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "hiddenOtherCopyJudged"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "HiddenReason"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "lastChangeAdded"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "LastChange"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "lastChangeCleared"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "LastChange"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "lastChangeKept"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "LastChange"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "lastChangeResolved"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "LastChange"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "lastChangeVerdict"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "LastChange"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "matchedByTitle"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "MatchedBy"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "needManual"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "NeedFilter"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "needMaybe"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "NeedFilter"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "needUpgrade"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "NeedFilter"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "needWithheld"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "NeedFilter"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "numberingDiffers"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Numbering"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "phaseAdvancingFeed"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "PassPhase"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "phaseFetchingEntries"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "PassPhase"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "phaseFetchingWindow"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "PassPhase"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "phaseProbing"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "PassPhase"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "phaseQueued"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "PassPhase"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "phaseReadingItems"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "PassPhase"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "placeOrderNoMappingID"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "PlaceCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "placeOrderNoSonarrID"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "PlaceCause"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "prowlarrRateLimited"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ProwlarrClass"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "prowlarrRejected"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ProwlarrClass"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "reasonCredentialDisabled"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ArrFailureReason"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "reasonCredentialWait"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ArrFailureReason"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "reasonNoVersionHeader"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ArrFailureReason"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "reasonNotAPI"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ArrFailureReason"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "reasonUnknown"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ArrFailureReason"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "reasonUnknownGeneration"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ArrFailureReason"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "runCancelled"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "RunOutcome"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "runFailed"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "RunOutcome"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "runInterrupted"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "RunOutcome"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "runSkipped"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "RunOutcome"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "scopeMovie"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Scope"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "scopeOffered"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Scope"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "scopeSeries"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Scope"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "seenAdded"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "SeenFilter"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "seenCleared"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "SeenFilter"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "seenHidden"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "SeenFilter"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "seenKept"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "SeenFilter"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "seenResolved"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "SeenFilter"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "seenVerdict"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "SeenFilter"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "withheldFiltered"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "FeedWithheld"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "withheldNoMapping"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "FeedWithheld"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "withheldSeriesNotInSonarr"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "FeedWithheld"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "withheldUnobtainable"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "FeedWithheld"
       }
     }
   ]
