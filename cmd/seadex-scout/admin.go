@@ -135,7 +135,7 @@ func serveAdmin(ctx context.Context, ln net.Listener, re *reach) <-chan struct{}
 	go func() {
 		defer close(done)
 		if err := httpserver.Run(ctx, srv, ln); err != nil && ctx.Err() == nil {
-			slog.Error("the admin socket stopped before shutdown", "error", err)
+			slog.Warn("the admin socket stopped before shutdown", "error", err)
 		}
 	}()
 	return done

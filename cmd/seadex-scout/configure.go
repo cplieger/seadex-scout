@@ -188,7 +188,7 @@ func readStored(ctx context.Context, db *store.Store, t *settings.Sections, from
 		return from, err
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.unread)) {
-		slog.Error("settings unreadable; "+unreadEffect[name]+" until they are saved again", "section", name, "error", s.unread[name])
+		sayUnread(ctx, name, s.unread[name])
 	}
 	return s, nil
 }

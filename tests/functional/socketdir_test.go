@@ -38,7 +38,7 @@ func wantMode(t *testing.T, path string, want fs.FileMode) {
 }
 
 // TestAnothersRunDirLeavesTheSocketUnserved: a run directory another uid owns
-// is refused. The daemon starts and serves anyway, with no socket and one ERROR
+// is refused. The daemon starts and serves anyway, with no socket and one WARN
 // about it.
 func TestAnothersRunDirLeavesTheSocketUnserved(t *testing.T) {
 	if os.Geteuid() != 0 {
@@ -55,7 +55,7 @@ func TestAnothersRunDirLeavesTheSocketUnserved(t *testing.T) {
 func (d *daemon) wantNoSockets(t *testing.T, run string) {
 	t.Helper()
 	const msg = "the app's own commands do not work until its next start"
-	r := d.logs.wait(t, msg, 1, func(r logRecord) bool { return r.level() == "ERROR" && strings.HasPrefix(r.msg(), msg) })
+	r := d.logs.wait(t, msg, 1, func(r logRecord) bool { return r.level() == "WARN" && strings.HasPrefix(r.msg(), msg) })
 	if r.str("commands") != "poll, admin" || r.str("error_kind") == "" || r.str("error") != "" {
 		t.Errorf("%s: %v, want both commands, the refusal's kind and no error text", msg, r)
 	}

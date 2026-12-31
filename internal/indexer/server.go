@@ -57,7 +57,7 @@ func shownWords(s string) string {
 const maxShownWords = 120
 
 // shownNumber is a request's s for a log line, which names the tracker, the
-// function and the numbers a caller asks for and none of its text.
+// function, the numbers and the words a caller asks for and nothing else of its text.
 func shownNumber(s string) string {
 	if _, err := strconv.Atoi(s); err != nil && s != "" {
 		return logattr.NotShown
@@ -229,7 +229,7 @@ func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, a *a
 	case err != nil:
 		// A key the table cannot be read for is neither verified nor refused:
 		// the bad-key answer would tell the arr its key is stale.
-		ix.log.Error("indexer request failed: the feed keys could not be read", "scope", feedscope.For(r.Host, r.URL.Path), "error", err)
+		ix.log.Warn("indexer request failed: the feed keys could not be read", "scope", feedscope.For(r.Host, r.URL.Path), "error", err)
 		WriteRefusal(w, http.StatusServiceUnavailable, codeUnknown, "the feed keys could not be read")
 		return false
 	}

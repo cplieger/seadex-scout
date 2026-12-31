@@ -390,7 +390,7 @@ func serveTrigger(ctx context.Context, ex *passes.Executor, ln net.Listener) <-c
 			return
 		}
 		if err := ex.Serve(ctx, ln); err != nil {
-			slog.Error("the trigger socket stopped before shutdown", "error", err)
+			slog.Warn("the trigger socket stopped before shutdown", "error", err)
 		}
 	}()
 	return done
@@ -412,7 +412,7 @@ func listenSockets(dir string) daemonSockets {
 	return s
 }
 
-// tell writes one ERROR that names the commands without a socket. Call it once the start
+// tell writes one WARN that names the commands without a socket. Call it once the start
 // goes on: one that ends has a line of its own, for the same folder.
 func (s *daemonSockets) tell() {
 	var without []string
@@ -426,7 +426,7 @@ func (s *daemonSockets) tell() {
 		return
 	}
 	err := errors.Join(s.triggerErr, s.adminErr)
-	slog.LogAttrs(context.Background(), slog.LevelError, "the app's own commands do not work until its next start", append([]slog.Attr{
+	slog.LogAttrs(context.Background(), slog.LevelWarn, "the app's own commands do not work until its next start", append([]slog.Attr{
 		slog.String("commands", strings.Join(without, ", ")), slog.String("folder", s.folder), slog.Any("error", err),
 	}, folderFix(err, s.folder)...)...)
 }
@@ -491,7 +491,7 @@ func cadenceLabel(c passes.Cadence) string {
 func installStartSnapshot(ctx context.Context, db openedStore, served *indexer.Feed) {
 	snap, err := (&indexer.Tables{}).LoadSnapshot(ctx, db.db, slog.Default())
 	if err != nil {
-		slog.Error("stored feed unreadable; the Torznab feed answers an error until the next pass publishes", "error", err)
+		slog.Warn("stored feed unreadable; the Torznab feed answers an error until the next pass publishes", "error", err)
 		return
 	}
 	served.Swap(snap)

@@ -130,7 +130,7 @@ func NewExecutor(run RunFunc, db *store.Store, runs *Tables, opts ...Option) *Ex
 		return err
 	})
 	if err != nil {
-		slog.Error("runs unreadable; deadlines count from this start", "error", err)
+		slog.Warn("runs unreadable; deadlines count from this start", "error", err)
 	}
 	return e
 }

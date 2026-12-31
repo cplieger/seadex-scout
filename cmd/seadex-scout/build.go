@@ -632,7 +632,7 @@ func openStore(ctx context.Context, s *storeSchema, dir string, opts store.Optio
 		db.Retain(name, prune)
 	}
 	if err := startTransaction(ctx, db, s); err != nil {
-		slog.Error("start transaction failed; the next start closes what it left open", "error", err)
+		slog.Warn("start transaction failed; the next start closes what it left open", "error", err)
 	}
 	state := scout.NewStoreState(db, scout.StoreTables{
 		Inputs: s.inputs, View: s.view, Health: s.health, Runs: s.runs, Triage: s.triage,
@@ -726,7 +726,7 @@ func startFacts(ctx context.Context, db *store.Store, s *storeSchema, now, compl
 		return err
 	})
 	if err != nil {
-		slog.Error("the store's start facts are unreadable; the first pass goes by the clock alone", "error", err)
+		slog.Warn("the store's start facts are unreadable; the first pass goes by the clock alone", "error", err)
 	}
 	return f
 }
@@ -1194,7 +1194,7 @@ func radarrClient(r *radarr.Client, b *callgate.Binding) arrwalk.RadarrClient {
 // checkStore reads the whole file after a full check.
 func checkStore(ctx context.Context, db *store.Store) {
 	if _, err := db.Check(ctx); err != nil && ctx.Err() == nil {
-		slog.Error("store check failed", "error", err)
+		slog.Warn("store check failed", "error", err)
 	}
 }
 
@@ -1299,8 +1299,9 @@ func observeFeed(ctx context.Context, s *storeSchema, db *store.Store, facts *in
 		if oerr := s.health.ObserveFeedRefusals(tx, refused, now); oerr != nil {
 			return oerr
 		}
+		filters, unread := settings.Valid(s.settings.Filters.Get(tx.Read().SQL())) // each check fails for one that is unread
 		return s.health.ObserveIndexer(tx, healthstate.IndexerFacts{
-			NoFeedKey: noKey, Refused: refused, Cut: facts.CutLately(now),
+			NoFeedKey: noKey, Refused: refused, Cut: facts.CutLately(now), Hint: halfSet(&part, st.Secrets, unread != nil || filters.AnimeBytes),
 		}, now)
 	})
 }

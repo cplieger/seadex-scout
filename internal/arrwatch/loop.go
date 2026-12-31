@@ -76,7 +76,7 @@ func (w *Watch) round(ctx context.Context, l *Loop) {
 	for _, tg := range targets {
 		wg.Go(func() {
 			if err := w.Tick(ctx, w.now(), tg, l.Beat); err != nil && ctx.Err() == nil {
-				slog.Error("the arr watch could not use its store", "arr", tg.Name, "error", err)
+				slog.Warn("the arr watch could not use its store", "arr", tg.Name, "error", err)
 			}
 		})
 	}
@@ -97,7 +97,7 @@ func (w *Watch) tellLapsed(ctx context.Context) {
 		return err
 	}); err != nil {
 		if ctx.Err() == nil {
-			slog.Error("the arr watch could not use its store", "error", err)
+			slog.Warn("the arr watch could not use its store", "error", err)
 		}
 		return
 	}
