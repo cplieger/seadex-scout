@@ -19,7 +19,7 @@ func TestTickBeforeTheFirstStoredCatalogueLeavesTheFeed(t *testing.T) {
 	// A full check that stored no catalogue still opens the tick's gate.
 	s.ready = true
 	s.Run(t.Context(), passes.Request{Kind: passes.KindQuick})
-	if _, window := countWindowModes(sea); window != 1 {
+	if window := countWindows(sea); window != 1 {
 		t.Fatalf("window fetches = %d, want the quick check to fetch its window", window)
 	}
 	if feed.calls+feed.rebuildCalls+feed.advanceCalls != 0 {

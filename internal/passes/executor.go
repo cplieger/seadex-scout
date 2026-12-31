@@ -61,7 +61,7 @@ func (t *Ticket) Result() <-chan trigger.Result {
 }
 
 // Executor runs one pass at a time from a bounded queue. It holds in memory
-// the queued requests, the running pass's phase and step, the run id counter and runs_latest for Deadline and LastFullFinished, and
+// the queued requests, the running pass's phase and step, the run id counter and runs_latest for Deadline, and
 // writes a pass's run row when it starts and at its finish. A pass's outcome
 // is its submitter's answer and never container health: an upstream that
 // fails a pass is not a fault a restart fixes.
@@ -377,14 +377,6 @@ func (e *Executor) Serve(ctx context.Context, ln net.Listener) error {
 		},
 	}
 	return srv.Serve(ctx, ln)
-}
-
-// LastFullFinished is when the last full check not cut short finished,
-// whatever its outcome, as runs_latest holds it; zero before the first.
-func (e *Executor) LastFullFinished() time.Time {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.latest.Full
 }
 
 // LastCompletedFull is when the last full check that ended ok or degraded

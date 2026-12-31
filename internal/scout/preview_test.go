@@ -141,7 +141,8 @@ func TestPreviewOverride(t *testing.T) {
 				return err
 			}
 			it.Failed = true
-			return f.st.t.Inputs.PutLibraryItem(tx, &it)
+			_, err = f.st.t.Inputs.PutLibraryItem(tx, &it)
+			return err
 		})
 		p := f.preview(t, frierenOn(123, 2))
 		for side, c := range map[string]view.Copy{"before": p.Before[frierenCopy], "after": p.After[frierenCopy]} {

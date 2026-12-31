@@ -64,7 +64,8 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 	t.Run("a firing copy's labels come from its row, its arr item and the public URL", func(t *testing.T) {
 		f := newLedger(t)
 		f.write(t, func(tx *store.Tx) error {
-			return f.src.Inputs.PutLibraryItem(tx, &library.Item{Arr: "sonarr", ArrID: 7, Title: "One Piece", ArrURL: "http://sonarr:8989/series/one-piece"})
+			_, err := f.src.Inputs.PutLibraryItem(tx, &library.Item{Arr: "sonarr", ArrID: 7, Title: "One Piece", ArrURL: "http://sonarr:8989/series/one-piece"})
+			return err
 		})
 		f.publicURL = "https://scout.example"
 		c := storedCopy(wire.ActionBetterRelease)
@@ -319,7 +320,7 @@ func labelledCopy(headlineTracker, headlineLink string) view.Copy {
 func TestFrozenLabelSources(t *testing.T) {
 	f := newLedger(t)
 	f.write(t, func(tx *store.Tx) error {
-		if err := f.src.Inputs.PutLibraryItem(tx, &library.Item{Arr: "sonarr", ArrID: 7, Title: "One Piece", ArrURL: "http://sonarr:8989/series/one-piece"}); err != nil {
+		if _, err := f.src.Inputs.PutLibraryItem(tx, &library.Item{Arr: "sonarr", ArrID: 7, Title: "One Piece", ArrURL: "http://sonarr:8989/series/one-piece"}); err != nil {
 			return err
 		}
 		_, err := f.src.Inputs.PutEntries(tx, []seadex.Entry{{AniListID: 21, Torrents: []seadex.Torrent{

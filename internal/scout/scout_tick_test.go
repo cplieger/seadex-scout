@@ -124,18 +124,14 @@ func windowEntry(alID, viewID int) seadex.Entry {
 	}
 }
 
-// countWindowModes counts how many FetchEntries calls asked for each mode, so a
-// test can say "the reconcile fetched, the tick did not" without indexing into
-// the call log.
-func countWindowModes(sea *fakeSeaDex) (full, window int) {
+// countWindows counts how many FetchEntries calls asked for a window.
+func countWindows(sea *fakeSeaDex) (n int) {
 	for _, mode := range sea.fetchModes() {
 		if mode == seadexapi.FetchWindow {
-			window++
-			continue
+			n++
 		}
-		full++
 	}
-	return full, window
+	return n
 }
 
 // TestTickEmptyWindowSkipsFetch pins the cheap path, which is the common one:
@@ -165,7 +161,7 @@ func TestTickEmptyWindowSkipsFetch(t *testing.T) {
 		t.Fatal("tick healthy=false, want true (an empty window is a successful tick)")
 	}
 
-	if _, window := countWindowModes(sea); window != 0 {
+	if window := countWindows(sea); window != 0 {
 		t.Errorf("window fetches = %d, want 0 (the probe already answered)", window)
 	}
 	if s.oversizeRun != 0 {
@@ -231,7 +227,7 @@ func TestTickOversizeWindowSkipsFetchAndLatches(t *testing.T) {
 			t.Errorf("after %d oversize ticks SeaDex verdict = %+v, want %+v", i, got, want)
 		}
 	}
-	if _, window := countWindowModes(sea); window != 0 {
+	if window := countWindows(sea); window != 0 {
 		t.Errorf("window fetches = %d, want 0 (an oversized window defers to the reconcile, it does not fetch a prefix)", window)
 	}
 	if feed.advanceCalls != 0 {
@@ -273,7 +269,7 @@ func TestTickOversizeBoundIsInclusive(t *testing.T) {
 				t.Fatal("tick healthy=false, want true")
 			}
 
-			_, window := countWindowModes(sea)
+			window := countWindows(sea)
 			if gotFetch := window > 0; gotFetch != tc.wantFetch {
 				t.Errorf("window fetched = %v, want %v for a reported count of %d", gotFetch, tc.wantFetch, tc.count)
 			}
@@ -315,7 +311,7 @@ func TestTickProductiveResetsTheOversizeRun(t *testing.T) {
 	if s.oversizeRun != 0 {
 		t.Errorf("oversizeRun = %d, want 0 after a productive tick", s.oversizeRun)
 	}
-	if _, window := countWindowModes(sea); window != 1 {
+	if window := countWindows(sea); window != 1 {
 		t.Errorf("window fetches = %d, want 1 (the tick was productive)", window)
 	}
 }
@@ -645,7 +641,7 @@ func TestTickUpstreamFailuresAreHealthyAndReportNothing(t *testing.T) {
 			if got := len(sea.countSince); got != tc.wantPrbs {
 				t.Errorf("probes = %d, want %d", got, tc.wantPrbs)
 			}
-			if _, window := countWindowModes(sea); window != tc.wantFtch {
+			if window := countWindows(sea); window != tc.wantFtch {
 				t.Errorf("window fetches = %d, want %d", window, tc.wantFtch)
 			}
 			if store.st.Judgement != nil {
@@ -850,7 +846,7 @@ func TestAQuickCheckBeforeTheFirstPublishOnlyAsksSeaDex(t *testing.T) {
 	if rep := pass(passes.KindQuick); rep.Degraded != "awaiting-first-reconcile" {
 		t.Errorf("the quick check that reached SeaDex is degraded %q, want awaiting-first-reconcile", rep.Degraded)
 	}
-	if _, window := countWindowModes(sea); window != 0 || len(sea.countSince) != 2 || store.saves != saves {
+	if window := countWindows(sea); window != 0 || len(sea.countSince) != 2 || store.saves != saves {
 		t.Errorf("%d windows, %d probes and %d saves of quick checks, want 0, 2 and 0", window, len(sea.countSince), store.saves-saves)
 	}
 	pass(passes.KindFull)
@@ -1110,7 +1106,7 @@ func TestProductiveTickRecordsNothingWhenNothingChanged(t *testing.T) {
 			if healthy := timerPass(t.Context(), s); !healthy {
 				t.Fatal("tick healthy=false, want true")
 			}
-			if _, window := countWindowModes(sea); window != 1 {
+			if window := countWindows(sea); window != 1 {
 				t.Errorf("window fetches = %d, want 1 (the tick must have done its work)", window)
 			}
 			got := storetest.Rev(t, store.db) > afterReconcile
@@ -1158,7 +1154,7 @@ func TestTickAfterAFailedLoadLeavesTheStoredInputs(t *testing.T) {
 
 	store.failLoads = true
 	timerPass(t.Context(), s)
-	if _, window := countWindowModes(sea); window != 1 {
+	if window := countWindows(sea); window != 1 {
 		t.Fatalf("window fetches = %d, want 1 (the tick must reach its save)", window)
 	}
 	if after := storetest.Rev(t, real.db); after != before {

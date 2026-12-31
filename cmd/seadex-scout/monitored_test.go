@@ -130,7 +130,7 @@ func TestLibrarySaysWhatTheArrsWatch(t *testing.T) {
 			for _, id := range slices.Sorted(maps.Keys(items)) {
 				it := items[id]
 				it.Monitored = nil
-				if err := p.deps.schema.inputs.PutLibraryItem(tx, &it); err != nil {
+				if _, err := p.deps.schema.inputs.PutLibraryItem(tx, &it); err != nil {
 					return err
 				}
 			}

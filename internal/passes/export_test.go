@@ -17,3 +17,11 @@ func (e *Executor) LastFinished() time.Time {
 	defer e.mu.Unlock()
 	return e.latest.Finished
 }
+
+// LastFullFinished is when the last full check not cut short finished,
+// whatever its outcome, as runs_latest holds it; zero before the first.
+func (e *Executor) LastFullFinished() time.Time {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.latest.Full
+}

@@ -131,8 +131,8 @@ func TestDeadlineAfterARestart(t *testing.T) {
 		if n := beats.Load(); n != 1 {
 			t.Errorf("%d beats after a stored finish, want 1", n)
 		}
-		if want = ex.LastFullFinished().Add(27 * time.Hour); !want.After(lastFull.Add(28 * time.Hour)) {
-			t.Errorf("the stored finish left the last full check at %v", ex.LastFullFinished())
+		if want = ex.LastCompletedFull().Add(27 * time.Hour); !want.After(lastFull.Add(28 * time.Hour)) {
+			t.Errorf("the stored finish left the last full check at %v", ex.LastCompletedFull())
 		}
 		wantDeadline("after a stored full check")
 	})

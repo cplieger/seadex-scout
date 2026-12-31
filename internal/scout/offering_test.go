@@ -42,7 +42,7 @@ func TestCopyOfferingsReadTheFeed(t *testing.T) {
 				return err
 			}
 			it.Title = "Another Name"
-			if err := f.st.t.Inputs.PutLibraryItem(tx, &it); err != nil {
+			if _, err := f.st.t.Inputs.PutLibraryItem(tx, &it); err != nil {
 				return err
 			}
 			in, _, err := f.st.storedInputs(r)

@@ -113,7 +113,7 @@ func TestAnotherRadarrErasesNothingBeforeAFullCheck(t *testing.T) {
 	if w := h.dismiss(t, owner, h.film, h.copies(t)[h.film].Judged.ReleaseKey); w.Code != http.StatusOK {
 		t.Fatalf("dismissing the finding = %d %s", w.Code, w.Body)
 	}
-	if h.c.fetch.fullAskedAt().After(h.c.ex.LastFullFinished()) {
+	if h.c.fetch.fullAskedAt().After(h.c.ex.LastCompletedFull()) {
 		t.Fatal("a full check is owed right after one")
 	}
 	h.clock.advance(time.Minute)
@@ -121,7 +121,7 @@ func TestAnotherRadarrErasesNothingBeforeAFullCheck(t *testing.T) {
 		Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(h.up.sonarr.URL)},
 		Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(strings.Replace(h.up.radarr.URL, "127.0.0.1", "localhost", 1))},
 	})
-	if !h.c.fetch.fullAskedAt().After(h.c.ex.LastFullFinished()) {
+	if !h.c.fetch.fullAskedAt().After(h.c.ex.LastCompletedFull()) {
 		t.Error("no full check is owed after the address changed")
 	}
 	kept := h.lib
@@ -155,7 +155,7 @@ func TestASaveSentAgainOwesNoOtherFullCheck(t *testing.T) {
 	if err := h.c.TakeOver(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if h.c.fetch.fullAskedAt().After(h.c.ex.LastFullFinished()) {
+	if h.c.fetch.fullAskedAt().After(h.c.ex.LastCompletedFull()) {
 		t.Error("another full check is owed")
 	}
 }

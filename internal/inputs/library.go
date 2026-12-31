@@ -52,7 +52,7 @@ func (t *Tables) ReplaceLibrary(tx *store.Tx, arr string, items []library.Item) 
 		if it.Arr != arr {
 			return c, fmt.Errorf("inputs: %s library holds item %s/%d", arr, it.Arr, it.ArrID)
 		}
-		wrote, perr := putItem(tx, it)
+		wrote, perr := t.PutLibraryItem(tx, it)
 		if perr != nil {
 			return c, perr
 		}
@@ -88,13 +88,9 @@ func (*Tables) LibraryItem(r *store.ReadTx, arr string, id int) (it library.Item
 	return store.One(r, store.Body[library.Item], "select body from library_items where arr = ? and id = ?", arr, id)
 }
 
-// PutLibraryItem stores it as its arr's item, keeping the arr's other items.
-func (*Tables) PutLibraryItem(tx *store.Tx, it *library.Item) error {
-	_, err := putItem(tx, it)
-	return err
-}
-
-func putItem(tx *store.Tx, it *library.Item) (wrote bool, err error) {
+// PutLibraryItem stores it as its arr's item, keeping the arr's other items; wrote
+// says that it was not there or not the same.
+func (*Tables) PutLibraryItem(tx *store.Tx, it *library.Item) (wrote bool, err error) {
 	n, err := tx.ExecFor(itemTopics, `insert into library_items (arr, id, body) values (?, ?, ?)
 		on conflict (arr, id) do update set body = excluded.body where body <> excluded.body`, it.Arr, it.ArrID, store.JSON(it))
 	return n > 0, err
