@@ -18,6 +18,7 @@ const (
 var (
 	sonarrAway = passes.MissingLibrary("sonarr")
 	series7    = passes.MissingTitle("sonarr", 7)
+	series8    = passes.MissingTitle("sonarr", 8)
 	noFilms    = passes.MissingTitle("radarr", 0)
 )
 
@@ -43,6 +44,17 @@ func ending(n int, of func(at time.Time) passes.Record) (out []passes.Record) {
 // repeatsOf are a full check that lacked m and the n repeats after it that lacked it too.
 func repeatsOf(n int, m passes.Missing) []passes.Record {
 	return append(ending(n, func(at time.Time) passes.Record { return repeated(lacks(at, m)) }), lacks(t0.Add(-5*time.Hour), m))
+}
+
+// turns are a full check and the n repeats after it, which lacked a and b in turn, b the last.
+func turns(n int, a, b passes.Missing) []passes.Record {
+	i := -1
+	out := ending(n+1, func(at time.Time) passes.Record {
+		i++
+		return repeated(lacks(at, []passes.Missing{b, a}[i%2]))
+	})
+	out[n].Repeat = false
+	return out
 }
 
 func cutShort(at time.Time) passes.Record { return fullAt(at, passes.ResultInterrupted) }
@@ -109,7 +121,7 @@ func TestNextFull(t *testing.T) {
 		},
 		"Sonarr goes during a repeat for the map": {
 			fulls: append([]passes.Record{repeated(lacks(t0, sonarrAway))}, lacks(t0.Add(-time.Hour), passes.MissingMap)),
-			facts: func(f *passes.Facts) { f.Heard, f.Round = hears(2*time.Minute, 2*time.Minute) }, want: again(2 * time.Minute), daily: new(in(day)),
+			facts: func(f *passes.Facts) { f.Heard, f.Round = hears(2*time.Minute, 2*time.Minute) }, want: again(quarter - 5*time.Minute), daily: new(in(day)),
 		},
 		"it had its four": {
 			fulls: repeatsOf(4, sonarrAway),
@@ -119,6 +131,16 @@ func TestNextFull(t *testing.T) {
 			fulls: append([]passes.Record{lacks(t0, sonarrAway), fullAt(t0.Add(-time.Hour), passes.ResultOK)},
 				ending(4, func(at time.Time) passes.Record { return repeated(lacks(at.Add(-2*time.Hour), sonarrAway)) })...),
 			facts: func(f *passes.Facts) { f.Heard, f.Round = hears(time.Hour, time.Hour) }, want: again(time.Hour), daily: new(in(day)),
+		},
+
+		"it had its four before the daily check": {
+			fulls: append([]passes.Record{lacks(t0, sonarrAway)},
+				ending(4, func(at time.Time) passes.Record { return repeated(lacks(at.Add(-20*time.Hour), sonarrAway)) })...),
+			facts: func(f *passes.Facts) { f.Heard, f.Round = hears(time.Hour, time.Hour) }, want: again(time.Hour), daily: new(in(day)),
+		},
+		"Sonarr and Radarr go in turn": {
+			fulls: turns(4, passes.MissingLibrary("radarr"), sonarrAway),
+			facts: func(f *passes.Facts) { f.Heard, f.Round = hears(time.Hour, time.Hour) }, want: in(day),
 		},
 
 		"SeaDex is away":               {fulls: []passes.Record{lacks(t0, passes.MissingSeaDex)}, want: in(day)},
@@ -137,16 +159,23 @@ func TestNextFull(t *testing.T) {
 			fulls: repeatsOf(4, passes.MissingSeaDex), facts: func(f *passes.Facts) { f.SeaDexAnswered = t0.Add(quarter) }, want: in(day),
 		},
 
-		"the map fails":               {fulls: []passes.Record{lacks(t0, passes.MissingMap)}, want: again(quarter), daily: new(in(day))},
-		"the map fails twice":         {fulls: ending(2, func(at time.Time) passes.Record { return lacks(at, passes.MissingMap) }), want: again(time.Hour), daily: new(in(day))},
-		"the map fails three times":   {fulls: ending(3, func(at time.Time) passes.Record { return lacks(at, passes.MissingMap) }), want: again(4 * time.Hour), daily: new(in(day))},
-		"the map fails four times":    {fulls: ending(4, func(at time.Time) passes.Record { return lacks(at, passes.MissingMap) }), want: in(day)},
-		"AniList fails after the map": {fulls: append([]passes.Record{lacks(t0, passes.MissingAniList)}, ending(4, func(at time.Time) passes.Record { return lacks(at.Add(-time.Hour), passes.MissingMap) })...), want: again(quarter), daily: new(in(day))},
-		"a check that says nothing":   {fulls: ending(2, func(at time.Time) passes.Record { return fullAt(at, passes.ResultFailed) }), want: again(time.Hour), daily: new(in(day))},
+		"the map fails":                               {fulls: []passes.Record{lacks(t0, passes.MissingMap)}, want: again(quarter), daily: new(in(day))},
+		"the map fails twice":                         {fulls: ending(2, func(at time.Time) passes.Record { return lacks(at, passes.MissingMap) }), want: again(time.Hour), daily: new(in(day))},
+		"the map fails three times":                   {fulls: ending(3, func(at time.Time) passes.Record { return lacks(at, passes.MissingMap) }), want: again(4 * time.Hour), daily: new(in(day))},
+		"the map fails four times":                    {fulls: ending(4, func(at time.Time) passes.Record { return lacks(at, passes.MissingMap) }), want: in(day)},
+		"AniList fails after the map":                 {fulls: append([]passes.Record{lacks(t0, passes.MissingAniList)}, ending(4, func(at time.Time) passes.Record { return lacks(at.Add(-time.Hour), passes.MissingMap) })...), want: again(quarter), daily: new(in(day))},
+		"the map fails after AniList did in a repeat": {fulls: turns(2, passes.MissingAniList, passes.MissingMap), want: again(4 * time.Hour), daily: new(in(day))},
+		"SeaDex fails after the map did in a repeat": {
+			fulls: turns(2, passes.MissingMap, passes.MissingSeaDex), facts: func(f *passes.Facts) { f.SeaDexAnswered = t0.Add(time.Minute) }, want: again(time.Hour), daily: new(in(day)),
+		},
+		"a check that says nothing": {fulls: ending(2, func(at time.Time) passes.Record { return fullAt(at, passes.ResultFailed) }), want: again(time.Hour), daily: new(in(day))},
 
 		"a series that was read before":  {fulls: []passes.Record{lacks(t0, series7), fullAt(t0.Add(-day), passes.ResultOK)}, want: again(quarter), daily: new(in(day))},
+		"another series in the repeat":   {fulls: turns(1, series7, series8), want: again(time.Hour), daily: new(in(day))},
+		"another one in the second":      {fulls: turns(2, series7, series8), want: again(4 * time.Hour), daily: new(in(day))},
+		"another one in the third":       {fulls: turns(3, series7, series8), want: in(day)},
 		"a series that never answers":    {fulls: ending(2, func(at time.Time) passes.Record { return lacks(at, series7) }), want: in(day)},
-		"another series beside it":       {fulls: []passes.Record{lacks(t0, series7, passes.MissingTitle("sonarr", 8)), lacks(t0.Add(-day), series7)}, want: again(quarter), daily: new(in(day))},
+		"another series beside it":       {fulls: []passes.Record{lacks(t0, series7, series8), lacks(t0.Add(-day), series7)}, want: again(quarter), daily: new(in(day))},
 		"a Radarr without films":         {fulls: ending(9, func(at time.Time) passes.Record { return lacks(at, noFilms) }), want: in(day)},
 		"SeaDex is back beside no films": {fulls: []passes.Record{lacks(t0, noFilms, passes.MissingSeaDex), lacks(t0.Add(-day), noFilms)}, facts: func(f *passes.Facts) { f.SeaDexAnswered = t0.Add(time.Hour) }, want: again(time.Hour), daily: new(in(day))},
 
@@ -155,7 +184,7 @@ func TestNextFull(t *testing.T) {
 		"cut short 3 times":   {fulls: ending(3, cutShort), want: in(quarter - 5*time.Minute)},
 		"cut short 4 times":   {fulls: ending(4, cutShort), want: in(time.Hour - 5*time.Minute)},
 		"cut short 5 times":   {fulls: ending(5, cutShort), want: in(4*time.Hour - 5*time.Minute)},
-		"cut short 6 times":   {fulls: ending(6, cutShort), want: in(day - 5*time.Minute)},
+		"cut short 9 times":   {fulls: ending(9, cutShort), want: in(4*time.Hour - 5*time.Minute)},
 		"ended after the end": {fulls: append([]passes.Record{fullAt(t0, passes.ResultOK)}, ending(3, func(at time.Time) passes.Record { return cutShort(at.Add(-time.Hour)) })...), want: in(day)},
 
 		"somebody cancelled the first": {fulls: []passes.Record{fullAt(t0, passes.ResultCancelled)}, want: in(quarter)},
@@ -165,9 +194,29 @@ func TestNextFull(t *testing.T) {
 		"somebody cancelled one of their own": {
 			fulls: []passes.Record{fullAt(t0, passes.ResultCancelled), fullAt(t0.Add(-time.Hour), passes.ResultOK)}, want: in(23 * time.Hour),
 		},
-		"a save overtook it": {
+		"somebody cancelled a repeat": {
+			fulls: []passes.Record{repeated(fullAt(t0, passes.ResultCancelled)), lacks(t0.Add(-time.Hour), passes.MissingMap)}, want: in(23 * time.Hour),
+		},
+		"somebody cancelled one that made up for one cut short": {
+			fulls: []passes.Record{fullAt(t0, passes.ResultCancelled), cutShort(t0.Add(-time.Hour)), fullAt(t0.Add(-2*time.Hour), passes.ResultOK)}, want: in(22 * time.Hour),
+		},
+		"somebody cancelled the one a save asked for": {
+			fulls: []passes.Record{fullAt(t0, passes.ResultCancelled), fullAt(t0.Add(-time.Hour), passes.ResultOK)},
+			facts: func(f *passes.Facts) { f.Saved = t0.Add(-10 * time.Minute) }, want: owed(t0.Add(quarter)),
+		},
+		"a save of the address overtook it": {
 			fulls: []passes.Record{fullAt(t0, passes.ResultSkipped), fullAt(t0.Add(-time.Hour), passes.ResultOK)},
-			facts: func(f *passes.Facts) { f.Saved = t0.Add(-time.Minute) }, want: owed(t0.Add(quarter)),
+			facts: func(f *passes.Facts) { f.Saved = t0.Add(-time.Minute) }, want: owed(began.Add(quarter)),
+		},
+		"a save of the filters overtook it": {
+			fulls: []passes.Record{fullAt(t0, passes.ResultSkipped), fullAt(t0.Add(-time.Hour), passes.ResultOK)}, want: in(quarter - 5*time.Minute),
+		},
+		"a save overtook the first": {fulls: []passes.Record{fullAt(t0, passes.ResultSkipped)}, want: in(quarter - 5*time.Minute)},
+		"a save overtook a repeat": {
+			fulls: []passes.Record{repeated(fullAt(t0, passes.ResultSkipped)), lacks(t0.Add(-time.Hour), passes.MissingMap)}, want: again(quarter - 5*time.Minute),
+		},
+		"a save during a check that went on and failed": {
+			fulls: []passes.Record{fullAt(t0, passes.ResultFailed)}, facts: func(f *passes.Facts) { f.Saved = t0.Add(-time.Minute) }, want: owed(began.Add(quarter)),
 		},
 		"a save right after a check": {
 			fulls: []passes.Record{fullAt(t0, passes.ResultOK)}, facts: func(f *passes.Facts) { f.Saved = t0.Add(time.Minute) }, want: owed(began.Add(quarter)),
@@ -198,6 +247,86 @@ func TestNextFull(t *testing.T) {
 	}
 }
 
+// TestFullChecksInThreeDays lives through what fails, minute by minute, and counts the full
+// checks, each a quarter of an hour long, and the longest time between two whole ones.
+func TestFullChecksInThreeDays(t *testing.T) {
+	const span = 3 * day
+	between := func(from, to time.Duration) func(time.Duration) bool {
+		return func(d time.Duration) bool { return d >= from && d < to }
+	}
+	flaps := func(d time.Duration) bool {
+		return between(23*time.Hour, 26*time.Hour)(d) && d%(10*time.Minute) >= 5*time.Minute
+	}
+	never := func(time.Duration) bool { return false }
+	for name, tc := range map[string]struct {
+		// away is when Sonarr does not answer; each check lacks what lacks says of the nth.
+		away  func(time.Duration) bool
+		lacks func(n int) passes.Missing
+		fulls int
+		gap   time.Duration
+	}{
+		"another series each time":  {away: never, lacks: func(n int) passes.Missing { return passes.MissingTitle("sonarr", n) }, fulls: 12, gap: span},
+		"one of two series in turn": {away: never, lacks: func(n int) passes.Missing { return passes.MissingTitle("sonarr", n%2+1) }, fulls: 12, gap: span},
+		"the map and AniList in turn": {
+			away: never, lacks: func(n int) passes.Missing { return []passes.Missing{passes.MissingMap, passes.MissingAniList}[n%2] }, fulls: 12, gap: span,
+		},
+		"Sonarr comes and goes for three hours, and is away for one a day later": {
+			away:  func(d time.Duration) bool { return flaps(d) || between(49*time.Hour, 50*time.Hour)(d) },
+			fulls: 8, gap: 51 * time.Hour,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var fulls []passes.Record
+			var since time.Time
+			var whole, gap time.Duration
+			heard := true
+			hear := func(now time.Duration) {
+				if is := !tc.away(now); is != heard {
+					heard, since = is, t0.Add(now)
+				}
+			}
+			for now := time.Duration(0); now < span; now += time.Minute {
+				hear(now)
+				f := passes.Facts{Heard: map[string]time.Time{}, Round: t0.Add(now), Fulls: fulls}
+				if heard {
+					f.Heard["sonarr"] = since
+				}
+				next := passes.NextFull(&f, true)
+				if t0.Add(now).Before(next.At) {
+					continue
+				}
+				rec := passes.Record{Kind: passes.KindFull, Started: t0.Add(now), Repeat: next.Repeat, Result: passes.ResultOK}
+				lost := false
+				for end := now + quarter; now < end; now += time.Minute {
+					hear(now)
+					lost = lost || !heard
+				}
+				rec.At = t0.Add(now)
+				switch {
+				case lost:
+					rec.Missing = append(rec.Missing, sonarrAway)
+				case tc.lacks != nil:
+					rec.Missing = append(rec.Missing, tc.lacks(len(fulls)))
+				}
+				if len(rec.Missing) > 0 {
+					rec.Result = passes.ResultDegraded
+				} else {
+					gap, whole = max(gap, now-whole), now
+				}
+				fulls = append([]passes.Record{rec}, fulls...)
+			}
+			if gap = max(gap, span-whole); len(fulls) > tc.fulls || gap > tc.gap {
+				var began []time.Duration
+				for _, r := range fulls[max(0, len(fulls)-tc.fulls-1):] {
+					began = append(began, r.Started.Sub(t0))
+				}
+				slices.Reverse(began)
+				t.Errorf("%d full checks, the first at %v, the longest time between two whole ones %v; want at most %d and %v", len(fulls), began, gap, tc.fulls, tc.gap)
+			}
+		})
+	}
+}
+
 // TestFirstPass: the newest check ended at t0 and began five minutes before.
 func TestFirstPass(t *testing.T) {
 	full, quick, judge := passes.KindFull, passes.KindQuick, passes.KindReevaluate
@@ -222,6 +351,7 @@ func TestFirstPass(t *testing.T) {
 		"after three cut short":                 {fulls: ending(3, cutShort), after: time.Minute, want: quick},
 		"after three cut short and no list yet": {fulls: ending(3, cutShort), after: time.Minute, noCatalogue: true, want: quick},
 		"a quarter after three cut short":       {fulls: ending(3, cutShort), after: quarter, want: full},
+		"after one that a save overtook":        {fulls: []passes.Record{fullAt(t0, passes.ResultSkipped), fullAt(t0.Add(-time.Hour), passes.ResultOK)}, after: time.Minute, want: full},
 		"after one that somebody cancelled":     {fulls: []passes.Record{fullAt(t0, passes.ResultCancelled)}, after: time.Minute, want: full},
 	} {
 		t.Run(name, func(t *testing.T) {

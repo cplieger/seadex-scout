@@ -717,8 +717,9 @@ func (c *composed) fullDue(repeats, asked bool) (due, repeat bool) {
 	return asked && next.Owed || !c.clock.Now().Before(next.At), next.Repeat
 }
 
-// firstPass is the first pass after this start, which build makes. Before any but a full
-// check the scout goes on with the stored library when a full check read it in the last day.
+// firstPass is the first pass after this start, which build makes. The scout goes on with the
+// stored library when a full check compared it in the last day, whatever this pass comes to: a
+// full check can still be overtaken or cancelled, and the quick checks go on after it.
 func (c *composed) firstPass(ctx context.Context, build string) passes.Kind {
 	now, first := c.clock.Now(), passes.KindFull
 	err := c.db.db.View(ctx, func(r *store.ReadTx) error {
@@ -734,11 +735,12 @@ func (c *composed) firstPass(ctx context.Context, build string) passes.Kind {
 		if err != nil {
 			return err
 		}
-		if first = passes.FirstPass(&f, now, fetched.IsZero(), m.Build != "" && m.Build != build); first == passes.KindFull {
-			return nil
-		}
-		if i := slices.IndexFunc(f.Fulls, func(r passes.Record) bool { return r.Compared }); i >= 0 && now.Sub(f.Fulls[i].At) < passes.FullCheckInterval {
+		noCatalogue := fetched.IsZero() // as after a restore, which keeps the runs
+		if i := slices.IndexFunc(f.Fulls, func(r passes.Record) bool { return r.Compared }); !noCatalogue && i >= 0 && now.Sub(f.Fulls[i].At) < passes.FullCheckInterval {
 			c.scout.Resume()
+		}
+		if first = passes.FirstPass(&f, now, noCatalogue, m.Build != "" && m.Build != build); first == passes.KindFull {
+			return nil
 		}
 		if next := passes.NextFull(&f, true); f.Fulls[0].Result == passes.ResultInterrupted {
 			slog.Warn("the end of seadex-scout cut the last full checks short; the next one waits, and anybody can start one before", "until", next.At)

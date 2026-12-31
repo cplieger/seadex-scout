@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -177,7 +178,7 @@ func TestHowOftenSeaDexIsAsked(t *testing.T) {
 					l.reopen(l.t, harnessOptions{noSeed: true})
 				}
 			},
-			fulls: []time.Duration{0, at(0, 4), at(0, 8), at(0, 23), at(1, 23), at(5, 23)},
+			fulls: []time.Duration{0, at(0, 4), at(0, 8), at(0, 23), at(1, 23), at(5, 23), at(9, 23), at(13, 23), at(17, 23), at(21, 23)},
 		},
 		"another arr tag is saved, then two restarts": {
 			live: func(l *life) {
@@ -202,6 +203,67 @@ func TestHowOftenSeaDexIsAsked(t *testing.T) {
 				t.Errorf("full checks began at %v, want %v", l.fulls, tc.fulls)
 			}
 			t.Logf("%d full checks asked SeaDex %d times, the quick ones %d times", len(l.fulls), l.full, l.quick)
+		})
+	}
+}
+
+// TestTheStartsFullCheckEndsWithoutAResult: after a start the quick checks go on with the
+// stored library also when the full check it began with was overtaken by a save, which comes
+// again a quarter of an hour after it began, or cancelled, which leaves it to the daily one.
+func TestTheStartsFullCheckEndsWithoutAResult(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		during func(l *life)
+		next   time.Duration
+	}{
+		"a save of the filters": {
+			during: func(l *life) { l.saveSettings(l.t, &settings.Filters{ExcludeRemux: true}) }, next: 5*time.Hour + 15*time.Minute,
+		},
+		"a save of the arr tags": {
+			during: func(l *life) { l.saveSettings(l.t, &settings.Filters{ArrTagsExclude: []settings.ArrTag{"4k"}}) }, next: 5*time.Hour + 15*time.Minute,
+		},
+		"a cancel": {
+			during: func(l *life) {
+				if _, err := l.c.ex.Cancel(l.t.Context(), l.c.ex.Work().Running.ID); err != nil {
+					l.t.Fatal(err)
+				}
+			}, next: 24 * time.Hour,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newLife(t)
+			l.start()
+			l.minutes(5*60, nil)
+			l.fulls = nil
+			l.reopen(t, harnessOptions{noSeed: true})
+			l.runComposedExecutor(t)
+			l.c.round.Store(nil)
+			before := len(l.runRows(t))
+			reached, release := l.up.hold(fakeSonarr)
+			first := l.c.firstPass(t.Context(), l.deps.open.Build)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				submitAny(t, l.c.ex, passes.Request{Kind: first, Source: passes.SourceTimer})
+			}()
+			within(t, reached, "the full check asked Sonarr nothing")
+			tc.during(l)
+			release()
+			<-done
+			l.minutes(20*60, nil)
+			quick := 0
+			for _, r := range l.runRows(t)[before:] {
+				if r.Kind != passes.KindQuick {
+					continue
+				}
+				if quick++; r.Result != passes.ResultOK {
+					t.Fatalf("the quick check %v after the start ended %s: %s", r.Started.Sub(l.began)-5*time.Hour, r.Result, strings.Join(r.Reasons, ", "))
+				}
+			}
+			if quick < 70 || len(l.fulls) == 0 || (l.fulls[0]-tc.next).Abs() > 2*time.Minute {
+				t.Errorf("%d quick checks, and full ones began at %v; want about 80 and the first at %v", quick, l.fulls, tc.next)
+			}
 		})
 	}
 }
