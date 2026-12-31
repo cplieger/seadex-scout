@@ -126,8 +126,8 @@ func TestHeldPortEndsTheStart(t *testing.T) {
 			if code != 1 {
 				t.Fatalf("exit %d with %s held, want 1; output:\n%s", code, held.Addr(), out)
 			}
-			if r := startFailure(t, out); r.str("error_kind") != "syscall.Errno" || r.str("error") != "" {
-				t.Errorf("the ERROR %v, want error_kind syscall.Errno and no error text", r)
+			if r := startFailure(t, out); r.str("error_kind") != "address already in use" || r.str("error") != "" {
+				t.Errorf("the ERROR %v, want error_kind address already in use and no error text", r)
 			}
 			if strings.Contains(out, held.Addr().String()) {
 				t.Errorf("the output names the held address %s:\n%s", held.Addr(), out)
