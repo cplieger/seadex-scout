@@ -259,6 +259,7 @@ func (t *Tables) Import(tx *store.Tx, im *Import) (Imported, error) {
 		return Imported{}, werr
 	}
 	tx.Line(slog.LevelInfo, "overrides imported", "added", out.Added, "changed", out.Changed, "removed", out.Removed, "replace", im.Replace)
+	sayUnmapped(tx, p.puts...)
 	if out.Rejudged, err = t.hooks.Rejudge(tx); err != nil {
 		return Imported{}, err
 	}

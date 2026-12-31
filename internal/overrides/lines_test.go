@@ -52,6 +52,19 @@ func TestOverrideLines(t *testing.T) {
 		wantOverrideLine(t, rec, "override saved", map[string]string{"al_id": "1", "version": "2"})
 	})
 
+	t.Run("one that leads nowhere is a warning beside it", func(t *testing.T) {
+		const nowhere = `{"anilist_id":1,"season_kind":"present","season_tvdb":2}`
+		f := openOverrides(t)
+		rec := capture.Default(t)
+		if _, err := f.save(t, 1, nowhere, 0, t0); err != nil {
+			t.Fatal(err)
+		}
+		const line = "saved overrides name no series and no film, so their entries match nothing; check tvdb_id and tmdb_movies"
+		if got := overrideLines(rec); len(got) != 2 || got[1].msg != line || got[1].level != slog.LevelWarn || got[1].attrs["al_ids"] != "[1]" {
+			t.Errorf("lines of the save = %+v, want the warning with entry 1", got)
+		}
+	})
+
 	t.Run("a removal logs override removed with its id", func(t *testing.T) {
 		f := openOverrides(t)
 		saved, err := f.save(t, 1, bebop, 0, t0)

@@ -189,11 +189,26 @@ func (t *Tables) Apply(tx *store.Tx, s *Save) (Saved, error) {
 		return Saved{}, werr
 	}
 	tx.Line(slog.LevelInfo, "override saved", "al_id", s.AniListID, "version", saved.Version)
+	sayUnmapped(tx, saved)
 	rj, err := t.hooks.Rejudge(tx)
 	if err != nil {
 		return Saved{}, err
 	}
 	return Saved{Record: rec, SavedAt: store.MillisOf(s.Now).Time(), Version: saved.Version, Tag: saved.Stamp.Tag, Rejudged: &rj}, nil
+}
+
+// sayUnmapped writes which of saved take their entry out of every match, which a mistyped
+// name or an id left out does.
+func sayUnmapped(tx *store.Tx, saved ...Override) {
+	var ids []int
+	for i := range saved {
+		if !saved[i].Record.HasRoute() {
+			ids = append(ids, saved[i].Record.AniListID)
+		}
+	}
+	if len(ids) > 0 {
+		tx.Line(slog.LevelWarn, "saved overrides name no series and no film, so their entries match nothing; check tvdb_id and tmdb_movies", "al_ids", ids)
+	}
 }
 
 // state is aniListID's override, or, with found false, the zero one under the
