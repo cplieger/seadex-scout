@@ -246,10 +246,22 @@ func Mapping(f *MappingFacts, now time.Time) (Verdict, time.Time) {
 // whether no feed key exists, and whether, in the last 24 hours, a request
 // presented no known key or an answer left items out.
 type IndexerFacts struct {
-	NoFeedKey bool `json:"no_feed_key,omitempty"`
-	Refused   bool `json:"refused,omitempty"`
-	Cut       bool `json:"cut,omitempty"`
+	// Hint is what is set by half, one of the Hint words, "" for nothing. The feed works
+	// all the same.
+	Hint      string `json:"hint,omitempty"`
+	NoFeedKey bool   `json:"no_feed_key,omitempty"`
+	Refused   bool   `json:"refused,omitempty"`
+	Cut       bool   `json:"cut,omitempty"`
 }
+
+// What is set by half: searches go to Prowlarr without a key, which it takes only from
+// addresses it trusts; an AnimeBytes passkey has no AnimeBytes address to serve; the feed
+// serves AnimeBytes releases that the filters keep out of the findings.
+const (
+	HintNoProwlarrKey = "no_prowlarr_key"
+	HintPasskeyUnused = "passkey_unused"
+	HintAnimeBytesOff = "animebytes_off"
+)
 
 // Indexer is the indexer listener's rule.
 func Indexer(f *IndexerFacts) Verdict {
@@ -261,7 +273,7 @@ func Indexer(f *IndexerFacts) Verdict {
 	case f.Cut:
 		return Verdict{State: Degraded, Reason: "truncation"}
 	default:
-		return Verdict{State: OK}
+		return Verdict{State: OK, Reason: f.Hint}
 	}
 }
 

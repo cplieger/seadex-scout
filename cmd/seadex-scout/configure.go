@@ -193,6 +193,42 @@ func readStored(ctx context.Context, db *store.Store, t *settings.Sections, from
 	return s, nil
 }
 
+// sayInForce writes the one line with what the app goes by after its start: each setting,
+// of each secret only whether it is there, and how many own mappings there are.
+func (c *composed) sayInForce(ctx context.Context) {
+	s := &c.inForce
+	secrets := map[string]libsettings.SecretState{}
+	for _, name := range settings.SecretNames() {
+		secrets[string(name)] = cmp.Or(s.secrets[name].State, libsettings.NotSet)
+	}
+	var display settings.Display
+	var own []overrides.Override
+	err := c.db.db.View(ctx, func(r *store.ReadTx) (err error) {
+		if display, err = settings.Valid(c.schema.settings.Display.Get(r.SQL())); err != nil {
+			return err
+		}
+		own, err = c.schema.overrides.List(r)
+		return err
+	})
+	if err != nil {
+		slog.Warn("the display settings and the own mappings could not be read for the line of the start", "error", err)
+	}
+	slog.Info("settings in force",
+		settings.SectionSonarr, s.connections.Sonarr, settings.SectionRadarr, s.connections.Radarr, settings.SectionIndexer, s.indexer,
+		settings.SectionChecks, s.checks, settings.SectionFilters, s.filters, settings.SectionDisplay, display, settings.SectionLog, s.log,
+		"secrets", secrets, "own_mappings", len(own), "unreadable", slices.Sorted(maps.Keys(s.unread)))
+}
+
+// sayUnread writes that section cannot be read: an ERROR where each check fails for it,
+// which has an alert, else a WARN.
+func sayUnread(ctx context.Context, section string, err error) {
+	level := slog.LevelWarn
+	if strings.Contains(unreadEffect[section], checksFail) {
+		level = slog.LevelError
+	}
+	slog.Log(ctx, level, "settings unreadable; "+unreadEffect[section]+" until they are saved again", "section", section, "error", err)
+}
+
 // take puts the value of a section into dst, or notes that it cannot be read.
 func take[T any](s *stored, name string, dst *T, st libsettings.Stored[T], err error) (read bool) { //nolint:gocritic // the store gives it by value
 	v, err := settings.Valid(st, err)

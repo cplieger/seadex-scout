@@ -27,6 +27,7 @@ import (
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
+	libsettings "github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/seadex-scout/internal/activity"
 	"github.com/cplieger/seadex-scout/internal/alerting"
 	"github.com/cplieger/seadex-scout/internal/anilist"
@@ -1282,7 +1283,8 @@ func (c *composed) feedRound(ctx context.Context) {
 // feed, and what was noted of a refused key ends.
 func observeFeed(ctx context.Context, s *storeSchema, db *store.Store, facts *indexer.Facts, now time.Time) error {
 	return db.Write(ctx, opObserveFeed, func(tx *store.Tx) error {
-		part, err := settings.Valid(s.settings.Indexer.Get(tx.Read().SQL()))
+		st, err := s.settings.Indexer.Get(tx.Read().SQL())
+		part, err := settings.Valid(st, err)
 		if err != nil {
 			return err
 		}
@@ -1294,13 +1296,26 @@ func observeFeed(ctx context.Context, s *storeSchema, db *store.Store, facts *in
 			return err
 		}
 		refused := facts.RefusedLately(now)
-		if err := s.health.ObserveFeedRefusals(tx, refused, now); err != nil {
-			return err
+		if oerr := s.health.ObserveFeedRefusals(tx, refused, now); oerr != nil {
+			return oerr
 		}
 		return s.health.ObserveIndexer(tx, healthstate.IndexerFacts{
 			NoFeedKey: noKey, Refused: refused, Cut: facts.CutLately(now),
 		}, now)
 	})
+}
+
+// halfSet is the first thing the indexer's section says by half.
+func halfSet(ix *settings.Indexer, secrets map[string]libsettings.SecretState, animeBytes bool) string {
+	switch {
+	case secrets["prowlarr_key"] == libsettings.NotSet:
+		return healthstate.HintNoProwlarrKey
+	case ix.ABTorznabURL == "" && secrets["ab_passkey"] == libsettings.Usable:
+		return healthstate.HintPasskeyUnused
+	case ix.ABTorznabURL != "" && !animeBytes:
+		return healthstate.HintAnimeBytesOff
+	}
+	return ""
 }
 
 // feedReads is each class's last read of the feed as the metrics serve it.

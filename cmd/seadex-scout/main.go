@@ -352,6 +352,7 @@ func run(dir string) (err error) {
 	// first pass never gates startup health.
 	marks.Ready()
 	slog.Info("seadex-scout started", "cadence", cadenceLabel(cadence.Load()), "indexer", c.fetch.upstream().Configured())
+	c.sayInForce(ctx)
 	c.reach.sayHowToSetUp(ctx)
 
 	executorDone := make(chan struct{})

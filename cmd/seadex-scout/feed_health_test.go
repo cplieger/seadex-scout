@@ -109,7 +109,7 @@ func (f *feedFixture) condition(t *testing.T, kind healthstate.Kind) healthstate
 // a day, and silence changes neither, since the shipped rule reads that from
 // the metrics.
 func TestFeedHealth(t *testing.T) {
-	ok := healthstate.Verdict{State: healthstate.OK}
+	ok := healthstate.Verdict{State: healthstate.OK, Reason: healthstate.HintNoProwlarrKey}
 	noKey := healthstate.Verdict{State: healthstate.Failing, Reason: "no_feed_key"}
 	synctest.Test(t, func(t *testing.T) {
 		f := openFeed(t)
@@ -134,7 +134,7 @@ func TestFeedHealth(t *testing.T) {
 			t.Errorf("the credentials after a refused key = %+v, want Degraded feed_key_rejected", got)
 		}
 		time.Sleep(24 * time.Hour)
-		if got := f.judged(t, healthstate.KindIndexer); got != ok || f.condition(t, healthstate.KindCredentials) != ok {
+		if got := f.judged(t, healthstate.KindIndexer); got != ok || f.condition(t, healthstate.KindCredentials) != (healthstate.Verdict{State: healthstate.OK}) {
 			t.Errorf("a day after the refused key = %+v, %+v, want both OK", got, f.condition(t, healthstate.KindCredentials))
 		}
 
