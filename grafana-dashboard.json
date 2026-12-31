@@ -1395,7 +1395,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (condition, arr, msg) (count_over_time({container=\"$container\"} | json level=\"level\", condition=\"condition\", arr=\"arr\", msg=\"msg\" | level=`ERROR` | label_format msg=`{{ if .condition }}{{ else }}{{ .msg }}{{ end }}` [$__range]))",
+                        "expr": "sum by (arr, condition, msg) (count_over_time({container=\"$container\"} | json level=\"level\", condition=\"condition\", arr=\"arr\", msg=\"msg\" | level=`ERROR` | label_format msg=`{{ if .condition }}{{ else }}{{ .msg }}{{ end }}` [$__range]))",
                         "queryType": "instant"
                       }
                     },
