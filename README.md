@@ -91,7 +91,7 @@ Settings live in seadex-scout's store, the folder `/data/sqlite-live`, and each 
 | `LISTEN_ADDR` | The address of the web UI and the API over HTTPS, as `host:port`. | `:9119` |
 | `PLAIN_LISTEN_ADDR` | The address of the feed over plain HTTP. Everything else there leads to HTTPS. | `:9118` |
 | `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, such as `127.0.0.1:9200`. `seadex-scout health`, the image's healthcheck, asks the same address. | `:8119` |
-| `DATA_DIR` | Optional. The folder in the container that holds everything seadex-scout keeps, as an absolute path. Mount your folder there. | `/data` |
+| `DATA_DIR` | The folder in the container that holds everything seadex-scout keeps, as an absolute path. Mount your folder there. A container with nothing mounted there stops at its start, because everything in it would be gone at the next update. A volume without a name counts as nothing. To try seadex-scout without keeping anything, mount a `tmpfs`. | `/data` |
 | `TZ` | Optional. The time zone of the nightly backup at 3 o'clock, such as `Europe/Paris`. The log stays in UTC. | `UTC` |
 | `LOG_FORMAT` | `json` or `text`. | `json` |
 
