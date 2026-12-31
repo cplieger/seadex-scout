@@ -87,7 +87,7 @@ func (or *overrideRoutes) preview(ctx context.Context, c httpwire.Call[wire.Entr
 	if err != nil {
 		return wire.OverridePreview{}, err
 	}
-	out := wire.OverridePreview{Copies: []wire.CopyPreview{}}
+	out := wire.OverridePreview{Copies: []wire.CopyPreview{}, Unmapped: unmapped(draft)}
 	if err := or.rd.Store.View(ctx, func(r *store.ReadTx) (err error) {
 		out.Tag, err = or.rd.Overrides.Tag(r, id)
 		return err
@@ -102,6 +102,16 @@ func (or *overrideRoutes) preview(ctx context.Context, c httpwire.Call[wire.Entr
 		}
 	}
 	return out, nil
+}
+
+// unmapped are the entries of recs that lead to neither arr.
+func unmapped(recs ...mapping.Record) (ids []wire.ALID) {
+	for i := range recs {
+		if !recs[i].HasRoute() {
+			ids = append(ids, wire.ALID(recs[i].AniListID))
+		}
+	}
+	return ids
 }
 
 // judgementOf is copy k of copies as a preview compares it, nil when
@@ -127,7 +137,7 @@ func (or *overrideRoutes) save(ctx context.Context, c httpwire.Call[wire.EntryPa
 	if err != nil {
 		return wire.OverrideSaved{}, err
 	}
-	out := wire.OverrideSaved{SavedAt: saved.SavedAt, Version: wire.FromStore[wire.RowVersion](saved.Version), Tag: saved.Tag}
+	out := wire.OverrideSaved{SavedAt: saved.SavedAt, Version: wire.FromStore[wire.RowVersion](saved.Version), Tag: saved.Tag, Unmapped: unmapped(saved.Record)}
 	if rj := saved.Rejudged; rj != nil {
 		out.Changed, out.Seq = new(wire.Count(rj.Changed)), new(wire.FromStore[wire.StoreSeq](rj.Seq))
 	}
@@ -157,7 +167,8 @@ func (or *overrideRoutes) importFile(ctx context.Context, c httpwire.Call[none, 
 		return wire.OverridesImported{}, err
 	}
 	return wire.OverridesImported{
-		Added: wire.Count(done.Added), Updated: wire.Count(done.Changed), Unchanged: wire.Count(done.Unchanged), Removed: wire.Count(done.Removed),
+		Unmapped: unmapped(file.Records...),
+		Added:    wire.Count(done.Added), Updated: wire.Count(done.Changed), Unchanged: wire.Count(done.Unchanged), Removed: wire.Count(done.Removed),
 		Changed: wire.Count(done.Rejudged.Changed), Seq: wire.FromStore[wire.StoreSeq](done.Rejudged.Seq),
 	}, nil
 }

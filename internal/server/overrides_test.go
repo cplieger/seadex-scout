@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -343,7 +344,7 @@ func TestOverrideImport(t *testing.T) {
 		decodeAs[wire.OverrideSaved](t, f.put(t, 1, 0, bebopRecord))
 		before := f.list(t)
 		got := decodeAs[wire.OverridesImported](t, f.importBody(t, importJSON(`[`+akiraRecord+`]`, true, true)))
-		if got != (wire.OverridesImported{Added: 1, Removed: 1}) {
+		if want := (wire.OverridesImported{Added: 1, Removed: 1}); !reflect.DeepEqual(got, want) {
 			t.Errorf("dry run = %+v, want one added, one removed", got)
 		}
 		if after := f.list(t); len(after) != 1 || after[0].ALID != before[0].ALID || after[0].Override.Version != before[0].Override.Version {
@@ -577,4 +578,32 @@ func TestOverridePreview(t *testing.T) {
 			t.Errorf("overrides after a preview = %+v, want none", after)
 		}
 	})
+}
+
+// TestARecordThatLeadsNowhereIsNamed: the preview, the save, the same save sent again and
+// both kinds of import name an entry whose record has neither a series nor a film. It is
+// saved all the same.
+func TestARecordThatLeadsNowhereIsNamed(t *testing.T) {
+	const nowhere = `{"anilist_id":1,"season_kind":"present","season_tvdb":2}`
+	f := newOverridesFixture(t)
+	want := func(what string, got []wire.ALID, ids ...wire.ALID) {
+		t.Helper()
+		if !slices.Equal(got, ids) {
+			t.Errorf("%s names %v as leading nowhere, want %v", what, got, ids)
+		}
+	}
+	draft := func(id, record string) wire.OverridePreview {
+		return decodeAs[wire.OverridePreview](t, f.send(t, http.MethodPost, "/api/overrides/"+id+"/preview", "", `{"record":`+record+`}`))
+	}
+	want("the preview", draft("1", nowhere).Unmapped, 1)
+	want("the preview of a film", draft("47", akiraRecord).Unmapped)
+	want("the save", decodeAs[wire.OverrideSaved](t, f.put(t, 1, 0, nowhere)).Unmapped, 1)
+	want("the save of a series", decodeAs[wire.OverrideSaved](t, f.put(t, 1, 1, bebopRecord)).Unmapped)
+	for _, dry := range []string{"true", "false"} {
+		body := `{"overrides":[` + nowhere + `,` + akiraRecord + `,{"anilist_id":9}],"replace":false,"dry_run":` + dry + `}`
+		want("the import, dry "+dry, decodeAs[wire.OverridesImported](t, f.importBody(t, body)).Unmapped, 1, 9)
+	}
+	if n := len(f.list(t)); n != 3 {
+		t.Errorf("%d overrides stored, want all three", n)
+	}
 }

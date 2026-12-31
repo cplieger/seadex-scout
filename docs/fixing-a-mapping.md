@@ -104,7 +104,7 @@ A record that cannot be used is refused, with an error naming its field, and not
 - `the override editor does not read this key` means the record holds a key the editor has no field for, such as `type`, `imdb_ids`, animap's `parts`, or one of its own fields in other capitals. Remove it, or write the field exactly as the examples above spell it. A film's `imdb_ids` become its `tmdb_movies`, which you can find at themoviedb.org.
 - `a record needs a positive anilist_id` means the record has no `anilist_id` above 0. `the record names another AniList id` means its `anilist_id` is not the entry you are editing.
 
-A record with neither `tmdb_movies` nor `tvdb_id` leaves its entry matched to nothing.
+A record with neither `tmdb_movies` nor `tvdb_id` leaves its entry matched to nothing. It is saved all the same, and the preview, the save and the import name such entries in `unmapped`. When you override only a season, repeat the `tvdb_id`.
 
 If the log says `override records unreadable; the ones last read stay applied`, the store cannot read the saved overrides. Checks keep running with the overrides this process read last. After a restart nothing has been read, so every check fails as `store-corrupt` and leaves the library, its copies and the feed as they were until the store is restored. Settings, Data names the damaged table.
 

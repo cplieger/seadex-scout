@@ -28,22 +28,26 @@ type OverrideBody struct {
 // OverrideSaved is PUT /api/overrides/{al_id}'s answer: the override's new
 // version, tag and saved-at time, the copies its re-judge changed, and seq,
 // the state_seq they carry (0 when it judged nothing). Both are absent in the
-// answer to a save that was on the disk already.
+// answer to a save that was on the disk already. Unmapped is the entry when the
+// saved record names no series and no film, so that nothing in an arr is its copy.
 type OverrideSaved struct {
-	SavedAt time.Time  `json:"saved_at"`
-	Changed *Count     `json:"changed,omitempty"`
-	Seq     *StoreSeq  `json:"seq,omitempty"`
-	Tag     string     `json:"tag"`
-	Version RowVersion `json:"version"`
+	SavedAt  time.Time  `json:"saved_at"`
+	Unmapped []ALID     `json:"unmapped,omitempty"`
+	Changed  *Count     `json:"changed,omitempty"`
+	Seq      *StoreSeq  `json:"seq,omitempty"`
+	Tag      string     `json:"tag"`
+	Version  RowVersion `json:"version"`
 }
 
 // OverridePreview is POST /api/overrides/{al_id}/preview's answer: each of
 // the entry's copies whose judgement the draft changes, by arr; none when
 // the draft changes nothing. Tag is the If-Match a save of the draft sends,
-// which for an entry that is in no library no other read says.
+// which for an entry that is in no library no other read says. Unmapped is as in
+// OverrideSaved.
 type OverridePreview struct {
-	Tag    string        `json:"tag"`
-	Copies []CopyPreview `json:"copies"`
+	Tag      string        `json:"tag"`
+	Unmapped []ALID        `json:"unmapped,omitempty"`
+	Copies   []CopyPreview `json:"copies"`
 }
 
 // CopyPreview is one copy's judgement now and under the draft. Before is
@@ -82,7 +86,9 @@ type OverridesImport struct {
 // OverridesImported is an import's counts of records added, updated,
 // unchanged and removed, with the copies its re-judge changed and the
 // state_seq they carry (0 for a dry run or an import that changed nothing).
+// Unmapped are the entries whose record in the file names no series and no film.
 type OverridesImported struct {
+	Unmapped  []ALID   `json:"unmapped,omitempty"`
 	Added     Count    `json:"added"`
 	Updated   Count    `json:"updated"`
 	Unchanged Count    `json:"unchanged"`

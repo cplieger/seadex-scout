@@ -102,9 +102,10 @@ type Save struct {
 	AniListID int
 }
 
-// Saved is a committed save's answer. Rejudged is nil for a save that was on
-// the disk already.
+// Saved is a committed save's answer with the record as it is stored. Rejudged is nil for a
+// save that was on the disk already.
 type Saved struct {
+	Record   mapping.Record
 	SavedAt  time.Time
 	Rejudged *Rejudged
 	Tag      string
@@ -174,7 +175,7 @@ func (t *Tables) Apply(tx *store.Tx, s *Save) (Saved, error) {
 	}
 	here, stale := stored.Stamp.Judge(s.Against)
 	if found && here {
-		return Saved{SavedAt: stored.SavedAt, Tag: stored.Stamp.Tag, Version: stored.Version}, nil
+		return Saved{Record: stored.Record, SavedAt: stored.SavedAt, Tag: stored.Stamp.Tag, Version: stored.Version}, nil
 	}
 	rec, err := ParseDraft(s.Body, s.AniListID)
 	if err != nil {
@@ -192,7 +193,7 @@ func (t *Tables) Apply(tx *store.Tx, s *Save) (Saved, error) {
 	if err != nil {
 		return Saved{}, err
 	}
-	return Saved{SavedAt: store.MillisOf(s.Now).Time(), Version: saved.Version, Tag: saved.Stamp.Tag, Rejudged: &rj}, nil
+	return Saved{Record: rec, SavedAt: store.MillisOf(s.Now).Time(), Version: saved.Version, Tag: saved.Stamp.Tag, Rejudged: &rj}, nil
 }
 
 // state is aniListID's override, or, with found false, the zero one under the
