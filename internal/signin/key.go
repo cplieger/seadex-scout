@@ -20,6 +20,7 @@ var Part = sqlitestore.Part{
 	Name:     "scout_signin",
 	Steps:    []sqlitestore.Step{{SQL: `create table scout_signin (name text not null primary key check (name = 'key'), sealed_key text not null) strict, without rowid`}},
 	NoBackup: []string{"scout_signin"},
+	Sealed:   []string{"scout_signin.sealed_key"},
 	// The people of today stay, and so does what opens their second factors.
 	Restored: keepKey,
 	WentBack: keepKey,

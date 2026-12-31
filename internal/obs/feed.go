@@ -16,10 +16,10 @@ var feedClasses = map[string]string{library.ArrSonarr: "tv", library.ArrRadarr: 
 // class's last answered RSS check or search from reads, which lives in the
 // process's memory, and the enabled arrs from t in st.
 func (m *Metrics) WatchFeed(st *store.Store, t *Tables, reads func() map[string]time.Time) error {
-	last := measure.NewGaugeDesc("seadex_scout_feed_last_read_timestamp_seconds",
+	last := measure.NewGaugeDesc("feed_last_read_timestamp_seconds",
 		"Unix time the feed was last read, an RSS check or a search, as tv (Sonarr) or movies (Radarr); absent until it is read after a start.",
 		measure.UnitSeconds, []string{classLabel})
-	enabled := measure.NewGaugeDesc("seadex_scout_feed_class_enabled",
+	enabled := measure.NewGaugeDesc("feed_class_enabled",
 		"1 for each class whose app is on: tv while Sonarr is, movies while Radarr is.", measure.UnitNone, []string{classLabel})
 	return m.Register(measure.NewCollector(func(ctx context.Context, e *measure.Emitter) error {
 		var arrs []string

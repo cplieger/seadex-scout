@@ -50,18 +50,18 @@ const classLabel = "class"
 // build version names.
 func New(version string) *Metrics {
 	m := &Metrics{
-		reg: measure.NewRegistry(""),
-		deadline: measure.NewGauge("seadex_scout_scan_deadline_timestamp_seconds",
+		reg: measure.NewRegistry("seadex_scout"),
+		deadline: measure.NewGauge("scan_deadline_timestamp_seconds",
 			"Unix time by which the next guaranteed pass must have finished; 0 until set.", measure.UnitSeconds),
-		fullCheck: measure.NewGauge("seadex_scout_last_full_check_timestamp_seconds",
+		fullCheck: measure.NewGauge("last_full_check_timestamp_seconds",
 			"Unix time the last full check completed; 0 before the first.", measure.UnitSeconds),
 		conditions: conditionDesc(),
-		info: measure.NewGaugeDesc("seadex_scout_info",
+		info: measure.NewGaugeDesc("info",
 			"Always 1, labelled with the public address of the app, empty while none is set.", measure.UnitNone, []string{"public_url"}),
-		requests: measure.NewLabeledCounter("seadex_scout_http_requests_total",
+		requests: measure.NewLabeledCounter("http_requests_total",
 			"Requests the web UI port answered outside the Torznab feed and the event stream, by route, status and gate refusal.", measure.UnitCount,
 			[]string{"method", "route", "code", "refusal"}),
-		latency: measure.NewLabeledHistogram("seadex_scout_http_request_duration_seconds",
+		latency: measure.NewLabeledHistogram("http_request_duration_seconds",
 			"How long the web UI port took to answer a request outside the Torznab feed and the event stream, by route.", measure.UnitSeconds,
 			[]string{"method", "route"}),
 	}
@@ -71,7 +71,7 @@ func New(version string) *Metrics {
 }
 
 func conditionDesc() *measure.Desc {
-	return measure.NewGaugeDesc("seadex_scout_condition",
+	return measure.NewGaugeDesc("condition",
 		"1 while the app reports this trouble, else 0; id is the arr or the setting it names.", measure.UnitNone,
 		[]string{"code", "id"},
 		measure.WithValues("code", slices.Concat(plainCodes(), arrCodes, []string{codeSecretRejected})...),
@@ -82,7 +82,7 @@ func conditionDesc() *measure.Desc {
 // 0, build_info, the Go and process families, and each condition of wrong at 1. No other one
 // is there, since nobody can judge it. Every setter and Register do nothing.
 func NewHold(version string, wrong func() []health.Condition) *Metrics {
-	m := &Metrics{reg: measure.NewRegistry(""), hold: true, conditions: conditionDesc()}
+	m := &Metrics{reg: measure.NewRegistry("seadex_scout"), hold: true, conditions: conditionDesc()}
 	m.reg.MustRegister(storeOpen(0), buildInfo(version), measure.NewCollector(func(_ context.Context, e *measure.Emitter) error {
 		_, active := Conditions(&Inputs{Store: wrong()})
 		for _, c := range active {
@@ -94,13 +94,13 @@ func NewHold(version string, wrong func() []health.Condition) *Metrics {
 }
 
 func buildInfo(version string) *measure.Info {
-	i := measure.NewInfo("seadex_scout_build_info", "Always 1, labelled with the running version.", []string{"version"})
+	i := measure.NewInfo("build_info", "Always 1, labelled with the running version.", []string{"version"})
 	i.Set(version)
 	return i
 }
 
 func storeOpen(v float64) *measure.Gauge {
-	g := measure.NewGauge("seadex_scout_store_open", "1 once the store opened, 0 while it cannot open.", measure.UnitNone)
+	g := measure.NewGauge("store_open", "1 once the store opened, 0 while it cannot open.", measure.UnitNone)
 	g.Set(v)
 	return g
 }

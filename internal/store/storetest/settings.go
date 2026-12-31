@@ -24,7 +24,7 @@ func Save[T any](t testing.TB, st *store.Store, s *settings.Section[T], v T, sec
 
 // SaveIn is Save in a save that runs already.
 func SaveIn[T any](ctx context.Context, tx *sqlitestore.Tx, s *settings.Section[T], v T, secrets ...string) (settings.Stored[T], error) {
-	old, err := s.Get(ctx, tx)
+	old, err := s.Stored(ctx, tx)
 	if err != nil {
 		return old, err
 	}

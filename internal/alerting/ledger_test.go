@@ -73,7 +73,7 @@ func (c *countingViewer) View(ctx context.Context, fn func(*store.ReadTx) error)
 
 func (f *ledgerFixture) scrape(t *testing.T, v Viewer, at time.Time) []measure.Sample {
 	t.Helper()
-	reg := measure.NewRegistry("")
+	reg := measure.NewRegistry("seadex_scout")
 	if err := reg.Register(f.t.Collector(v, func() time.Time { return at })); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestCollector(t *testing.T) {
 
 	t.Run("one registry follows each commit at its next scrape", func(t *testing.T) {
 		f := newLedger(t)
-		reg := measure.NewRegistry("")
+		reg := measure.NewRegistry("seadex_scout")
 		if err := reg.Register(f.t.Collector(f.st, func() time.Time { return scrapeAt })); err != nil {
 			t.Fatal(err)
 		}
@@ -246,7 +246,7 @@ func TestCollector(t *testing.T) {
 		rel := release(21, "sonarr", "x")
 		f.put(t, rel.Finding(), openRow(&rel))
 		v := &countingViewer{v: f.st}
-		reg := measure.NewRegistry("")
+		reg := measure.NewRegistry("seadex_scout")
 		if err := reg.Register(f.t.Collector(v, func() time.Time { return scrapeAt })); err != nil {
 			t.Fatal(err)
 		}
@@ -299,7 +299,7 @@ func TestCollector(t *testing.T) {
 				r := openRow(&stray)
 				tc.mutate(&r.Facts)
 				f.put(t, stray.Finding(), r)
-				reg := measure.NewRegistry("")
+				reg := measure.NewRegistry("seadex_scout")
 				if err := reg.Register(f.t.Collector(f.st, func() time.Time { return scrapeAt })); err != nil {
 					t.Fatal(err)
 				}

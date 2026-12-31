@@ -56,7 +56,7 @@ func (*Tables) Get(r *store.ReadTx, id string) (t Told, found bool, err error) {
 // hours after its resolve, judged at now. A failed read serves the last
 // run's samples.
 func (*Tables) Collector(v Viewer, now func() time.Time) *measure.Collector {
-	desc := measure.NewGaugeDesc("seadex_scout_release_finding",
+	desc := measure.NewGaugeDesc("release_finding",
 		"One series per exported release finding: 1 while open, 0 for 12 hours after it resolves.",
 		measure.UnitNone, labelNames(),
 		measure.WithValues("class", string(betterRelease), string(mixedGroup), string(Unverifiable)),

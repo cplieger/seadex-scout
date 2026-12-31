@@ -942,7 +942,7 @@ func storedConnections(t *testing.T, st *StoreState) string {
 func storedFilters(t *testing.T, st *StoreState) (tag string) {
 	t.Helper()
 	storetest.Read(t, st.db, func(r *store.ReadTx) error {
-		f, err := st.t.Settings.Filters.Get(r.SQL())
+		f, err := st.t.Settings.Filters.Stored(r.SQL())
 		tag = f.Tag
 		return err
 	})

@@ -28,7 +28,7 @@ import (
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/ownersock"
 	"github.com/cplieger/go/sqlitestore"
-	"github.com/cplieger/seadex-scout/internal/settings"
+	libsettings "github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
@@ -65,7 +65,7 @@ func TestErrorAttrIsKind(t *testing.T) {
 		{"an error in a logger's own attrs", func(l *slog.Logger) { l.With("error", pathErr).Error("probe") }, "error_kind", "open: permission denied"},
 		{"an error under a logger's group", func(l *slog.Logger) { l.WithGroup("call").Error("probe", "error", pathErr) }, "call.error_kind", "open: permission denied"},
 		{"an owner sentinel comes before the context", func(l *slog.Logger) {
-			l.Warn("probe", "error", fmt.Errorf("save SECRET: %w: %w", settings.ErrInvalid, context.Canceled))
+			l.Warn("probe", "error", fmt.Errorf("save SECRET: %w: %w", libsettings.ErrInvalid, context.Canceled))
 		}, "error_kind", "settings.ErrInvalid"},
 		{"a canceled context", func(l *slog.Logger) { l.Info("probe", "error", fmt.Errorf("SECRET: %w", context.Canceled)) }, "error_kind", "canceled"},
 		{"an httpclient status", func(l *slog.Logger) { l.Warn("probe", "error", &httpclient.StatusError{Code: 503}) }, "error_kind", "upstream_status_503"},

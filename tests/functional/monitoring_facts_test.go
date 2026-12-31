@@ -194,14 +194,14 @@ func TestMonitoringFacts(t *testing.T) {
 		}
 	})
 
-	t.Run("the store is open and has no write series", func(t *testing.T) {
+	t.Run("the store is open and says how large its files are", func(t *testing.T) {
 		m := d.metrics(t)
 		if v := value(t, m, "seadex_scout_store_open", nil); v != 1 {
 			t.Errorf("store_open = %v, want 1", v)
 		}
-		for _, s := range m {
-			if strings.HasPrefix(s.name, "seadex_scout_store_") && s.name != "seadex_scout_store_open" {
-				t.Errorf("/metrics serves %s: %v", s.name, s)
+		for _, file := range []string{"seadex-scout", "accounts"} {
+			if v := value(t, m, "seadex_scout_store_file_bytes", map[string]string{"file": file}); v <= 0 {
+				t.Errorf("the size of %s = %v, want what it has", file, v)
 			}
 		}
 	})

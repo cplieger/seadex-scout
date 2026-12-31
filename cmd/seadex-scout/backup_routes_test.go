@@ -161,9 +161,8 @@ func wantBack(t *testing.T, p *passHarness, since credential, b *browser) {
 }
 
 // TestARestoreBesideADamagedStore: the app's own file is damaged and the accounts are whole,
-// so the owner still signs in and brings a backup back by the calls. They have to agree that
-// the store of the backup is not the one of today, which nobody can read, and that what only
-// today's file has is lost.
+// so the owner still signs in, sees the state of the backups and brings one back by the calls.
+// They have to agree that what only today's file has is lost.
 func TestARestoreBesideADamagedStore(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
 	p.atHomeBrowser().setUp(t, "")
@@ -211,18 +210,20 @@ func TestARestoreBesideADamagedStore(t *testing.T) {
 	}
 	var all backupapi.Runs
 	p.backupCall(t, owner, http.MethodGet, "runs", "", http.StatusOK, &all)
-	if !slices.ContainsFunc(all.Runs, func(r backupapi.Run) bool { return string(r.Run) == run && r.Refused == "" }) {
-		t.Fatalf("the backups = %+v, want %s among them", all.Runs, run)
+	asks := []backupapi.Agreement{"today_unreadable:" + store.FileName}
+	if !slices.ContainsFunc(all.Runs, func(r backupapi.Run) bool {
+		return string(r.Run) == run && r.Refused == "" && slices.Equal(r.Asks, asks)
+	}) {
+		t.Fatalf("the backups = %+v, want %s among them, which asks %v", all.Runs, run, asks)
 	}
-	p.backupCall(t, owner, http.MethodPost, "restore", `{"run":"`+run+`","wish":"made-up-wish-0000000001","agreed":["other_store"]}`, http.StatusAccepted, nil)
-	end()
-
-	end = held()
-	if ch := p.lastChange(t, owner); ch.Refused != "today_unreadable" || ch.File != store.FileName {
-		t.Errorf("how the restore went = %+v, want the question whether today's file may go", ch)
+	var state backupapi.State
+	p.backupCall(t, owner, http.MethodGet, "state", "", http.StatusOK, &state)
+	if len(state.Counts) != 0 || state.Change != nil {
+		t.Errorf("the state of the backups = %+v, want no number of what nobody can read, and no change", state)
 	}
+	p.backupCall(t, owner, http.MethodPost, "restore", `{"run":"`+run+`","wish":"made-up-wish-0000000001"}`, http.StatusConflict, nil)
 	p.backupCall(t, owner, http.MethodPost, "restore",
-		`{"run":"`+run+`","wish":"made-up-wish-0000000002","agreed":["other_store","today_unreadable:`+store.FileName+`"]}`, http.StatusAccepted, nil)
+		`{"run":"`+run+`","wish":"made-up-wish-0000000002","agreed":["today_unreadable:`+store.FileName+`"]}`, http.StatusAccepted, nil)
 	end()
 
 	p.closed = false

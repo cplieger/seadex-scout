@@ -113,7 +113,7 @@ func seedFromEnv() (func(context.Context, *store.Store, *settings.Sections) erro
 // saveFirst saves v with key unless somebody has saved the section.
 func saveFirst(tx *store.Tx, s *libsettings.Section[settings.ArrConnection], v settings.ArrConnection, key masked.Secret) error {
 	ctx, sq := tx.Read().SQL()
-	old, err := s.Get(ctx, sq)
+	old, err := s.Stored(ctx, sq)
 	if err != nil || !old.At.IsZero() {
 		return err
 	}

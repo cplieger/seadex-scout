@@ -64,7 +64,7 @@ An import takes the values of the file in the place of those that are there. The
 
 Fewer `keep_days` delete the older finished checks, so such a save takes a person who has signed in or confirmed it a moment ago. An API key is refused with `person_required`, and `fields` names `value.keep_days`. A key may keep them for a longer time. `POST /api/settings/checks/check` says before the save what goes, as the warning `save_deletes` with a `count` and the oldest in `oldest_at`. The first of them goes a day after the save, so a mistyped number can be set right.
 
-After a restore, and after an update that goes by a new number of days, seadex-scout deletes no finished check and no old backup before you have confirmed the settings. Read `GET /api/settings/sections`, look at the values, then send its `tag` in `If-Match` to `POST /api/settings/confirm`. Beside each section that deletes, `deletes` in that list says how many things go and how old the oldest is. When a value has changed since that list, the answer is `stale_version` and nothing is confirmed.
+After a restore, and after an update that goes by a new number of days, seadex-scout deletes no finished check and no old backup before you have confirmed the settings, and for a day after that. Read `GET /api/settings/sections`, look at the values, then send its `tag` in `If-Match` to `POST /api/settings/confirm`. Beside each section that deletes, `deletes` in that list says how many things go and how old the oldest is. When a value has changed since that list, the answer is `stale_version` and nothing is confirmed.
 
 ## The backups
 
@@ -87,7 +87,9 @@ A script makes a backup before an update with a key that has the right `settings
 curl --cacert bundle.pem -H "Authorization: Bearer $KEY" -X POST https://192.0.2.10:9119/api/backups/make
 ```
 
-A restore replaces what was saved since the backup, as the README's [Backups](../README.md#backups) lists. Send the `run` of the list and a random `wish` of 16 to 64 characters. The answer is `202` with the time in `asked`. seadex-scout then ends, and its next start brings the backup back before it opens the store, so the container needs a restart policy. After that `change` in the state has your `wish` and an `ended`. With `refused` nothing has changed, and the word says why. `today_unreadable` asks whether what only the damaged store of today holds may go: send the call again with a new `wish` and `today_unreadable:seadex-scout` in `agreed`.
+A restore replaces what was saved since the backup, as the README's [Backups](../README.md#backups) lists. Send the `run` of the list and a random `wish` of 16 to 64 characters. The answer is `202` with the time in `asked`. seadex-scout then ends, and its next start brings the backup back before it opens the store, so the container needs a restart policy. After that `change` in the state has your `wish` and an `ended`. With `refused` nothing has changed, and the word says why.
+
+When the store of today is damaged, `asks` in the list has `today_unreadable:seadex-scout`: what only that store holds is lost with the restore. To agree, send the same text in `agreed`. Without it the answer is `409` `backup_not_agreed`, and seadex-scout does not end. When the damage shows only at the next start, `refused` says `today_unreadable`. Then send the call again with that text in `agreed` and a new `wish`.
 
 The calls work while the store of the findings cannot be opened, too, so you can bring a backup back then without the command on the server. Type the API keys of Sonarr, Radarr and Prowlarr again after that, because no backup holds a key. `GET /api/health` answers then as well, with what is wrong in the component `store`.
 

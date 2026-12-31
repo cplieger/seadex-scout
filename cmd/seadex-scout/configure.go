@@ -149,7 +149,7 @@ var unreadEffect = map[string]string{
 	settings.SectionSonarr:  checksFail,
 	settings.SectionRadarr:  checksFail,
 	settings.SectionFilters: checksFail,
-	settings.SectionChecks:  "the default schedule applies and no finished check is deleted",
+	settings.SectionChecks:  "the default schedule applies and a keep_days that cannot be read deletes nothing",
 	settings.SectionIndexer: checksFail + " and the Torznab feed is not served",
 	settings.SectionLog:     "the log says as much as before",
 	settings.SectionGeneral: "the clock of the container counts",
@@ -190,8 +190,9 @@ func (s *stored) takeSections(r *store.ReadTx, t *settings.Sections) {
 		is      *settings.ArrConnection
 		tag     *string
 	}{{t.Sonarr, &s.connections.Sonarr, &s.connections.SonarrTag}, {t.Radarr, &s.connections.Radarr, &s.connections.RadarrTag}} {
-		st, err := a.section.Get(r.SQL())
-		if take(s, a.section.Name, a.is, st, err) {
+		v, err := a.section.Get(r.SQL())
+		st, _ := a.section.Stored(r.SQL()) // Get has said what is wrong
+		if take(s, a.section.Name, a.is, v, err) {
 			*a.tag = st.Tag
 		}
 		if st.At.After(s.connectionsAt) {
@@ -202,7 +203,8 @@ func (s *stored) takeSections(r *store.ReadTx, t *settings.Sections) {
 	take(s, settings.SectionIndexer, &s.indexer, ix, err)
 	filters, err := t.Filters.Get(r.SQL())
 	if take(s, settings.SectionFilters, &s.filters, filters, err) {
-		s.filtersTag = filters.Tag
+		st, _ := t.Filters.Stored(r.SQL())
+		s.filtersTag = st.Tag
 	}
 	checks, err := t.Checks.Get(r.SQL())
 	take(s, settings.SectionChecks, &s.checks, checks, err)
@@ -240,10 +242,10 @@ func (c *composed) sayInForce(ctx context.Context) {
 	var backups backupapi.Settings
 	var own []overrides.Override
 	err := c.db.db.View(ctx, func(r *store.ReadTx) (err error) {
-		if display, err = settings.Valid(c.schema.settings.Display.Get(r.SQL())); err != nil {
+		if display, err = c.schema.settings.Display.Get(r.SQL()); err != nil {
 			return err
 		}
-		if backups, err = settings.Valid(c.schema.settings.Backups.Get(r.SQL())); err != nil {
+		if backups, err = c.schema.settings.Backups.Get(r.SQL()); err != nil {
 			return err
 		}
 		own, err = c.schema.overrides.List(r)
@@ -270,8 +272,7 @@ func sayUnread(ctx context.Context, section string, err error) {
 }
 
 // take puts the value of a section into dst, or notes that it cannot be read.
-func take[T any](s *stored, name string, dst *T, st libsettings.Stored[T], err error) (read bool) { //nolint:gocritic // the store gives it by value
-	v, err := settings.Valid(st, err)
+func take[T any](s *stored, name string, dst *T, v T, err error) (read bool) {
 	if err != nil {
 		s.unread[name] = err
 		return false

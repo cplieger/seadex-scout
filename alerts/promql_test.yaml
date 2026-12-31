@@ -87,6 +87,8 @@ tests:
         values: "1x5"
       - series: 'seadex_scout_condition{instance="g:8119",code="settings_unconfirmed"}'
         values: "1x5"
+      - series: 'seadex_scout_condition{instance="l:8119",code="settings_invalid"}'
+        values: "1x5"
       - series: 'seadex_scout_condition{instance="h:8119",code="backup_late"}'
         values: "1x5"
       - series: 'seadex_scout_condition{instance="i:8119",code="backup_folder_gone"}'
@@ -134,6 +136,10 @@ tests:
             exp_annotations:
               summary: "seadex-scout asks whether its settings are right"
               description: "The settings came with a backup, or an update brought new ones. seadex-scout deletes nothing by its age until somebody has looked at them and confirmed them in Settings."
+          - exp_labels: {severity: warning, instance: "l:8119", code: settings_invalid}
+            exp_annotations:
+              summary: "seadex-scout cannot use a stored setting"
+              description: "A stored setting is not valid any more, such as after an update. What rests on it waits. The Store status block in the web UI names the section. Save that section again in Settings."
           - exp_labels: {severity: warning, instance: "h:8119", code: backup_late}
             exp_annotations:
               summary: "seadex-scout's nightly backup is over 2 hours late"

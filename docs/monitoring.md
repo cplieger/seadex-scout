@@ -28,6 +28,16 @@ The page answers only to an IP address, `localhost` and the names in `ALLOWED_HO
 | `seadex_scout_feed_last_read_timestamp_seconds` | gauge | `class` | when Sonarr or Radarr last read the feed |
 | `seadex_scout_feed_class_enabled` | gauge | `class` | `1` for each class whose app is on |
 | `seadex_scout_store_open` | gauge | none | `1` once the store opened, `0` while it cannot open |
+| `seadex_scout_store_file_bytes` | gauge | `file` | size of the file with what its log still holds. `file` is `seadex-scout`, or `accounts` for the people and their keys |
+| `seadex_scout_store_unused_bytes` | gauge | `file` | room of deleted rows inside the file, which new rows use again |
+| `seadex_scout_store_max_bytes` | gauge | `file` | limit of the file |
+| `seadex_scout_store_log_bytes` | gauge | `file` | size of SQLite's log beside the file |
+| `seadex_scout_store_disk_free_bytes` | gauge | none | room left on the disk of `/data` |
+| `seadex_scout_store_saves_total` | counter | `file`, `result` | saves since the start: `saved`, `failed` when the disk refused them, `refused` when seadex-scout or a rule of a table did |
+| `seadex_scout_backup_last_success_timestamp_seconds` | gauge | `file` | when the last good backup was made, `0` before any |
+| `seadex_scout_backup_failures_total` | counter | `file` | tries to make a backup that failed, since the start |
+| `seadex_scout_backup_deadline_timestamp_seconds` | gauge | none | the time by which the next nightly backup must have ended, `0` while there are none |
+| `seadex_scout_backup_enabled` | gauge | none | `1` while nightly backups are on |
 | `seadex_scout_http_requests_total` | counter | `method`, `route`, `code`, `refusal` | requests the web UI port answered, by route and status |
 | `seadex_scout_http_request_duration_seconds` | histogram | `method`, `route` | how long the web UI port took to answer, by route |
 
@@ -109,6 +119,8 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 - `httpclient.response.slow`, at `warn`, when Prowlarr took more than 10 seconds to answer for a tracker, with the tracker in `upstream` and the time in `duration`.
 - `the stored SeaDex list is older than the quick check's window reaches`, at `warn`, when no check has read SeaDex for about two days. The indexer stays as it is until the next full pass, because changes in between could be missing.
 - `problem started` and `problem ended` frame each problem of a `component`.
+- `condition.state.began`, `condition.state.changed` and `condition.state.ended` tell what is wrong with the store, its backups, the settings, the accounts, the certificate and the lists of proxies and hosts. They have the `code` of the [notes on each alert](#notes-on-each-alert), what it means in `detail`, and in `stood_seconds` how long it stood. A problem begins at `error` and a warning at `warn`. After a restart each one that still stands begins once more.
+- `memlimit.limit.near`, at `warn`, once after a start, when seadex-scout comes close to the memory limit of its container. Give the container more memory.
 - `backup.made`, `backup.removed` and `backup.failed` name each file of the [backups](../README.md#backups). `somebody acts on the backups` says who brings one back, deletes one or chooses their folder, with the act in `act`. After a restore was asked for, `seadex-scout ends now, and its next start brings the backup back` follows, and the next start says `store restored`.
 - `release finding exported` and `release finding resolved` carry the series' `class`, `al_id`, `arr`, `season` and `finding`.
 
@@ -177,6 +189,7 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
   - `store_log_long`: SQLite's log is longer than 64 MB, because the disk is slow or a read does not end. Restart the container.
   - `store_end_unknown`: nobody knows whether the last save is on the disk. seadex-scout ends then, and its next start reads what is there.
   - `settings_unconfirmed`: the settings came with a backup, or an update brought a new one that deletes something. Finished checks and old backups all stay until somebody has looked at the settings and confirmed them.
+  - `settings_invalid`: a stored setting is not valid any more, such as after an update to a version that does not take it. The Store component names the section, and what rests on the setting waits. [Configuration](configuration.md#where-settings-live) says what that is for each section. Save the section again in Settings.
   - `backup_late`: no backup was made within 2 hours of the nightly hour. Restart the container, because seadex-scout makes a missed backup right after a start.
   - `backup_folder_gone`: a folder chosen for the backups, such as a network share, was not there at the last try. seadex-scout writes them nowhere else and tries again every 15 minutes.
   - `backup_old_stay`: a backup that is too old could not be removed, so the folder grows.

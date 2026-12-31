@@ -21,7 +21,7 @@ import (
 	"github.com/cplieger/go/ownersock"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
-	"github.com/cplieger/seadex-scout/internal/settings"
+	libsettings "github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
@@ -199,7 +199,7 @@ var fileSentinels = []namedSentinel{
 }
 
 // settingsSentinels are why a section of the settings is not in force.
-var settingsSentinels = []namedSentinel{{settings.ErrInvalid, "settings.ErrInvalid"}}
+var settingsSentinels = []namedSentinel{{libsettings.ErrInvalid, "settings.ErrInvalid"}}
 
 // errorKind names err by the first kind its chain holds: an
 // owner's sentinel, a file's, filesafe's or a socket's, the context's end, an httpclient

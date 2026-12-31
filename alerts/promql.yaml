@@ -71,7 +71,7 @@ groups:
       # component of the web UI shows the same codes, with the file in id.
       - alert: SeadexScoutStoreFault
         expr: >-
-          seadex_scout_condition{code=~"store_lost|store_gone|store_end_unknown|store_damaged|store_saves_failing|store_limit_reached|store_limit_near|store_disk_low|store_log_long|settings_unconfirmed|backup_late|backup_folder_gone|backup_old_stay"} == 1
+          seadex_scout_condition{code=~"store_lost|store_gone|store_end_unknown|store_damaged|store_saves_failing|store_limit_reached|store_limit_near|store_disk_low|store_log_long|settings_unconfirmed|settings_invalid|backup_late|backup_folder_gone|backup_old_stay"} == 1
         for: 5m
         labels:
           severity: warning
@@ -93,6 +93,8 @@ groups:
             The log of seadex-scout's store does not get shorter
             {{- else if eq $labels.code "settings_unconfirmed" -}}
             seadex-scout asks whether its settings are right
+            {{- else if eq $labels.code "settings_invalid" -}}
+            seadex-scout cannot use a stored setting
             {{- else if eq $labels.code "backup_late" -}}
             seadex-scout's nightly backup is over 2 hours late
             {{- else if eq $labels.code "backup_folder_gone" -}}
@@ -134,6 +136,10 @@ groups:
             The settings came with a backup, or an update brought new ones.
             seadex-scout deletes nothing by its age until somebody has looked at
             them and confirmed them in Settings.
+            {{- else if eq $labels.code "settings_invalid" -}}
+            A stored setting is not valid any more, such as after an update. What
+            rests on it waits. The Store status block in the web UI names the
+            section. Save that section again in Settings.
             {{- else if eq $labels.code "backup_late" -}}
             No backup was made since the hour of the last nightly one. Restart
             the container, because seadex-scout makes a missed backup right

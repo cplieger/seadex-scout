@@ -8,7 +8,7 @@ Settings live in seadex-scout's store, the folder `/data/sqlite-live`, in nine s
 
 A save is checked before anything is stored. A value that fails a check is refused with an error naming the field and why, and the section keeps what it has. A save made from a page loaded before another save of the same section is refused as stale, so two tabs never overwrite each other's change unseen. seadex-scout keeps the last 1,000 changes, each with who made it, when, and which fields, never a value.
 
-A section that cannot be read never stops the container from starting. The log names it. While seadex-scout runs, the values from before go on counting, and only the finished checks are no longer deleted while Checks cannot be read. After a restart nobody knows those values. While Sonarr, Radarr, Filters, Indexer or the overrides cannot be read then, every check fails and changes nothing, and a save that judges the copies again is refused. While Checks cannot be read, the default schedule applies and no finished check is deleted, and while Indexer cannot be read, the feed is not served either. Save the section again, or restore the store from a backup, to clear it.
+A section that cannot be read never stops the container from starting. The log names it, and the Store component of the web UI does. While seadex-scout runs, the values from before go on counting, and finished checks are no longer deleted while the number of days in Checks cannot be read. After a restart nobody knows those values. While Sonarr, Radarr, Filters, Indexer or the overrides cannot be read then, every check fails and changes nothing, and a save that judges the copies again is refused. While Checks cannot be read, the default schedule applies, and while Indexer cannot be read, the feed is not served either. Save the section again, or restore the store from a backup, to clear it.
 
 You can take all settings away as one file and bring them into another installation ([The HTTP API](api.md#the-settings)). The file holds no key: you type those again there.
 
@@ -51,7 +51,7 @@ Spaces at either end of a value are cut. A `DATA_DIR` or `KEY_PATH` that is not 
 
 Two of the three addresses on one port stop the start with an error naming both variables. So does a port another program holds, as [Monitoring and alerts](monitoring.md#knowing-the-app-is-alive) describes.
 
-With 5,600 titles in Sonarr and Radarr together, a full check needs up to about 280 MiB of memory. If you limit the container's memory, give it at least 512 MiB.
+With 5,600 titles in Sonarr and Radarr together, a full check needs up to about 280 MiB of memory. If you limit the container's memory, give it at least 512 MiB. seadex-scout reads that limit at its start and cleans up its memory in time. Set `GOMEMLIMIT` to choose the limit for its own memory yourself.
 
 ## Every setting
 
@@ -72,7 +72,7 @@ Turning one off also clears its problems, so it never shows as failing.
 | Setting | Default | Description |
 | --- | --- | --- |
 | `quick_interval_minutes` | `15` | How often to check SeaDex for changes, from 15 minutes to 30 days. |
-| `keep_days` | `90` | How many days a finished check stays in the activity log, from 7 days to 3 years. A shorter time deletes the older ones, the first of them a day after the save, so it takes you, signed in a moment ago, and no API key. After a restore nothing is deleted before you have confirmed the settings ([The HTTP API](api.md#the-settings)). |
+| `keep_days` | `90` | How many days a finished check stays in the activity log, from 7 days to 3 years. A shorter time deletes the older ones, the first of them a day after the save, so it takes you, signed in a moment ago, and no API key. After a restore nothing is deleted before you have confirmed the settings, and for a day after that ([The HTTP API](api.md#the-settings)). |
 | `trigger_only` | off | On hands the quick checks to an outside scheduler, as [Scheduling](#scheduling) shows. |
 
 The daily full check is fixed and is not a setting.

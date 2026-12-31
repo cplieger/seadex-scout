@@ -206,7 +206,7 @@ func TestHandlerServesThePage(t *testing.T) {
 
 func TestRegisterCollector(t *testing.T) {
 	m := obs.New("v3.0.0-test")
-	d := measure.NewGaugeDesc("seadex_scout_test_family", "A test family.", measure.UnitNone, []string{"a"})
+	d := measure.NewGaugeDesc("test_family", "A test family.", measure.UnitNone, []string{"a"})
 	c := measure.NewCollector(func(_ context.Context, e *measure.Emitter) error { e.Emit(d, 1, "x"); return nil }, d)
 	if err := m.Register(c); err != nil {
 		t.Fatal(err)

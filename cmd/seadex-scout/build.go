@@ -318,6 +318,8 @@ type composed struct {
 	reach *reach
 	// checks are /healthz's.
 	checks []health.Check
+	// conditions tells the log what has begun, changed or ended (tell).
+	conditions *health.ConditionLog
 	// keyFile is the key file every sealed value opens under; the caller
 	// closes it with closeKeyFile after db.
 	keyFile *sealed.KeyFile
@@ -482,6 +484,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	b := buildScout(ctx, d, db, bi.feed, &parts, gs, al, fetch, &ups, prowlarr)
 	cadence := fetch.cadence
 	c := &composed{
+		conditions: newConditionLog(),
 		inForce:    inForce,
 		owed:       owed,
 		level:      level,
@@ -598,7 +601,10 @@ func watchMetrics(m *obs.Metrics, t *obs.Tables, s *storeSchema, db *store.Store
 	if err := m.WatchFeed(db, t, func() map[string]time.Time { return feedReads(facts) }); err != nil {
 		return err
 	}
-	return m.Register(s.alerts.Collector(db, now))
+	return errors.Join(
+		m.Register(s.alerts.Collector(db, now)),
+		m.Register(sqlitestore.Metrics(db.Files().Set)), m.Register(db.Files().Backups.Metrics()),
+	)
 }
 
 // openedStore is the daemon's open store, the scout's state over it and its backups.
@@ -661,7 +667,7 @@ func oldChecks(s *settings.Sections, accountsLost func() bool) store.Expired {
 		if from, err = settingsapi.SparedBefore(ctx, sq, settings.SectionChecks); err != nil {
 			return from, to, err
 		}
-		checks, err := settings.Valid(s.Checks.Get(ctx, sq))
+		checks, err := s.Checks.Get(ctx, sq, "keep_days")
 		return from, now.Add(-checks.Kept()), err
 	}
 }
@@ -1307,11 +1313,13 @@ var opObserveFeed = store.Op{Name: "feed.observe"}
 
 // runFeedWatch judges the feed at once and then on each tick of c's feed
 // loop until ctx ends, so a state that ends with time alone ends within a
-// minute. Settings that are owed are taken over first.
+// minute. Settings that are owed are taken over first, and what has begun or ended with the
+// store and the way to the app goes into the log.
 func runFeedWatch(ctx context.Context, c *composed) {
 	lp := c.loops.feed
 	for {
 		c.takeOwed(ctx)
+		c.tell(ctx)
 		lp.Beat()
 		c.feedRound(ctx)
 		lp.Beat()
@@ -1634,7 +1642,7 @@ func holdReach(ctx context.Context, d *composeDeps, oerr *store.OpenError) (*rea
 
 // holdServer is the listeners in the hold state for oerr.
 func holdServer(d *composeDeps, oerr *store.OpenError, re *reach, keys *sealed.Sealer) (*server.Server, error) {
-	c, err := newCopies(d, oerr.Files, true)
+	c, err := newCopies(d, oerr.Files)
 	if err != nil {
 		return nil, err
 	}

@@ -169,11 +169,16 @@ func TestMetricsOnTheOpsListener(t *testing.T) {
 			t.Errorf("/metrics has no %s family", family)
 		}
 	}
-	for _, s := range pg {
-		if strings.HasPrefix(s.name, "seadex_scout_store_") && s.name != seriesStoreOpen {
-			t.Errorf("/metrics serves %s; the store's one series is %s", s.name, seriesStoreOpen)
+	for _, file := range []string{"seadex-scout", "accounts"} {
+		of := map[string]string{"file": file}
+		if v, ok := pg.value("seadex_scout_store_file_bytes", of); !ok || v <= 0 {
+			t.Errorf("the size of %s = %v (present %t), want what it has", file, v, ok)
 		}
+		pg.want(t, "a new store", "seadex_scout_store_saves_total", map[string]string{"file": file, "result": "failed"}, 0)
+		pg.want(t, "a new store", "seadex_scout_backup_failures_total", of, 0)
+		pg.want(t, "a new store", "seadex_scout_backup_last_success_timestamp_seconds", of, 0)
 	}
+	pg.want(t, "a new store", "seadex_scout_backup_enabled", nil, 1)
 	pg.want(t, "before the first scrape", seriesCondition, map[string]string{"code": "store_damaged"}, 0)
 	pg.want(t, "before the first scrape", seriesCondition, map[string]string{"code": "walk_failed", "id": "sonarr"}, 0)
 	pg.want(t, "before the first scrape", seriesCondition, map[string]string{"code": "library-walk-empty", "id": "radarr"}, 0)

@@ -505,7 +505,8 @@ export interface BackupRun {
   missing: string[];
   /**
    * Asks is what a person has to agree to before it is brought back. With other_store
-   * in it, deleting it can take the backup of another server away.
+   * in it, deleting it can take the backup of another server away. A today_unreadable
+   * counts for a restore that takes its file, and for nothing else.
    */
   asks: string[];
 }
@@ -537,7 +538,10 @@ export interface BackupState {
   running?: string;
   /** Change is what a person wanted back last, and how it went. */
   change?: BackupChange;
-  /** Counts are how many of each thing there are now, by the words of a run's. */
+  /**
+   * Counts are how many of each thing there are now, by the words of a run's. One whose
+   * file cannot be read is left out.
+   */
   counts: { [key: string]: number };
   /** Conditions are what is wrong, the one that says most first. */
   conditions: BackupCondition[];

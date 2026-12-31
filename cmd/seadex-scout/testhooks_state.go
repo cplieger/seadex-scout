@@ -92,9 +92,9 @@ func readTestRecords(r *store.ReadTx, s *storeSchema, out *testState) (err error
 func readTestSettings(r *store.ReadTx, t *settings.Sections, out *testState) error {
 	var errs [4]error
 	out.Connections, errs[0] = t.Connections(r.SQL())
-	out.Checks, errs[1] = settings.Valid(t.Checks.Get(r.SQL()))
-	out.Filters, errs[2] = settings.Valid(t.Filters.Get(r.SQL()))
-	out.Indexer, errs[3] = settings.Valid(t.Indexer.Get(r.SQL()))
+	out.Checks, errs[1] = t.Checks.Get(r.SQL())
+	out.Filters, errs[2] = t.Filters.Get(r.SQL())
+	out.Indexer, errs[3] = t.Indexer.Get(r.SQL())
 	return errors.Join(errs[:]...)
 }
 

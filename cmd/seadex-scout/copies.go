@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -36,22 +37,27 @@ type copies struct {
 	zone atomic.Pointer[time.Location]
 }
 
-// newCopies answers the backups of files. held is for the hold state, in which the app's own
-// file is not open.
-func newCopies(d *composeDeps, files *store.Files, held bool) (*copies, error) {
+// newCopies answers the backups of files.
+func newCopies(d *composeDeps, files *store.Files) (*copies, error) {
 	c := &copies{files: files}
 	var err error
 	c.calls, err = wirespec.Backups(&wirespec.BackupsBehind{
-		Files: files, Section: d.schema.settings.Backups, Place: cmp.Or(d.backupPlace, backupPlace), Held: held,
+		Files: files, Section: d.schema.settings.Backups, Place: cmp.Or(d.backupPlace, backupPlace),
 		Who: server.Who, Before: c.note, Restart: d.again, Zone: c.zone.Load,
 	})
 	return c, err
 }
 
+// signs are what an installation of before has left when its store is gone: the key file, and a
+// backup of ours among those of other apps in place.
+func signs(key, place string) []string {
+	return []string{key, filepath.Join(place, store.FileName+"-*.db")}
+}
+
 // openCopies are the backups of the store that d opens, whose changes the open pages hear of.
 func openCopies(d *composeDeps) (*copies, error) {
 	opts := d.open
-	opts.Now, opts.Signs = d.clock.Now, []string{d.keyPath}
+	opts.Now, opts.Signs = d.clock.Now, signs(d.keyPath, cmp.Or(d.backupPlace, backupPlace))
 	changed := opts.OnFactsChanged
 	var c *copies
 	opts.OnFactsChanged = func() {
@@ -64,7 +70,7 @@ func openCopies(d *composeDeps) (*copies, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err = newCopies(d, files, false)
+	c, err = newCopies(d, files)
 	return c, err
 }
 

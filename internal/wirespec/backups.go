@@ -39,17 +39,13 @@ type BackupsBehind struct {
 	Restart func()
 	// Zone is where the hour of the nightly backup is.
 	Zone func() *time.Location
-	// Held leaves out how many of each thing there are today: the file that has them is not open.
-	Held bool
 }
 
 // Backups are the calls over the backups.
 func Backups(b *BackupsBehind) (*backupapi.Calls, error) {
 	counts := map[string]backupapi.Table{}
-	if !b.Held {
-		for _, table := range []string{"copies", "overrides", "dismissals"} {
-			counts[table] = backupapi.Table{File: store.FileName, Table: table}
-		}
+	for _, table := range []string{"copies", "overrides", "dismissals"} {
+		counts[table] = backupapi.Table{File: store.FileName, Table: table}
 	}
 	return backupapi.New(backupapi.Config{
 		Backups: b.Files.Backups, Open: b.Files.Set, Store: b.Files.Config(), Section: b.Section, SettingsFile: store.FileName, Place: b.Place,

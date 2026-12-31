@@ -5,13 +5,13 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
+	"github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/go/storewire/settingsapi"
 )
 
@@ -30,72 +30,64 @@ func ConditionCodes() health.Codes {
 		own(string(ReasonFormat), "the store could not be opened, because another version wrote it"),
 		own(string(ReasonUpdateFailed), "the store could not be opened, because an update of it did not go through"),
 		own(CondLost, "the store is gone, and a backup or the key file of it is still there"),
-	}, sqlitestore.ConditionCodes(), backup.ConditionCodes(), settingsapi.ConditionCodes())
+	}, sqlitestore.ConditionCodes(), backup.ConditionCodes(), settingsCodes())
 }
 
-// lastConditions are what the last call of Conditions answered.
-type lastConditions struct {
-	of []health.Condition
-	mu sync.Mutex
+func settingsCodes() health.Codes {
+	return slices.Concat(settingsapi.ConditionCodes(), settings.ConditionCodes())
 }
 
-// unasked is a store that does not say all of how it is, told once an hour.
-var unasked = slogx.NewLimited(time.Hour, 4)
+// notAsked is a store that does not say all of how it is, told once an hour.
+var notAsked = slogx.NewLimited(time.Hour, 4)
 
 // Conditions are what is wrong now with the files, the backups and the settings. What nobody
 // can tell now, such as the room on a disk that does not answer, is as the last call had it.
 // Damage of the people's file is left out: PeopleDamagedAt.
 func (st *Store) Conditions(ctx context.Context) []health.Condition {
-	st.last.mu.Lock()
-	defer st.last.mu.Unlock()
 	var all []health.Condition
+	var unknown []string
 	if at := st.lostAt.Load(); at != nil {
 		all = append(all, health.Condition{Code: CondLost, Level: health.LevelProblem, Since: at.UTC().Truncate(time.Second)})
 	}
-	all = append(all, slices.Concat(st.ofFile(ctx, FileName), st.ofFile(ctx, peopleName))...)
+	for _, name := range []string{FileName, peopleName} {
+		is, unasked := st.ofFile(ctx, name)
+		all, unknown = append(all, is...), append(unknown, unasked...)
+	}
 	if at := st.damagedAt.Load(); at != nil && !slices.ContainsFunc(all, isDamage) {
 		all = append(all, health.Condition{Code: sqlitestore.CondDamaged, ID: FileName, Level: health.LevelProblem, Since: at.UTC().Truncate(time.Second)})
 	}
 	all = append(all, st.files.Backups.State(time.Now()).Conditions...)
-	err := st.View(ctx, func(r *ReadTx) error {
-		wait, err := settingsapi.Conditions(r.ctx, r.tx)
-		all = append(all, wait...)
+	var wait, invalid []health.Condition
+	err := st.View(ctx, func(r *ReadTx) (err error) {
+		if wait, err = settingsapi.Conditions(r.ctx, r.tx); err != nil {
+			return err
+		}
+		invalid, err = st.opts.Settings.All.Conditions(r.ctx, r.tx)
 		return err
 	})
 	if err != nil {
-		all = append(all, st.asWas(func(c *health.Condition) bool { return slices.Contains(settingsapi.ConditionCodes().Names(), c.Code) })...)
+		return st.known.Fill(all, append(unknown, settingsCodes().Names()...)...)
 	}
-	st.last.of = all
-	return slices.Clone(all)
+	return st.known.Fill(slices.Concat(all, wait, invalid), unknown...)
 }
 
 func isDamage(c health.Condition) bool { return c.Code == sqlitestore.CondDamaged }
 
-// ofFile are those of the file name, none for one that is not open: the sign-in tells that.
-func (st *Store) ofFile(ctx context.Context, name string) []health.Condition {
+// ofFile are those of the file name, and the codes that nobody can ask it now. One that is not
+// open has none: the sign-in tells that.
+func (st *Store) ofFile(ctx context.Context, name string) (is []health.Condition, unasked []string) {
 	db, err := st.files.Set().DB(name)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	s, err := db.State(ctx)
 	if err != nil && ctx.Err() == nil {
-		unasked.Log(ctx, slog.Default(), slog.LevelWarn, name, "not all of what can be wrong with the store could be looked at", "file", name, "unknown", s.Unasked, "error", err)
+		notAsked.Log(ctx, slog.Default(), slog.LevelWarn, name, "not all of what can be wrong with the store could be looked at", "file", name, "unknown", s.Unasked, "error", err)
 	}
-	all := slices.Concat(s.Conditions, st.asWas(func(c *health.Condition) bool { return c.ID == name && slices.Contains(s.Unasked, c.Code) }))
 	if name == peopleName {
-		all = slices.DeleteFunc(all, isDamage)
+		s.Conditions = slices.DeleteFunc(s.Conditions, isDamage)
 	}
-	return all
-}
-
-// asWas are those of the last call that is picks. The caller holds last.mu.
-func (st *Store) asWas(is func(*health.Condition) bool) (all []health.Condition) {
-	for i := range st.last.of {
-		if is(&st.last.of[i]) {
-			all = append(all, st.last.of[i])
-		}
-	}
-	return all
+	return s.Conditions, s.Unasked
 }
 
 // PeopleDamagedAt is since when the people's file is damaged, zero for a sound one and for

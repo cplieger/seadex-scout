@@ -6,13 +6,13 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
 	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/go/storewire/backupapi"
@@ -129,7 +129,7 @@ func New(keys *sealed.Sealer) *Sections {
 		General: settingsapi.General(), Backups: backupapi.Section(),
 	}
 	var err error
-	if s.All, err = settings.New("seadex-scout", keys, s.Sonarr, s.Radarr, s.Indexer, s.Checks, s.Filters, s.Display, s.Log, s.General, s.Backups); err != nil {
+	if s.All, err = settings.New("seadex-scout", keys, httpwire.FieldsRefused, s.Sonarr, s.Radarr, s.Indexer, s.Checks, s.Filters, s.Display, s.Log, s.General, s.Backups); err != nil {
 		panic(err)
 	}
 	return s
@@ -138,18 +138,6 @@ func New(keys *sealed.Sealer) *Sections {
 // Parts are the tables of the settings, for the file they are in.
 func (s *Sections) Parts() []sqlitestore.Part {
 	return []sqlitestore.Part{s.All.Part(), settingsapi.Part()}
-}
-
-// ErrInvalid is a stored section of which this version does not take something. What
-// depends on it stops until a person has looked.
-var ErrInvalid = errors.New("settings: this version does not take a stored value")
-
-// Valid is the value of what Get answers, for the app's own use.
-func Valid[T any](st settings.Stored[T], err error) (T, error) { //nolint:gocritic // the store gives it by value
-	if err == nil && len(st.Invalid) > 0 {
-		err = fmt.Errorf("%w: %q", ErrInvalid, st.Invalid[0].Path)
-	}
-	return st.Value, err
 }
 
 // Hold keeps what of the sections can be read now. While one cannot be, the app goes on by
@@ -163,7 +151,7 @@ func (s *Sections) Hold(ctx context.Context, q sqlitestore.Queryer) error {
 }
 
 func hold[T any](ctx context.Context, q sqlitestore.Queryer, section *settings.Section[T], last *atomic.Pointer[settings.Stored[T]]) error {
-	st, err := section.Get(ctx, q)
+	st, err := section.Stored(ctx, q)
 	if err == nil && len(st.Invalid) == 0 {
 		last.Store(&st)
 	}
@@ -171,11 +159,14 @@ func hold[T any](ctx context.Context, q sqlitestore.Queryer, section *settings.S
 }
 
 func inUse[T any](ctx context.Context, q sqlitestore.Queryer, section *settings.Section[T], last *atomic.Pointer[settings.Stored[T]]) (settings.Stored[T], error) {
-	st, err := section.Get(ctx, q)
-	if was := last.Load(); err == nil && len(st.Invalid) > 0 && was != nil {
+	st, err := section.Stored(ctx, q)
+	if err != nil || len(st.Invalid) == 0 {
+		return st, err
+	}
+	if was := last.Load(); was != nil {
 		return *was, nil
 	}
-	_, err = Valid(st, err)
+	_, err = section.Get(ctx, q)
 	return st, err
 }
 
@@ -189,7 +180,7 @@ func (s *Sections) Values(ctx context.Context, q sqlitestore.Queryer) (map[strin
 }
 
 func value[T any](ctx context.Context, q sqlitestore.Queryer, section *settings.Section[T], all map[string]any) error {
-	st, err := section.Get(ctx, q)
+	st, err := section.Stored(ctx, q)
 	all[section.Name] = st.Value
 	return err
 }

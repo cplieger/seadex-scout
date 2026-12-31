@@ -120,9 +120,16 @@ type Options struct {
 	Now func() time.Time
 	// Build names this build.
 	Build string
-	// Signs are the files that only an installation has that ran before, such as its key
-	// file: beside one of them a folder with no store has lost it.
+	// Signs are what only an installation has that ran before, such as its key file or a
+	// backup elsewhere: beside one of them a folder with no store has lost it.
 	Signs []string
+}
+
+func (o *Options) sections() *settings.Sections {
+	if o.Settings == nil {
+		o.Settings = settings.New(nil)
+	}
+	return o.Settings
 }
 
 func (o *Options) now() time.Time {
@@ -145,7 +152,7 @@ type Store struct {
 	closed   func()
 	// damagedAt is when a read or a write first met damage in the app's file, nil for never.
 	damagedAt atomic.Pointer[time.Time]
-	last      lastConditions
+	known     health.LastKnown
 	opening   string
 	opts      Options
 	care      []retention
@@ -157,15 +164,11 @@ type Store struct {
 }
 
 func config(dir string, o *Options) sqlitestore.Config {
-	sections := o.Settings
-	if sections == nil {
-		sections = settings.New(nil)
-	}
 	return sqlitestore.Config{
 		Dir: LiveDir(dir), Version: o.Build, Signs: o.Signs,
 		Files: []sqlitestore.File{
 			{Name: peopleName, Parts: []sqlitestore.Part{accessdb.Part(), signin.Part}},
-			{Name: FileName, Parts: append(sections.Parts(), appPart())},
+			{Name: FileName, Parts: append(o.sections().Parts(), appPart())},
 		},
 	}
 }

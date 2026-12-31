@@ -320,7 +320,7 @@ func seedSettings(parts []any, keys *testSecrets, now func() time.Time) func(con
 // they differ from what is stored.
 func seedSection[T any](tx *store.Tx, at time.Time, s *libsettings.Section[T], v *T, secrets map[string]string) error {
 	ctx, q := tx.Read().SQL()
-	old, err := s.Get(ctx, q)
+	old, err := s.Stored(ctx, q)
 	if err != nil {
 		return err
 	}

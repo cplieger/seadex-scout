@@ -26,6 +26,7 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/cplieger/go/core/memlimit"
 	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/health/v2/probe"
 	"github.com/cplieger/go/ownersock"
@@ -60,7 +61,11 @@ const validArgsHint = "valid invocations are health, daemon, poll [--full | --re
 // modeStore is the command for the store of a stopped daemon.
 const modeStore = "store"
 
+// storeFiles is how many files the store has open: the app's and the people's.
+const storeFiles = 2
+
 func main() {
+	memlimit.Set(memlimit.Config{Beside: storeFiles * sqlitestore.MemoryPerFile})
 	installLogger()
 	if err := applyTestHooks(); err != nil {
 		slog.Error("test hooks refused", "error", err)
@@ -543,7 +548,7 @@ func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 	defer stop()
 	o := store.Options{Build: buildName()}
 	if key, err := readKeyPath(dir); err == nil {
-		o.Signs = []string{key}
+		o.Signs = signs(key, backupPlace)
 	}
 	code := storecmd.Run(ctx, store.BackupConfig(dir, &o), args, out, errs)
 	if code != storecmd.Done || len(args) == 0 || args[0] != "restore" && args[0] != "reset" {

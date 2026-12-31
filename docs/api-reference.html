@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="document-digest" content="1fe405cd0e1a98f6">
+<meta name="document-digest" content="6e8db6662abac07f">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 1.0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -8625,7 +8625,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>account_mismatch</code></td><td>409</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Another account is signed in on this server now; reload, then act again as that account or sign in again.</td></tr>
 <tr><td><code>accounts_unavailable</code></td><td>503</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The service is unavailable. Try again shortly.</td></tr>
 <tr><td><code>address_host</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Write the address differently: its host has to be a name or an IP address.</td></tr>
-<tr><td><code>address_malformed</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Write the address differently: write it in full, such as https://nas.example:8989/sonarr, with no space before or after it and an IPv6 address in brackets.</td></tr>
+<tr><td><code>address_malformed</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Write the address differently: write it in full, such as https://nas.example:8989/sonarr, or http://192.168.1.20:8989 where the app allows http, with only digits in the port, no space in it and an IPv6 address in brackets.</td></tr>
 <tr><td><code>address_path</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Write the address differently: its path must not hold a part that is . or .., a backslash or an encoded slash.</td></tr>
 <tr><td><code>address_port</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Write the address differently: its port has to be a number from 1 to 65535.</td></tr>
 <tr><td><code>address_query</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Write the address differently: it must not hold a ? or a #.</td></tr>
@@ -8672,7 +8672,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>backup_folder_closed</code></td><td>409</td><td>yes</td><td>no</td><td><code>backupapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Let the app write into this folder, or choose another one.</td></tr>
 <tr><td><code>backup_folder_gone</code></td><td>409</td><td>yes</td><td>no</td><td><code>backupapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Mount the folder for the backups again, or choose another one.</td></tr>
 <tr><td><code>backup_newer</code></td><td>409</td><td>yes</td><td>no</td><td><code>backupapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Update the app to the version that made this backup, or choose another one.</td></tr>
-<tr><td><code>backup_not_agreed</code></td><td>409</td><td>yes</td><td>no</td><td><code>backupapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Ask the person about what the reason names, and send it in agreed.</td></tr>
+<tr><td><code>backup_not_agreed</code></td><td>409</td><td>yes</td><td>no</td><td><code>backupapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Ask the person about what the reason names, and send in agreed what the asks of this backup have for it.</td></tr>
 <tr><td><code>backup_older</code></td><td>409</td><td>yes</td><td>no</td><td><code>backupapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Only the version from before the update goes back to this state. Install it, and use the command on the server.</td></tr>
 <tr><td><code>backup_other_app</code></td><td>409</td><td>yes</td><td>no</td><td><code>backupapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Choose a backup that this app has made.</td></tr>
 <tr><td><code>backup_recent</code></td><td>429</td><td>yes</td><td>no</td><td><code>backupapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Use the backup that was made a moment ago, or wait for the time that is given.</td></tr>

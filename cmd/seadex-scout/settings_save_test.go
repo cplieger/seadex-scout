@@ -573,7 +573,8 @@ func TestANewKeyIsRedactedBeforeItIsSent(t *testing.T) {
 }
 
 // TestKeepDaysDecideWhatGoes: a finished check goes by the setting. One that is out of its
-// range or cannot be read deletes nothing, and the start says so.
+// range or cannot be read deletes nothing, and the start says so. Another field that is wrong
+// keeps nothing from going.
 func TestKeepDaysDecideWhatGoes(t *testing.T) {
 	const day = 24 * time.Hour
 	for name, tc := range map[string]struct {
@@ -585,7 +586,7 @@ func TestKeepDaysDecideWhatGoes(t *testing.T) {
 		"three years":    {`{"quick_interval_minutes":15,"keep_days":1096,"trigger_only":false}`, 3, false},
 		"the first 90":   {`{}`, 2, false},
 		"no days":        {`{"keep_days":0}`, 3, true},
-		"no interval":    {`{"quick_interval_minutes":0}`, 3, true},
+		"no interval":    {`{"quick_interval_minutes":0}`, 2, true},
 		"no form at all": {`[1]`, 3, true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -608,7 +609,7 @@ func TestKeepDaysDecideWhatGoes(t *testing.T) {
 			}
 			rec := capture.Default(t)
 			p.reopen(t, harnessOptions{noSeed: true})
-			if n := rec.Count("settings unreadable; the default schedule applies and no finished check is deleted until they are saved again"); (n == 1) != tc.unread {
+			if n := rec.Count("settings unreadable; the default schedule applies and a keep_days that cannot be read deletes nothing until they are saved again"); (n == 1) != tc.unread {
 				t.Errorf("the start said %d times that the section is unreadable, want it said: %t", n, tc.unread)
 			}
 			if got := p.c.cadence.Load(); tc.unread && got != passes.Scheduled(15*time.Minute) {

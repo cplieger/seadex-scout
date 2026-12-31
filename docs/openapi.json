@@ -62867,7 +62867,7 @@
     },
     "address_malformed": {
       "no_effect": true,
-      "remediation": "Write the address differently: write it in full, such as https://nas.example:8989/sonarr, with no space before or after it and an IPv6 address in brackets.",
+      "remediation": "Write the address differently: write it in full, such as https://nas.example:8989/sonarr, or http://192.168.1.20:8989 where the app allows http, with only digits in the port, no space in it and an IPv6 address in brackets.",
       "status": 400
     },
     "address_path": {
@@ -63116,7 +63116,7 @@
     "backup_not_agreed": {
       "adapter": "backupapi",
       "no_effect": true,
-      "remediation": "Ask the person about what the reason names, and send it in agreed.",
+      "remediation": "Ask the person about what the reason names, and send in agreed what the asks of this backup have for it.",
       "status": 409
     },
     "backup_older": {

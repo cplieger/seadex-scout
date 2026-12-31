@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/sqlitestore"
+	libsettings "github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -49,6 +50,33 @@ func TestConditionsStayWhileNobodyCanTell(t *testing.T) {
 		if err := store.ConditionCodes().Check(c); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+// TestConditionsNameASettingThatIsNotValid: what this version does not take is told with its
+// section, also at a moment at which nobody can look, until somebody has saved another value.
+func TestConditionsNameASettingThatIsNotValid(t *testing.T) {
+	sections := settings.New(nil)
+	st := storetest.Open(t, func(o *store.Options) { o.Settings = sections })
+	storetest.Save(t, st, sections.Checks, settings.Checks{QuickIntervalMinutes: 15, KeepDays: 90})
+	storetest.Write(t, st, func(tx *store.Tx) error {
+		_, err := tx.Exec(`update settings_sections set body = replace(body, '"keep_days":90', '"keep_days":-1') where name = 'checks'`)
+		return err
+	})
+	told := func(when string, ctx context.Context) {
+		t.Helper()
+		got := st.Conditions(ctx)
+		if len(got) != 1 || got[0].Code != libsettings.CondInvalid || got[0].ID != settings.SectionChecks {
+			t.Errorf("%s: %+v, want one %s of the checks", when, got, libsettings.CondInvalid)
+		}
+	}
+	told("a wrong value", t.Context())
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	told("while nobody can look", ended)
+	storetest.Save(t, st, sections.Checks, settings.Checks{QuickIntervalMinutes: 15, KeepDays: 30})
+	if got := st.Conditions(t.Context()); len(got) != 0 {
+		t.Errorf("after a save: %+v, want nothing", got)
 	}
 }
 

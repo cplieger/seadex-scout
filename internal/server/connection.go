@@ -71,7 +71,7 @@ func newConnectionRoutes(rd *Reads, tester ConnectionTester, log *slog.Logger) *
 func tried[T, S any](ctx context.Context, db Store, s *libsettings.Section[T], body *settingsapi.Save[T, S]) (is, was T, secrets map[string]masked.Secret, err error) {
 	err = db.View(ctx, func(r *store.ReadTx) error {
 		_, q := r.SQL()
-		stored, terr := s.Get(ctx, q)
+		stored, terr := s.Stored(ctx, q)
 		if terr != nil {
 			return terr
 		}
