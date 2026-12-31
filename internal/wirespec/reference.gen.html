@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="document-digest" content="6e8db6662abac07f">
+<meta name="document-digest" content="8267d45ac2438d12">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 1.0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -95,6 +95,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </li>
 <li><a href="#areaAuth">Area <code>auth</code></a>
 <ul>
+<li><a href="#opAuthActivity"><code>GET /api/auth/activity</code> auth.activity</a> - Answers a page of what happened on the account, and the tries to sign in that failed</li>
 <li><a href="#opAuthApikeys"><code>GET /api/auth/apikeys</code> auth.apikeys</a> - Lists the account&#39;s API keys, which a person needs no permission for and an API key needs api_keys for</li>
 <li><a href="#opAuthApikeysCreate"><code>POST /api/auth/apikeys</code> auth.apikeys.create</a> - Creates an API key and answers its secret once</li>
 <li><a href="#opAuthApikeysDelete"><code>DELETE /api/auth/apikeys/{id}</code> auth.apikeys.delete</a> - Revokes one of the account&#39;s API keys, which a person needs no permission for and an API key needs api_keys for</li>
@@ -103,6 +104,10 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#opAuthApikeysResume"><code>POST /api/auth/apikeys/{id}/resume</code> auth.apikeys.resume</a> - Switches a paused API key on again, with the keys below it that were off for its sake</li>
 <li><a href="#opAuthApikeysRights"><code>POST /api/auth/apikeys/{id}/rights</code> auth.apikeys.rights</a> - Changes what one of the account&#39;s API keys may do, without a new secret</li>
 <li><a href="#opAuthApikeysRotate"><code>POST /api/auth/apikeys/{id}/rotate</code> auth.apikeys.rotate</a> - Replaces an API key&#39;s secret and answers the new one once</li>
+<li><a href="#opAuthApikeysSelf"><code>GET /api/auth/apikeys/self</code> auth.apikeys.self</a> - Answers the API key the request came with: what it may do and when it ends</li>
+<li><a href="#opAuthBrowsers"><code>GET /api/auth/browsers</code> auth.browsers</a> - Lists the browsers the account knows, since the person has signed in on them</li>
+<li><a href="#opAuthBrowsersDelete"><code>DELETE /api/auth/browsers/{id}</code> auth.browsers.delete</a> - Forgets one of the account&#39;s browsers and ends its sessions</li>
+<li><a href="#opAuthBrowsersForgetOthers"><code>POST /api/auth/browsers/forget-others</code> auth.browsers.forget_others</a> - Ends every session of the account but the current one, and forgets every browser but its own</li>
 <li><a href="#opAuthLoginCode"><code>POST /api/auth/login/code</code> auth.login.code</a> - Completes a pending sign-in with an authenticator app code or, after a temporary password, answers the step that sets a new credential</li>
 <li><a href="#opAuthLoginPasskeyBegin"><code>POST /api/auth/login/passkey/begin</code> auth.login.passkey.begin</a> - Starts a passkey sign-in, unless the request&#39;s Origin header names another page</li>
 <li><a href="#opAuthLoginPasskeyFinish"><code>POST /api/auth/login/passkey/finish</code> auth.login.passkey.finish</a> - Finishes a passkey sign-in and answers the session</li>
@@ -130,6 +135,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#opAuthRecoveryCode"><code>POST /api/auth/recovery-code</code> auth.recovery_code</a> - Replaces the account&#39;s recovery code after a second-factor proof</li>
 <li><a href="#opAuthRights"><code>GET /api/auth/rights</code> auth.rights</a> - Lists what people and API keys may do in this app, as a form shows it</li>
 <li><a href="#opAuthSecurityLog"><code>GET /api/auth/security-log</code> auth.security_log</a> - Answers a page of the security log</li>
+<li><a href="#opAuthSessionPresent"><code>POST /api/auth/session/present</code> auth.session.present</a> - Reports that a page of the current session is open in front of its person, which counts as a use of it</li>
 <li><a href="#opAuthSessionRenew"><code>POST /api/auth/session/renew</code> auth.session.renew</a> - Gives the current session another cookie once its own is an hour old, when the page of somebody using it asks</li>
 <li><a href="#opAuthSessions"><code>GET /api/auth/sessions</code> auth.sessions</a> - Lists the account&#39;s sessions</li>
 <li><a href="#opAuthSessionsDelete"><code>DELETE /api/auth/sessions/{id}</code> auth.sessions.delete</a> - Ends one of the account&#39;s sessions</li>
@@ -140,12 +146,12 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#opAuthStepupCode"><code>POST /api/auth/stepup/code</code> auth.stepup.code</a> - Steps up the current session with an authenticator app code</li>
 <li><a href="#opAuthStepupPasskeyBegin"><code>POST /api/auth/stepup/passkey/begin</code> auth.stepup.passkey.begin</a> - Starts the passkey assertion that steps up the current session, unless the request&#39;s Origin header names another page</li>
 <li><a href="#opAuthStepupPasskeyFinish"><code>POST /api/auth/stepup/passkey/finish</code> auth.stepup.passkey.finish</a> - Finishes the passkey assertion that steps up the current session</li>
-<li><a href="#opAuthStepupPassword"><code>POST /api/auth/stepup/password</code> auth.stepup.password</a> - Steps up the current session with the account&#39;s password</li>
+<li><a href="#opAuthStepupPassword"><code>POST /api/auth/stepup/password</code> auth.stepup.password</a> - Steps up the current session with the account&#39;s password, and a code of the authenticator app beside it for whoever has one</li>
 <li><a href="#opAuthTotpBegin"><code>POST /api/auth/totp/begin</code> auth.totp.begin</a> - Draws a new authenticator app secret for the account to enrol</li>
 <li><a href="#opAuthTotpFinish"><code>POST /api/auth/totp/finish</code> auth.totp.finish</a> - Enrols or replaces the account&#39;s authenticator app and answers any new recovery code</li>
 <li><a href="#opAuthTotpRemove"><code>POST /api/auth/totp/remove</code> auth.totp.remove</a> - Removes the account&#39;s authenticator app</li>
 <li><a href="#opAuthWebauthnSignals"><code>GET /api/auth/webauthn/signals</code> auth.webauthn.signals</a> - Answers the passkeys and user details the browser&#39;s WebAuthn signal calls report</li>
-<li><a href="#opAuthWellKnownChangePassword"><code>GET /.well-known/change-password</code> auth.well_known.change_password</a> - Redirects a password manager to the app&#39;s change-password page while password sign-in works</li>
+<li><a href="#opAuthWellKnownChangePassword"><code>GET /.well-known/change-password</code> auth.well_known.change_password</a> - Redirects a password manager to the app&#39;s change-password page</li>
 <li><a href="#opAuthWellKnownPasskeyEndpoints"><code>GET /.well-known/passkey-endpoints</code> auth.well_known.passkey_endpoints</a> - Answers a credential manager the app&#39;s passkey pages and the algorithms a registration offers while passkeys work</li>
 </ul>
 </li>
@@ -316,10 +322,12 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeAccountView">Shape <code>AccountView</code></a></li>
 <li><a href="#shapeAction">Shape <code>Action</code></a></li>
 <li><a href="#shapeActivity">Shape <code>Activity</code></a></li>
+<li><a href="#shapeActivityEntryView">Shape <code>ActivityEntryView</code></a></li>
 <li><a href="#shapeActivityFilter">Shape <code>ActivityFilter</code></a></li>
 <li><a href="#shapeActivityKind">Shape <code>ActivityKind</code></a></li>
 <li><a href="#shapeActivityRow">Shape <code>ActivityRow</code></a></li>
 <li><a href="#shapeActivityTotals">Shape <code>ActivityTotals</code></a></li>
+<li><a href="#shapeActivityView">Shape <code>ActivityView</code></a></li>
 <li><a href="#shapeArr">Shape <code>Arr</code></a></li>
 <li><a href="#shapeArrAPI">Shape <code>ArrAPI</code></a></li>
 <li><a href="#shapeArrConnection">Shape <code>ArrConnection</code></a></li>
@@ -355,6 +363,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeBackupSettingsInput">Shape <code>BackupSettingsInput</code></a></li>
 <li><a href="#shapeBackupState">Shape <code>BackupState</code></a></li>
 <li><a href="#shapeBootstrap">Shape <code>Bootstrap</code></a></li>
+<li><a href="#shapeBrowserView">Shape <code>BrowserView</code></a></li>
 <li><a href="#shapeCallCause">Shape <code>CallCause</code></a></li>
 <li><a href="#shapeCallFailure">Shape <code>CallFailure</code></a></li>
 <li><a href="#shapeCancelState">Shape <code>CancelState</code></a></li>
@@ -419,6 +428,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeExportFormat">Shape <code>ExportFormat</code></a></li>
 <li><a href="#shapeFactorRemovalRequest">Shape <code>FactorRemovalRequest</code></a></li>
 <li><a href="#shapeFacts">Shape <code>Facts</code></a></li>
+<li><a href="#shapeFailedTriesView">Shape <code>FailedTriesView</code></a></li>
 <li><a href="#shapeFault">Shape <code>Fault</code></a></li>
 <li><a href="#shapeFeed">Shape <code>Feed</code></a></li>
 <li><a href="#shapeFeedKey">Shape <code>FeedKey</code></a></li>
@@ -480,11 +490,11 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeLogEntryView">Shape <code>LogEntryView</code></a></li>
 <li><a href="#shapeLogInput">Shape <code>LogInput</code></a></li>
 <li><a href="#shapeLogLevel">Shape <code>LogLevel</code></a></li>
+<li><a href="#shapeLogOrder">Shape <code>LogOrder</code></a></li>
 <li><a href="#shapeLoginRequest">Shape <code>LoginRequest</code></a></li>
 <li><a href="#shapeMapping">Shape <code>Mapping</code></a></li>
 <li><a href="#shapeMatchedBy">Shape <code>MatchedBy</code></a></li>
 <li><a href="#shapeMeResponse">Shape <code>MeResponse</code></a></li>
-<li><a href="#shapeMethodLockView">Shape <code>MethodLockView</code></a></li>
 <li><a href="#shapeMethodsView">Shape <code>MethodsView</code></a></li>
 <li><a href="#shapeMove">Shape <code>Move</code></a></li>
 <li><a href="#shapeNameRequest">Shape <code>NameRequest</code></a></li>
@@ -824,6 +834,69 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaAuth">
 <h2 id="areaAuth">Area <code>auth</code></h2>
 <p>Signing in and out, one&#39;s own account, and the people and API keys of the app.</p>
+<h3 id="opAuthActivity"><code>GET /api/auth/activity</code> auth.activity</h3>
+<p>Answers a page of what happened on the account, and the tries to sign in that failed</p>
+<p>Answers a page of what happened on the account, and the tries to sign in that failed.</p>
+<dl>
+<dt>Access</dt>
+<dd>a signed-in session, a person&#39;s own session and never an API key</dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>)</dd>
+<dt>Person only</dt>
+<dd>Reachable only by a person&#39;s own session, stepped up where the row requires recent authentication, or by the owner&#39;s admin principal; never by an API key.</dd>
+<dt>Adapter</dt>
+<dd><code>access</code></dd>
+<dt>Admitted by</dt>
+<dd><code>access</code>, which decides itself who may call this</dd>
+</dl>
+<table>
+<caption>Parameters of auth.activity</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>kind</code></td><td>query</td><td>no</td><td>array of string</td><td><code>0</code> to <code>128</code> items; one name=value per element</td><td></td></tr>
+<tr><td><code>sort</code></td><td>query</td><td>no</td><td><a href="#shapeLogOrder"><code>LogOrder</code></a></td><td></td><td></td></tr>
+<tr><td><code>seq_from</code></td><td>query</td><td>no</td><td>integer</td><td><code>1</code> to <code>9007199254740991</code></td><td></td></tr>
+<tr><td><code>seq_to</code></td><td>query</td><td>no</td><td>integer</td><td><code>1</code> to <code>9007199254740991</code></td><td></td></tr>
+<tr><td><code>limit</code></td><td>query</td><td>no</td><td>integer</td><td><code>1</code> to <code>500</code></td><td></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Answers of auth.activity</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeActivityView"><code>ActivityView</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Reasons of auth.activity</caption>
+<thead>
+<tr><th scope="col">Code</th><th scope="col">Reasons</th></tr>
+</thead>
+<tbody>
+<tr><td><code>auth_session_expired</code></td><td><code>old_cookie</code></td></tr>
+<tr><td><code>bad_query</code></td><td><code>log_kind</code>, <code>log_limit</code>, <code>log_range</code></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of auth.activity</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>bad_query</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+</tbody>
+</table>
 <h3 id="opAuthApikeys"><code>GET /api/auth/apikeys</code> auth.apikeys</h3>
 <p>Lists the account&#39;s API keys, which a person needs no permission for and an API key needs api_keys for</p>
 <p>Lists the account&#39;s API keys, which a person needs no permission for and an API key needs api_keys for.</p>
@@ -1338,6 +1411,226 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503 Service Unavailable</td><td><a href="#errors"><code>accounts_unavailable</code></a></td></tr>
 </tbody>
 </table>
+<h3 id="opAuthApikeysSelf"><code>GET /api/auth/apikeys/self</code> auth.apikeys.self</h3>
+<p>Answers the API key the request came with: what it may do and when it ends</p>
+<p>Answers the API key the request came with: what it may do and when it ends.</p>
+<dl>
+<dt>Access</dt>
+<dd>an API key</dd>
+<dt>Credentials</dt>
+<dd><code>key</code> (HTTP bearer)</dd>
+<dt>Adapter</dt>
+<dd><code>access</code></dd>
+<dt>Admitted by</dt>
+<dd><code>access</code>, which decides itself who may call this</dd>
+</dl>
+<table>
+<caption>Answers of auth.apikeys.self</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeKeyView"><code>KeyView</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Reasons of auth.apikeys.self</caption>
+<thead>
+<tr><th scope="col">Code</th><th scope="col">Reasons</th></tr>
+</thead>
+<tbody>
+<tr><td><code>auth_session_expired</code></td><td><code>old_cookie</code></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of auth.apikeys.self</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_key_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opAuthBrowsers"><code>GET /api/auth/browsers</code> auth.browsers</h3>
+<p>Lists the browsers the account knows, since the person has signed in on them</p>
+<p>Lists the browsers the account knows, since the person has signed in on them.</p>
+<dl>
+<dt>Access</dt>
+<dd>a signed-in session, a person&#39;s own session and never an API key</dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>)</dd>
+<dt>Person only</dt>
+<dd>Reachable only by a person&#39;s own session, stepped up where the row requires recent authentication, or by the owner&#39;s admin principal; never by an API key.</dd>
+<dt>Adapter</dt>
+<dd><code>access</code></dd>
+<dt>Admitted by</dt>
+<dd><code>access</code>, which decides itself who may call this</dd>
+</dl>
+<table>
+<caption>Answers of auth.browsers</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON array of <a href="#shapeBrowserView"><code>BrowserView</code></a> or null</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Reasons of auth.browsers</caption>
+<thead>
+<tr><th scope="col">Code</th><th scope="col">Reasons</th></tr>
+</thead>
+<tbody>
+<tr><td><code>auth_session_expired</code></td><td><code>old_cookie</code></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of auth.browsers</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opAuthBrowsersDelete"><code>DELETE /api/auth/browsers/{id}</code> auth.browsers.delete</h3>
+<p>Forgets one of the account&#39;s browsers and ends its sessions</p>
+<p>Forgets one of the account&#39;s browsers and ends its sessions.</p>
+<dl>
+<dt>Access</dt>
+<dd>a signed-in session, a person&#39;s own session and never an API key</dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>)</dd>
+<dt>Person only</dt>
+<dd>Reachable only by a person&#39;s own session, stepped up where the row requires recent authentication, or by the owner&#39;s admin principal; never by an API key.</dd>
+<dt>Adapter</dt>
+<dd><code>access</code></dd>
+<dt>Admitted by</dt>
+<dd><code>access</code>, which decides itself who may call this</dd>
+<dt>After a lost answer</dt>
+<dd><a href="#conceptResend"><code>x-resend</code></a> no client sends it again by itself</dd>
+</dl>
+<table>
+<caption>Parameters of auth.browsers.delete</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>id</code></td><td>path</td><td>yes</td><td>string</td><td>exactly <code>32</code> bytes</td><td></td></tr>
+<tr><td><code>Wire-Version</code></td><td>header</td><td>no</td><td>string</td><td><code>3</code> to <code>13</code> characters; pattern <code>&#34;^[1-9][0-9]{0,5}\\.(?:0|[1-9][0-9]{0,5})$&#34;</code></td><td></td></tr>
+<tr><td><code>Account-Expect</code></td><td>header</td><td>no</td><td>string</td><td>at least <code>2</code> characters; pattern <code>&#34;^[\\x20-\\x7E]*$&#34;</code></td><td>The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, &#34;&#34; signed out. The adapter access reads it where this row acts on the session or the API key of the request: a write by a signed-in session must name its account, a key none, and another account is refused account_mismatch. Where nobody is known yet, such as at a sign-in, it is ignored.</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Answers of auth.browsers.delete</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>204 No Content</td><td>no body</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Reasons of auth.browsers.delete</caption>
+<thead>
+<tr><th scope="col">Code</th><th scope="col">Reasons</th></tr>
+</thead>
+<tbody>
+<tr><td><code>auth_session_expired</code></td><td><code>old_cookie</code>, <code>session_gone</code></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of auth.browsers.delete</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_cross_origin</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a>, <a href="#errors"><code>wire_mismatch</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opAuthBrowsersForgetOthers"><code>POST /api/auth/browsers/forget-others</code> auth.browsers.forget_others</h3>
+<p>Ends every session of the account but the current one, and forgets every browser but its own</p>
+<p>Ends every session of the account but the current one, and forgets every browser but its own.</p>
+<dl>
+<dt>Access</dt>
+<dd>a signed-in session, after a recent step-up, a person&#39;s own session and never an API key</dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>)</dd>
+<dt>Person only</dt>
+<dd>Reachable only by a person&#39;s own session, stepped up where the row requires recent authentication, or by the owner&#39;s admin principal; never by an API key.</dd>
+<dt>Adapter</dt>
+<dd><code>access</code></dd>
+<dt>Admitted by</dt>
+<dd><code>access</code>, which decides itself who may call this</dd>
+<dt>After a lost answer</dt>
+<dd><a href="#conceptResend"><code>x-resend</code></a> no client sends it again by itself</dd>
+</dl>
+<table>
+<caption>Parameters of auth.browsers.forget_others</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Wire-Version</code></td><td>header</td><td>no</td><td>string</td><td><code>3</code> to <code>13</code> characters; pattern <code>&#34;^[1-9][0-9]{0,5}\\.(?:0|[1-9][0-9]{0,5})$&#34;</code></td><td></td></tr>
+<tr><td><code>Account-Expect</code></td><td>header</td><td>no</td><td>string</td><td>at least <code>2</code> characters; pattern <code>&#34;^[\\x20-\\x7E]*$&#34;</code></td><td>The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, &#34;&#34; signed out. The adapter access reads it where this row acts on the session or the API key of the request: a write by a signed-in session must name its account, a key none, and another account is refused account_mismatch. Where nobody is known yet, such as at a sign-in, it is ignored.</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Answers of auth.browsers.forget_others</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>204 No Content</td><td>no body</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Reasons of auth.browsers.forget_others</caption>
+<thead>
+<tr><th scope="col">Code</th><th scope="col">Reasons</th></tr>
+</thead>
+<tbody>
+<tr><td><code>auth_session_expired</code></td><td><code>old_cookie</code>, <code>session_gone</code></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of auth.browsers.forget_others</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_recent_auth_required</code></a>, <a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_cross_origin</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a>, <a href="#errors"><code>wire_mismatch</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+</tbody>
+</table>
 <h3 id="opAuthLoginCode"><code>POST /api/auth/login/code</code> auth.login.code</h3>
 <p>Completes a pending sign-in with an authenticator app code or, after a temporary password, answers the step that sets a new credential</p>
 <p>Completes a pending sign-in with an authenticator app code or, after a temporary password, answers the step that sets a new credential.</p>
@@ -1382,7 +1675,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 </thead>
 <tbody>
 <tr><td><code>auth_code_invalid</code></td><td><code>code_invalid</code>, <code>code_reused</code>, <code>method_locked</code></td></tr>
-<tr><td><code>auth_forbidden</code></td><td><code>no_usable_method</code></td></tr>
 <tr><td><code>bad_body</code></td><td><code>body</code>, <code>malformed_json</code>, <code>trailing_data</code></td></tr>
 <tr><td><code>invalid_body</code></td><td><code>body</code>, <code>unknown_field</code></td></tr>
 <tr><td><code>unsupported_media_type</code></td><td><code>content_type</code></td></tr>
@@ -1396,7 +1688,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td>400 Bad Request</td><td><a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_code_invalid</code></a>, <a href="#errors"><code>auth_token_invalid</code></a></td></tr>
-<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>auth_totp_disabled</code></a>, <a href="#errors"><code>auth_cross_origin</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_totp_disabled</code></a>, <a href="#errors"><code>auth_cross_origin</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
 <tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
 <tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
 <tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a></td></tr>
@@ -1989,7 +2281,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td>400 Bad Request</td><td><a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>auth_password_rejected</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_token_invalid</code></a></td></tr>
-<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>auth_password_login_disabled</code></a>, <a href="#errors"><code>auth_cross_origin</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>auth_password_owner_only</code></a>, <a href="#errors"><code>auth_cross_origin</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
 <tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
 <tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
 <tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a></td></tr>
@@ -2559,7 +2851,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td>400 Bad Request</td><td><a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>auth_password_rejected</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
-<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_recent_auth_required</code></a>, <a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_cross_origin</code></a>, <a href="#errors"><code>auth_sso_only</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_recent_auth_required</code></a>, <a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_password_owner_only</code></a>, <a href="#errors"><code>auth_cross_origin</code></a>, <a href="#errors"><code>auth_sso_only</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
 <tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
 <tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
 <tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a>, <a href="#errors"><code>wire_mismatch</code></a></td></tr>
@@ -3035,9 +3327,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 <p>Answers a page of the security log.</p>
 <dl>
 <dt>Access</dt>
-<dd>an API key with scope <code>users</code></dd>
+<dd>an API key with scope <code>api_keys</code></dd>
 <dt>Credentials</dt>
-<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>users</code> or <code>key</code> (HTTP bearer) with scope <code>users</code></dd>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>api_keys</code> or <code>key</code> (HTTP bearer) with scope <code>api_keys</code></dd>
 <dt>Adapter</dt>
 <dd><code>access</code></dd>
 <dt>Admitted by</dt>
@@ -3049,14 +3341,14 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
 </thead>
 <tbody>
-<tr><td><code>kinds</code></td><td>query</td><td>no</td><td>array of string</td><td><code>0</code> to <code>128</code> items; one name=value per element</td><td></td></tr>
+<tr><td><code>kind</code></td><td>query</td><td>no</td><td>array of string</td><td><code>0</code> to <code>128</code> items; one name=value per element</td><td></td></tr>
+<tr><td><code>sort</code></td><td>query</td><td>no</td><td><a href="#shapeLogOrder"><code>LogOrder</code></a></td><td></td><td></td></tr>
 <tr><td><code>user</code></td><td>query</td><td>no</td><td>integer</td><td><code>1</code> to <code>9007199254740991</code></td><td></td></tr>
 <tr><td><code>actor</code></td><td>query</td><td>no</td><td>integer</td><td><code>1</code> to <code>9007199254740991</code></td><td></td></tr>
 <tr><td><code>actor_key</code></td><td>query</td><td>no</td><td>integer</td><td><code>1</code> to <code>9007199254740991</code></td><td></td></tr>
-<tr><td><code>after</code></td><td>query</td><td>no</td><td>integer</td><td><code>1</code> to <code>9007199254740991</code></td><td></td></tr>
-<tr><td><code>before</code></td><td>query</td><td>no</td><td>integer</td><td><code>1</code> to <code>9007199254740991</code></td><td></td></tr>
+<tr><td><code>seq_from</code></td><td>query</td><td>no</td><td>integer</td><td><code>1</code> to <code>9007199254740991</code></td><td></td></tr>
+<tr><td><code>seq_to</code></td><td>query</td><td>no</td><td>integer</td><td><code>1</code> to <code>9007199254740991</code></td><td></td></tr>
 <tr><td><code>limit</code></td><td>query</td><td>no</td><td>integer</td><td><code>1</code> to <code>500</code></td><td></td></tr>
-<tr><td><code>oldest_first</code></td><td>query</td><td>no</td><td>boolean</td><td></td><td></td></tr>
 </tbody>
 </table>
 <table>
@@ -3092,6 +3384,67 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
 <tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
 <tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opAuthSessionPresent"><code>POST /api/auth/session/present</code> auth.session.present</h3>
+<p>Reports that a page of the current session is open in front of its person, which counts as a use of it</p>
+<p>Reports that a page of the current session is open in front of its person, which counts as a use of it.</p>
+<dl>
+<dt>Access</dt>
+<dd>a signed-in session, a person&#39;s own session and never an API key</dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>)</dd>
+<dt>Person only</dt>
+<dd>Reachable only by a person&#39;s own session, stepped up where the row requires recent authentication, or by the owner&#39;s admin principal; never by an API key.</dd>
+<dt>Adapter</dt>
+<dd><code>access</code></dd>
+<dt>Admitted by</dt>
+<dd><code>access</code>, which decides itself who may call this</dd>
+<dt>After a lost answer</dt>
+<dd><a href="#conceptResend"><code>x-resend</code></a> no client sends it again by itself</dd>
+</dl>
+<table>
+<caption>Parameters of auth.session.present</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Wire-Version</code></td><td>header</td><td>no</td><td>string</td><td><code>3</code> to <code>13</code> characters; pattern <code>&#34;^[1-9][0-9]{0,5}\\.(?:0|[1-9][0-9]{0,5})$&#34;</code></td><td></td></tr>
+<tr><td><code>Account-Expect</code></td><td>header</td><td>no</td><td>string</td><td>at least <code>2</code> characters; pattern <code>&#34;^[\\x20-\\x7E]*$&#34;</code></td><td>The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, &#34;&#34; signed out. The adapter access reads it where this row acts on the session or the API key of the request: a write by a signed-in session must name its account, a key none, and another account is refused account_mismatch. Where nobody is known yet, such as at a sign-in, it is ignored.</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Answers of auth.session.present</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>204 No Content</td><td>no body</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Reasons of auth.session.present</caption>
+<thead>
+<tr><th scope="col">Code</th><th scope="col">Reasons</th></tr>
+</thead>
+<tbody>
+<tr><td><code>auth_session_expired</code></td><td><code>old_cookie</code></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of auth.session.present</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_cross_origin</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a>, <a href="#errors"><code>wire_mismatch</code></a></td></tr>
 <tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
 <tr><td>503 Service Unavailable</td><td><a href="#errors"><code>accounts_unavailable</code></a></td></tr>
 </tbody>
@@ -3706,8 +4059,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 </tbody>
 </table>
 <h3 id="opAuthStepupPassword"><code>POST /api/auth/stepup/password</code> auth.stepup.password</h3>
-<p>Steps up the current session with the account&#39;s password</p>
-<p>Steps up the current session with the account&#39;s password.</p>
+<p>Steps up the current session with the account&#39;s password, and a code of the authenticator app beside it for whoever has one</p>
+<p>Steps up the current session with the account&#39;s password, and a code of the authenticator app beside it for whoever has one.</p>
 <dl>
 <dt>Access</dt>
 <dd>a signed-in session, a person&#39;s own session and never an API key</dd>
@@ -3749,6 +4102,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><th scope="col">Code</th><th scope="col">Reasons</th></tr>
 </thead>
 <tbody>
+<tr><td><code>auth_code_invalid</code></td><td><code>code_invalid</code>, <code>code_reused</code>, <code>method_locked</code></td></tr>
 <tr><td><code>auth_second_factor_required</code></td><td><code>second_factor_held</code></td></tr>
 <tr><td><code>auth_session_expired</code></td><td><code>old_cookie</code>, <code>session_gone</code></td></tr>
 <tr><td><code>bad_body</code></td><td><code>body</code>, <code>malformed_json</code>, <code>trailing_data</code></td></tr>
@@ -3763,8 +4117,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 </thead>
 <tbody>
 <tr><td>400 Bad Request</td><td><a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
-<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
-<tr><td>403 Forbidden</td><td><a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_password_login_disabled</code></a>, <a href="#errors"><code>auth_second_factor_required</code></a>, <a href="#errors"><code>auth_cross_origin</code></a>, <a href="#errors"><code>auth_sso_only</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a>, <a href="#errors"><code>auth_code_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_password_owner_only</code></a>, <a href="#errors"><code>auth_second_factor_required</code></a>, <a href="#errors"><code>auth_totp_disabled</code></a>, <a href="#errors"><code>auth_cross_origin</code></a>, <a href="#errors"><code>auth_sso_only</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
 <tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
 <tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
 <tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a>, <a href="#errors"><code>wire_mismatch</code></a></td></tr>
@@ -3772,7 +4126,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
 <tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
 <tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
-<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>auth_busy</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>auth_busy</code></a>, <a href="#errors"><code>accounts_unavailable</code></a>, <a href="#errors"><code>auth_second_factor_unavailable</code></a></td></tr>
 </tbody>
 </table>
 <h3 id="opAuthTotpBegin"><code>POST /api/auth/totp/begin</code> auth.totp.begin</h3>
@@ -4034,8 +4388,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 </tbody>
 </table>
 <h3 id="opAuthWellKnownChangePassword"><code>GET /.well-known/change-password</code> auth.well_known.change_password</h3>
-<p>Redirects a password manager to the app&#39;s change-password page while password sign-in works</p>
-<p>Redirects a password manager to the app&#39;s change-password page while password sign-in works.</p>
+<p>Redirects a password manager to the app&#39;s change-password page</p>
+<p>Redirects a password manager to the app&#39;s change-password page.</p>
 <dl>
 <dt>Access</dt>
 <dd>public: no credential</dd>
@@ -4064,7 +4418,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
 <tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
 <tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
-<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>accounts_unavailable</code></a></td></tr>
 </tbody>
 </table>
 <h3 id="opAuthWellKnownPasskeyEndpoints"><code>GET /.well-known/passkey-endpoints</code> auth.well_known.passkey_endpoints</h3>
@@ -8644,12 +8997,13 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>auth_invalid_credentials</code></td><td>401</td><td>no</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The credentials are not valid.</td></tr>
 <tr><td><code>auth_key_invalid</code></td><td>401</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The API key is not valid.</td></tr>
 <tr><td><code>auth_key_label_taken</code></td><td>409</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>A key with this label already exists.</td></tr>
+<tr><td><code>auth_key_required</code></td><td>403</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>This route needs an API key.</td></tr>
 <tr><td><code>auth_last_method</code></td><td>409</td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The last sign-in method cannot be removed.</td></tr>
 <tr><td><code>auth_mixed_credentials</code></td><td>400</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Send one credential, a session cookie or an API key, not both.</td></tr>
 <tr><td><code>auth_not_discoverable</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The authenticator did not create a passkey.</td></tr>
 <tr><td><code>auth_origin_refused</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The request origin is refused.</td></tr>
 <tr><td><code>auth_passkeys_unavailable</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Passkeys are not available.</td></tr>
-<tr><td><code>auth_password_login_disabled</code></td><td>403</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Password sign-in is turned off.</td></tr>
+<tr><td><code>auth_password_owner_only</code></td><td>403</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Only the owner may use a password here.</td></tr>
 <tr><td><code>auth_password_rejected</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The password is not allowed.</td></tr>
 <tr><td><code>auth_recent_auth_required</code></td><td>403</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Confirm it is you to continue.</td></tr>
 <tr><td><code>auth_registration_closed</code></td><td>403</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Sign-ups are closed.</td></tr>
@@ -8785,6 +9139,35 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
 </table>
+<h3 id="shapeActivityEntryView">Shape <code>ActivityEntryView</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of ActivityEntryView</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>added</code></td><td>array of string</td><td>no</td><td></td></tr>
+<tr><td><code>at</code></td><td>string</td><td>yes</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
+<tr><td><code>browser_id</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>by</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>detail</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>former_name</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>ip</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>key_id</code></td><td>integer</td><td>no</td><td><code>1</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>key_suffix</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>kind</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>label</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>method</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>new_browser</code></td><td>boolean</td><td>no</td><td></td></tr>
+<tr><td><code>occurred_at</code></td><td>string</td><td>yes</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
+<tr><td><code>passkey_id</code></td><td>integer</td><td>no</td><td><code>1</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>removed</code></td><td>array of string</td><td>no</td><td></td></tr>
+<tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>1</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>session_ids</code></td><td>array of string</td><td>no</td><td></td></tr>
+<tr><td><code>user_agent</code></td><td>string</td><td>no</td><td></td></tr>
+</tbody>
+</table>
 <h3 id="shapeActivityFilter">Shape <code>ActivityFilter</code></h3>
 <p>Type: one of <code>&#34;pass&#34;</code>, <code>&#34;grab&#34;</code></p>
 <h3 id="shapeActivityKind">Shape <code>ActivityKind</code></h3>
@@ -8812,6 +9195,18 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>copies_removed</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>grabs</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
+</tbody>
+</table>
+<h3 id="shapeActivityView">Shape <code>ActivityView</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of ActivityView</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>entries</code></td><td>array of <a href="#shapeActivityEntryView"><code>ActivityEntryView</code></a> or null</td><td>yes</td><td></td></tr>
+<tr><td><code>failed_tries</code></td><td>array of <a href="#shapeFailedTriesView"><code>FailedTriesView</code></a> or null</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeArr">Shape <code>Arr</code></h3>
@@ -9231,6 +9626,23 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>public_origin</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
+</tbody>
+</table>
+<h3 id="shapeBrowserView">Shape <code>BrowserView</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of BrowserView</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>current</code></td><td>boolean</td><td>yes</td><td></td></tr>
+<tr><td><code>first_used</code></td><td>string</td><td>yes</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
+<tr><td><code>id</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>last_ip</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>last_used</code></td><td>string</td><td>yes</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
+<tr><td><code>signed_in</code></td><td>boolean</td><td>yes</td><td></td></tr>
+<tr><td><code>user_agent</code></td><td>string</td><td>no</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeCallCause">Shape <code>CallCause</code></h3>
@@ -10008,6 +10420,19 @@ footer { margin-top: 3rem; color: var(--muted); }
 </table>
 <h3 id="shapeFacts">Shape <code>Facts</code></h3>
 <p>Type: map of string to any JSON value</p>
+<h3 id="shapeFailedTriesView">Shape <code>FailedTriesView</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of FailedTriesView</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>count</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>locked</code></td><td>boolean</td><td>yes</td><td></td></tr>
+<tr><td><code>method</code></td><td>string</td><td>yes</td><td></td></tr>
+</tbody>
+</table>
 <h3 id="shapeFault">Shape <code>Fault</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -10695,6 +11120,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>session_id</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>user_agent</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>user_id</code></td><td>integer</td><td>no</td><td><code>1</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>username</code></td><td>string</td><td>no</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeLogClassView">Shape <code>LogClassView</code></h3>
@@ -10721,12 +11147,15 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>actor</code></td><td><a href="#shapeLogActorView"><code>LogActorView</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>added</code></td><td>array of string</td><td>no</td><td></td></tr>
 <tr><td><code>at</code></td><td>string</td><td>yes</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
+<tr><td><code>browser_id</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>class</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>detail</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>former_name</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>ip</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>key_id</code></td><td>integer</td><td>no</td><td><code>1</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>kind</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>method</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>new_browser</code></td><td>boolean</td><td>no</td><td></td></tr>
 <tr><td><code>occurred_at</code></td><td>string</td><td>yes</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
 <tr><td><code>passkey_id</code></td><td>integer</td><td>no</td><td><code>1</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>previous_sso_mode</code></td><td>string</td><td>no</td><td>at most <code>32</code> bytes</td></tr>
@@ -10734,8 +11163,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>1</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>session_ids</code></td><td>array of string</td><td>no</td><td></td></tr>
 <tr><td><code>sso_mode</code></td><td>string</td><td>no</td><td>at most <code>32</code> bytes</td></tr>
-<tr><td><code>trusted</code></td><td>boolean</td><td>no</td><td></td></tr>
 <tr><td><code>user_id</code></td><td>integer</td><td>no</td><td><code>1</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>username</code></td><td>string</td><td>no</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeLogInput">Shape <code>LogInput</code></h3>
@@ -10751,6 +11180,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 </table>
 <h3 id="shapeLogLevel">Shape <code>LogLevel</code></h3>
 <p>Type: one of <code>&#34;debug&#34;</code>, <code>&#34;info&#34;</code>, <code>&#34;warn&#34;</code>, <code>&#34;error&#34;</code></p>
+<h3 id="shapeLogOrder">Shape <code>LogOrder</code></h3>
+<p>Type: one of <code>&#34;-seq&#34;</code>, <code>&#34;seq&#34;</code></p>
 <h3 id="shapeLoginRequest">Shape <code>LoginRequest</code></h3>
 <p>A member not listed here is refused.</p>
 <table>
@@ -10797,19 +11228,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>user</code></td><td><a href="#shapeAccountView"><code>AccountView</code></a></td><td>yes</td><td></td></tr>
 </tbody>
 </table>
-<h3 id="shapeMethodLockView">Shape <code>MethodLockView</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of MethodLockView</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>method</code></td><td>string</td><td>yes</td><td></td></tr>
-<tr><td><code>trusted</code></td><td>boolean</td><td>yes</td><td></td></tr>
-<tr><td><code>untrusted</code></td><td>boolean</td><td>yes</td><td></td></tr>
-</tbody>
-</table>
 <h3 id="shapeMethodsView">Shape <code>MethodsView</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -10818,16 +11236,16 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
 </thead>
 <tbody>
-<tr><td><code>locks</code></td><td>array of <a href="#shapeMethodLockView"><code>MethodLockView</code></a> or null</td><td>yes</td><td></td></tr>
+<tr><td><code>locks</code></td><td>array of string or null</td><td>yes</td><td></td></tr>
 <tr><td><code>oidc_available</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>oidc_linked</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>passkey_count</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>passkeys_available</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>password</code></td><td>boolean</td><td>yes</td><td></td></tr>
-<tr><td><code>password_login</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>recovery_code</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>second_factor_held</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>step_up</code></td><td>array of string or null</td><td>yes</td><td></td></tr>
+<tr><td><code>step_up_with_code</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>totp</code></td><td><a href="#shapeTOTPView"><code>TOTPView</code></a></td><td>yes</td><td></td></tr>
 </tbody>
 </table>
@@ -11170,6 +11588,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </thead>
 <tbody>
 <tr><td><code>current_password</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>keep_keys</code></td><td>boolean</td><td>no</td><td></td></tr>
 <tr><td><code>password</code></td><td>string</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
@@ -11204,6 +11623,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
 </thead>
 <tbody>
+<tr><td><code>code</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>password</code></td><td>string</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
@@ -11802,6 +12222,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>absolute_deadline</code></td><td>string</td><td>no</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
 <tr><td><code>auth_time</code></td><td>string</td><td>no</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
+<tr><td><code>browser_id</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>created_at</code></td><td>string</td><td>yes</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
 <tr><td><code>current</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>id</code></td><td>string</td><td>yes</td><td></td></tr>
@@ -11906,11 +12327,12 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>https_origin</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>https_required</code></td><td>array of string or null</td><td>yes</td><td></td></tr>
 <tr><td><code>oidc_provider</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>owner_passwords_only</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>passkey_login</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>passkeys</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>password_length</code></td><td><a href="#shapePasswordLengthView"><code>PasswordLengthView</code></a></td><td>yes</td><td></td></tr>
-<tr><td><code>password_login</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>registration</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>restored</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>secure</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>setup_required</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>setup_token_required</code></td><td>boolean</td><td>yes</td><td></td></tr>

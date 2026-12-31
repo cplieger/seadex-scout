@@ -3,6 +3,7 @@ package wirespec
 import (
 	"reflect"
 
+	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/go/storewire/settingsapi"
@@ -50,6 +51,7 @@ func Enums() []reflect.Type {
 		reflect.TypeFor[wire.ActivityKind](),
 		reflect.TypeFor[wire.TagState](),
 		reflect.TypeFor[wire.NoticeKind](),
+		reflect.TypeFor[accesswire.LogOrder](),
 		reflect.TypeFor[settingsapi.SecretState](),
 		reflect.TypeFor[settingsapi.Effect](),
 		reflect.TypeFor[backupapi.Why](),

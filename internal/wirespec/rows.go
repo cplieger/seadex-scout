@@ -47,9 +47,8 @@ const (
 	contentMarkdown = "text/markdown"
 )
 
-// unmounted are the parts of the sign-in the app does not offer: a login
-// service, and everything about a second person, since the app has one owner.
-var unmounted = []string{"oidc", "sso", "register", "users", "admin", "invite", "invites", "tokens"}
+// unmounted is the part of the sign-in the app does not offer: a login service.
+var unmounted = []string{"oidc", "sso"}
 
 // Table answers the product table over guard, served under [Prefix]. The
 // sign-in's rows are access's own, which admit their callers themselves, and

@@ -70,6 +70,7 @@ var wantEnums = map[string][]string{
 	},
 	"TagState":      {"in_use", "not_in_seadex"},
 	"NoticeKind":    {"store_restored"},
+	"LogOrder":      {"seq", "-seq"}, // of the security log, the newest first
 	"SecretState":   {"not_set", "usable", "again"},
 	"LogLevel":      {"debug", "info", "warn", "error"},
 	"Surface":       {"findings", "report", "feed"},

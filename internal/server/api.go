@@ -16,7 +16,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/signin"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
@@ -32,7 +31,7 @@ const streamsInTotal = 64
 // answers the names of the credentials its rows take.
 func newAPI(cfg *Config, log *slog.Logger) (*httpwire.API, httpserver.CredentialNames, error) {
 	none := httpserver.CredentialNames{}
-	guard, err := accesswire.New(accesswire.Config{Accounts: cfg.People.Service, Audit: signin.Audit(log), Logger: log})
+	guard, err := accesswire.New(accesswire.Config{Accounts: cfg.People.Service, Logger: log})
 	if err != nil {
 		return nil, none, err
 	}

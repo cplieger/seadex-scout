@@ -2,7 +2,6 @@ package main
 
 import (
 	"crypto/tls"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -85,8 +84,8 @@ func TestStartLeavesAnUnsetKeysDisableUnbound(t *testing.T) {
 }
 
 // TestSignInRefusalsLeaveCredentialsOK: the limiter refuses the eleventh
-// failed sign-in from one address within its window and the refusal is a
-// WARN line, while the credentials component is neither written nor judged.
+// failed sign-in from one address within its window and the refusal has a
+// line of its own, while the credentials component is neither written nor judged.
 func TestSignInRefusalsLeaveCredentialsOK(t *testing.T) {
 	rec := capture.Default(t)
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
@@ -122,24 +121,8 @@ func TestSignInRefusalsLeaveCredentialsOK(t *testing.T) {
 	if w := attempt(); w.Code != http.StatusTooManyRequests || envelopeOf(w).Code != "rate_limited" {
 		t.Fatalf("the eleventh failed sign-in = %d %s, want 429 rate_limited", w.Code, w.Body)
 	}
-	refusals := func() int {
-		n := 0
-		for _, r := range rec.Records() {
-			kind := ""
-			r.Attrs(func(a slog.Attr) bool {
-				if a.Key == "kind" {
-					kind = a.Value.String()
-				}
-				return true
-			})
-			if r.Level == slog.LevelWarn && r.Message == "auth request" && kind == "login.rate_limited" {
-				n++
-			}
-		}
-		return n
-	}
-	if n := refusals(); n != 1 {
-		t.Fatalf("WARN auth request kind=login.rate_limited lines = %d when the refusal answered, want 1: %v", n, rec.Messages())
+	if n := rec.Count("auth.sign_in.refused"); n != 11 || !rec.HasAttr("auth.sign_in.refused", "reason", "rate_limited") || !rec.HasAttr("auth.sign_in.refused", "client_ip", "198.51.100.8") {
+		t.Fatalf("%d lines about refused sign-ins, want 11 with the address, the last for the limit: %v", n, rec.Messages())
 	}
 	after, foundAfter := condition()
 	if foundAfter != foundBefore || after != before || (foundAfter && after.Verdict.State != healthstate.OK) {

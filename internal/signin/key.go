@@ -65,7 +65,7 @@ const (
 )
 
 // keys are what the sign-in counts failures and seals with.
-type keys struct{ failures, devices, codes []byte }
+type keys struct{ failures, codes []byte }
 
 // keysOf are the keys made of the one db keeps sealed, which the first start
 // makes. One that does not open is no reason for a new one: the second factors
@@ -76,7 +76,7 @@ func keysOf(ctx context.Context, db *sqlitestore.DB, file *sealed.Sealer) (*keys
 		return nil, err
 	}
 	k := &keys{}
-	for info, into := range map[string]*[]byte{"failures": &k.failures, "devices": &k.devices, "codes": &k.codes} {
+	for info, into := range map[string]*[]byte{"failures": &k.failures, "codes": &k.codes} {
 		if *into, err = hkdf.Expand(sha256.New, from, "seadex-scout "+info, keyLen); err != nil {
 			return nil, fmt.Errorf("signin: %w", err)
 		}

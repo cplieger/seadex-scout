@@ -136,7 +136,12 @@ auth.sessions                        GET    /api/auth/sessions                  
 auth.sessions.rename                 POST   /api/auth/sessions/{id}/rename                 person -
 auth.sessions.delete                 DELETE /api/auth/sessions/{id}                        person -
 auth.session.renew                   POST   /api/auth/session/renew                        person -
+auth.session.present                 POST   /api/auth/session/present                      person -
 auth.sessions.revoke_others          POST   /api/auth/sessions/revoke-others               person+fresh -
+auth.browsers                        GET    /api/auth/browsers                             person -
+auth.browsers.delete                 DELETE /api/auth/browsers/{id}                        person -
+auth.browsers.forget_others          POST   /api/auth/browsers/forget-others               person+fresh -
+auth.activity                        GET    /api/auth/activity                             person -
 auth.apikeys                         GET    /api/auth/apikeys                              both api_keys
 auth.apikeys.create                  POST   /api/auth/apikeys                              both+fresh api_keys
 auth.apikeys.rename                  POST   /api/auth/apikeys/{id}/rename                  both api_keys
@@ -145,8 +150,9 @@ auth.apikeys.pause                   POST   /api/auth/apikeys/{id}/pause        
 auth.apikeys.resume                  POST   /api/auth/apikeys/{id}/resume                  person+fresh -
 auth.apikeys.rotate                  POST   /api/auth/apikeys/{id}/rotate                  person+fresh -
 auth.apikeys.delete                  DELETE /api/auth/apikeys/{id}                         both api_keys
+auth.apikeys.self                    GET    /api/auth/apikeys/self                         both -
 auth.rights                          GET    /api/auth/rights                               person -
-auth.security_log                    GET    /api/auth/security-log                         both users
+auth.security_log                    GET    /api/auth/security-log                         both api_keys
 auth.well_known.change_password      GET    /.well-known/change-password                   public -
 auth.well_known.passkey_endpoints    GET    /.well-known/passkey-endpoints                 public -
 
@@ -155,29 +161,9 @@ auth.well_known.passkey_endpoints    GET    /.well-known/passkey-endpoints      
 - auth.oidc.start.link
 - auth.oidc.start.stepup
 - auth.oidc.start.confirm
-- auth.oidc.start.recover
-- auth.oidc.start.invite
 - auth.oidc.callback
 - auth.oidc.pending
-- auth.oidc.pending.create_account
-- auth.oidc.pending.link_by_admin
 - auth.oidc.link
 - auth.oidc.link.delete
-- auth.register.password
-- auth.register.passkey.begin
-- auth.register.passkey.finish
 - auth.sso.readiness
 - auth.sso.apply
-- auth.users.oidc.delete
-- auth.invite.password
-- auth.users
-- auth.users.create
-- auth.users.update
-- auth.users.set_owner
-- auth.users.temporary_password
-- auth.users.delete
-- auth.invites.create
-- auth.admin.apikeys
-- auth.admin.apikeys.delete
-- auth.invites.delete
-- auth.tokens

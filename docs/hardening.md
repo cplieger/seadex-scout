@@ -110,9 +110,9 @@ A program signs in with an API key, sent as `Authorization: Bearer <key>` over H
 | `triage` | Start and stop checks, dismiss a finding, hide an entry, and correct which show or film an entry belongs to. |
 | `settings` | Change how often seadex-scout checks, how long it keeps what it checked, what it leaves out, what it shows and what it logs, check its data, and make backups. |
 | `connections` | Set the addresses and API keys of Sonarr, Radarr and Prowlarr, and make the keys that open the feed. |
-| `api_keys` | Make API keys with at most the same rights. |
+| `api_keys` | Make API keys with at most the same rights, and read the security log. |
 
-A right that is taken away counts from the next request on. Over plain HTTP every API key is refused, in the home network too. [The HTTP API](api.md) has the rest.
+A right that is taken away counts from the next request on. When you change your password, all your API keys end, because somebody who knew the old one could have made a key. A program that changes the password keeps them with `"keep_keys": true` in that call. Over plain HTTP every API key is refused, in the home network too. [The HTTP API](api.md) has the rest.
 
 ### When you cannot sign in
 

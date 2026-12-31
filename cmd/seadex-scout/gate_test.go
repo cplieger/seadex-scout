@@ -52,21 +52,25 @@ func (p *passHarness) gated(t harnessT, c credential, method, target string, bod
 	return p.serveDaemon(t, r)
 }
 
-// gateAudits are recs' WARN auth request lines of the gate's kinds.
-func gateAudits(recs []slog.Record) []map[string]string {
+// The lines about a caller who was turned away.
+const (
+	lineRefused   = "auth.credential.refused"
+	lineForbidden = "auth.request.forbidden"
+)
+
+// gateLines are recs' lines about callers who were turned away, each with its name as line.
+func gateLines(recs []slog.Record) []map[string]string {
 	var out []map[string]string
 	for _, r := range recs {
-		if r.Level != slog.LevelWarn || r.Message != "auth request" {
+		if r.Message != lineRefused && r.Message != lineForbidden {
 			continue
 		}
-		attrs := map[string]string{}
+		attrs := map[string]string{"line": r.Message}
 		r.Attrs(func(a slog.Attr) bool {
 			attrs[a.Key] = a.Value.String()
 			return true
 		})
-		if strings.HasPrefix(attrs["kind"], "gate.") {
-			out = append(out, attrs)
-		}
+		out = append(out, attrs)
 	}
 	return out
 }
@@ -103,14 +107,14 @@ func TestGateRefusals(t *testing.T) {
 		method, target, path string
 		status               int
 		code, says           string
-		audit, keyID         string
+		line, keyID          string
 	}{
 		"nobody":                      {credential{}, http.MethodGet, "/api/library", "/api/library", 401, "auth_required", "", "", ""},
-		"a key that ended":            {expired, http.MethodGet, "/api/library", "/api/library", 401, "auth_key_invalid", "", "gate.failure", strconv.FormatInt(expired.keyID, 10)},
-		"a key taken away":            {revoked, http.MethodGet, "/api/library", "/api/library", 401, "auth_key_invalid", "", "gate.failure", ""},
-		"a key that may only look":    {view, http.MethodPost, "/api/entries/1/recheck", "/api/entries/{al_id}/recheck", 403, "auth_right_required", "triage", "gate.forbidden", strconv.FormatInt(view.keyID, 10)},
-		"a key that may not set":      {work, http.MethodPost, "/api/store/verify", "/api/store/verify", 403, "auth_right_required", "settings", "gate.forbidden", strconv.FormatInt(work.keyID, 10)},
-		"a key on a row for a person": {every, http.MethodGet, "/api/backups/folders", "/api/backups/folders", 403, "person_required", "", "gate.forbidden", strconv.FormatInt(every.keyID, 10)},
+		"a key that ended":            {expired, http.MethodGet, "/api/library", "/api/library", 401, "auth_key_invalid", "", lineRefused, strconv.FormatInt(expired.keyID, 10)},
+		"a key taken away":            {revoked, http.MethodGet, "/api/library", "/api/library", 401, "auth_key_invalid", "", lineRefused, ""},
+		"a key that may only look":    {view, http.MethodPost, "/api/entries/1/recheck", "/api/entries/{al_id}/recheck", 403, "auth_right_required", "triage", lineForbidden, strconv.FormatInt(view.keyID, 10)},
+		"a key that may not set":      {work, http.MethodPost, "/api/store/verify", "/api/store/verify", 403, "auth_right_required", "settings", lineForbidden, strconv.FormatInt(work.keyID, 10)},
+		"a key on a row for a person": {every, http.MethodGet, "/api/backups/folders", "/api/backups/folders", 403, "person_required", "", lineForbidden, strconv.FormatInt(every.keyID, 10)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			before := rec.Len()
@@ -126,22 +130,22 @@ func TestGateRefusals(t *testing.T) {
 			if w.Code == http.StatusUnauthorized && !strings.HasPrefix(w.Header().Get("WWW-Authenticate"), "Bearer ") {
 				t.Errorf("401 WWW-Authenticate = %q, want a Bearer challenge", w.Header().Get("WWW-Authenticate"))
 			}
-			audits := gateAudits(recs)
-			if c.audit == "" {
-				if len(audits) != 0 {
-					t.Errorf("a request with no credential wrote %v", audits)
+			lines := gateLines(recs)
+			if c.line == "" {
+				if len(lines) != 0 {
+					t.Errorf("a request with no credential wrote %v", lines)
 				}
 				return
 			}
-			if len(audits) != 1 || audits[0]["kind"] != c.audit || audits[0]["key_id"] != c.keyID {
-				t.Errorf("lines %v, want one %s for key %q", audits, c.audit, c.keyID)
+			if len(lines) != 1 || lines[0]["line"] != c.line || lines[0]["api_key_id"] != c.keyID {
+				t.Errorf("lines %v, want one %s for key %q", lines, c.line, c.keyID)
 			}
 		})
 	}
 }
 
 // TestGatePlainRequest: a credential sent over plain HTTP is refused 403
-// auth_https_required before any verifier, with no audit line and no ERROR.
+// auth_https_required before any verifier, with no line about the caller and no ERROR.
 func TestGatePlainRequest(t *testing.T) {
 	rec := capture.Default(t)
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
@@ -155,8 +159,8 @@ func TestGatePlainRequest(t *testing.T) {
 		t.Fatalf("a plain request = %d %s, want 403 auth_https_required", w.Code, w.Body)
 	}
 	recs := rec.Records()[before:]
-	if a := gateAudits(recs); len(a) != 0 {
-		t.Errorf("the refusal wrote gate audit lines %v", a)
+	if a := gateLines(recs); len(a) != 0 {
+		t.Errorf("the refusal wrote the lines %v", a)
 	}
 	for _, r := range recs {
 		if r.Level >= slog.LevelError {
@@ -245,8 +249,8 @@ func TestGateCrossOriginLogLine(t *testing.T) {
 	if env := gateEnvelopeOf(w); w.Code != http.StatusForbidden || env.Code != "cross_origin_refused" {
 		t.Fatalf("a cross-site write = %d %s, want 403 cross_origin_refused", w.Code, w.Body)
 	}
-	if a := gateAudits(rec.Records()[before:]); len(a) != 0 {
-		t.Errorf("the refusal wrote gate audit lines %v", a)
+	if a := gateLines(rec.Records()[before:]); len(a) != 0 {
+		t.Errorf("the refusal wrote the lines %v", a)
 	}
 	checkAccessLine(t, "a cross-site write", rec.Records()[before:], http.MethodPost, "(no route)", w)
 

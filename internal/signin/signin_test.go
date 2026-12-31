@@ -4,17 +4,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"net/netip"
-	"strings"
 	"testing"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accessdb"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/sealed"
-	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/signin"
@@ -102,22 +98,5 @@ func TestWhoNeedsTheCodeForTheFirstSetup(t *testing.T) {
 				t.Errorf("a setup without a code: %v, want it refused for the code: %v", err, c.code)
 			}
 		})
-	}
-}
-
-// The line about a refused sign-in never says what stood in the name's place: a
-// person types a password there by mistake.
-func TestTheAuditSaysNoTypedName(t *testing.T) {
-	log, rec := capture.New()
-	signin.Audit(log)(httptest.NewRequest(http.MethodPost, "/api/auth/login/password", nil),
-		access.AuditEvent{Kind: "login.failure", Username: "sentinel-typed-password", IP: "192.0.2.9", Reason: "invalid_credentials"})
-	lines := rec.Records()
-	if len(lines) != 1 {
-		t.Fatalf("%d lines, want one", len(lines))
-	}
-	var all strings.Builder
-	lines[0].Attrs(func(a slog.Attr) bool { all.WriteString(a.String() + " "); return true })
-	if got := all.String(); strings.Contains(got, "sentinel") || !strings.Contains(got, "client=192.0.2.9") || !strings.Contains(got, "kind=login.failure") {
-		t.Errorf("the line says %q, want the kind and the address and no name", got)
 	}
 }
