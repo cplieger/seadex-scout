@@ -46,44 +46,47 @@ func sized(m *match.Match, d *align.Decision, pool []candidate, f *Finding) *Fin
 	return f
 }
 
-// downloadSet is the one coherent download the headline h stands for. A pack
-// (two or more episodes its files own), or a torrent whose files name no
-// episode, is h alone; a single episode is every single-episode candidate of
-// h's family, one per episode. ok is false when h's numbering restarts
-// (payload.Episodes), or the family is not one download: a member, h included,
-// that may hold several episodes, a file naming no episode, two candidates
-// naming one episode (as two torrents sharing a file name do), or a mix of
-// SxxExx and absolute numbering.
+// downloadSet is the download the headline h stands for: every torrent of h's family, such as
+// the packs a season comes in, or a torrent for each episode. Where these are no one download
+// (familySet), a pack, two or more episodes its files own, and a torrent whose files name no
+// episode is h alone, and nothing is known of a single episode. ok is false too when h's
+// numbering restarts (payload.Episodes).
 func downloadSet(pool []candidate) ([]candidate, bool) {
 	h := representative(pool)
-	switch e := payload.EpisodesOf(h.torrent.Files); {
-	case e.Restarts():
+	e := payload.EpisodesOf(h.torrent.Files)
+	if e.Restarts() {
 		return nil, false
-	case e.Bound() == 0 || e.Owned() > 1:
-		return []candidate{h}, true
 	}
-	family := releaseFamily(&h.rel)
-	var set []candidate
+	if e.Bound() > 0 {
+		if set, ok := familySet(pool, releaseFamily(&h.rel)); ok {
+			return set, true
+		}
+	}
+	return []candidate{h}, e.Bound() == 0 || e.Owned() > 1
+}
+
+// familySet is the members of of in pool, when they are one download: each names the
+// episodes of all its files in the one numbering, no episode stands in two of them (as in two
+// torrents that share a file name), and their sizes are known.
+func familySet(pool []candidate, of family) (set []candidate, ok bool) {
 	claims := episodeClaims{claimed: map[[2]int]bool{}}
 	for i := range pool {
 		c := &pool[i]
-		if releaseFamily(&c.rel) != family {
+		if releaseFamily(&c.rel) != of {
 			continue
 		}
 		e := payload.EpisodesOf(c.torrent.Files)
-		if e.Bound() != 1 {
-			return nil, false
-		}
 		spans, ok := e.Spans()
-		if !ok || !claims.claim(spans) {
+		if !ok || e.Bound() != e.Owned() || !claims.claim(spans) {
 			return nil, false
 		}
 		set = append(set, *c)
 	}
-	return set, true
+	_, ok = downloadBytes(set)
+	return set, ok
 }
 
-// episodeClaims is the episodes a single-episode family has already claimed,
+// episodeClaims is the episodes a family has already claimed,
 // in the one numbering its first span chose.
 type episodeClaims struct {
 	claimed   map[[2]int]bool
@@ -109,13 +112,13 @@ func (c *episodeClaims) claim(spans []payload.EpisodeSpan) bool {
 	return true
 }
 
-// spanNamespace keeps a single-episode family to one numbering: the SxxExx
+// spanNamespace keeps a family to one numbering: the SxxExx
 // season (offset by 2 so that it is never 0) or the absolute numbering.
 func spanNamespace(s payload.EpisodeSpan) int {
 	return s.Season + 2
 }
 
-// family is the release identity two single-episode torrents must share to be
+// family is the release identity two torrents must share to be
 // read as one download.
 type family struct {
 	group, tracker, resolution, codec string
@@ -176,7 +179,7 @@ func downloadID(t *seadex.Torrent) string {
 // replaces whole. A movie replaces its one file. A season replaces each
 // file all of whose episodes the set covers. ok is false for every other
 // scope, a season another entry also maps, an episode the set covers that
-// has no file or no clear number, an unknown file size, or nothing replaced,
+// has no clear number or that Sonarr does not list, an unknown file size, or nothing replaced,
 // and for a translated season numbered unlike its aired placement, or with episodes
 // that swapped numbers unless the set covers all of it: the set's files name episodes
 // in aired numbering.
@@ -237,9 +240,9 @@ func filesBytes(item *library.Item, files []int) (int64, bool) {
 }
 
 // coveredFiles maps the set's episodes onto season's files and returns the
-// files whose every episode is covered. An SxxExx span must name season; an
-// absolute number must be the Absolute of exactly one episode of the series,
-// and that episode must sit in season.
+// files whose every episode is covered; an episode without a file replaces nothing. An
+// SxxExx span must name season; an absolute number must be the Absolute of exactly one
+// episode of the series, and that episode must sit in season.
 func coveredFiles(item *library.Item, season int, set []candidate) ([]int, bool) {
 	episodes := item.SeasonEpisodes[season]
 	if episodes == nil {
@@ -275,7 +278,7 @@ type seasonCover struct {
 }
 
 // add covers span s, or reports false when it names another season, an
-// episode with no file, or an absolute number no single episode of season
+// episode Sonarr does not list, or an absolute number no single episode of season
 // carries.
 func (c *seasonCover) add(s payload.EpisodeSpan) bool {
 	if s.Season != payload.AbsoluteSeason && s.Season != c.season {
@@ -291,6 +294,9 @@ func (c *seasonCover) add(s payload.EpisodeSpan) bool {
 		}
 		ep, ok := c.episodes[e]
 		if !ok || ep.File <= 0 {
+			if listed, known := c.item.Listed[c.season][e]; known && !listed.HasFile {
+				continue
+			}
 			return false
 		}
 		c.covered[[2]int{c.season, e}] = true

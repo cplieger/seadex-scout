@@ -137,6 +137,23 @@ func TestSizeReplacesOnlyTheFilesTheDownloadCovers(t *testing.T) {
 	multi := distinctSizes(sizedSeries())
 	multi.SeasonEpisodes[1][4] = library.Episode{File: 103, Absolute: 4}
 	delete(multi.FileBytes, 104)
+	latePack := pack(5, 6, 1)
+	latePack.InfoHash = hash(999)
+	extras := pack(1, 1, 3)
+	extras.Files[0].Name = "[SubsPlease] Show Extras (1080p x264).mkv"
+	// airing is a season of n episodes, of which the first ten have a file.
+	airing := func(n int) *library.Item {
+		item := distinctSizes(sizedSeries())
+		item.Listed = map[int]map[int]library.ListedEpisode{1: {}}
+		for e := 1; e <= n; e++ {
+			item.Listed[1][e] = library.ListedEpisode{Group: "erai-raws", HasFile: e <= 10, Absolute: e}
+		}
+		for e := 11; e <= 12; e++ {
+			delete(item.SeasonEpisodes[1], e)
+			delete(item.FileBytes, 100+e)
+		}
+		return item
+	}
 	tests := []struct {
 		item         *library.Item
 		name         string
@@ -144,6 +161,16 @@ func TestSizeReplacesOnlyTheFilesTheDownloadCovers(t *testing.T) {
 		wantFiles    []int
 		wantReleases int64
 	}{
+		{name: "two packs that share the season", item: distinctSizes(sizedSeries()), torrents: []seadex.Torrent{pack(1, 6, 1), pack(7, 12, 2)}, wantFiles: files(1, 12), wantReleases: 12},
+		{name: "a pack and a single for the last episode", item: distinctSizes(sizedSeries()), torrents: []seadex.Torrent{pack(1, 11, 1), single(12, "x264")}, wantFiles: files(1, 12), wantReleases: 12},
+		{name: "a single as the headline beside a pack", item: distinctSizes(sizedSeries()), torrents: append(singles(1, 4), latePack), wantFiles: files(1, 6), wantReleases: 6},
+		{name: "two packs that share an episode", item: distinctSizes(sizedSeries()), torrents: []seadex.Torrent{pack(1, 7, 1), pack(7, 12, 2)}, wantFiles: files(1, 7), wantReleases: 7},
+		{name: "a pack that numbers through beside one that does not", item: distinctSizes(sizedSeries()), torrents: []seadex.Torrent{pack(1, 6, 1), absolutePack(7, 12, 2)}, wantFiles: files(1, 6), wantReleases: 6},
+		{name: "a pack beside extras without a number", item: distinctSizes(sizedSeries()), torrents: []seadex.Torrent{pack(1, 12, 1), extras}, wantFiles: files(1, 12), wantReleases: 12},
+		{name: "a pack with two episodes that have no file yet", item: airing(12), torrents: []seadex.Torrent{pack(1, 12, 1)}, wantFiles: files(1, 10), wantReleases: 12},
+		{name: "the same pack numbered through", item: airing(12), torrents: []seadex.Torrent{absolutePack(1, 12, 1)}, wantFiles: files(1, 10), wantReleases: 12},
+		{name: "a pack with an episode Sonarr does not list", item: airing(11), torrents: []seadex.Torrent{pack(1, 12, 1)}, wantReleases: 12},
+		{name: "the same numbered through", item: airing(11), torrents: []seadex.Torrent{absolutePack(1, 12, 1)}, wantReleases: 12},
 		{name: "singles for episodes 1-10 of a 12-file season", item: distinctSizes(sizedSeries()), torrents: singles(1, 10), wantFiles: files(1, 10), wantReleases: 10},
 		{name: "an episode filtered out of the family by codec", item: distinctSizes(sizedSeries()), torrents: withOdd, wantFiles: slices.Delete(files(1, 10), 4, 5), wantReleases: 9},
 		{name: "a partial pack of episodes 1-6", item: distinctSizes(sizedSeries()), torrents: []seadex.Torrent{pack(1, 6, 1)}, wantFiles: files(1, 6), wantReleases: 6},
@@ -298,7 +325,7 @@ func TestSizeDownloadSet(t *testing.T) {
 		{name: "singles for episodes 1-12 sum once each", torrents: singles(1, 12), want: 12 * newBytes},
 		{name: "the same release on another tracker is not counted", torrents: append(singles(1, 2), onAB), want: 2 * newBytes},
 		{name: "two candidates for one episode", torrents: append(singles(1, 4), v2), want: 0},
-		{name: "a pack among the family's singles", torrents: append(singles(1, 4), lateHashPack), want: 0},
+		{name: "a pack among the family's singles that has one of them too", torrents: append(singles(1, 5), lateHashPack), want: 0},
 		{name: "a single with no readable token", torrents: append(singles(1, 3), tokenless), want: 0},
 		{name: "two torrents sharing a file name", torrents: append(singles(1, 4), sharedName), want: 0},
 		{name: "a torrent with a negative length", torrents: []seadex.Torrent{single(1, "x264"), negative}, want: 0},

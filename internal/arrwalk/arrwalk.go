@@ -650,7 +650,9 @@ func listedEpisodes(eps []sonarr.Episode, files map[int]*sonarr.EpisodeFile) map
 		if out[ep.Season] == nil {
 			out[ep.Season] = make(map[int]library.ListedEpisode)
 		}
-		out[ep.Season][ep.Number] = listedEpisode(f)
+		listed := listedEpisode(f)
+		listed.Absolute = max(ep.Absolute, 0)
+		out[ep.Season][ep.Number] = listed
 	}
 	for season := range unknown {
 		delete(out, season)

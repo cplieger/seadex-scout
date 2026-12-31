@@ -88,7 +88,7 @@ func TestEpisodeFileIDMissingFromFileListIsUnknown(t *testing.T) {
 		if !rec.HasAttr(specialsWarn, "id", "1") || !rec.HasAttr(placeWarn, "id", "1") {
 			t.Errorf("messages = %q, want the specials and unplaced-file WARNs naming series 1", rec.Messages())
 		}
-		if want := map[int]library.ListedEpisode{1: {Group: "a", HasFile: true}}; !maps.Equal(it.Listed[1], want) {
+		if want := map[int]library.ListedEpisode{1: {Group: "a", HasFile: true, Absolute: 1}}; !maps.Equal(it.Listed[1], want) {
 			t.Errorf("Listed[1] = %+v, want %+v", it.Listed[1], want)
 		}
 	})
@@ -134,7 +134,7 @@ func TestFileNamedByNoEpisodeIsNotReplaced(t *testing.T) {
 	if !maps.EqualFunc(it.SeasonEpisodes, wantEpisodes, maps.Equal) {
 		t.Errorf("SeasonEpisodes = %v, want %v: files 11 and 21 on no episode", it.SeasonEpisodes, wantEpisodes)
 	}
-	wantListed := map[int]map[int]library.ListedEpisode{1: {1: {Group: "a", HasFile: true}, 2: {}}}
+	wantListed := map[int]map[int]library.ListedEpisode{1: {1: {Group: "a", HasFile: true, Absolute: 1}, 2: {Absolute: 2}}}
 	if !maps.EqualFunc(it.Listed, wantListed, maps.Equal) {
 		t.Errorf("Listed = %+v, want %+v", it.Listed, wantListed)
 	}
@@ -197,7 +197,7 @@ func TestUpgradeBetweenReadsIsUnknown(t *testing.T) {
 		if !rec.HasAttr(specialsWarn, "id", "1") || !rec.HasAttr(placeWarn, "id", "1") {
 			t.Errorf("messages = %q, want the specials and unplaced-file WARNs naming series 1", rec.Messages())
 		}
-		if want := map[int]library.ListedEpisode{1: {Group: "a", HasFile: true}}; !maps.Equal(it.Listed[1], want) {
+		if want := map[int]library.ListedEpisode{1: {Group: "a", HasFile: true, Absolute: 1}}; !maps.Equal(it.Listed[1], want) {
 			t.Errorf("Listed[1] = %+v, want %+v", it.Listed[1], want)
 		}
 	})
@@ -237,7 +237,7 @@ func TestFirstSpecialImportedBetweenReadsIsUnknown(t *testing.T) {
 			if !rec.HasAttr(specialsWarn, "id", "1") || !rec.HasAttr(placeWarn, "id", "1") {
 				t.Errorf("messages = %q, want the specials and unplaced-file WARNs naming series 1", rec.Messages())
 			}
-			if want := map[int]library.ListedEpisode{1: {Group: "a", HasFile: true}}; !maps.Equal(it.Listed[1], want) {
+			if want := map[int]library.ListedEpisode{1: {Group: "a", HasFile: true, Absolute: 1}}; !maps.Equal(it.Listed[1], want) {
 				t.Errorf("Listed[1] = %+v, want %+v", it.Listed[1], want)
 			}
 		})

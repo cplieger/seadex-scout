@@ -103,10 +103,12 @@ type Monitored struct {
 }
 
 // ListedEpisode is one episode Sonarr lists for a series: whether a file sits
-// on it, and that file's normalized group and revision.
+// on it, and that file's normalized group and revision. Absolute is its absolute number, 0
+// when Sonarr gives none and in Item.Specials.
 type ListedEpisode struct {
 	Group    string           `json:"group,omitempty"`
 	Revision release.Revision `json:"revision,omitzero"`
+	Absolute int              `json:"absolute,omitempty"`
 	HasFile  bool             `json:"has_file,omitempty"`
 }
 
@@ -145,26 +147,34 @@ func (it *Item) SpecialsUnknown() bool {
 	return it.SpecialsFileUnknown || it.Specials == nil && len(it.SeasonGroups[0]) > 0
 }
 
-// AbsoluteEpisode is the season-relative number of the one episode with a file
-// whose absolute number is n. ok is false when none or several carry n, when the
-// one that does sits outside season, and when season lists another episode n,
-// since a file's number can then mean either.
+// AbsoluteEpisode is the season-relative number of the one episode whose absolute number is
+// n, with a file or without. ok is false when none or several carry n, when the one that does
+// sits outside season, and when season lists another episode n, since a file's number can then
+// mean either.
 func (it *Item) AbsoluteEpisode(season, n int) (episode int, ok bool) {
+	carry := map[[2]int]bool{}
 	for s, eps := range it.SeasonEpisodes {
 		for e, ep := range eps {
-			if ep.Absolute != n {
-				continue
+			if ep.Absolute == n {
+				carry[[2]int{s, e}] = true
 			}
-			if ok || s != season {
-				return 0, false
-			}
-			episode, ok = e, true
 		}
 	}
-	if _, own := it.Listed[season][n]; own && episode != n {
-		return 0, false
+	for s, eps := range it.Listed {
+		for e, ep := range eps {
+			if ep.Absolute == n {
+				carry[[2]int{s, e}] = true
+			}
+		}
 	}
-	return episode, ok
+	_, own := it.Listed[season][n]
+	for one := range carry {
+		if len(carry) > 1 || one[0] != season || own && one[1] != n {
+			return 0, false
+		}
+		return one[1], true
+	}
+	return 0, false
 }
 
 // Snapshot is one library walk.
