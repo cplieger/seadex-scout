@@ -152,9 +152,9 @@ func TestCompareOptionSizes(t *testing.T) {
 		t.Fatalf("Compare = %d outcomes, want 1", len(got))
 	}
 	want := []Option{
-		{Group: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/1", Best: true, Bytes: 2 * gib, CurrentBytes: gib},
-		{Group: "Beta", Tracker: "Nyaa", URL: "https://nyaa.si/view/2", Bytes: 3 * gib, CurrentBytes: gib},
-		{Group: "Gamma", Tracker: "Nyaa", URL: "https://nyaa.si/view/3", CurrentBytes: gib},
+		{Torrent: &entry.Torrents[0], Obtainable: true, Group: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/1", Best: true, Bytes: 2 * gib, CurrentBytes: gib},
+		{Torrent: &entry.Torrents[1], Obtainable: true, Group: "Beta", Tracker: "Nyaa", URL: "https://nyaa.si/view/2", Bytes: 3 * gib, CurrentBytes: gib},
+		{Torrent: &entry.Torrents[2], Obtainable: true, Group: "Gamma", Tracker: "Nyaa", URL: "https://nyaa.si/view/3", CurrentBytes: gib},
 	}
 	if !reflect.DeepEqual(got[0].Options, want) {
 		t.Errorf("Options =\n%+v\nwant (the AnimeBytes alt hidden with AnimeBytes off)\n%+v", got[0].Options, want)
