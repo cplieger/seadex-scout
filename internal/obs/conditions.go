@@ -61,32 +61,49 @@ type Inputs struct {
 	Access, Store []health.Condition
 }
 
-// Conditions is the condition family over in: every known series, and the
-// active ones, each also in known. A Failing component yields its series; a
-// Degraded one yields none, but for the store and for access, each of whose codes has its
-// series: which file or which entry of a list it means is the API's to say.
-func Conditions(in *Inputs) (known, active []Condition) {
-	known = seeds(knownArrs(in))
-	add := func(c Condition) {
-		if !slices.Contains(active, c) {
-			active = append(active, c)
-		}
-		if !slices.Contains(known, c) {
-			known = append(known, c)
-		}
-	}
+// Conditions is the condition family over in: every known series, with those that hold active.
+// A Failing component yields its series; a Degraded one yields none, but for the store and for
+// access, each of whose codes has its series: which file or which entry of a list it means is
+// the API's to say.
+func Conditions(in *Inputs) []health.Series {
+	active := slices.Concat(in.Store, in.Access)
 	for i := range in.Conditions {
 		if c, ok := conditionOf(&in.Conditions[i]); ok {
-			add(c)
+			active = append(active, c)
 		}
 	}
 	for _, name := range in.KeysOff {
-		add(Condition{Code: codeSecretRejected, ID: name})
+		active = append(active, health.Condition{Code: codeSecretRejected, ID: name})
 	}
-	for _, c := range slices.Concat(in.Store, in.Access) {
-		add(Condition{Code: c.Code})
+	arrs, secrets := knownArrs(in), []string{}
+	for _, name := range settings.SecretNames() {
+		secrets = append(secrets, string(name))
 	}
-	return known, active
+	return codesFor(arrs).Series(active, map[string][]string{subjectArr: arrs, subjectSecret: secrets})
+}
+
+// What a code of the family names in its id.
+const (
+	subjectArr    = "arr"
+	subjectSecret = "secret"
+)
+
+// codesFor are the codes of the family. Those that name an arr have a series for each of arrs,
+// and one without a name while there is none.
+func codesFor(arrs []string) (all health.Codes) {
+	of := func(subject string, names ...string) {
+		for _, name := range names {
+			all = append(all, health.Code{Name: name, Subject: subject})
+		}
+	}
+	of("", plainCodes()...)
+	if len(arrs) == 0 {
+		of("", arrCodes...)
+	} else {
+		of(subjectArr, arrCodes...)
+	}
+	of(subjectSecret, codeSecretRejected)
+	return all
 }
 
 // knownArrs are the enabled arrs and every arr a stored walk condition
@@ -102,42 +119,20 @@ func knownArrs(in *Inputs) []string {
 	return arrs
 }
 
-// seeds are the series known whatever the stored state holds, with the
-// arrs' own for arrs, or for no arr by name while there is none.
-func seeds(arrs []string) []Condition {
-	if len(arrs) == 0 {
-		arrs = []string{""}
-	}
-	plain, secrets := plainCodes(), settings.SecretNames()
-	out := make([]Condition, 0, len(plain)+len(arrs)*len(arrCodes)+len(secrets))
-	for _, code := range plain {
-		out = append(out, Condition{Code: code})
-	}
-	for _, arr := range arrs {
-		for _, code := range arrCodes {
-			out = append(out, Condition{Code: code, ID: arr})
-		}
-	}
-	for _, name := range secrets {
-		out = append(out, Condition{Code: codeSecretRejected, ID: string(name)})
-	}
-	return out
-}
-
 // conditionOf is the series a stored Failing condition sets, false for any
 // other state and for the Failing reasons another series carries: the scout's
 // clocks, the store, whose condition is in memory, and a key turned off, whose
 // series names it, so a Prowlarr key turned off pages once for its secret and
 // not again per scope.
-func conditionOf(c *healthstate.Condition) (Condition, bool) {
+func conditionOf(c *healthstate.Condition) (health.Condition, bool) {
 	kind, _, err := healthstate.ParseComponentID(c.ID)
 	if err != nil || c.Verdict.State != healthstate.Failing {
-		return Condition{}, false
+		return health.Condition{}, false
 	}
-	out := Condition{Code: cmp.Or(string(c.Verdict.Condition), c.Verdict.Reason), ID: c.Arr}
+	out := health.Condition{Code: cmp.Or(string(c.Verdict.Condition), c.Verdict.Reason), ID: c.Arr}
 	switch kind {
 	case healthstate.KindStore, healthstate.KindAccess, healthstate.KindCredentials, healthstate.KindProwlarr:
-		return Condition{}, false
+		return health.Condition{}, false
 	case healthstate.KindScout:
 		return out, out.Code == codePassFailed
 	default:

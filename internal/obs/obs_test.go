@@ -110,7 +110,7 @@ func TestClocks(t *testing.T) {
 	}
 }
 
-func conditionLabels(c obs.Condition) map[string]string {
+func conditionLabels(c series) map[string]string {
 	return map[string]string{"code": c.Code, "id": c.ID}
 }
 

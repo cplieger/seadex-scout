@@ -38,11 +38,6 @@ type conditionSource struct {
 	last atomic.Pointer[Inputs]
 }
 
-// Condition is one series of the condition family: the trouble's code, and the
-// one thing it names, an arr or a secret setting's name (never its value), ""
-// for a trouble that names nothing.
-type Condition struct{ Code, ID string }
-
 // classLabel is the label the feed families name an arr's items by.
 const classLabel = "class"
 
@@ -84,9 +79,10 @@ func conditionDesc() *measure.Desc {
 func NewHold(version string, wrong func() []health.Condition) *Metrics {
 	m := &Metrics{reg: measure.NewRegistry("seadex_scout"), hold: true, conditions: conditionDesc()}
 	m.reg.MustRegister(storeOpen(0), buildInfo(version), measure.NewCollector(func(_ context.Context, e *measure.Emitter) error {
-		_, active := Conditions(&Inputs{Store: wrong()})
-		for _, c := range active {
-			e.Emit(m.conditions, 1, c.Code, c.ID)
+		for _, s := range Conditions(&Inputs{Store: wrong()}) {
+			if s.Active {
+				e.Emit(m.conditions, 1, s.Code, s.ID)
+			}
 		}
 		return nil
 	}, m.conditions))
@@ -163,13 +159,12 @@ func (m *Metrics) collect(ctx context.Context, e *measure.Emitter) error {
 	}
 	now := *in
 	now.Store = wrong
-	known, active := Conditions(&now)
-	for _, c := range known {
+	for _, s := range Conditions(&now) {
 		v := 0.0
-		if slices.Contains(active, c) {
+		if s.Active {
 			v = 1
 		}
-		e.Emit(m.conditions, v, c.Code, c.ID)
+		e.Emit(m.conditions, v, s.Code, s.ID)
 	}
 	e.Emit(m.info, 1, now.PublicURL)
 	return nil
