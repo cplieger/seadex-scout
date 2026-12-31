@@ -1215,15 +1215,15 @@ func (*budgetSonarr) Tags(context.Context) ([]arrapi.Tag, error) {
 }
 
 // TestWalkSonarrBudgetTripSkipsQueuedFetches pins the cancel-on-budget behavior
-// of fetchEpisodeItems: once episodeFailureBudget fetches have failed the fan-out
+// of readMissing: once maxFailuresInARow fetches in a row have failed the fan-out
 // context is cancelled, so queued series never reach EpisodeFiles. Exactly
 // episodeConcurrency fetches start up front and each released failure lets one
 // more start except the last, which trips the budget, so the total started is
-// episodeConcurrency + episodeFailureBudget - 1. Without the cancel an extra
+// episodeConcurrency + maxFailuresInARow - 1. Without the cancel an extra
 // fetch blocks forever, which synctest reports as a durable deadlock.
 func TestWalkSonarrBudgetTripSkipsQueuedFetches(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		seriesCount := episodeConcurrency + 10
+		seriesCount := episodeConcurrency + maxFailuresInARow + 10
 		fs := &budgetSonarr{
 			started: make(chan int, seriesCount),
 			release: make(chan struct{}),
@@ -1244,8 +1244,8 @@ func TestWalkSonarrBudgetTripSkipsQueuedFetches(t *testing.T) {
 			t.Fatalf("started episode fetches = %d, want %d before any release", got, episodeConcurrency)
 		}
 
-		// Fail exactly episodeFailureBudget fetches, one at a time.
-		for range episodeFailureBudget {
+		// Fail exactly maxFailuresInARow fetches, one at a time.
+		for range maxFailuresInARow {
 			fs.release <- struct{}{}
 			synctest.Wait()
 		}
@@ -1254,7 +1254,7 @@ func TestWalkSonarrBudgetTripSkipsQueuedFetches(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "failure budget") {
 			t.Fatalf("Walk error = %v, want the walk failure budget error", err)
 		}
-		want := episodeConcurrency + episodeFailureBudget - 1
+		want := episodeConcurrency + maxFailuresInARow - 1
 		if got := len(fs.started); got != want {
 			t.Errorf("started episode fetches = %d, want %d (queued series skipped after the budget trip)", got, want)
 		}
@@ -1979,7 +1979,9 @@ func TestWalkFailsOnlyTheSideAReadStops(t *testing.T) {
 	}
 	var budgetList []sonarr.Series
 	budgetList = append(budgetList, list...)
-	for id := 40; id < 45; id++ {
+	away := map[int]error{}
+	for id := 40; id < 40+maxFailuresInARow; id++ {
+		away[id] = readBoom
 		budgetList = append(budgetList, sonarr.Series{ID: id, Title: "Aired", IDs: sonarr.ExternalIDs{TVDB: 9000 + id}})
 	}
 	// Only Code Geass is kept, so its one failed read is every kept read.
@@ -2009,7 +2011,7 @@ func TestWalkFailsOnlyTheSideAReadStops(t *testing.T) {
 			return onePass{&fakeSonarr{series: list, epErr: failing(readBoom, 2189, 2188, 33)}}
 		}, wantErr: true, wantArr: library.ArrSonarr},
 		{name: "the episode failure budget runs out", sonarr: func() SonarrClient {
-			return onePass{&fakeSonarr{series: budgetList, epErr: failing(readBoom, 40, 41, 42, 43, 44)}}
+			return onePass{&fakeSonarr{series: budgetList, epErr: away}}
 		}, wantErr: true, wantArr: library.ArrSonarr},
 		{name: "an episode-file read meets another sonarr version", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, epErr: failing(changed, 33)}} }, wantErr: true, wantArr: library.ArrSonarr},
 		{name: "the tag read meets another sonarr version", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, tagErr: changed}} }, wantErr: true, wantArr: library.ArrSonarr},
@@ -2017,7 +2019,7 @@ func TestWalkFailsOnlyTheSideAReadStops(t *testing.T) {
 			return onePass{&fakeSonarr{series: oneKept, tags: skipTag, epErr: failing(changed, 33)}}
 		}, wantErr: true, wantArr: library.ArrSonarr},
 		{name: "the failure budget trips while a read meets another sonarr version", sonarr: func() SonarrClient {
-			return onePass{lateVersionChange{fakeSonarr: &fakeSonarr{series: budgetList, epErr: failing(readBoom, 40, 41, 42, 43, 44)}, late: 33, started: make(chan struct{})}}
+			return onePass{lateVersionChange{fakeSonarr: &fakeSonarr{series: budgetList, epErr: away}, late: 33, started: make(chan struct{})}}
 		}, wantErr: true, wantArr: library.ArrSonarr},
 		{name: "the radarr read fails", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list}} }, radarr: &fakeRadarr{listErr: errors.New("radarr down")}, wantErr: true, wantArr: library.ArrRadarr},
 		{name: "the walk is cancelled after the list", ctx: cancelled, sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list}} }, wantErr: true, wantArr: library.ArrSonarr},
@@ -2147,14 +2149,12 @@ func TestWalkLogsCarryNoArrText(t *testing.T) {
 	if _, err := w.Walk(t.Context()); err != nil {
 		t.Fatalf("Walk: %v, want a partial walk", err)
 	}
-	for _, msg := range []string{
-		"arr tag list not refreshed; the stored list stands",
-		"sonarr episode fetch failed; series kept as failed placeholder",
-		"sonarr episode list read failed; this series' upgrade sizes and episode listing are unknown",
-		"sonarr episode list read failed; this series' upgrade sizes and episode listing are unknown and its films and specials stay uncompared",
+	for msg, want := range map[string]int{
+		"arr tag list not refreshed; the stored list stands":             1,
+		"sonarr episode fetch failed; series kept as failed placeholder": 3,
 	} {
-		if n := rec.CountExact(msg); n != 1 {
-			t.Errorf("%q logged %d times, want 1", msg, n)
+		if n := rec.CountExact(msg); n != want {
+			t.Errorf("%q logged %d times, want %d", msg, n, want)
 		}
 		if class, _ := rec.AttrValueExact(capture.Message(msg), "class"); class != "arr_status" {
 			t.Errorf("%q class = %q, want arr_status", msg, class)

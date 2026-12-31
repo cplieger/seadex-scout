@@ -92,9 +92,10 @@ func TestALostAnswerIsAskedForAgain(t *testing.T) {
 		if err != nil || len(failures) != 0 || snap.Partial || len(snap.Items) != 2 {
 			t.Fatalf("the walk = %d items, partial %t, %v, %v; want both titles whole", len(snap.Items), snap.Partial, failures, err)
 		}
-		for _, read := range []string{"/api/v3/series", "/api/v3/episodefile?seriesId=7", "/api/v3/episode?seriesId=7", "/api/v3/movie"} {
-			if seen[read] != 2 {
-				t.Errorf("%s was asked for %d times, want twice", read, seen[read])
+		// The files are read a third time beside the episodes that were lost.
+		for read, want := range map[string]int{"/api/v3/series": 2, "/api/v3/episodefile?seriesId=7": 3, "/api/v3/episode?seriesId=7": 2, "/api/v3/movie": 2} {
+			if seen[read] != want {
+				t.Errorf("%s was asked for %d times, want %d", read, seen[read], want)
 			}
 		}
 		// Sonarr: the version, its list, its tags and its episodes, whose two lists are lost
@@ -170,8 +171,8 @@ func manySeries(t *testing.T, n int, fault func(w http.ResponseWriter, uri strin
 		func(uri string) int { mu.Lock(); defer mu.Unlock(); return seen[uri] }
 }
 
-// TestFaultsAmongManyReads: what a walk read stays read, and a fault here and there loses no
-// series, however many there are. An arr that answers nothing more is left alone soon.
+// TestFaultsAmongManyReads: a series that a walk read stays read, and faults here and there
+// lose none, however many there are. An arr that answers nothing more is left alone soon.
 func TestFaultsAmongManyReads(t *testing.T) {
 	away := func(w http.ResponseWriter) bool { w.WriteHeader(http.StatusServiceUnavailable); return true }
 	t.Run("every 200th of 2,000", func(t *testing.T) {
@@ -192,36 +193,60 @@ func TestFaultsAmongManyReads(t *testing.T) {
 			if it := &snap.Items[i]; it.ArrID != i+1 || it.Listed == nil {
 				t.Fatalf("item %d = series %d with the episodes %v, want it whole and in Sonarr's order", i, it.ArrID, it.Listed)
 			}
-			for _, list := range []string{"episodefile", "episode"} {
-				uri := "/api/v3/" + list + "?seriesId=" + strconv.Itoa(i+1)
-				if got := asked(uri); got != 1+lost[uri] {
-					t.Errorf("%s was asked for %d times after %d faults", uri, got, lost[uri])
-				}
+			files, episodes := "/api/v3/episodefile?seriesId="+strconv.Itoa(i+1), "/api/v3/episode?seriesId="+strconv.Itoa(i+1)
+			if f, e := asked(files), asked(episodes); f != 1+lost[files]+lost[episodes] || e != 1+lost[episodes] {
+				t.Errorf("series %d: its lists were asked for %d and %d times after %d and %d faults", i+1, f, e, lost[files], lost[episodes])
 			}
 		}
 	})
-	t.Run("one series fails each time", func(t *testing.T) {
-		w, asked := manySeries(t, 20, func(w http.ResponseWriter, uri string) bool {
-			return strings.HasSuffix(uri, "episodefile?seriesId=3") && away(w)
+	t.Run("every second series loses each list once", func(t *testing.T) {
+		lost := map[string]bool{}
+		w, _ := manySeries(t, 40, func(w http.ResponseWriter, uri string) bool {
+			id, _ := strconv.Atoi(uri[strings.LastIndex(uri, "=")+1:])
+			if id%2 != 0 || lost[uri] {
+				return false
+			}
+			lost[uri] = true
+			return away(w)
 		})
 		snap, failures, err := w.WalkSides(t.Context(), nil)
-		if err != nil || len(failures) != 0 || !snap.Partial || len(snap.Items) != 20 || !snap.Items[2].Failed || len(snap.FetchFailures) != 1 {
-			t.Errorf("the walk = %d series, partial %t, failures %v, %v, %v; want one placeholder", len(snap.Items), snap.Partial, snap.FetchFailures, failures, err)
-		}
-		if got := asked("/api/v3/episodefile?seriesId=3"); got != 3 {
-			t.Errorf("asked %d times for it, want 3", got)
+		if err != nil || len(failures) != 0 || snap.Partial || len(snap.Items) != 40 || len(lost) != 40 {
+			t.Errorf("the walk = %d series, partial %t, %v, %v after %d faults; want all 40 whole", len(snap.Items), snap.Partial, failures, err, len(lost))
 		}
 	})
+	for _, list := range []string{"episodefile", "episode"} {
+		t.Run("one "+list+" list fails each time", func(t *testing.T) {
+			w, asked := manySeries(t, 20, func(w http.ResponseWriter, uri string) bool {
+				return strings.HasSuffix(uri, "/"+list+"?seriesId=3") && away(w)
+			})
+			snap, failures, err := w.WalkSides(t.Context(), nil)
+			if err != nil || len(failures) != 0 || !snap.Partial || len(snap.Items) != 20 || !snap.Items[2].Failed || len(snap.FetchFailures) != 1 {
+				t.Errorf("the walk = %d series, partial %t, failures %v, %v, %v; want one placeholder", len(snap.Items), snap.Partial, snap.FetchFailures, failures, err)
+			}
+			if got := asked("/api/v3/" + list + "?seriesId=3"); got != 3 {
+				t.Errorf("asked %d times for it, want 3", got)
+			}
+		})
+	}
 	for name, tc := range map[string]struct {
+		only         string
 		status, most int
 	}{
-		"none answers any more": {http.StatusServiceUnavailable, 3 * (episodeFailureBudget + episodeConcurrency)},
-		"the key is refused":    {http.StatusUnauthorized, episodeConcurrency},
-		"a limit":               {http.StatusTooManyRequests, episodeConcurrency},
+		"none answers any more": {"", http.StatusServiceUnavailable, 3 * (maxFailuresInARow + episodeConcurrency)},
+		"no episode list comes": {"/episode?", http.StatusServiceUnavailable, 2 * 3 * (maxFailuresInARow + episodeConcurrency)},
+		"the key is refused":    {"", http.StatusUnauthorized, episodeConcurrency},
+		"a limit":               {"", http.StatusTooManyRequests, episodeConcurrency},
 	} {
 		t.Run(name, func(t *testing.T) {
 			n := 0
-			w, _ := manySeries(t, 50, func(w http.ResponseWriter, _ string) bool { n++; w.WriteHeader(tc.status); return true })
+			w, _ := manySeries(t, 300, func(w http.ResponseWriter, uri string) bool {
+				n++
+				if !strings.Contains(uri, tc.only) {
+					return false
+				}
+				w.WriteHeader(tc.status)
+				return true
+			})
 			_, failures, err := w.WalkSides(t.Context(), nil)
 			if err != nil || len(failures) != 1 || n > tc.most {
 				t.Fatalf("the walk = %v, %v after %d reads; want Sonarr failed after %d at most", failures, err, n, tc.most)

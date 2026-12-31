@@ -307,32 +307,25 @@ func TestWalkSonarrEpisodeHoldingAnUnplacedFileLeavesSizesUnknown(t *testing.T) 
 	}
 }
 
-// TestWalkSonarrEpisodeListFailureLeavesSizesUnknown pins that a failed
-// episode list read costs only that series' sizes: the walk succeeds, the
-// series keeps its groups, its episode map stays nil, and one WARN names it.
-func TestWalkSonarrEpisodeListFailureLeavesSizesUnknown(t *testing.T) {
+// TestAFailedEpisodeListFailsTheSeries: without its episodes a series would be judged by less
+// than the stored one is, so it counts as unread, like one without its files.
+func TestAFailedEpisodeListFailsTheSeries(t *testing.T) {
+	boom := errors.New("sonarr down")
 	fs := &fakeSonarr{
 		series:      []sonarr.Series{{ID: 1, Title: "Show"}, {ID: 2, Title: "Other"}},
-		files:       map[int][]sonarr.EpisodeFile{1: {epFile(1, "PMR")}, 2: {listedFile(5, 1, "PMR")}},
+		files:       map[int][]sonarr.EpisodeFile{1: {epFile(1, "PMR"), epFile(0, "B")}, 2: {listedFile(5, 1, "PMR")}},
 		episodes:    map[int][]sonarr.Episode{2: {withFile(1, 1, 1, 5)}},
-		episodesErr: map[int]error{1: errors.New("sonarr down")},
+		episodesErr: map[int]error{1: boom},
 	}
-	logger, rec := capture.New()
-	snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
-	if err != nil {
-		t.Fatalf("Walk: %v, want a complete walk", err)
+	snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
+	if err != nil || !snap.Partial || len(snap.Items) != 2 {
+		t.Fatalf("the walk = %d items, partial %t, %v; want both and partial", len(snap.Items), snap.Partial, err)
 	}
-	if snap.Partial || len(snap.Items) != 2 {
-		t.Fatalf("snapshot partial = %v with %d items, want a complete 2-item snapshot", snap.Partial, len(snap.Items))
+	if got := snap.Items[0]; !got.Failed || len(got.Groups) != 0 || snap.Items[1].Failed {
+		t.Errorf("items = %+v, want the first a placeholder and the other read", snap.Items)
 	}
-	if got := snap.Items[0]; got.SeasonEpisodes != nil || len(got.Groups) == 0 || got.Failed {
-		t.Errorf("failed series: SeasonEpisodes %v, Groups %v, Failed %v, want nil map, groups kept, not failed", got.SeasonEpisodes, got.Groups, got.Failed)
-	}
-	if snap.Items[1].SeasonEpisodes == nil {
-		t.Error("the other series lost its episode map")
-	}
-	if n := rec.CountExact("sonarr episode list read failed; this series' upgrade sizes and episode listing are unknown"); n != 1 {
-		t.Errorf("episode list WARN logged %d times, want 1", n)
+	if f := snap.FetchFailures; len(f) != 1 || f[0].ArrID != 1 || !errors.Is(f[0].Err, boom) {
+		t.Errorf("failures = %+v, want series 1's", f)
 	}
 }
 

@@ -11,8 +11,8 @@ import (
 )
 
 // TestWalkReadsTheMonitoredSwitches: the walk keeps the arr's switch of each
-// title, season and episode; a season keeps its own where the episode list
-// could not be read.
+// title, season and episode; a season keeps its own where the series could
+// not be read.
 func TestWalkReadsTheMonitoredSwitches(t *testing.T) {
 	seasons := []sonarr.Season{{Number: 2, Monitored: true}, {Number: 0}, {Number: 1, Monitored: true}}
 	fs := &fakeSonarr{

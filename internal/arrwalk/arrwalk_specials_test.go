@@ -1,7 +1,6 @@
 package arrwalk
 
 import (
-	"errors"
 	"maps"
 	"slices"
 	"testing"
@@ -86,27 +85,6 @@ func TestWalkSonarrKeepsSpecialsOnlyWhereItHoldsASeasonZeroFile(t *testing.T) {
 	}
 }
 
-func TestWalkSonarrEpisodeListFailureLeavesSpecialsUnknown(t *testing.T) {
-	fs := &fakeSonarr{
-		series:      []sonarr.Series{{ID: 1, Title: "Show"}},
-		files:       map[int][]sonarr.EpisodeFile{1: {epFile(1, "A"), epFile(0, "B")}},
-		episodesErr: map[int]error{1: errors.New("boom")},
-	}
-	logger, rec := capture.New()
-	snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
-	if err != nil {
-		t.Fatalf("Walk: %v", err)
-	}
-	it := snap.Items[0]
-	if it.Specials != nil || it.SeasonEpisodes != nil || it.Failed || snap.Partial || len(it.SeasonGroups[1]) != 1 {
-		t.Errorf("Walk after a failed episode list read = specials %+v episodes %v failed %v partial %v groups %v; want unknown specials and sizes on a comparable item",
-			it.Specials, it.SeasonEpisodes, it.Failed, snap.Partial, it.SeasonGroups)
-	}
-	if !rec.HasAttr("sonarr episode list read failed; this series' upgrade sizes and episode listing are unknown and its films and specials stay uncompared", "id", "1") {
-		t.Errorf("messages = %q, want the episode list failure WARN naming series 1 and its specials", rec.Messages())
-	}
-}
-
 func TestSpecialEpisodesSkipsWhatIsNotASeasonZeroEpisode(t *testing.T) {
 	got, ok := specialEpisodes([]sonarr.Episode{
 		{Season: 1, Number: 3, HasFile: true},
@@ -186,10 +164,6 @@ func TestWalkSonarrListsEveryPositiveSeasonEpisode(t *testing.T) {
 	}}
 	if got := snap.Items[0].Listed; !maps.EqualFunc(got, want, maps.Equal) {
 		t.Errorf("Walk Listed = %+v, want %+v: season 1 in full, season 2 unknown, no season 0", got, want)
-	}
-	fs.episodesErr = map[int]error{1: errors.New("boom")}
-	if snap, err = NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context()); err != nil || snap.Items[0].Listed != nil {
-		t.Errorf("Walk with the episode list unreadable: Listed = %+v, %v; want nil", snap.Items[0].Listed, err)
 	}
 }
 

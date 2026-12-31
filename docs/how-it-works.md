@@ -81,7 +81,7 @@ The third is which TVDB seasons the entry's episodes fall in, as runs of episode
 
 The fourth is which episodes of one regular TVDB season an entry is, when a written mapping puts every episode of the entry on that season. One cour of a split season is such an entry, and so is one film of a season of films. The report compares the entry on those episodes alone when Sonarr lists each of them and more besides. For a film, the indexer also names those episodes to Sonarr, such as `Initial D S03E01`.
 
-Otherwise the entry is compared on the whole season. That happens when it covers every episode Sonarr lists there, when Sonarr's episode list could not be read, or when the list lacks a placed episode.
+Otherwise the entry is compared on the whole season. That happens when it covers every episode Sonarr lists there, when Sonarr's list does not say which file holds an episode, or when the list lacks a placed episode.
 
 The fifth is the TVDB episode ID of each episode the entry lands on, season 0 included, which lets the report compare a series in another episode order.
 
@@ -98,7 +98,7 @@ When the translation fails, the copy is not placed. It gets an `unattributed` ro
 
 In the first three cases seadex-scout cannot say whether you have what SeaDex recommends, so it asks you. When SeaDex newly recommends releases that pass your filters, the alert `SeadexScoutReleaseUnverifiable` tells you once and names the best of them. A series with no file raises none.
 
-When seadex-scout could not read the episode list of a series in another order, it cannot tell which of its episodes the entry is, so the copy is `unverified`.
+While seadex-scout has not read a series in another order, it cannot tell which of its episodes the entry is, so the copy is `unverified`.
 
 ### Overrides
 

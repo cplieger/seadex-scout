@@ -2,7 +2,6 @@ package scout
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"maps"
 	"slices"
@@ -20,15 +19,11 @@ import (
 )
 
 type specialsSonarr struct {
-	episodesErr error
 	fakeSonarr
 	special sonarr.Episode
 }
 
 func (f *specialsSonarr) Episodes(context.Context, int) ([]sonarr.Episode, error) {
-	if f.episodesErr != nil {
-		return nil, f.episodesErr
-	}
 	return []sonarr.Episode{f.special}, nil
 }
 
@@ -102,16 +97,15 @@ func TestCycleKeepsAPlacedSpecialFindingWhileSeasonZeroIsUnread(t *testing.T) {
 		t.Fatalf("Cycle(season 0 read) findings = %v, want the special's (the fixture must raise it first)", got)
 	}
 
-	fs.episodesErr = errors.New("episode list read failed")
+	fs.special.FileID = 0 // Sonarr says that there is a file and not which
 	if healthy := timerPass(t.Context(), s); !healthy {
-		t.Fatal("Cycle(season 0 read failed) healthy=false, want true")
+		t.Fatal("Cycle(season 0 unread) healthy=false, want true")
 	}
 	specials = append(specials, store.st.Finish.Counts.Specials)
 	if !keeps(store.st.Judgement, placedOVAKey) {
-		t.Errorf("Cycle(season 0 read failed) kept %v, want the special's copy kept", keptOf(store.st.Judgement))
+		t.Errorf("Cycle(season 0 unread) kept %v, want the special's copy kept", keptOf(store.st.Judgement))
 	}
 
-	fs.episodesErr = nil
 	fs.files = map[int][]sonarr.EpisodeFile{7: {{Season: 1, ReleaseGroup: "oz"}}}
 	fs.special = sonarr.Episode{Season: 0, Number: 9}
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -123,7 +117,7 @@ func TestCycleKeepsAPlacedSpecialFindingWhileSeasonZeroIsUnread(t *testing.T) {
 			keptOf(store.st.Judgement), judgedFindings(store.st.Judgement))
 	}
 	if want := []int{0, 1, 0}; !slices.Equal(specials, want) {
-		t.Errorf("finish Counts.Specials over read, failed, no season-0 file = %v, want %v", specials, want)
+		t.Errorf("finish Counts.Specials over read, unread, no season-0 file = %v, want %v", specials, want)
 	}
 }
 
@@ -149,7 +143,7 @@ func TestCycleSizesAPlacedSpecialByItsDownloadOnly(t *testing.T) {
 
 func TestTickKeepsAPlacedSpecialFindingWhileSeasonZeroIsUnread(t *testing.T) {
 	fs := placedOVASonarr()
-	fs.episodesErr = errors.New("episode list read failed")
+	fs.special.FileID = 0 // Sonarr says that there is a file and not which
 	sea := &fakeSeaDex{entries: []seadex.Entry{placedOVAEntry()}, windowEntries: []seadex.Entry{placedOVAEntry()}}
 	deps := placedOVADeps(scoutTestLogger(), fs, sea, 96)
 	store := deps.Store.(*fakeStore)

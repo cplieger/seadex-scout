@@ -14,7 +14,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/cplieger/arrapi/v4"
 	"github.com/cplieger/arrapi/v4/radarr"
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/core/masked"
@@ -489,10 +488,9 @@ func TestWalkItemsCancelledStopsReading(t *testing.T) {
 
 func TestWalkKeepsEachEpisodesTVDBID(t *testing.T) {
 	cases := []struct {
-		episodesErr error
-		want        map[int]map[int]int
-		name        string
-		episodes    []sonarr.Episode
+		want     map[int]map[int]int
+		name     string
+		episodes []sonarr.Episode
 	}{
 		{
 			name: "every listed episode with its id, 0 when Sonarr has none",
@@ -503,15 +501,13 @@ func TestWalkKeepsEachEpisodesTVDBID(t *testing.T) {
 			},
 			want: map[int]map[int]int{1: {1: 307473, 2: 0}, 0: {1: 999}},
 		},
-		{name: "no episode list read", episodesErr: &arrapi.StatusError{Code: 500}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fakeSonarr{
-				series:      []sonarr.Series{{ID: 7, Title: "Code Geass", IDs: sonarr.ExternalIDs{TVDB: 79525}}},
-				files:       map[int][]sonarr.EpisodeFile{7: {{ID: 70, Season: 1, ReleaseGroup: "PMR"}}},
-				episodes:    map[int][]sonarr.Episode{7: tc.episodes},
-				episodesErr: map[int]error{7: tc.episodesErr},
+				series:   []sonarr.Series{{ID: 7, Title: "Code Geass", IDs: sonarr.ExternalIDs{TVDB: 79525}}},
+				files:    map[int][]sonarr.EpisodeFile{7: {{ID: 70, Season: 1, ReleaseGroup: "PMR"}}},
+				episodes: map[int][]sonarr.Episode{7: tc.episodes},
 			}
 			w := NewWalker(&Config{Sonarr: onePass{f}, Logger: discardLogger()})
 			snap, err := w.Walk(t.Context())
