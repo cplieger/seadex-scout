@@ -192,8 +192,8 @@ type Scout struct {
 	// set (see reconcileRetryLatch and ready).
 	reconcileRetries int
 	// ready reports whether a full check has published since this process
-	// started. Until one has, a tick judges against a library no walk of
-	// this process read, so it publishes nothing.
+	// started, or shortly before (Resume). Until one has, a tick judges against a
+	// library nobody read lately, so it publishes nothing.
 	ready bool
 	// overtaken is the running pass's State.Overtaken, which Run reports.
 	overtaken bool
@@ -224,6 +224,10 @@ func (s *Scout) reconcileCounted(ctx context.Context) bool {
 func (s *Scout) reconcileRetryDue() bool {
 	return !s.ready && s.reconcileRetries < reconcileRetryLatch
 }
+
+// Resume takes the stored library for one that a full check of this process read, for a
+// start right after such a check. Call it before the first Run.
+func (s *Scout) Resume() { s.ready = true }
 
 // degrade sets the running pass's degraded reason, which its pass finished
 // line carries (Report.Degraded). A shutdown-interrupted pass sets none,

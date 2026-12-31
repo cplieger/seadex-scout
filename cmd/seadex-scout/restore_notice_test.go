@@ -48,9 +48,8 @@ func TestRestoreNotice(t *testing.T) {
 	p.reopen(t, harnessOptions{})
 	wantFullFirstPass(t, p, "a restore no check ran after")
 	p.runExecuted(t, passes.KindFull)
-	p.reopen(t, harnessOptions{})
-	ex := newPassExecutor(p.c, passes.NewCadenceSource(passes.Scheduled(time.Hour), time.Time{}), nil)
-	if got := passes.FirstPass(startFacts(t.Context(), p.c.db.db, &p.deps.schema, p.c.clock.Now(), ex.LastCompletedFull(), p.deps.open.Build)); got != passes.KindQuick {
+	p.reopen(t, harnessOptions{noSeed: true})
+	if got := p.c.firstPass(t.Context(), p.deps.open.Build); got != passes.KindQuick {
 		t.Errorf("first pass on the start after the full check = %q, want quick", got)
 	}
 
@@ -70,11 +69,10 @@ func TestRestoreNotice(t *testing.T) {
 // one.
 func wantFullFirstPass(t *testing.T, p *passHarness, after string) {
 	t.Helper()
-	ex := newPassExecutor(p.c, passes.NewCadenceSource(passes.Scheduled(time.Hour), time.Time{}), nil)
-	if got := passes.FirstPass(passes.StartFacts{Now: p.c.clock.Now(), CompletedFull: ex.LastCompletedFull()}); got != passes.KindQuick {
+	if got := passes.FirstPass(passes.StartFacts{Now: p.c.clock.Now(), CompletedFull: p.c.ex.LastCompletedFull(), Whole: true}); got != passes.KindQuick {
 		t.Fatalf("first pass by time alone = %q, want quick: the full check before the restart is not recent", got)
 	}
-	if got := passes.FirstPass(startFacts(t.Context(), p.c.db.db, &p.deps.schema, p.c.clock.Now(), ex.LastCompletedFull(), p.deps.open.Build)); got != passes.KindFull {
+	if got := p.c.firstPass(t.Context(), p.deps.open.Build); got != passes.KindFull {
 		t.Errorf("first pass after %s = %q, want full", after, got)
 	}
 }

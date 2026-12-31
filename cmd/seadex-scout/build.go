@@ -722,13 +722,45 @@ func startFacts(ctx context.Context, db *store.Store, s *storeSchema, now, compl
 			return err
 		}
 		f.NoCatalogue, f.BuildChanged = fetched.IsZero() && !completedFull.IsZero(), m.Build != "" && m.Build != build
-		f.CutShort, err = s.runs.CutShort(r)
+		if f.CutShort, err = s.runs.CutShort(r); err != nil {
+			return err
+		}
+		f.Whole, err = s.wholeCheck(r, completedFull)
 		return err
 	})
 	if err != nil {
 		slog.Warn("the store's start facts are unreadable; the first pass goes by the clock alone", "error", err)
 	}
 	return f
+}
+
+// wholeCheck reports whether the full check that ended at at is the last one, compared
+// something, and read SeaDex and each arr that was on.
+func (s *storeSchema) wholeCheck(r *store.ReadTx, at time.Time) (bool, error) {
+	covered, err := s.inputs.CatalogueCoveredAt(r)
+	if err != nil {
+		return false, err
+	}
+	fulls, err := s.runs.LastFulls(r)
+	if err != nil || len(fulls) == 0 {
+		return false, err
+	}
+	last := &fulls[0]
+	return last.At.Equal(at) && last.Compared && len(last.Skipped) == 0 && !covered.Before(last.Started), nil
+}
+
+// firstPass is the first pass after this start, which build makes. Before a quick check the
+// scout takes the stored library for read, and after full checks that were cut short none
+// begins by itself for a while (quietUntil).
+func (c *composed) firstPass(ctx context.Context, build string) passes.Kind {
+	facts := startFacts(ctx, c.db.db, &c.schema, c.clock.Now(), c.ex.LastCompletedFull(), build)
+	facts.Whole = facts.Whole && !c.fetch.fullCheckOwed(facts.CompletedFull)
+	c.quietUntil = facts.Now.Add(passes.HoldOff(facts))
+	first := passes.FirstPass(facts)
+	if first == passes.KindQuick {
+		c.scout.Resume()
+	}
+	return first
 }
 
 var opSchedule = store.Op{Name: "scout.schedule"}

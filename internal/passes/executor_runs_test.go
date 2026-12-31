@@ -509,7 +509,8 @@ func TestFirstPass(t *testing.T) {
 		"no catalogue with a recent full":       {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Minute), NoCatalogue: true}, passes.KindFull},
 		"a completed full check 15 minutes old": {passes.StartFacts{Now: now, CompletedFull: now.Add(-15 * time.Minute)}, passes.KindFull},
 		"an older full check and a new build":   {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Hour), BuildChanged: true}, passes.KindFull},
-		"a younger full check":                  {passes.StartFacts{Now: now, CompletedFull: now.Add(-15*time.Minute + time.Millisecond)}, passes.KindQuick},
+		"a younger full check":                  {passes.StartFacts{Now: now, CompletedFull: now.Add(-15*time.Minute + time.Millisecond), Whole: true}, passes.KindQuick},
+		"a younger one that read not all":       {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Minute)}, passes.KindFull},
 		"a younger full check and a new build":  {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Minute), BuildChanged: true}, passes.KindReevaluate},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -529,7 +530,7 @@ func TestHoldOff(t *testing.T) {
 		"no two were cut short":         {passes.StartFacts{Now: now, NoCatalogue: true}, 0},
 		"the older began 4 minutes ago": {passes.StartFacts{Now: now, NoCatalogue: true, CutShort: now.Add(-4 * time.Minute)}, 11 * time.Minute},
 		"the older began long ago":      {passes.StartFacts{Now: now, CutShort: now.Add(-time.Hour)}, 0},
-		"no full check comes first":     {passes.StartFacts{Now: now, CutShort: now.Add(-time.Minute), CompletedFull: now.Add(-5 * time.Minute)}, 0},
+		"no full check comes first":     {passes.StartFacts{Now: now, CutShort: now.Add(-time.Minute), CompletedFull: now.Add(-5 * time.Minute), Whole: true}, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := passes.HoldOff(tc.facts); got != tc.want {

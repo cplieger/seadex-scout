@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/scout"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
@@ -152,15 +154,15 @@ func TestFirstPassAfterAStart(t *testing.T) {
 	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
-	f := libraryFixture{entries: map[int]int64{1: gib}, copies: []fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}}}
+	f := skipFixture()
 	f.serve(t, up, p.clock.now())
 	p.runExecuted(t, passes.KindFull)
 
 	first := func(t *testing.T, o harnessOptions) passes.Kind {
 		t.Helper()
+		o.noSeed = true // a save of the connections since asks for a full check
 		p.reopen(t, o)
-		ex := newPassExecutor(p.c, passes.NewCadenceSource(passes.Scheduled(time.Hour), time.Time{}), nil)
-		return passes.FirstPass(startFacts(t.Context(), p.c.db.db, &p.c.schema, p.c.clock.Now(), ex.LastCompletedFull(), p.deps.open.Build))
+		return p.c.firstPass(t.Context(), p.deps.open.Build)
 	}
 	t.Run("same build", func(t *testing.T) {
 		if got := first(t, harnessOptions{}); got != passes.KindQuick {
@@ -343,8 +345,9 @@ func TestARestartLoopWaitsBeforeTheNextFullCheck(t *testing.T) {
 		})
 		o.noSeed = true
 		p.reopen(t, o)
-		facts := startFacts(t.Context(), p.c.db.db, &p.c.schema, time.Now(), p.c.ex.LastCompletedFull(), p.deps.open.Build)
-		p.c.quietUntil = facts.Now.Add(passes.HoldOff(facts))
+		if got := p.c.firstPass(t.Context(), p.deps.open.Build); got != passes.KindFull {
+			t.Fatalf("the first pass is a %s check, want a full one", got)
+		}
 		if want := older.Add(15 * time.Minute); !p.c.quietUntil.Equal(want) {
 			t.Fatalf("quiet until %v, want %v", p.c.quietUntil, want)
 		}
@@ -363,4 +366,64 @@ func TestARestartLoopWaitsBeforeTheNextFullCheck(t *testing.T) {
 			t.Errorf("the wait was said %d times, want once", n)
 		}
 	})
+}
+
+// TestASecondStartReadsNothingAnew starts the daemon twice within 15 minutes and counts what
+// the second start asks. After a full check that read everything it asks SeaDex for what
+// changed and Sonarr for no list. After one that did not, or once Sonarr has another
+// address, it reads all of it again.
+func TestASecondStartReadsNothingAnew(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		before func(p *passHarness)
+		after  func(t *testing.T, p *passHarness)
+		first  passes.Kind
+		lists  int
+	}{
+		"a whole check": {first: passes.KindQuick},
+		"SeaDex did not answer it": {
+			before: func(p *passHarness) { p.up.failLists(http.StatusForbidden, 0, 0) }, first: passes.KindFull, lists: 1,
+		},
+		"Radarr did not answer it": {
+			before: func(p *passHarness) { p.up.failLists(0, 0, http.StatusInternalServerError) }, first: passes.KindFull, lists: 1,
+		},
+		"Sonarr has another address since": {
+			after: func(t *testing.T, p *passHarness) {
+				p.clock.advance(time.Minute)
+				p.saveSettings(t, &settings.Connections{
+					Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(strings.Replace(p.up.sonarr.URL, "127.0.0.1", "localhost", 1))},
+					Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(p.up.radarr.URL)},
+				})
+			}, first: passes.KindFull, lists: 1,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			up := newUpstreamFakes(t)
+			p := newPassHarness(t, up, harnessOptions{})
+			f := skipFixture()
+			firstFullCheck(t, p, &f)
+			p.clock.advance(time.Hour)
+			if tc.before != nil {
+				tc.before(p)
+			}
+			p.runExecuted(t, passes.KindFull)
+			up.failLists(0, 0, 0)
+			if tc.after != nil {
+				tc.after(t, p)
+			}
+
+			p.clock.advance(5 * time.Minute)
+			p.reopen(t, harnessOptions{noSeed: true})
+			first := p.c.firstPass(t.Context(), p.deps.open.Build)
+			sonarr, seadex := up.fakeCalls(fakeSonarr), up.fakeCalls(fakeSeaDex)
+			run := p.runExecuted(t, first)
+			if first != tc.first || run.Kind != tc.first || run.Result != passes.ResultOK {
+				t.Errorf("the second start began with a %s check, which ran as %s and ended %s %v; want %s, ok", first, run.Kind, run.Result, run.Reasons, tc.first)
+			}
+			sonarr, seadex = up.fakeCalls(fakeSonarr)-sonarr, up.fakeCalls(fakeSeaDex)-seadex
+			if (sonarr > 0) != (tc.lists > 0) || seadex == 0 || seadex > 2 {
+				t.Errorf("it asked Sonarr %d and SeaDex %d times, want Sonarr's library read: %t, and SeaDex once or twice", sonarr, seadex, tc.lists > 0)
+			}
+		})
+	}
 }
