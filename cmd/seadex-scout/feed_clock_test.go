@@ -61,7 +61,7 @@ func curateNewer(t *testing.T, p *passHarness) {
 		b.ReleaseGroup, b.URL, b.Files[0].Name = "Newer", newerTracker, "Movie 1001 [Newer].mkv"
 	})
 	p.clock.advance(time.Hour)
-	if rep := p.run(t.Context(), passes.KindQuick); rep.Failed || len(rep.Skipped) != 0 {
+	if rep := p.run(t.Context(), passes.KindQuick); rep.Failed || rep.Degraded != "" {
 		t.Fatalf("the quick check after the curation = %+v, want a clean pass", rep)
 	}
 }

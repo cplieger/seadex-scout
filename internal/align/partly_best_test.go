@@ -143,9 +143,9 @@ func TestASeasonPartlyAtBestIsJudgedOnItsOtherFiles(t *testing.T) {
 				t.Errorf("standing %v, outcome %v, by size %v, partly best %v, want %v, %v, %v and partly best",
 					d.Standing, d.Outcome, d.BySize, d.PartlyBest, tc.standing, OutcomeDiverged, tc.bySize)
 			}
-			if d.Kind != ScopeEpisodes || d.Season != tc.entry.Record.SeasonTvdb || !slices.Equal(d.Episodes, tc.episodes) || !slices.Equal(d.Groups, tc.groups) || len(d.MissingEpisodes) != 0 {
+			if d.Kind != ScopeEpisodes || d.Season != tc.entry.Record.SeasonTvdb || !slices.Equal(d.Episodes, tc.episodes) || !slices.Equal(d.Groups, tc.groups) || len(d.MissingPairs) != 0 {
 				t.Errorf("%v %d, episodes %v, groups %v, missing %v, want episodes %v of season %d by %v",
-					d.Kind, d.Season, d.Episodes, d.Groups, d.MissingEpisodes, tc.episodes, tc.entry.Record.SeasonTvdb, tc.groups)
+					d.Kind, d.Season, d.Episodes, d.Groups, d.MissingPairs, tc.episodes, tc.entry.Record.SeasonTvdb, tc.groups)
 			}
 		})
 	}
@@ -329,7 +329,7 @@ func TestAMissingPartIsStillNamed(t *testing.T) {
 	item, listing := seriesOf(0, best(1), other("x", 303, 2)), bestOfFour()
 	item.Specials[3], listing.Downloads[0][0].Season = library.ListedEpisode{}, 0
 	d := Decide(item, &Entry{Record: &specialsRec, Specials: []int{1, 2, 3}}, listing)
-	if !d.PartlyBest || !slices.Equal(d.Episodes, []int{2}) || !slices.Equal(d.MissingEpisodes, []int{3}) {
-		t.Errorf("partly best %v, episodes %v, missing %v, want episode 2 and 3 missing", d.PartlyBest, d.Episodes, d.MissingEpisodes)
+	if !d.PartlyBest || !slices.Equal(d.Episodes, []int{2}) || !slices.Equal(d.MissingPairs, []Pair{{Season: 0, Episode: 3}}) {
+		t.Errorf("partly best %v, episodes %v, missing %v, want episode 2 and 3 missing", d.PartlyBest, d.Episodes, d.MissingPairs)
 	}
 }

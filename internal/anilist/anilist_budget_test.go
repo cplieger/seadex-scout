@@ -35,9 +35,6 @@ func TestBudgetBeforeAnyResponseIsUnknown(t *testing.T) {
 	if !got.Reset.IsZero() {
 		t.Errorf("Reset = %v before any response, want zero", got.Reset)
 	}
-	if !got.PenaltyUntil.IsZero() {
-		t.Errorf("PenaltyUntil = %v before any response, want zero", got.PenaltyUntil)
-	}
 }
 
 func TestBudgetRecordsTheLastRateHeaders(t *testing.T) {
@@ -59,9 +56,6 @@ func TestBudgetRecordsTheLastRateHeaders(t *testing.T) {
 	}
 	if want := time.Unix(reset, 0); !got.Reset.Equal(want) {
 		t.Errorf("Reset = %v, want %v", got.Reset, want)
-	}
-	if !got.PenaltyUntil.IsZero() {
-		t.Errorf("PenaltyUntil = %v with 87 remaining, want zero (no penalty)", got.PenaltyUntil)
 	}
 }
 
@@ -131,8 +125,8 @@ func TestBudgetLowRemainingShowsThePenalty(t *testing.T) {
 	if !got.RemainingKnown || got.Remaining != 1 {
 		t.Errorf("Remaining = %d (known %v), want 1", got.Remaining, got.RemainingKnown)
 	}
-	if !near(got.PenaltyUntil, time.Unix(reset, 0)) {
-		t.Errorf("PenaltyUntil = %v, want about the reset %v", got.PenaltyUntil, time.Unix(reset, 0))
+	if !near(c.throttle.penaltyUntil, time.Unix(reset, 0)) {
+		t.Errorf("penaltyUntil = %v, want about the reset %v", c.throttle.penaltyUntil, time.Unix(reset, 0))
 	}
 }
 
@@ -157,8 +151,8 @@ func TestBudgetRateLimitedResponseRecordsBudgetAndPenalty(t *testing.T) {
 	if want := time.Unix(reset, 0); !got.Reset.Equal(want) {
 		t.Errorf("Reset = %v, want %v", got.Reset, want)
 	}
-	if !near(got.PenaltyUntil, start.Add(17*time.Second)) {
-		t.Errorf("PenaltyUntil = %v, want about %v (Retry-After 17)", got.PenaltyUntil, start.Add(17*time.Second))
+	if !near(c.throttle.penaltyUntil, start.Add(17*time.Second)) {
+		t.Errorf("penaltyUntil = %v, want about %v (Retry-After 17)", c.throttle.penaltyUntil, start.Add(17*time.Second))
 	}
 }
 
@@ -179,8 +173,8 @@ func TestBudgetEnvelopeRateLimitRecordsBudget(t *testing.T) {
 	if !got.RemainingKnown || got.Remaining != 0 {
 		t.Errorf("Remaining = %d (known %v), want 0", got.Remaining, got.RemainingKnown)
 	}
-	if got.PenaltyUntil.Before(time.Now().Add(3 * time.Second)) {
-		t.Errorf("PenaltyUntil = %v, want about 5s ahead", got.PenaltyUntil)
+	if c.throttle.penaltyUntil.Before(time.Now().Add(3 * time.Second)) {
+		t.Errorf("penaltyUntil = %v, want about 5s ahead", c.throttle.penaltyUntil)
 	}
 }
 

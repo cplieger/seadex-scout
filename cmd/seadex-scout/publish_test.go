@@ -108,7 +108,7 @@ func TestCancelledFullCheckChangesNothing(t *testing.T) {
 		if ctx.Err() == nil {
 			t.Fatal("the publish's commit was never reached, so nothing cancelled the pass")
 		}
-		if rep.Failed || len(rep.Skipped) != 0 {
+		if rep.Failed || rep.Degraded != "" {
 			t.Errorf("the full check cancelled in its publish = %+v, want the clean pass it was about to be", rep)
 		}
 		got := p.copies(t)
@@ -234,7 +234,7 @@ func TestOnePublishNeverAMix(t *testing.T) {
 			checkOneSeq(t, "parked at "+at, &mid, 0)
 
 			release()
-			if rep := <-done; rep.Failed || len(rep.Skipped) != 0 {
+			if rep := <-done; rep.Failed || rep.Degraded != "" {
 				t.Fatalf("the released full check = %+v, want a clean pass", rep)
 			}
 			after := p.readPublish(t)
@@ -310,7 +310,7 @@ func routedFixture(t harnessT, up *upstreamFakes, now time.Time) {
 // hour.
 func (p *passHarness) runFull(t harnessT, label string) {
 	t.Helper()
-	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 {
+	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "" {
 		t.Fatalf("%s = %+v, want a clean pass", label, rep)
 	}
 	p.clock.advance(time.Hour)
@@ -431,7 +431,7 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 		up := p.up
 		up.editEntry(5, p.clock.now(), toOneFilePack)
 		up.failLists(0, http.StatusServiceUnavailable, 0)
-		if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 1 || rep.Skipped[0].Arr != library.ArrSonarr {
+		if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "walk-failed" {
 			t.Fatalf("the full check with Sonarr down = %+v, want a pass that skips Sonarr", rep)
 		}
 		after := entryCopy(t, p, owner, ovaKey)

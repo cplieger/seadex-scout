@@ -188,7 +188,7 @@ func TestASavedKeyIsUsedAtOnce(t *testing.T) {
 	is := section[settings.ArrConnection](t, p, owner, settings.SectionSonarr)
 	saveThrough(t, p, owner, settings.SectionSonarr, is.Value, "api_key", rotated)
 	calls := up.fakeCalls(fakeSonarr)
-	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 || up.fakeCalls(fakeSonarr) == calls {
+	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "" || up.fakeCalls(fakeSonarr) == calls {
 		t.Fatalf("the next full check = %+v, want Sonarr walked with the saved key", rep)
 	}
 	if v := p.keyVerdict(t, owner, settings.SecretSonarrAPIKey); v.Verdict != wire.KeyAccepted || v.DisabledAt != nil {

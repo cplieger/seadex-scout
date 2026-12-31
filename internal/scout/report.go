@@ -36,7 +36,6 @@ type Report struct {
 	// writes only when the pass stored no finish of its own; "" for a clean
 	// pass.
 	Degraded string
-	Skipped  []SkippedArr
 	// Failed reports an unhealthy pass; the executor answers it as not OK.
 	Failed bool
 	// Reevaluate reports a pass a settings save overtook (State.Overtaken):
@@ -72,7 +71,6 @@ func (s *Scout) Run(ctx context.Context, req passes.Request) Report {
 		req.Follow(passes.PipelineFull)
 		s.skipped = nil
 		rep.Failed = !s.reconcileCounted(ctx)
-		rep.Skipped = append(rep.Skipped, s.skipped...)
 	}
 	switch {
 	case s.overtaken:

@@ -1,7 +1,6 @@
 package align
 
 import (
-	"encoding/json"
 	"slices"
 
 	"github.com/cplieger/seadex-scout/internal/library"
@@ -112,11 +111,6 @@ func (r WithholdReason) String() string {
 	}
 }
 
-// MarshalJSON encodes the reason as its String() name.
-func (r WithholdReason) MarshalJSON() ([]byte, error) {
-	return json.Marshal(r.String())
-}
-
 // Listing is the SeaDex side of one comparison.
 type Listing struct {
 	// BestRevisions is the NEWEST revision SeaDex lists for each normalized
@@ -148,27 +142,23 @@ type Decision struct {
 	// From is set only with PartlyBest: the places in Listing.Downloads of the
 	// releases that have every one of Pairs.
 	From []int
-	// SupersededGroups, SupersededHeld, HeldRevision and ListedRevision are set
-	// only for StandingBestSuperseded: the sorted normalized best groups held at
-	// an older revision, each one's held revision as Decide compared it, the
-	// NEWEST revision held across them, and the NEWEST revision SeaDex lists
-	// across them. A per-group question reads SupersededHeld, never the
-	// aggregates.
+	// SupersededGroups, SupersededHeld and ListedRevision are set only for
+	// StandingBestSuperseded: the sorted normalized best groups held at an older
+	// revision, each one's held revision as Decide compared it, and the NEWEST
+	// revision SeaDex lists across them.
 	SupersededGroups []string
 	SupersededHeld   map[string]release.Revision
 	// Pairs and MissingPairs are set only for ScopeEpisodes: the episodes
-	// judged, sorted, and the entry's placed ones with no file. Episodes and
-	// MissingEpisodes are their episode numbers when every pair is in Season.
-	Pairs           []Pair
-	MissingPairs    []Pair
-	Episodes        []int
-	MissingEpisodes []int
+	// judged, sorted, and the entry's placed ones with no file. Episodes are the
+	// numbers of Pairs when each is in Season.
+	Pairs        []Pair
+	MissingPairs []Pair
+	Episodes     []int
 	// Translated is the entry's translation onto a series Sonarr numbers in
 	// another order (Translate), nil for a copy judged in aired order.
 	Translated *Translation
 	// Held is the files of the judged unit, caller-owned like Groups.
 	Held           Held
-	HeldRevision   release.Revision
 	ListedRevision release.Revision
 	Kind           ScopeKind
 	Standing       Standing
@@ -352,19 +342,15 @@ func aniListExcludes(item *library.Item, id int) bool {
 }
 
 // setSuperseded records which groups are behind, each one's reading in held
-// (the map supersededGroups compared), and the two revisions the claim
-// compares.
+// (the map supersededGroups compared), and the revision the claim is about.
 func (d *Decision) setSuperseded(groups []string, held map[string]release.Revision, listing *Listing) {
 	d.SupersededGroups = slices.Sorted(slices.Values(groups))
 	d.SupersededHeld = make(map[string]release.Revision, len(d.SupersededGroups))
-	heldRevs := make([]release.Revision, len(d.SupersededGroups))
 	listed := make([]release.Revision, len(d.SupersededGroups))
 	for i, group := range d.SupersededGroups {
 		d.SupersededHeld[group] = held[group]
-		heldRevs[i] = held[group]
 		listed[i] = listing.BestRevisions[group]
 	}
-	d.HeldRevision = release.NewestRevision(heldRevs...)
 	d.ListedRevision = release.NewestRevision(listed...)
 }
 
@@ -384,7 +370,7 @@ func (d *Decision) setPairs(pairs, missing []Pair) {
 	d.Pairs, d.MissingPairs = slices.Clone(pairs), slices.Clone(missing)
 	if season := pairs[0].Season; !slices.ContainsFunc(pairs, func(p Pair) bool { return p.Season != season }) {
 		d.Season = season
-		d.Episodes, d.MissingEpisodes = episodeNumbers(pairs), episodeNumbers(missing)
+		d.Episodes = episodeNumbers(pairs)
 	}
 }
 

@@ -210,15 +210,6 @@ type Index struct {
 	// the index's own copy, because an override deletes its entry.
 	mappings        map[int]Mapping
 	aniListMappings map[int]Mapping
-	overrides       []Record
-}
-
-// Overrides is the override overlay the index applied.
-func (i *Index) Overrides() []Record {
-	if i == nil {
-		return nil
-	}
-	return slices.Clone(i.overrides)
 }
 
 // MappingFor returns what the map says about rec's episodes, and false when
@@ -372,7 +363,6 @@ func NewIndex(src Source) *Index {
 	return &Index{
 		byAniList: byAniList, seasonsByTvdb: seasonsByTvdb,
 		mappings: src.Mappings, aniListMappings: aniListMappings,
-		overrides: slices.Clone(src.Overrides),
 	}
 }
 

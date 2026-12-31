@@ -355,7 +355,7 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 		return s.finishInterruptedMatch(ctx, start)
 	}
 	return s.finishCompletedCycle(ctx, &completedPass{
-		start: start, st: &st, snap: &snap, mapCache: &mapCache,
+		st: &st, snap: &snap, mapCache: &mapCache,
 		idx: idx, entries: entries, result: &result, mapErr: mapErr, staleAt: errs.staleAt,
 		feedLib: &snap, feedMemo: feedMemo,
 	})
@@ -674,7 +674,6 @@ func (s *Scout) finishInterruptedMatch(ctx context.Context, start time.Time) boo
 // completedPass is what a reconcile hands finishCompletedCycle once matching
 // finished, grouped so that no two same-typed values can be transposed.
 type completedPass struct {
-	start    time.Time
 	staleAt  time.Time
 	mapErr   error
 	st       *State

@@ -140,13 +140,13 @@ func checkRevisionDecision(t *testing.T, scope string, tc *revisionCase, d align
 		t.Errorf("Decide(%s, %s).SupersededGroups = %v, want %v", scope, tc.desc, d.SupersededGroups, tc.superseded)
 	}
 	if tc.want != align.OutcomeSuperseded {
-		if d.HeldRevision.Known() || d.ListedRevision.Known() || d.SupersededHeld != nil {
-			t.Errorf("Decide(%s, %s) revisions = %+v/%+v, per group %v; want none off the superseded standing", scope, tc.desc, d.HeldRevision, d.ListedRevision, d.SupersededHeld)
+		if d.ListedRevision.Known() || d.SupersededHeld != nil {
+			t.Errorf("Decide(%s, %s) revision = %+v, per group %v; want none off the superseded standing", scope, tc.desc, d.ListedRevision, d.SupersededHeld)
 		}
 		return
 	}
-	if d.Standing != align.StandingBestSuperseded || d.HeldRevision != none1 || d.ListedRevision != v2 {
-		t.Errorf("Decide(%s, %s) = standing %v, held %+v, listed %+v; want superseded v1 -> v2", scope, tc.desc, d.Standing, d.HeldRevision, d.ListedRevision)
+	if d.Standing != align.StandingBestSuperseded || d.ListedRevision != v2 {
+		t.Errorf("Decide(%s, %s) = standing %v, listed %+v; want superseded by v2", scope, tc.desc, d.Standing, d.ListedRevision)
 	}
 }
 
@@ -235,8 +235,8 @@ func TestDecideWholeSeriesRevision(t *testing.T) {
 		if superseded != (d.Outcome == align.OutcomeSuperseded) || superseded != slices.Equal(d.SupersededGroups, []string{"g"}) {
 			t.Errorf("Decide(whole series, %s) = outcome %v, groups %v; want superseded=%t over [g]", tc.desc, d.Outcome, d.SupersededGroups, superseded)
 		}
-		if superseded && (d.HeldRevision != none1 || d.ListedRevision != v2) {
-			t.Errorf("Decide(whole series, %s) revisions = %+v -> %+v, want v1 -> v2", tc.desc, d.HeldRevision, d.ListedRevision)
+		if superseded && d.ListedRevision != v2 {
+			t.Errorf("Decide(whole series, %s) listed revision = %+v, want v2", tc.desc, d.ListedRevision)
 		}
 		if superseded && !maps.Equal(d.SupersededHeld, map[string]release.Revision{"g": none1}) {
 			t.Errorf("Decide(whole series, %s).SupersededHeld = %v, want g at v1", tc.desc, d.SupersededHeld)
@@ -244,7 +244,7 @@ func TestDecideWholeSeriesRevision(t *testing.T) {
 	}
 }
 
-func TestDecideSupersededReportsNewestOnBothSides(t *testing.T) {
+func TestDecideSupersededReportsTheNewestListed(t *testing.T) {
 	rec := mapping.Record{SeasonTvdb: 1}
 	item := library.Item{
 		Arr: library.ArrSonarr, HasFile: true,
@@ -256,8 +256,8 @@ func TestDecideSupersededReportsNewestOnBothSides(t *testing.T) {
 	if d.Outcome != align.OutcomeSuperseded || !slices.Equal(d.SupersededGroups, []string{"g", "k"}) {
 		t.Fatalf("Decide(g v1 under v2, k v2 under v3) = outcome %v, groups %v; want superseded over [g k]", d.Outcome, d.SupersededGroups)
 	}
-	if d.HeldRevision != v2 || d.ListedRevision != v3 {
-		t.Errorf("Decide(g v1 under v2, k v2 under v3) revisions = %+v -> %+v, want v2 -> v3", d.HeldRevision, d.ListedRevision)
+	if d.ListedRevision != v3 {
+		t.Errorf("Decide(g v1 under v2, k v2 under v3) listed revision = %+v, want v3", d.ListedRevision)
 	}
 	if want := (map[string]release.Revision{"g": none1, "k": v2}); !maps.Equal(d.SupersededHeld, want) {
 		t.Errorf("Decide(g v1 under v2, k v2 under v3).SupersededHeld = %v, want %v", d.SupersededHeld, want)

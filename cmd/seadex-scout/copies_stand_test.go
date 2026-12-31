@@ -76,13 +76,13 @@ func TestCheckWithoutKeysKeepsWhatIsKnown(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.compose(t, harnessOptions{})
-	rep := p.run(t.Context(), passes.KindFull)
+	run := p.runExecuted(t, passes.KindFull)
 	noKey := arrwalk.ArrFailure{Code: arrwalk.FailureNotSent, Reason: "key_missing"}
-	if skipped := []scout.SkippedArr{
-		{Arr: library.ArrSonarr, Reason: scout.SkipWalkFailed, Failure: noKey},
-		{Arr: library.ArrRadarr, Reason: scout.SkipWalkFailed, Failure: noKey},
-	}; rep.Failed || !reflect.DeepEqual(rep.Skipped, skipped) {
-		t.Errorf("the check without keys = %+v, want both arrs skipped for their missing key", rep)
+	if skipped := []passes.Skip{
+		{Arr: library.ArrRadarr, Reason: string(scout.SkipWalkFailed), Failure: noKey},
+		{Arr: library.ArrSonarr, Reason: string(scout.SkipWalkFailed), Failure: noKey},
+	}; run.Result != passes.ResultDegraded || !reflect.DeepEqual(run.Skipped, skipped) {
+		t.Errorf("the check without keys = %+v, want both arrs skipped for their missing key", run)
 	}
 	for arr, k := range want {
 		p.wantKnown(t, "after a check without keys", arr, k)
@@ -114,7 +114,7 @@ func TestRestoredCopiesStandUntilTheArrIsRead(t *testing.T) {
 	}
 	p.compose(t, harnessOptions{})
 	p.up.failLists(0, http.StatusServiceUnavailable, 0)
-	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 1 {
+	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "walk-failed" {
 		t.Fatalf("the check after the restore = %+v, want Sonarr alone skipped", rep)
 	}
 	p.wantKnown(t, "after the check", library.ArrSonarr, want[library.ArrSonarr])

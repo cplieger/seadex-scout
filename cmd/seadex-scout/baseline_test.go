@@ -86,7 +86,7 @@ func TestFirstBootBaseline(t *testing.T) {
 		}
 		p.clock.advance(time.Hour)
 		f.serve(t, up, p.clock.now())
-		if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 {
+		if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "" {
 			t.Fatalf("the second full check = %+v, want a clean pass", rep)
 		}
 		if got := p.scrape(t).releaseFindings(); len(got) != 0 {
@@ -103,7 +103,7 @@ func TestFirstBootBaseline(t *testing.T) {
 			if i > 0 {
 				p.clock.advance(time.Hour)
 			}
-			if rep := p.run(t.Context(), passes.KindQuick); rep.Failed || len(rep.Skipped) != 0 {
+			if rep := p.run(t.Context(), passes.KindQuick); rep.Failed || rep.Degraded != "" {
 				t.Fatalf("quick check %d after the curation = %+v, want a clean pass", i+1, rep)
 			}
 			got := p.scrape(t).releaseFindings()

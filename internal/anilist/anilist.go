@@ -162,12 +162,9 @@ type Stats struct {
 // budget is the client's last view of AniList's rate budget. Remaining, Limit
 // and Reset come from the last response that carried a parsable
 // X-RateLimit-Remaining, X-RateLimit-Limit or X-RateLimit-Reset, each kept until
-// a later response replaces it; Limit is 0 until one reports it. PenaltyUntil is
-// the end of the longest back-off the client has applied, zero before the first;
-// a time in the past means no penalty is active.
+// a later response replaces it; Limit is 0 until one reports it.
 type budget struct {
 	Reset          time.Time
-	PenaltyUntil   time.Time
 	Remaining      int
 	Limit          int
 	RemainingKnown bool
@@ -263,7 +260,6 @@ func (c *Client) rateBudget() budget {
 		RemainingKnown: c.budget.remainingKnown,
 	}
 	c.budget.mu.Unlock()
-	b.PenaltyUntil = c.throttle.penalty()
 	return b
 }
 
@@ -1013,12 +1009,6 @@ func (t *throttle) reserveSlotLocked(now time.Time) time.Time {
 	}
 	t.next = start.Add(t.interval)
 	return start
-}
-
-func (t *throttle) penalty() time.Time {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.penaltyUntil
 }
 
 // penalize pushes the next slot out by at least d from now and advances the penalty

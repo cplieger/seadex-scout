@@ -733,7 +733,7 @@ func TestWalkFailureLogsCarryArrIdentity(t *testing.T) {
 		if arr, ok := recordAttr(recorder, "library walk failed; that arr's library stays as last read", "arr"); !ok || arr != library.ArrSonarr {
 			t.Errorf("walk-failure ERROR arr attr = %q (found=%t), want %q", arr, ok, library.ArrSonarr)
 		}
-		if got := skippedNames(lastReport(t, s).Skipped); !slices.Equal(got, []string{library.ArrSonarr}) {
+		if got := skippedNames(s.skipped); !slices.Equal(got, []string{library.ArrSonarr}) {
 			t.Errorf("skipped arrs = %q, want [%s]", got, library.ArrSonarr)
 		}
 	})
@@ -758,7 +758,7 @@ func TestWalkFailureLogsCarryArrIdentity(t *testing.T) {
 		if arr, ok := recordAttr(recorder, "library walk failed; that arr's library stays as last read", "arr"); !ok || arr != library.ArrRadarr {
 			t.Errorf("walk-failure ERROR arr attr = %q (found=%t), want %q", arr, ok, library.ArrRadarr)
 		}
-		if got := skippedNames(lastReport(t, s).Skipped); !slices.Equal(got, []string{library.ArrRadarr}) {
+		if got := skippedNames(s.skipped); !slices.Equal(got, []string{library.ArrRadarr}) {
 			t.Errorf("skipped arrs = %q, want [%s]", got, library.ArrRadarr)
 		}
 	})

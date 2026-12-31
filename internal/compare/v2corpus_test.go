@@ -17,9 +17,7 @@ import (
 )
 
 type v2Corpus struct {
-	BaseSHA string   `json:"base_sha"`
-	Seeds   string   `json:"seeds"`
-	Cases   []v2Case `json:"cases"`
+	Cases []v2Case `json:"cases"`
 }
 
 type v2Case struct {
@@ -113,33 +111,23 @@ func sourceURLSet(links []v2Link) []v2Link {
 	return slices.Compact(links)
 }
 
+// v2Finding is what a finding still says of version 2's; the rest fed only its alert line.
 type v2Finding struct {
 	Status              string   `json:"status,omitempty"`
 	Tier                string   `json:"tier,omitempty"`
 	Arr                 string   `json:"arr,omitempty"`
-	Scope               string   `json:"scope,omitempty"`
-	Kind                string   `json:"kind,omitempty"`
-	Reason              string   `json:"reason,omitempty"`
-	Title               string   `json:"title,omitempty"`
 	CurrentGroup        string   `json:"current_group,omitempty"`
 	RecommendedGroup    string   `json:"recommended_group,omitempty"`
 	Tracker             string   `json:"tracker,omitempty"`
-	Resolution          string   `json:"resolution,omitempty"`
-	Codec               string   `json:"codec,omitempty"`
 	ReleaseURL          string   `json:"release_url,omitempty"`
 	InfoHash            string   `json:"info_hash,omitempty"`
 	RecommendedRevision string   `json:"recommended_revision,omitempty"`
 	CurrentGroups       []string `json:"current_groups,omitempty"`
 	RecommendedGroups   []string `json:"recommended_groups,omitempty"`
-	AltGroups           []string `json:"alt_groups,omitempty"`
-	Episodes            []int    `json:"episodes,omitempty"`
 	Links               []v2Link `json:"links,omitempty"`
 	AniListID           int      `json:"anilist_id,omitempty"`
-	Season              int      `json:"season,omitempty"`
 	ReleaseBytes        int64    `json:"release_bytes,omitempty"`
 	CurrentBytes        int64    `json:"current_bytes,omitempty"`
-	DualAudio           bool     `json:"dual_audio,omitempty"`
-	Approx              bool     `json:"approx,omitempty"`
 }
 
 func (c *v2Config) comparer() *Comparer {
@@ -246,14 +234,12 @@ func (c *v2Case) matches() []match.Match {
 
 func recordFinding(f *Finding) v2Finding {
 	out := v2Finding{
-		Status: string(f.Status), Tier: string(f.Tier), Arr: f.Arr, Scope: f.Scope, Kind: f.Kind, Reason: f.Reason,
-		Title: f.Title, CurrentGroup: f.CurrentGroup, RecommendedGroup: f.RecommendedGroup, Tracker: f.Tracker,
-		Resolution: f.Resolution, Codec: f.Codec, ReleaseURL: f.ReleaseURL, InfoHash: f.InfoHash,
+		Status: string(f.Status), Tier: string(f.Tier), Arr: f.Arr,
+		CurrentGroup: f.CurrentGroup, RecommendedGroup: f.RecommendedGroup, Tracker: f.Tracker,
+		ReleaseURL: f.ReleaseURL, InfoHash: f.InfoHash,
 		RecommendedRevision: fmt.Sprint(f.HeadlineRevision),
 		CurrentGroups:       slices.Clone(f.CurrentGroups), RecommendedGroups: slices.Clone(f.RecommendedGroups),
-		AltGroups: slices.Clone(f.AltGroups), Episodes: slices.Clone(f.Episodes),
-		AniListID: f.AniListID, Season: f.Season, ReleaseBytes: f.ReleaseBytes, CurrentBytes: f.CurrentBytes,
-		DualAudio: f.DualAudio, Approx: f.Approx,
+		AniListID: f.AniListID, ReleaseBytes: f.ReleaseBytes, CurrentBytes: f.CurrentBytes,
 	}
 	for _, u := range f.Links {
 		out.Links = append(out.Links, v2Link{URL: u})

@@ -37,7 +37,7 @@ func TestAlertGating(t *testing.T) {
 
 	check := func(t *testing.T) {
 		t.Helper()
-		if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 {
+		if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "" {
 			t.Fatalf("the full check = %+v, want a clean pass", rep)
 		}
 	}
@@ -286,7 +286,7 @@ func TestAlertGatingKeepsAStoodCopysFinding(t *testing.T) {
 	full := func(t *testing.T, skipped int) {
 		t.Helper()
 		p.clock.advance(time.Hour)
-		if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != skipped {
+		if rep := p.run(t.Context(), passes.KindFull); rep.Failed || (rep.Degraded != "") != (skipped > 0) {
 			t.Fatalf("the full check = %+v, want a pass that skipped %d arrs", rep, skipped)
 		}
 	}
@@ -419,7 +419,7 @@ func TestAlertGatingLabelsTheHeadlineRelease(t *testing.T) {
 		up.editEntry(cases[i].id, p.clock.now(), func(e *seadex.Entry) { e.Torrents = cases[i].torrents })
 	}
 	p.clock.advance(time.Hour)
-	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 {
+	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "" {
 		t.Fatalf("the full check = %+v, want a clean pass", rep)
 	}
 	exported := p.scrape(t).releaseFindings()
@@ -480,7 +480,7 @@ func TestAlertGatingNewerRevisionBehindAFilter(t *testing.T) {
 		}
 	})
 	p.clock.advance(time.Hour)
-	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 {
+	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "" {
 		t.Fatalf("the full check = %+v, want a clean pass", rep)
 	}
 	judged := func(t *testing.T, k view.Key, action, filter string) {

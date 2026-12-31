@@ -231,7 +231,7 @@ func TestTranslateOrderCauses(t *testing.T) {
 			if got.Cause != tt.wantCause {
 				t.Errorf("Cause = %v, want %v", got.Cause, tt.wantCause)
 			}
-			if got.Pairs != nil || got.Numbering != align.NumberingNone {
+			if got.Pairs != nil || got.Numbering != 0 {
 				t.Errorf("an unplaced copy got pairs %v numbering %v, want none", got.Pairs, got.Numbering)
 			}
 			if got.Found != tt.wantFound || got.Total != tt.wantTotal {
@@ -254,7 +254,7 @@ func TestPlaceCauseNames(t *testing.T) {
 			t.Errorf("PlaceCause(%d).String() = %q, want %q", int(cause), got, name)
 		}
 	}
-	numbering := map[align.Numbering]string{align.NumberingNone: "", align.NumberingSame: "same", align.NumberingDiffers: "differs"}
+	numbering := map[align.Numbering]string{0: "", align.NumberingSame: "same", align.NumberingDiffers: "differs"}
 	for n, name := range numbering {
 		if got := n.String(); got != name {
 			t.Errorf("Numbering(%d).String() = %q, want %q", int(n), got, name)

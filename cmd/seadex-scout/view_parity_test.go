@@ -275,7 +275,7 @@ func TestViewMatchesV2Report(t *testing.T) {
 		serveV2Recording(t, up, &rec, newHarnessClock().now())
 		p := newPassHarness(t, up, harnessOptions{})
 		saveV2Overrides(t, p, &rec)
-		if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 {
+		if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "" {
 			t.Fatalf("the full check over the recording = %+v, want a clean pass", rep)
 		}
 		got := p.copies(t)

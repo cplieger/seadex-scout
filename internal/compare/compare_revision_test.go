@@ -345,7 +345,6 @@ func TestCompareNewerRevisionBehindAFilter(t *testing.T) {
 		wantCode     string
 		wantFilter   Filter
 		wantURL      string
-		wantKind     release.Kind
 		wantRevision release.Revision
 		wantTier     findingTier
 	}{
@@ -355,7 +354,7 @@ func TestCompareNewerRevisionBehindAFilter(t *testing.T) {
 		},
 		{
 			name: "v2 only on AnimeBytes, AnimeBytes on", cfg: Config{AnimeBytes: true}, torrents: []seadex.Torrent{remuxV2("AnimeBytes", abURL), encodeV1},
-			wantCode: "newer_revision", wantURL: abURL, wantKind: release.KindRemux, wantRevision: revV2,
+			wantCode: "newer_revision", wantURL: abURL, wantRevision: revV2,
 		},
 		{
 			name: "v2 a remux, remux excluded", cfg: Config{Filter: filter.Options{ExcludeRemux: true}}, torrents: []seadex.Torrent{remuxV2("Nyaa", "https://nyaa.si/view/2"), encodeV1},
@@ -377,7 +376,7 @@ func TestCompareNewerRevisionBehindAFilter(t *testing.T) {
 		},
 		{
 			name: "v2 a remux, remux kept", torrents: []seadex.Torrent{remuxV2("Nyaa", "https://nyaa.si/view/2"), encodeV1},
-			wantCode: "newer_revision", wantURL: "https://nyaa.si/view/2", wantKind: release.KindRemux, wantRevision: revV2,
+			wantCode: "newer_revision", wantURL: "https://nyaa.si/view/2", wantRevision: revV2,
 		},
 		{
 			name: "v2 only on a tracker the app does not know", cfg: Config{AnimeBytes: true}, torrents: []seadex.Torrent{remuxV2("SomePrivateTracker", "https://tracker.example/view/2"), encodeV1},
@@ -386,7 +385,7 @@ func TestCompareNewerRevisionBehindAFilter(t *testing.T) {
 		{
 			name: "v2 beside an excluded best with no files", cfg: Config{TagFilter: excludeBroken},
 			torrents: []seadex.Torrent{broken, g("Nyaa", "https://nyaa.si/view/2", "[G] 91 Days - 04v2 (BD 1080p x264).mkv"), encodeV1},
-			wantCode: "newer_revision", wantURL: "https://nyaa.si/view/2", wantKind: release.KindEncode, wantRevision: revV2,
+			wantCode: "newer_revision", wantURL: "https://nyaa.si/view/2", wantRevision: revV2,
 		},
 		{
 			name: "v2 on an unknown tracker, another group's best a remux, remux excluded", cfg: excludeRemux,
@@ -411,7 +410,7 @@ func TestCompareNewerRevisionBehindAFilter(t *testing.T) {
 		{
 			name:     "v2 on an unknown tracker, another group's best a remux, remux kept",
 			torrents: []seadex.Torrent{otherRemux, encodeV2Unknown},
-			wantCode: "better_release", wantURL: "https://nyaa.si/view/6", wantKind: release.KindRemux, wantTier: tierAlt,
+			wantCode: "better_release", wantURL: "https://nyaa.si/view/6", wantTier: tierAlt,
 		},
 	}
 	for _, tc := range tests {
@@ -433,8 +432,8 @@ func TestCompareNewerRevisionBehindAFilter(t *testing.T) {
 				t.Fatalf("outcome = %q filter %q, want %q filter %q", o.Code(), o.Filter, tc.wantCode, tc.wantFilter)
 			}
 			if f := o.Finding; f != nil {
-				if f.ReleaseURL != tc.wantURL || f.HeadlineRevision != tc.wantRevision || f.Kind != string(tc.wantKind) {
-					t.Errorf("headline %q at %+v, kind %q; want %q at %+v, kind %q", f.ReleaseURL, f.HeadlineRevision, f.Kind, tc.wantURL, tc.wantRevision, tc.wantKind)
+				if f.ReleaseURL != tc.wantURL || f.HeadlineRevision != tc.wantRevision {
+					t.Errorf("headline %q at %+v; want %q at %+v", f.ReleaseURL, f.HeadlineRevision, tc.wantURL, tc.wantRevision)
 				}
 				if f.Tier != tc.wantTier {
 					t.Errorf("tier = %q, want %q", f.Tier, tc.wantTier)

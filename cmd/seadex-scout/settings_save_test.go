@@ -19,7 +19,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/passes"
-	"github.com/cplieger/seadex-scout/internal/scout"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
@@ -333,9 +332,8 @@ func TestDisablingAnArrEndsItsProblem(t *testing.T) {
 		t.Errorf("radarr's health after the save = %+v, want none", c)
 	}
 
-	rep := p.run(t.Context(), passes.KindFull)
-	if slices.ContainsFunc(rep.Skipped, func(s scout.SkippedArr) bool { return s.Arr == library.ArrRadarr }) {
-		t.Errorf("the pass after the save skipped radarr (%+v), want radarr no longer walked", rep.Skipped)
+	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "" {
+		t.Errorf("the pass after the save = %+v, want a clean one that walks radarr no longer", rep)
 	}
 	if c, _ := p.component(t, radarr); c.Verdict.State != healthstate.NotConfigured {
 		t.Errorf("radarr's health after the next pass = %+v, want not configured", c)

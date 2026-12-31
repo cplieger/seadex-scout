@@ -76,8 +76,8 @@ func TestAPartlyBestSeasonIsReportedForItsOtherEpisodes(t *testing.T) {
 				t.Fatalf("findings = %+v, want one", got)
 			}
 			f := got[0]
-			if f.Status != StatusBetter || f.Tier != tierUnlisted || f.Scope != "episodes" || f.Season != 1 || !slices.Equal(f.Episodes, []int{6, 7, 8, 9, 10, 11, 12}) || f.CurrentGroup != "erai-raws" {
-				t.Errorf("%s (%s), %s of season %d %v from %q, want a better release for episodes 6 to 12 from erai-raws", f.Status, f.Tier, f.Scope, f.Season, f.Episodes, f.CurrentGroup)
+			if f.Status != StatusBetter || f.Tier != tierUnlisted || f.CurrentGroup != "erai-raws" {
+				t.Errorf("%s (%s) from %q, want a better release from erai-raws", f.Status, f.Tier, f.CurrentGroup)
 			}
 			if !slices.Equal(f.RecommendedGroups, tc.recommended) || len(f.Links) != 1 {
 				t.Errorf("recommended %v by %+v, want %v by one link", f.RecommendedGroups, f.Links, tc.recommended)
@@ -102,7 +102,7 @@ func TestPartlyBestSpecialsHaveNoReplacedSize(t *testing.T) {
 	matches := seasonMatch(item, specials)
 	matches[0].Record.SeasonTvdb, matches[0].Specials = 0, []int{5, 6}
 	got := Findings(New(Config{}).Compare(matches))
-	if len(got) != 1 || got[0].Status != StatusBetter || got[0].Season != 0 || !slices.Equal(got[0].Episodes, []int{6}) || got[0].ReleaseBytes != 12*newBytes || got[0].CurrentBytes != 0 {
+	if len(got) != 1 || got[0].Status != StatusBetter || got[0].ReleaseBytes != 12*newBytes || got[0].CurrentBytes != 0 {
 		t.Errorf("findings = %+v, want a better release for special 6 with the download's size alone", got)
 	}
 }
@@ -137,8 +137,9 @@ func TestAPartlyBestSeasonInDoubtStaysSilent(t *testing.T) {
 	}
 }
 
-// TestTheReportNamesTheSameEpisodesAsTheFinding: both read the one decision.
-func TestTheReportNamesTheSameEpisodesAsTheFinding(t *testing.T) {
+// TestTheReportNamesTheOtherEpisodes: the row of a copy partly at best is about the
+// episodes the finding is about, those that are not.
+func TestTheReportNamesTheOtherEpisodes(t *testing.T) {
 	matches := seasonMatch(partlyHeld("subsplease"), pack(1, 12, 1))
 	findings, rows := Findings(New(Config{}).Compare(matches)), audit.New(audit.Config{}).Verdicts(matches, nil, nil)
 	if len(findings) != 1 || len(rows) != 1 {
@@ -149,8 +150,8 @@ func TestTheReportNamesTheSameEpisodesAsTheFinding(t *testing.T) {
 	for _, p := range row.Pairs {
 		episodes = append(episodes, p.Episode)
 	}
-	if row.Verdict != audit.VerdictUnlisted || row.Qualifier != "" || row.Season != f.Season || !slices.Equal(episodes, f.Episodes) || !slices.Equal(row.Groups, f.CurrentGroups) {
-		t.Errorf("row %q %q of season %d %v from %v, want the finding's season %d %v from %v, unlisted", row.Verdict, row.Qualifier, row.Season, episodes, row.Groups, f.Season, f.Episodes, f.CurrentGroups)
+	if row.Verdict != audit.VerdictUnlisted || row.Qualifier != "" || row.Season != 1 || !slices.Equal(episodes, []int{6, 7, 8, 9, 10, 11, 12}) || !slices.Equal(row.Groups, f.CurrentGroups) {
+		t.Errorf("row %q %q of season %d %v from %v, want episodes 6 to 12 of season 1 from %v, unlisted", row.Verdict, row.Qualifier, row.Season, episodes, row.Groups, f.CurrentGroups)
 	}
 }
 

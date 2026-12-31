@@ -1,7 +1,6 @@
 package align_test
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/cplieger/seadex-scout/internal/align"
@@ -60,32 +59,6 @@ func TestScopeKindString(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := tt.kind.String(); got != tt.want {
 				t.Errorf("ScopeKind(%d).String() = %q, want %q", tt.kind, got, tt.want)
-			}
-		})
-	}
-}
-
-// TestScopeKindMarshalJSON pins the published vocabulary: the wire form is the
-// String() name rather than the iota, so reordering the constants cannot silently
-// change what a published audit report means.
-func TestScopeKindMarshalJSON(t *testing.T) {
-	for _, tc := range []struct {
-		kind align.ScopeKind
-		wire string
-	}{
-		{align.ScopeWholeSeries, `"series"`},
-		{align.ScopeMovie, `"movie"`},
-		{align.ScopeSeason, `"season"`},
-		{align.ScopeOffered, `"offered"`},
-		{align.ScopeEpisodes, `"episodes"`},
-	} {
-		t.Run(tc.kind.String(), func(t *testing.T) {
-			data, err := json.Marshal(tc.kind)
-			if err != nil {
-				t.Fatalf("json.Marshal(%v): %v", tc.kind, err)
-			}
-			if string(data) != tc.wire {
-				t.Errorf("json.Marshal(%v) = %s, want %s", tc.kind, data, tc.wire)
 			}
 		})
 	}

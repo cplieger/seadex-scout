@@ -12,7 +12,6 @@ package align
 
 import (
 	"cmp"
-	"encoding/json"
 	"slices"
 
 	"github.com/cplieger/seadex-scout/internal/library"
@@ -326,8 +325,7 @@ func (c PlaceCause) String() string {
 type Numbering int
 
 const (
-	// NumberingNone is an untranslated copy's.
-	NumberingNone Numbering = iota
+	_ Numbering = iota // an untranslated copy's
 	// NumberingSame means the translated pairs equal the aired pairs as a set,
 	// so the feed's aired label names exactly the copy's episodes in Sonarr.
 	NumberingSame
@@ -335,7 +333,7 @@ const (
 	NumberingDiffers
 )
 
-// String is the numbering's wire name, "" for NumberingNone.
+// String is the numbering's wire name, "" for an untranslated copy's.
 func (n Numbering) String() string {
 	switch n {
 	case NumberingSame:
@@ -530,15 +528,6 @@ func (k ScopeKind) String() string {
 	default:
 		return "series"
 	}
-}
-
-// MarshalJSON encodes the kind as its String() name, so a machine-readable
-// consumer reads the same vocabulary a human does instead of an integer whose
-// meaning is this file's iota order.
-//
-// The type owns its own encoding deliberately.
-func (k ScopeKind) MarshalJSON() ([]byte, error) {
-	return json.Marshal(k.String())
 }
 
 // ClaimsCoverage reports whether this (item, record) pair may stand in for

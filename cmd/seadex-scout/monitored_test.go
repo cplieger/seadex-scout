@@ -77,7 +77,7 @@ func TestLibrarySaysWhatTheArrsWatch(t *testing.T) {
 	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	watchedFixture(t, p)
-	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 {
+	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "" {
 		t.Fatalf("the full check = %+v, want a clean pass", rep)
 	}
 	key := p.ownerKey(t, reading...)

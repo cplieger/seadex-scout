@@ -47,7 +47,7 @@ func (s *Scout) judgeFetched(ctx context.Context, r *store.ReadTx, pol *Policy, 
 		Result: f.result, Library: f.judged, Index: f.idx, Listed: f.listed, Outcomes: outcomes,
 		Now: s.now(), StaleAt: f.staleAt,
 	})
-	return judged{j: j, feed: feed, result: f.result, idx: f.idx, policy: *pol, findings: compare.Findings(outcomes)}, nil
+	return judged{j: j, feed: feed, findings: compare.Findings(outcomes)}, nil
 }
 
 // feedUnder is f's feed pass as the publish writes it: rebuilt over
@@ -126,7 +126,7 @@ func (s *Scout) judgeStored(ctx context.Context, r *store.ReadTx, pol *Policy, i
 		Now: s.now(), StaleAt: in.staleAt,
 	})
 	j.Prune, j.Stand = true, in.unread()
-	return judged{j: j, feed: feed, result: &result, idx: idx, policy: *pol, findings: compare.Findings(outcomes)}, nil
+	return judged{j: j, feed: feed, findings: compare.Findings(outcomes)}, nil
 }
 
 // judgeUnder is Judge under pol with the scout's build, recording the

@@ -79,7 +79,7 @@ func copiesOf(all map[view.Key]view.Copy, arr string) map[view.Key]view.Copy {
 func firstFullCheck(t harnessT, p *passHarness, f *libraryFixture) map[view.Key]view.Copy {
 	t.Helper()
 	f.serve(t, p.up, p.clock.now())
-	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 {
+	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "" {
 		t.Fatalf("the first full check = %+v, want a clean pass", rep)
 	}
 	got := p.copies(t)
@@ -96,26 +96,26 @@ func TestFullCheckSkipsArr(t *testing.T) {
 	skips := []struct {
 		fail func(u *upstreamFakes)
 		name string
-		want scout.SkippedArr
+		want passes.Skip
 	}{
 		{
 			name: "a 503 is walk-failed with arr_status transient",
 			fail: func(u *upstreamFakes) { u.failLists(0, http.StatusServiceUnavailable, 0) },
-			want: scout.SkippedArr{Arr: library.ArrSonarr, Reason: scout.SkipWalkFailed, Failure: arrwalk.ArrFailure{
+			want: passes.Skip{Arr: library.ArrSonarr, Reason: "walk-failed", Failure: arrwalk.ArrFailure{
 				Code: arrwalk.FailureStatus, Status: http.StatusServiceUnavailable, Transient: true,
 			}},
 		},
 		{
 			name: "a refused port is walk-failed with arr_unreachable refused",
 			fail: func(u *upstreamFakes) { refusePort(t, u.sonarr) },
-			want: scout.SkippedArr{Arr: library.ArrSonarr, Reason: scout.SkipWalkFailed, Failure: arrwalk.ArrFailure{
+			want: passes.Skip{Arr: library.ArrSonarr, Reason: "walk-failed", Failure: arrwalk.ArrFailure{
 				Code: arrwalk.FailureUnreachable, Cause: "refused",
 			}},
 		},
 		{
 			name: "an empty list is walk-empty",
 			fail: func(u *upstreamFakes) { u.setSeries() },
-			want: scout.SkippedArr{Arr: library.ArrSonarr, Reason: scout.SkipWalkEmpty},
+			want: passes.Skip{Arr: library.ArrSonarr, Reason: "walk-empty"},
 		},
 	}
 	for _, tc := range skips {
@@ -129,7 +129,7 @@ func TestFullCheckSkipsArr(t *testing.T) {
 			up.setMovies(fakeMovie{File: new(fixtureCopy{ID: 1001, Group: bestGroup, Size: gib}.file()), Title: "Movie 1001", ID: 1001, TMDBID: 10010})
 			tc.fail(up)
 			p.clock.advance(time.Hour)
-			rep := p.run(t.Context(), passes.KindFull)
+			rep := p.runExecuted(t, passes.KindFull)
 
 			if len(rep.Skipped) != 1 {
 				t.Fatalf("skipped = %+v, want only %+v", rep.Skipped, tc.want)
@@ -163,7 +163,7 @@ func TestFullCheckSkipsArr(t *testing.T) {
 		rows := p.rows(t, judgedTables...)
 		up.failLists(0, http.StatusServiceUnavailable, http.StatusServiceUnavailable)
 		p.clock.advance(time.Hour)
-		rep := p.run(t.Context(), passes.KindFull)
+		rep := p.runExecuted(t, passes.KindFull)
 		var arrs []string
 		for _, s := range rep.Skipped {
 			arrs = append(arrs, s.Arr)
@@ -203,8 +203,8 @@ func TestFullCheckSkipsArr(t *testing.T) {
 			}
 			up.setLibrary(listed)
 			p.clock.advance(time.Hour)
-			if rep := p.run(rt.Context(), passes.KindFull); len(rep.Skipped) != 0 {
-				rt.Fatalf("skipped = %+v, want none", rep.Skipped)
+			if rep := p.run(rt.Context(), passes.KindFull); rep.Degraded != "" {
+				rt.Fatalf("the full check = %+v, want a clean pass", rep)
 			}
 			rows := slices.Sorted(maps.Keys(p.libraryItems(rt, library.ArrSonarr)))
 			if !slices.Equal(rows, kept) {
@@ -462,7 +462,7 @@ func TestPublishStateFields(t *testing.T) {
 		t.Helper()
 		change()
 		f.serve(t, up, p.clock.now())
-		if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 {
+		if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "" {
 			t.Fatalf("%s: the full check = %+v, want a clean pass", name, rep)
 		}
 		return p.copies(t)
@@ -1813,7 +1813,7 @@ func TestDismissalInvariant(t *testing.T) {
 		seadex.Entry{AniListID: 4, TheoreticalBest: "a stated remux"},
 		seadex.Entry{AniListID: 6, Incomplete: true})
 	up.setCatalogue(p.clock.now(), listed...)
-	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 {
+	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "" {
 		t.Fatalf("the first full check = %+v, want a clean pass", rep)
 	}
 	first := p.copies(t)
@@ -1854,7 +1854,7 @@ func TestDismissalInvariant(t *testing.T) {
 	f.copies[1].Group = bestGroup
 	up.setLibrary(slices.Delete(slices.Clone(f.copies), 3, 4))
 	up.failEpisodes(http.StatusInternalServerError, kept.AniListID)
-	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 {
+	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "" {
 		t.Fatalf("the second full check = %+v, want a clean pass", rep)
 	}
 	up.failEpisodes(0, kept.AniListID)
@@ -2012,15 +2012,15 @@ func TestSkippedArrKeepsDismissals(t *testing.T) {
 
 	up.failLists(0, http.StatusServiceUnavailable, 0)
 	p.clock.advance(time.Hour)
-	if rep := p.run(t.Context(), passes.KindFull); len(rep.Skipped) != 1 || rep.Skipped[0].Arr != library.ArrSonarr {
-		t.Fatalf("the full check with Sonarr down skipped %+v, want Sonarr", rep.Skipped)
+	if rep := p.run(t.Context(), passes.KindFull); rep.Degraded != "walk-failed" {
+		t.Fatalf("the full check with Sonarr down = %+v, want it to lack a walk", rep)
 	}
 	if _, ok := p.copies(t)[k]; ok {
 		t.Fatalf("%v is judged while Sonarr is down, so its dismissal had a copy to stand on", k)
 	}
 	up.failLists(0, 0, 0)
 	p.clock.advance(time.Hour)
-	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 {
+	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "" {
 		t.Fatalf("the full check with Sonarr back = %+v, want a clean pass", rep)
 	}
 	if back := p.copies(t)[k]; back.ReleaseKey() != c.ReleaseKey() {

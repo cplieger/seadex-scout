@@ -39,7 +39,7 @@ func TestAQuickCheckTakesATaggedReleaseOutOfSearchToo(t *testing.T) {
 	p.clock.advance(time.Hour)
 	p.up.editEntry(1001, p.clock.now(), func(e *seadex.Entry) { e.Torrents[0].Tags = []string{"Broken"} })
 	p.clock.advance(time.Hour)
-	if rep := p.run(t.Context(), passes.KindQuick); rep.Failed || len(rep.Skipped) != 0 {
+	if rep := p.run(t.Context(), passes.KindQuick); rep.Failed || rep.Degraded != "" {
 		t.Fatalf("the quick check after the tag = %+v, want a clean pass", rep)
 	}
 	want("tagged", 0)

@@ -459,8 +459,8 @@ func TestSizeOfAFilmOrSpecialInSeasonZero(t *testing.T) {
 	}
 
 	f := compareOne(series, []int{9, 10})
-	if f.Status != StatusBetter || f.Scope != "episodes" {
-		t.Fatalf("placed special: status %q scope %q, want %q on episodes", f.Status, f.Scope, StatusBetter)
+	if f.Status != StatusBetter {
+		t.Fatalf("placed special: status %q, want %q", f.Status, StatusBetter)
 	}
 	if f.ReleaseBytes != 2*newBytes || f.CurrentBytes != 0 {
 		t.Errorf("placed special: ReleaseBytes, CurrentBytes = %d, %d, want %d, 0 (replaced side unknown)",

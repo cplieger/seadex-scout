@@ -157,7 +157,7 @@ func TestConnectionTestTurnsAKeyBackOn(t *testing.T) {
 	}
 	before := up.fakeCalls(fakeSonarr)
 	p.clock.advance(time.Hour)
-	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 || up.fakeCalls(fakeSonarr) == before {
+	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "" || up.fakeCalls(fakeSonarr) == before {
 		t.Errorf("the next full check = %+v with %d requests at Sonarr, want a clean walk", rep, up.fakeCalls(fakeSonarr)-before)
 	}
 }

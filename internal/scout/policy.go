@@ -117,12 +117,9 @@ func (p *Policy) feedInfo(idx *mapping.Index, lib *library.Snapshot, memo match.
 	return info
 }
 
-// judged is one judgement made inside a publish, with what it was made from.
+// judged is one judgement made inside a publish.
 type judged struct {
 	j        *Judgement
 	feed     *indexer.Publication
-	result   *match.Result
-	idx      *mapping.Index
 	findings []compare.Finding
-	policy   Policy
 }

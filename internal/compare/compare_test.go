@@ -446,9 +446,6 @@ func TestCompareReportsEveryReportableMatch(t *testing.T) {
 	if got[0].AniListID != 10 || got[1].AniListID != 13 {
 		t.Errorf("findings = al %d then al %d, want 10 then 13 in match order", got[0].AniListID, got[1].AniListID)
 	}
-	if got[0].Title != "First" || got[1].Title != "Second" {
-		t.Errorf("titles = %q, %q, want First, Second", got[0].Title, got[1].Title)
-	}
 }
 
 func TestCompareSkipsNotInLibrary(t *testing.T) {
@@ -660,13 +657,11 @@ func TestSourceURLsSkipsEmptyURL(t *testing.T) {
 	}
 }
 
-// TestCompareFindingCarriesArrIdentity pins the match-side identity fields
-// baseFinding projects: the arr the item lives in and its deep-link.
+// TestCompareFindingCarriesArrIdentity pins the arr the item lives in.
 func TestCompareFindingCarriesArrIdentity(t *testing.T) {
 	item := &library.Item{
 		Title:        "Deep Linked",
 		Arr:          library.ArrSonarr,
-		ArrURL:       "https://sonarr.example/series/deep-linked",
 		Groups:       []string{"erai-raws"},
 		SeasonGroups: map[int][]string{1: {"erai-raws"}},
 	}
@@ -682,9 +677,6 @@ func TestCompareFindingCarriesArrIdentity(t *testing.T) {
 	}
 	if got[0].Arr != library.ArrSonarr {
 		t.Errorf("Arr = %q, want %q (the alert groups by arr)", got[0].Arr, library.ArrSonarr)
-	}
-	if got[0].ArrURL != item.ArrURL {
-		t.Errorf("ArrURL = %q, want the item's deep-link %q", got[0].ArrURL, item.ArrURL)
 	}
 }
 
@@ -707,23 +699,8 @@ func TestCompareFindingCarriesClassifiedReleaseFields(t *testing.T) {
 		t.Fatalf("expected 1 finding, got %d", len(got))
 	}
 	f := got[0]
-	if f.Resolution != "1080p" {
-		t.Errorf("Resolution = %q, want 1080p", f.Resolution)
-	}
-	if f.Codec != "x265" {
-		t.Errorf("Codec = %q, want x265 (HEVC normalizes to x265)", f.Codec)
-	}
-	if f.Kind != string(release.KindEncode) {
-		t.Errorf("Kind = %q, want %q", f.Kind, release.KindEncode)
-	}
-	if !f.DualAudio {
-		t.Error("DualAudio must carry the SeaDex dual-audio flag onto the finding")
-	}
 	if f.InfoHash != "deadbeef" {
 		t.Errorf("InfoHash = %q, want deadbeef", f.InfoHash)
-	}
-	if f.Reason == "" {
-		t.Error("classification reason must be filled")
 	}
 }
 
@@ -924,32 +901,28 @@ func TestCompareComparableClassesAreUntouched(t *testing.T) {
 		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/951"},
 	}}
 	tests := []struct {
-		name      string
-		arr       string
-		item      library.Item
-		record    mapping.Record
-		wantScope string
+		name   string
+		arr    string
+		item   library.Item
+		record mapping.Record
 	}{
 		{
-			name:      "radarr movie",
-			arr:       library.ArrRadarr,
-			item:      library.Item{Title: "Mugen Train", Arr: library.ArrRadarr, Groups: []string{"erai-raws"}, HasFile: true},
-			record:    mapping.Record{SeasonKind: mapping.SeasonPresent},
-			wantScope: "movie",
+			name:   "radarr movie",
+			arr:    library.ArrRadarr,
+			item:   library.Item{Title: "Mugen Train", Arr: library.ArrRadarr, Groups: []string{"erai-raws"}, HasFile: true},
+			record: mapping.Record{SeasonKind: mapping.SeasonPresent},
 		},
 		{
-			name:      "positive-season series",
-			arr:       library.ArrSonarr,
-			item:      library.Item{Title: "Frieren", Arr: library.ArrSonarr, SeasonGroups: map[int][]string{1: {"erai-raws"}}},
-			record:    mapping.Record{SeasonKind: mapping.SeasonPresent, SeasonTvdb: 1},
-			wantScope: "season",
+			name:   "positive-season series",
+			arr:    library.ArrSonarr,
+			item:   library.Item{Title: "Frieren", Arr: library.ArrSonarr, SeasonGroups: map[int][]string{1: {"erai-raws"}}},
+			record: mapping.Record{SeasonKind: mapping.SeasonPresent, SeasonTvdb: 1},
 		},
 		{
-			name:      "absent-season special compares against the real seasons",
-			arr:       library.ArrSonarr,
-			item:      library.Item{Title: "LoGH", Arr: library.ArrSonarr, SeasonGroups: map[int][]string{0: {"legion"}, 1: {"erai-raws"}}},
-			record:    mapping.Record{SeasonKind: mapping.SeasonAbsent},
-			wantScope: "series",
+			name:   "absent-season special compares against the real seasons",
+			arr:    library.ArrSonarr,
+			item:   library.Item{Title: "LoGH", Arr: library.ArrSonarr, SeasonGroups: map[int][]string{0: {"legion"}, 1: {"erai-raws"}}},
+			record: mapping.Record{SeasonKind: mapping.SeasonAbsent},
 		},
 	}
 	for _, tt := range tests {
@@ -962,101 +935,8 @@ func TestCompareComparableClassesAreUntouched(t *testing.T) {
 			if got[0].Status != StatusBetter {
 				t.Errorf("status = %q, want %q", got[0].Status, StatusBetter)
 			}
-			if got[0].Scope != tt.wantScope {
-				t.Errorf("Scope = %q, want %q", got[0].Scope, tt.wantScope)
-			}
 		})
 	}
-}
-
-// TestCompareFindingCarriesScopeAndApprox pins the two alert attributes that
-// say WHAT unit was compared and how exactly: Scope (the shared decision's
-// kind) and Approx (a coarse aggregate). The offered kind has no case here
-// because it emits no finding at all (TestCompareOfferedKindEmitsNothing). Season
-// alone cannot carry either, since a movie and a whole-series aggregate both
-// report season 0, so if baseFinding stops projecting them the alert claims an
-// exact per-unit attribution for an aggregate and loses the scope label, with
-// every other assertion in the package still green.
-func TestCompareFindingCarriesScopeAndApprox(t *testing.T) {
-	best := seadex.Entry{AniListID: 960, Torrents: []seadex.Torrent{
-		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/960"},
-	}}
-	tests := []struct {
-		seasons    map[int][]string
-		record     mapping.Record
-		name       string
-		arr        string
-		wantScope  string
-		wantApprox bool
-	}{
-		{
-			name:      "mapped season is an exact season scope",
-			arr:       library.ArrSonarr,
-			seasons:   map[int][]string{1: {"erai-raws"}},
-			record:    mapping.Record{SeasonTvdb: 1},
-			wantScope: "season",
-		},
-		{
-			name:       "whole-series aggregate spanning two seasons is approximate",
-			arr:        library.ArrSonarr,
-			seasons:    map[int][]string{1: {"erai-raws"}, 2: {"erai-raws"}},
-			record:     mapping.Record{},
-			wantScope:  "series",
-			wantApprox: true,
-		},
-		{
-			name:      "movie is an exact movie scope",
-			arr:       library.ArrRadarr,
-			record:    mapping.Record{SeasonKind: mapping.SeasonPresent},
-			wantScope: "movie",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			item := &library.Item{Title: "Scoped", Arr: tt.arr, SeasonGroups: tt.seasons, Groups: []string{"erai-raws"}, HasFile: true}
-			m := match.Match{Item: item, Arr: tt.arr, Entry: best, Record: tt.record}
-			got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
-			if len(got) != 1 {
-				t.Fatalf("finding count = %d, want 1: %+v", len(got), got)
-			}
-			if got[0].Scope != tt.wantScope {
-				t.Errorf("Scope = %q, want %q (the alert cannot say what unit was compared without it)", got[0].Scope, tt.wantScope)
-			}
-			if got[0].Approx != tt.wantApprox {
-				t.Errorf("Approx = %v, want %v (an aggregate reported as exact misattributes the current group)", got[0].Approx, tt.wantApprox)
-			}
-		})
-	}
-}
-
-func TestCompareFindingSeasonField(t *testing.T) {
-	entry := seadex.Entry{AniListID: 210, Torrents: []seadex.Torrent{
-		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/210"},
-	}}
-
-	t.Run("season-scoped finding carries the mapped TVDB season", func(t *testing.T) {
-		item := &library.Item{Title: "Seasoned", Groups: []string{"erai-raws"}, SeasonGroups: map[int][]string{2: {"erai-raws"}}}
-		m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 2}}
-		got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
-		if len(got) != 1 {
-			t.Fatalf("expected 1 finding, got %d", len(got))
-		}
-		if got[0].Season != 2 {
-			t.Errorf("Season = %d, want the mapped TVDB season 2", got[0].Season)
-		}
-	})
-
-	t.Run("negative mapped season clamps to 0", func(t *testing.T) {
-		item := &library.Item{Title: "Negative Season", Arr: library.ArrSonarr, Groups: []string{"erai-raws"}, SeasonGroups: map[int][]string{1: {"erai-raws"}}}
-		m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: -1}}
-		got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
-		if len(got) != 1 {
-			t.Fatalf("expected 1 whole-series finding, got %d", len(got))
-		}
-		if got[0].Season != 0 {
-			t.Errorf("Season = %d, want 0 (a negative season.tvdb must clamp, not leak into the slog field)", got[0].Season)
-		}
-	})
 }
 
 // orderedSeries is a series Sonarr numbers in Book order holding erai-raws
@@ -1090,8 +970,8 @@ func TestCompareNonAiredOrderSeries(t *testing.T) {
 	}
 	t.Run("translated", func(t *testing.T) {
 		got := Findings(comparer(filter.Options{}).Compare([]match.Match{copyOf(orderedSeries(11, 12))}))
-		if len(got) != 1 || got[0].Status != StatusBetter || got[0].Season != 2 || got[0].Scope != "season" {
-			t.Errorf("Compare(translated) = %+v, want one better_release on season 2", got)
+		if len(got) != 1 || got[0].Status != StatusBetter {
+			t.Errorf("Compare(translated) = %+v, want one better_release", got)
 		}
 	})
 	t.Run("not placed", func(t *testing.T) {

@@ -75,17 +75,11 @@ const (
 // Finding is one comparison result for a library item. Its identity is
 // derived from these fields by internal/finding.
 type Finding struct {
-	Kind             string
-	Reason           string
 	Arr              string
 	CurrentGroup     string
 	RecommendedGroup string
 	Tracker          string
-	Title            string
-	Resolution       string
-	Codec            string
 	ReleaseURL       string
-	ArrURL           string
 	InfoHash         string
 	// TorrentURL is the headline torrent's URL as SeaDex lists it, which its
 	// release identity reads; ReleaseURL is its published link.
@@ -93,16 +87,8 @@ type Finding struct {
 	Status     Status
 	// Tier is set on a StatusBetter finding only, and stays empty there when
 	// unknown group evidence on the listed side leaves it undecided.
-	Tier findingTier
-	// Scope is the comparison scope the shared decision resolved
-	// (align.Decision.Kind, rendered via its String): "season", "movie",
-	// "episodes" or "series".
-	Scope             string
+	Tier              findingTier
 	RecommendedGroups []string
-	// AltGroups is the sorted set of groups the entry lists only as alts:
-	// groups of its non-best torrents that no best torrent shares, with a
-	// definite AnimeBytes torrent skipped while the toggle is off.
-	AltGroups []string
 	// Links are the recommended releases' distinct obtainable page URLs,
 	// sorted: a release on both Nyaa and AnimeBytes contributes both.
 	Links []string
@@ -110,9 +96,6 @@ type Finding struct {
 	// boundaries as semantic structured data: CurrentGroup is the flattened
 	// display join, where ["a,b","c"] and ["a","b,c"] are indistinguishable.
 	CurrentGroups []string
-	// Episodes are the episodes of Season, 0 or positive, an "episodes"
-	// scope judged (align.Decision.Episodes).
-	Episodes []int
 	// HeadlineRevision is the headline torrent's own revision, set only for a
 	// same-group revision gap (StatusNewerRevision, or StatusIncomplete
 	// downgraded from it).
@@ -123,13 +106,6 @@ type Finding struct {
 	ReleaseBytes int64
 	CurrentBytes int64
 	AniListID    int
-	Season       int
-	DualAudio    bool
-	// Approx marks a coarse comparison (align.Decision.Approx): an offered
-	// bucket held any file, or the whole-series fallback spanned more than one
-	// real season or group, so CurrentGroup is an aggregate rather than an exact
-	// per-unit attribution. The audit report renders the same fact as "(approx)".
-	Approx bool
 }
 
 // --- Comparison flow ---
@@ -270,8 +246,6 @@ func (c *Comparer) compareOne(m *match.Match) Outcome {
 func (c *Comparer) finding(m *match.Match, d *align.Decision, listing *align.Listing, recommended []candidate) *Finding {
 	entry, recGroups := &m.Entry, groupSet(recommended)
 	base := baseFinding(m, d)
-	listed, alt := c.listedGroups(entry)
-	base.AltGroups = alt
 	switch d.Outcome {
 	case align.OutcomeNoBest:
 		return emptyResult(entry, &base)
@@ -287,7 +261,7 @@ func (c *Comparer) finding(m *match.Match, d *align.Decision, listing *align.Lis
 	case align.OutcomeDiverged:
 		f := betterResult(entry, &base, recommended, recGroups)
 		if f.Status == StatusBetter {
-			f.Tier = tierOf(m, listing, listed)
+			f.Tier = tierOf(m, listing, listedGroups(entry))
 		}
 		return sized(m, d, recommended, f)
 	default:
@@ -431,35 +405,15 @@ func tierOf(m *match.Match, best *align.Listing, listed []string) findingTier {
 }
 
 // listedGroups returns the distinct normalized groups of every torrent the
-// entry lists (listed), which the tier reads, and, sorted, those listed only by
-// non-best torrents (alt), which a finding shows. Neither applies a content,
-// tag or obtainability filter, since both describe what SeaDex lists; alt
-// alone skips a torrent the AnimeBytes toggle hides.
-func (c *Comparer) listedGroups(entry *seadex.Entry) (listed, alt []string) {
-	best := make(map[string]bool, len(entry.Torrents))
-	var shown []string
+// entry lists, which the tier reads. It applies no content, tag or
+// obtainability filter, since it says what SeaDex lists.
+func listedGroups(entry *seadex.Entry) (listed []string) {
 	for i := range entry.Torrents {
-		t := &entry.Torrents[i]
-		g := release.NormalizeGroup(t.ReleaseGroup)
-		if !slices.Contains(listed, g) {
+		if g := release.NormalizeGroup(entry.Torrents[i].ReleaseGroup); !slices.Contains(listed, g) {
 			listed = append(listed, g)
 		}
-		if c.hiddenByToggle(t) {
-			continue
-		}
-		isBest, seen := best[g]
-		if !seen {
-			shown = append(shown, g)
-		}
-		best[g] = isBest || t.IsBest
 	}
-	for _, g := range shown {
-		if !best[g] {
-			alt = append(alt, g)
-		}
-	}
-	slices.Sort(alt)
-	return listed, alt
+	return listed
 }
 
 // hiddenByToggle reports whether the AnimeBytes toggle leaves t out of what a
@@ -535,24 +489,16 @@ func emptyResult(entry *seadex.Entry, base *Finding) *Finding {
 }
 
 // baseFinding seeds a finding with the item identity fields, using the groups
-// and season the shared decision judged/attributed the unit against
-// (align.Decision.Groups: the mapped season's groups, or the whole-series
-// union; align.Decision.Season: the shared season label) - so a season-scoped
+// the shared decision judged the unit against (align.Decision.Groups: the
+// mapped season's groups, or the whole-series union) - so a season-scoped
 // finding's CurrentGroup (and the finding identity derived from it) never
-// leaks whole-series groups, and the season attribution cannot drift from
-// the audit report's.
+// leaks whole-series groups.
 func baseFinding(m *match.Match, d *align.Decision) Finding {
 	return Finding{
-		Title:         m.Item.Title,
 		Arr:           m.Arr,
-		ArrURL:        m.Item.ArrURL,
 		CurrentGroup:  strings.Join(d.Groups, ","),
 		CurrentGroups: d.Groups,
 		AniListID:     m.Entry.AniListID,
-		Season:        d.Season,
-		Episodes:      d.Episodes,
-		Scope:         d.Kind.String(),
-		Approx:        d.Approx,
 	}
 }
 
@@ -571,14 +517,9 @@ func fillBest(f *Finding, pool []candidate, recGroups []string) candidate {
 func fillFromCandidate(f *Finding, cand *candidate) {
 	f.RecommendedGroup = cand.rel.Group
 	f.Tracker = cand.rel.Tracker
-	f.Resolution = cand.rel.Resolution
-	f.Codec = cand.rel.Codec
-	f.Kind = string(cand.rel.Kind)
-	f.Reason = cand.rel.Reason
 	f.InfoHash = cand.torrent.InfoHash
 	f.TorrentURL = cand.torrent.URL
 	f.ReleaseURL = classify.PublishURL(&cand.torrent)
-	f.DualAudio = cand.rel.DualAudio
 }
 
 // sourceURLs returns the pool's distinct published page URLs, sorted, so the

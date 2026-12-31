@@ -217,7 +217,7 @@ func TestCycleTagFilterEmptiedSideClosesDegraded(t *testing.T) {
 		t.Errorf("degraded reasons = %v, want [walk-empty]", reasons)
 	}
 	// Only Sonarr is enabled here, so Radarr must not appear.
-	if got := skippedNames(lastReport(t, filtered).Skipped); !slices.Equal(got, []string{library.ArrSonarr}) {
+	if got := skippedNames(filtered.skipped); !slices.Equal(got, []string{library.ArrSonarr}) {
 		t.Errorf("skipped arrs = %q, want [%s]", got, library.ArrSonarr)
 	}
 

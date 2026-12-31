@@ -44,8 +44,8 @@ func TestDecideEpisodesJudgesOnlyThePlacedFiles(t *testing.T) {
 			if !slices.Equal(d.Groups, []string{"mtbb"}) || d.Approx || d.Season != 0 {
 				t.Errorf("Decide(S00E09-E10) = groups %v approx %v season %d, want [mtbb], exact, season 0", d.Groups, d.Approx, d.Season)
 			}
-			if !slices.Equal(d.Episodes, []int{9, 10}) || len(d.MissingEpisodes) != 0 {
-				t.Errorf("Decide(S00E09-E10) episodes = %v missing %v, want [9 10] and none", d.Episodes, d.MissingEpisodes)
+			if !slices.Equal(d.Episodes, []int{9, 10}) || len(d.MissingPairs) != 0 {
+				t.Errorf("Decide(S00E09-E10) episodes = %v missing %v, want [9 10] and none", d.Episodes, d.MissingPairs)
 			}
 		})
 	}
@@ -57,8 +57,8 @@ func TestDecideEpisodesJudgesTheHeldParts(t *testing.T) {
 	if d.Kind != align.ScopeEpisodes || d.Standing != align.StandingBest {
 		t.Errorf("Decide(S00E10-E11, E11 empty) = %v/%v, want episodes/best on the held part", d.Kind, d.Standing)
 	}
-	if !slices.Equal(d.MissingEpisodes, []int{11}) {
-		t.Errorf("Decide(S00E10-E11) missing = %v, want [11]", d.MissingEpisodes)
+	if !slices.Equal(d.MissingPairs, []align.Pair{{Season: 0, Episode: 11}}) {
+		t.Errorf("Decide(S00E10-E11) missing = %v, want [11]", d.MissingPairs)
 	}
 	none := align.Decide(&item, &align.Entry{Record: &mappedZeroOVA, Specials: []int{11}}, &align.Listing{Best: []string{"mtbb"}})
 	if none.Kind != align.ScopeEpisodes || none.Standing != align.StandingNoFile || none.Approx || len(none.Groups) != 0 {
@@ -151,8 +151,8 @@ func TestDecideEpisodesOnAPartOfAPositiveSeason(t *testing.T) {
 		t.Errorf("Decide(S01E01 of seven) groups %v episodes %v, want [mtbb] and [1]: the other film's oz is not this entry's", d.Groups, d.Episodes)
 	}
 	missing := align.Decide(&item, &align.Entry{Record: &seasonOneFilm, Episodes: []int{3}}, &align.Listing{Best: []string{"mtbb"}})
-	if missing.Kind != align.ScopeEpisodes || missing.Standing != align.StandingNoFile || !slices.Equal(missing.MissingEpisodes, []int{3}) {
-		t.Errorf("Decide(S01E03, empty) = %v/%v missing %v, want episodes no_file missing [3]", missing.Kind, missing.Standing, missing.MissingEpisodes)
+	if missing.Kind != align.ScopeEpisodes || missing.Standing != align.StandingNoFile || !slices.Equal(missing.MissingPairs, []align.Pair{{Season: 1, Episode: 3}}) {
+		t.Errorf("Decide(S01E03, empty) = %v/%v missing %v, want episodes no_file missing [3]", missing.Kind, missing.Standing, missing.MissingPairs)
 	}
 }
 

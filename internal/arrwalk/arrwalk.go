@@ -227,13 +227,10 @@ func (t *walkTotals) add(arr string, side *sideResult) {
 	t.partial = t.partial || side.failedEpisodeFetches > 0
 }
 
-// SideFailure is one enabled arr whose walk failed. FetchFailures are the
-// series reads that failed before the walk stopped after its episode fetches,
-// empty for a failure before them.
+// SideFailure is one enabled arr whose walk failed.
 type SideFailure struct {
-	Err           error
-	Arr           string
-	FetchFailures []library.FetchFailure
+	Err error
+	Arr string
 }
 
 // WalkSides walks each enabled arr on its own: the snapshot holds the items
@@ -254,7 +251,7 @@ func (w *Walker) WalkSides(ctx context.Context, starting func(arr string)) (snap
 		if err == nil {
 			totals.add(library.ArrSonarr, &side)
 		} else {
-			failures = append(failures, SideFailure{Arr: library.ArrSonarr, Err: err, FetchFailures: side.fetchFailures})
+			failures = append(failures, SideFailure{Arr: library.ArrSonarr, Err: err})
 		}
 	}
 	if w.radarr != nil {
@@ -339,13 +336,13 @@ func (w *Walker) walkSonarr(ctx context.Context) (sideResult, error) {
 	failed := len(failures)
 	switch {
 	case ctx.Err() != nil:
-		return sideResult{fetchFailures: failures}, ctx.Err()
+		return sideResult{}, ctx.Err()
 	case versionChanged(err):
-		return sideResult{fetchFailures: failures}, changedError(err)
+		return sideResult{}, changedError(err)
 	case endsWalk(err):
-		return sideResult{fetchFailures: failures}, err
+		return sideResult{}, err
 	case failed >= episodeFailureBudget || failed > 0 && failed == len(kept):
-		return sideResult{fetchFailures: failures}, &episodeBudgetError{Failed: failed, Kept: len(kept)}
+		return sideResult{}, &episodeBudgetError{Failed: failed, Kept: len(kept)}
 	}
 	if failed > 0 {
 		// The attr keys ("skipped", "kept") and the "snapshot is partial"
