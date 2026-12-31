@@ -1,0 +1,102 @@
+package scout
+
+import (
+	"log/slog"
+
+	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/view"
+	"github.com/cplieger/seadex-scout/internal/wire"
+)
+
+// standing is how the library stands: the copies at each judgement, what the copies of each
+// title say together, and what there is to do.
+type standing struct {
+	verdicts                   map[wire.Verdict]int
+	titles                     map[title]titleStanding
+	upgrades, optional, manual int
+}
+
+type title struct {
+	arr  string
+	item int
+}
+
+type titleStanding struct{ best, less bool }
+
+// count adds c, the copy k. A title without a file, and one that is not compared, is
+// neither at the best nor below it.
+func (s *standing) count(k view.Key, c *view.Copy) {
+	verdict := wire.Verdict(c.Judged.Verdict)
+	s.verdicts[verdict]++
+	of := title{k.Arr, c.Item}
+	is := s.titles[of]
+	switch verdict {
+	case wire.VerdictHaveBest:
+		is.best = true
+	case wire.VerdictHaveAlt, wire.VerdictHaveOlderRevision, wire.VerdictHaveUnlisted, wire.VerdictUnverified:
+		is.less = true
+	default:
+	}
+	s.titles[of] = is
+}
+
+// todo adds what the owner has to do for c.
+func (s *standing) todo(c *view.Copy) {
+	switch wire.Action(c.Judged.Action) {
+	case wire.ActionBetterRelease:
+		if wire.Verdict(c.Judged.Verdict) == wire.VerdictHaveAlt {
+			s.optional++
+			return
+		}
+		s.upgrades++
+	case wire.ActionNewerRevision:
+		s.upgrades++
+	case wire.ActionMixedGroupManual, wire.ActionUnverifiable:
+		s.manual++
+	default:
+	}
+}
+
+func (s *standing) allBest() (n int) {
+	for _, is := range s.titles {
+		if is.best && !is.less {
+			n++
+		}
+	}
+	return n
+}
+
+// summarize queues the line with how the library stands once tx, a full check that
+// compared something, is saved, with what each feed offers. What the owner dismissed or
+// ignored is nothing to do.
+func (s *StoreState) summarize(tx *store.Tx, att *State) error {
+	dismissed, err := s.t.Triage.Dismissals(tx.Read())
+	if err != nil {
+		return err
+	}
+	now := standing{verdicts: map[wire.Verdict]int{}, titles: map[title]titleStanding{}}
+	err = s.t.View.Each(tx.Read(), func(k view.Key, c *view.Copy) bool {
+		if c.Shape == view.ShapeHidden {
+			return true
+		}
+		now.count(k, c)
+		_, ignored := att.Judgement.Ignore[k.AniListID]
+		if _, done := dismissed[k]; !done && !ignored {
+			now.todo(c)
+		}
+		return true
+	})
+	if err != nil {
+		return err
+	}
+	var args []any
+	for _, v := range wire.Verdict("").Values() {
+		args = append(args, v, now.verdicts[wire.Verdict(v)])
+	}
+	feed := &att.Finish.Feed
+	tx.Line(slog.LevelInfo, "library summary", append(args,
+		"anime", len(now.titles), "all_best", now.allBest(),
+		"upgrades", now.upgrades, "optional_upgrades", now.optional, "manual_review", now.manual,
+		"nyaa_feed", feed.PerTracker["nyaa"], "ab_feed", feed.PerTracker["ab"], "ab_held", feed.HeldAB)...)
+	return nil
+}

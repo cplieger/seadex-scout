@@ -266,6 +266,11 @@ func (s *StoreState) publishUnder(ctx context.Context, tx *store.Tx, pol *Policy
 	if att.Feed != nil {
 		att.Finish.Feed = att.Feed.Counts()
 	}
+	if att.Judgement != nil && att.Run.Kind == passes.KindFull && att.Finish.Compared {
+		if err := s.summarize(tx, att); err != nil {
+			return err
+		}
+	}
 	return att.Run.FinishIn(tx, att.Finish)
 }
 
