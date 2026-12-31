@@ -149,7 +149,8 @@ var unreadEffect = map[string]string{
 	settings.SectionLog:     "the log says as much as before",
 }
 
-// readStored reads the settings over from, whose values stay for what cannot be read.
+// readStored reads the settings over from, whose values stay for what cannot be read. It
+// says of a section that it can no longer be read, or can be again, once.
 func readStored(ctx context.Context, db *store.Store, t *settings.Sections, from stored) (stored, error) { //nolint:gocritic // hugeParam: it is changed and answered
 	var s stored
 	err := db.View(ctx, func(r *store.ReadTx) (err error) {
@@ -190,10 +191,22 @@ func readStored(ctx context.Context, db *store.Store, t *settings.Sections, from
 	if err != nil {
 		return from, err
 	}
-	for _, name := range slices.Sorted(maps.Keys(s.unread)) {
-		sayUnread(ctx, name, s.unread[name])
-	}
+	sayRead(ctx, from.unread, s.unread)
 	return s, nil
+}
+
+// sayRead writes which sections could be read before and cannot now, and the other way
+// round.
+func sayRead(ctx context.Context, before, now map[string]error) {
+	for _, name := range slices.Sorted(maps.Keys(unreadEffect)) {
+		was, is := before[name], now[name]
+		switch {
+		case is != nil && was == nil:
+			sayUnread(ctx, name, is)
+		case is == nil && was != nil:
+			slog.InfoContext(ctx, "settings can be read again and are in force", "section", name)
+		}
+	}
 }
 
 // sayInForce writes the one line with what the app goes by after its start: each setting,
@@ -768,12 +781,21 @@ func (c *composed) TakeOver(ctx context.Context) error {
 	return c.takeOver(ctx)
 }
 
-// takeOwed takes over the settings that TakeOver, or the start, could not.
+// takeOwed takes over the settings that TakeOver, or the start, could not, and each section
+// that could not be read once it can.
 func (c *composed) takeOwed(ctx context.Context) {
 	c.taking.Lock()
 	defer c.taking.Unlock()
 	if c.owed {
 		_ = c.takeOver(ctx) // it says so itself, once
+		return
+	}
+	if len(c.inForce.unread) == 0 {
+		return
+	}
+	if s, err := readStored(ctx, c.db.db, c.schema.settings, c.inForce); err == nil && len(s.unread) < len(c.inForce.unread) {
+		c.put(&s)
+		c.open.moved(store.TopicSettings, nil)
 	}
 }
 
@@ -798,7 +820,13 @@ func (c *composed) takeStored(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	c.inForce = s
+	c.put(&s)
+	return nil
+}
+
+// put puts s in force.
+func (c *composed) put(s *stored) {
+	c.inForce = *s
 	// The held secrets first: their Redactor has a new key before anything sends it.
 	c.secrets.take(s.secrets)
 	c.level.Set(s.log.Slog())
@@ -811,7 +839,6 @@ func (c *composed) takeStored(ctx context.Context) error {
 	if cadence {
 		c.observeSchedule()
 	}
-	return nil
 }
 
 var _ server.SettingsBehind = (*composed)(nil)

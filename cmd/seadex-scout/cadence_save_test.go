@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // passesStopped is the pass executor loop's health sentence.
@@ -248,6 +250,51 @@ func TestASaveThatCouldNotBeTakenOverIsWithinAMinute(t *testing.T) {
 		}
 		if n := rec.Count("the saved settings are in force now"); n != 1 {
 			t.Errorf("the end was logged %d times, want once", n)
+		}
+	})
+}
+
+// TestASectionThatCanBeReadAgainIsInForceWithinAMinute: while it could not be read, the
+// taking over of a save kept its old value, and nobody saves again.
+func TestASectionThatCanBeReadAgainIsInForceWithinAMinute(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rec := capture.Default(t)
+		p, _ := newCadenceHarness(t, 360)
+		if _, err := p.commitSettings(t.Context(), &settings.Checks{QuickIntervalMinutes: 15}); err != nil {
+			t.Fatal(err)
+		}
+		var body string
+		swap := func(to string) {
+			p.write(t, func(tx *store.Tx) error {
+				var err error
+				if body == "" {
+					body, err = store.Value[string](tx.Read(), "select body from settings_sections where name = ?", settings.SectionChecks)
+				}
+				_, uerr := tx.Exec("update settings_sections set body = ? where name = ?", to, settings.SectionChecks)
+				return errors.Join(err, uerr)
+			})
+		}
+		swap("[1]")
+		if err := p.c.TakeOver(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		ctx, stop := context.WithCancel(t.Context())
+		var loop sync.WaitGroup
+		loop.Go(func() { runFeedWatch(ctx, p.c) })
+		t.Cleanup(func() { stop(); loop.Wait() })
+		minutes(3, func(int) {})
+		if got := p.c.cadence.Load(); got != passes.Scheduled(6*time.Hour) {
+			t.Fatalf("the cadence while the section cannot be read = %v, want the old one", got)
+		}
+		swap(body)
+		minutes(1, func(int) {})
+		if got := p.c.cadence.Load(); got != passes.Scheduled(15*time.Minute) {
+			t.Errorf("the cadence a minute after it could be read = %v, want the saved 15 minutes", got)
+		}
+		for _, line := range []string{"settings unreadable; the default schedule applies", "settings can be read again and are in force"} {
+			if n := rec.Count(line); n != 1 {
+				t.Errorf("%q logged %d times, want once", line, n)
+			}
 		}
 	})
 }
