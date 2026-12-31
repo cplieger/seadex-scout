@@ -255,8 +255,8 @@ func (*Tables) Fulls(r *store.ReadTx) ([]Record, error) {
 func (*Tables) LastWhole(r *store.ReadTx) (at time.Time, never bool, err error) {
 	at, _, err = store.One(r, func(scan store.Scan) (time.Time, error) {
 		var ms store.Millis
-		err := scan(&ms, &never)
-		return ms.TimeOrZero(), err
+		serr := scan(&ms, &never)
+		return ms.TimeOrZero(), serr
 	}, "select coalesce(max(finished_at) filter (where kind = ? and result = ?), 0), coalesce(min(id), 1) = 1 from runs", string(KindFull), string(ResultOK))
 	return at, never && at.IsZero(), err
 }

@@ -153,18 +153,19 @@ func (it *Item) SpecialsUnknown() bool {
 // mean either.
 func (it *Item) AbsoluteEpisode(season, n int) (episode int, ok bool) {
 	carry := map[[2]int]bool{}
+	note := func(s, e, absolute int) {
+		if absolute == n {
+			carry[[2]int{s, e}] = true
+		}
+	}
 	for s, eps := range it.SeasonEpisodes {
 		for e, ep := range eps {
-			if ep.Absolute == n {
-				carry[[2]int{s, e}] = true
-			}
+			note(s, e, ep.Absolute)
 		}
 	}
 	for s, eps := range it.Listed {
 		for e, ep := range eps {
-			if ep.Absolute == n {
-				carry[[2]int{s, e}] = true
-			}
+			note(s, e, ep.Absolute)
 		}
 	}
 	_, own := it.Listed[season][n]

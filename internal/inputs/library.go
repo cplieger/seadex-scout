@@ -76,9 +76,9 @@ func (*Tables) SumLibrary(tx *store.Tx, arr string, items []library.Item) (c Lib
 		was, had := before[it.ArrID]
 		is := was
 		if it.ReadWhole() {
-			body, err := json.Marshal(it)
-			if err != nil {
-				return c, err
+			body, merr := json.Marshal(it)
+			if merr != nil {
+				return c, merr
 			}
 			sum := sha256.Sum256(body)
 			is = hex.EncodeToString(sum[:8])
@@ -91,7 +91,7 @@ func (*Tables) SumLibrary(tx *store.Tx, arr string, items []library.Item) (c Lib
 		case was != "":
 			c.Changed++
 		}
-		if _, err := tx.Exec("insert into library_summed (arr, id, digest) values (?, ?, ?) on conflict (arr, id) do update set digest = excluded.digest", arr, it.ArrID, is); err != nil {
+		if _, err = tx.Exec("insert into library_summed (arr, id, digest) values (?, ?, ?) on conflict (arr, id) do update set digest = excluded.digest", arr, it.ArrID, is); err != nil {
 			return c, err
 		}
 	}

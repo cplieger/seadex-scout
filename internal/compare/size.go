@@ -76,8 +76,8 @@ func familySet(pool []candidate, of family) (set []candidate, ok bool) {
 			continue
 		}
 		e := payload.EpisodesOf(c.torrent.Files)
-		spans, ok := e.Spans()
-		if !ok || e.Bound() != e.Owned() || !claims.claim(spans) {
+		spans, known := e.Spans()
+		if !known || e.Bound() != e.Owned() || !claims.claim(spans) {
 			return nil, false
 		}
 		set = append(set, *c)
