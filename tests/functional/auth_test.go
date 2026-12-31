@@ -306,8 +306,8 @@ func TestAuthFlows(t *testing.T) {
 
 	t.Run("the start says how the first person gets in", func(t *testing.T) {
 		site.d.logs.wait(t, "the line on the first account", 1, func(r logRecord) bool {
-			return r.level() == "INFO" && strings.HasPrefix(r.msg(), "nobody has an account yet") &&
-				strings.Contains(r.msg(), "docker exec <container> /seadex-scout admin setup-token")
+			return r.level() == "INFO" && r.msg() == "access.setup.open" && strings.HasPrefix(r.str("address"), "https://") &&
+				r.str("command") == "docker exec <container> /seadex-scout admin setup-token"
 		})
 	})
 	owner := site.setUp(t)

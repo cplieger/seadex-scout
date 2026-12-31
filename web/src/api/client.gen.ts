@@ -4,8 +4,8 @@ import { clientRequest } from "@cplieger/reactive/fetch";
 import type { ClientFailure, ClientResult, EndpointSpec } from "@cplieger/reactive/fetch";
 import { ifMatchHeader } from "@cplieger/httpwire";
 import { checkCount, checkUnique, checkInstant } from "./validators.gen.js";
-import { decodeActivity, decodeArrTags, decodeAsked, decodeAttempt, decodeBackupState, decodeBootstrap, decodeChecked, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeEntryGrabs, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeFinding, decodeFolders, decodeHealth, decodeHealthDetail, decodeIgnoreSaved, decodeImported, decodeIndexerCheck, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeList_Change, decodeListsWord, decodeOverridePreview, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeReplaced, decodeRuns, decodeSections, decodeStoreVerify, decodeTags, decodeVersionAnswer, decodeView_ArrConnection, decodeView_BackupSettings, decodeView_Checks, decodeView_Display, decodeView_Filters, decodeView_GeneralSettings, decodeView_Indexer, decodeView_Log } from "./decoders.gen.js";
-import type { Action, Activity, ActivityFilter, Arr, ArrTags, Asked, Attempt, Back, BackupState, Bootstrap, Checked, ConnectionCheck, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, Entry, EntryChecked, EntryGrabs, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Finding, Flag, Folders, Health, HealthDetail, IgnoreSaved, Imported, IndexerCheck, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, List_Change, ListsWord, Move, NeedFilter, Only, OverrideBody, OverridePreview, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, Replaced, Restore, Runs, Save_ArrConnection_ArrSecrets, Save_BackupSettings_NoSecrets, Save_Checks_NoSecrets, Save_Display_NoSecrets, Save_Filters_NoSecrets, Save_GeneralSettings_NoSecrets, Save_Indexer_IndexerSecrets, Save_Log_NoSecrets, SeaDexFilter, Sections, SeenFilter, SettingsOf, SinceMark, StoreVerify, Tags, TrackerFilter, Verdict, VersionAnswer, View_ArrConnection, View_BackupSettings, View_Checks, View_Display, View_Filters, View_GeneralSettings, View_Indexer, View_Log, Withdraw } from "./types.gen.js";
+import { decodeActivity, decodeArrTags, decodeAsked, decodeAttempt, decodeBackupState, decodeBootstrap, decodeChecked, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeEntryGrabs, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeFinding, decodeFolders, decodeHealth, decodeHealthDetail, decodeIgnoreSaved, decodeImported, decodeIndexerCheck, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeList_Change, decodeListsWord, decodeOverridePreview, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeReplaced, decodeRuns, decodeSections, decodeStoreVerify, decodeTags, decodeVersionAnswer, decodeView_Address, decodeView_ArrConnection, decodeView_BackupSettings, decodeView_Checks, decodeView_Display, decodeView_Factors, decodeView_Filters, decodeView_GeneralSettings, decodeView_Indexer, decodeView_Log, decodeView_Stay } from "./decoders.gen.js";
+import type { Action, Activity, ActivityFilter, Arr, ArrTags, Asked, Attempt, Back, BackupState, Bootstrap, Checked, ConnectionCheck, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, Entry, EntryChecked, EntryGrabs, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Finding, Flag, Folders, Health, HealthDetail, IgnoreSaved, Imported, IndexerCheck, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, List_Change, ListsWord, Move, NeedFilter, Only, OverrideBody, OverridePreview, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, Replaced, Restore, Runs, Save_Address_NoSecrets, Save_ArrConnection_ArrSecrets, Save_BackupSettings_NoSecrets, Save_Checks_NoSecrets, Save_Display_NoSecrets, Save_Factors_NoSecrets, Save_Filters_NoSecrets, Save_GeneralSettings_NoSecrets, Save_Indexer_IndexerSecrets, Save_Log_NoSecrets, Save_Stay_NoSecrets, SeaDexFilter, Sections, SeenFilter, SettingsOf, SinceMark, StoreVerify, Tags, TrackerFilter, Verdict, VersionAnswer, View_Address, View_ArrConnection, View_BackupSettings, View_Checks, View_Display, View_Factors, View_Filters, View_GeneralSettings, View_Indexer, View_Log, View_Stay, Withdraw } from "./types.gen.js";
 
 /** Options of every generated client function, which it hands the transport unchanged: expect is the Account-Expect value. */
 export interface ClientOpts {
@@ -4937,6 +4937,696 @@ export function settingsSonarrTest(args: SettingsSonarrTestArgs, opts?: ClientOp
   return clientRequest<ConnectionCheck, SettingsSonarrTestError, 200>(buildSpec(() => settingsSonarrTestEndpoint.request(args)), settingsSonarrTestEndpoint.decode, opts);
 }
 
+const signinAddressGetCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SigninAddressGetError = (typeof signinAddressGetCodes)[number];
+
+export type SigninAddressGetFieldCode = SigninAddressGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read the settings Address
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export const signinAddressGetEndpoint = {
+  name: "signin.address.get",
+  method: "GET",
+  path: "/api/signin/address",
+  codes: signinAddressGetCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/signin/address",
+      operation: "signin.address.get",
+      route: "GET /api/signin/address",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: signinAddressGetCodes,
+      noEffect: ["stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): View_Address => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_Address(v);
+  },
+} as const;
+
+/**
+ * Read the settings Address
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export function signinAddressGet(opts?: ClientOpts): globalThis.Promise<ClientResult<View_Address, SigninAddressGetError, 200>> {
+  return clientRequest<View_Address, SigninAddressGetError, 200>(buildSpec(() => signinAddressGetEndpoint.request()), signinAddressGetEndpoint.decode, opts);
+}
+
+export interface SigninAddressSaveArgs {
+  readonly body: Save_Address_NoSecrets;
+  /** The tag a read of the row answered, sent as If-Match. */
+  readonly ifMatch: string;
+}
+
+const signinAddressSaveCodes = ["invalid_body", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "address_opened_elsewhere", "address_hidden_by_proxy", "address_needs_number", "address_old_name_missing", "address_shuts_this_page", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SigninAddressSaveError = (typeof signinAddressSaveCodes)[number];
+
+export type SigninAddressSaveFieldCode = SigninAddressSaveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Save the settings Address
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export const signinAddressSaveEndpoint = {
+  name: "signin.address.save",
+  method: "PUT",
+  path: "/api/signin/address",
+  codes: signinAddressSaveCodes,
+  statuses: [200],
+  request(args: SigninAddressSaveArgs): EndpointSpec<200, "PUT"> | undefined {
+    const headers: globalThis.Record<string, string> = globalThis.Object.create(null);
+    const ifMatch = ifMatchHeader(args.ifMatch);
+    if (ifMatch === undefined) {
+      return undefined;
+    }
+    headers["If-Match"] = ifMatch;
+    return {
+      method: "PUT",
+      path: "/api/signin/address",
+      operation: "signin.address.save",
+      route: "PUT /api/signin/address",
+      wire: WIRE_VERSION,
+      headers,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: signinAddressSaveCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "address_opened_elsewhere", "address_hidden_by_proxy", "address_needs_number", "address_old_name_missing", "address_shuts_this_page", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["auth_recent_auth_required", "auth_right_required", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      replay: { tag: true },
+    };
+  },
+  decode: (v: unknown, status: number): View_Address => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_Address(v);
+  },
+} as const;
+
+/**
+ * Save the settings Address
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export function signinAddressSave(args: SigninAddressSaveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<View_Address, SigninAddressSaveError, 200>> {
+  return clientRequest<View_Address, SigninAddressSaveError, 200>(buildSpec(() => signinAddressSaveEndpoint.request(args)), signinAddressSaveEndpoint.decode, opts);
+}
+
+export interface SigninAddressSaveCheckArgs {
+  readonly body: Save_Address_NoSecrets;
+}
+
+const signinAddressSaveCheckCodes = ["invalid_body", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "address_opened_elsewhere", "address_hidden_by_proxy", "address_needs_number", "address_old_name_missing", "address_shuts_this_page", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SigninAddressSaveCheckError = (typeof signinAddressSaveCheckCodes)[number];
+
+export type SigninAddressSaveCheckFieldCode = SigninAddressSaveCheckError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Check signin.address.save
+ *
+ * Takes what signin.address.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export const signinAddressSaveCheckEndpoint = {
+  name: "signin.address.save.check",
+  method: "POST",
+  path: "/api/signin/address/check",
+  codes: signinAddressSaveCheckCodes,
+  statuses: [200],
+  request(args: SigninAddressSaveCheckArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/signin/address/check",
+      operation: "signin.address.save.check",
+      route: "POST /api/signin/address/check",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: signinAddressSaveCheckCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "address_opened_elsewhere", "address_hidden_by_proxy", "address_needs_number", "address_old_name_missing", "address_shuts_this_page", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["auth_recent_auth_required", "auth_right_required", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Checked => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeChecked(v);
+  },
+} as const;
+
+/**
+ * Check signin.address.save
+ *
+ * Takes what signin.address.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export function signinAddressSaveCheck(args: SigninAddressSaveCheckArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Checked, SigninAddressSaveCheckError, 200>> {
+  return clientRequest<Checked, SigninAddressSaveCheckError, 200>(buildSpec(() => signinAddressSaveCheckEndpoint.request(args)), signinAddressSaveCheckEndpoint.decode, opts);
+}
+
+export interface SigninChangesArgs {
+  readonly cursor?: string;
+  readonly limit?: number;
+}
+
+const signinChangesCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "bad_query", "cursor_invalid", "sealing_key_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SigninChangesError = (typeof signinChangesCodes)[number];
+
+export type SigninChangesFieldCode = SigninChangesError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Page through the history of the settings
+ *
+ * Answers who changed which fields and when, newest first. It never has a value. It holds the last 1,000 changes, and only those of sections that the caller may read.
+ */
+export const signinChangesEndpoint = {
+  name: "signin.changes",
+  method: "GET",
+  path: "/api/signin/changes",
+  codes: signinChangesCodes,
+  statuses: [200],
+  request(args: SigninChangesArgs): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/signin/changes" + qs([["cursor", globalThis.Object.hasOwn(args, "cursor") ? args.cursor : undefined], ["limit", globalThis.Object.hasOwn(args, "limit") ? args.limit : undefined]]),
+      operation: "signin.changes",
+      route: "GET /api/signin/changes",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: signinChangesCodes,
+      noEffect: ["stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "bad_query", "cursor_invalid", "sealing_key_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["cursor_invalid", "sealing_key_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): List_Change => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeList_Change(v);
+  },
+} as const;
+
+/**
+ * Page through the history of the settings
+ *
+ * Answers who changed which fields and when, newest first. It never has a value. It holds the last 1,000 changes, and only those of sections that the caller may read.
+ */
+export function signinChanges(args: SigninChangesArgs = {}, opts?: ClientOpts): globalThis.Promise<ClientResult<List_Change, SigninChangesError, 200>> {
+  return clientRequest<List_Change, SigninChangesError, 200>(buildSpec(() => signinChangesEndpoint.request(args)), signinChangesEndpoint.decode, opts);
+}
+
+const signinExportCodes = ["right_missing", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "http11_required", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SigninExportError = (typeof signinExportCodes)[number];
+
+export type SigninExportFieldCode = SigninExportError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+export interface SigninExportReasons {
+  readonly right_missing: (string & {});
+}
+
+/**
+ * Take the settings away as a file
+ *
+ * Answers one JSON file with every section, and the tables of the app that belong to its settings. No secret is in it, only which ones there were. It asks for the right of each section, and leaves out one that belongs to this installation when the caller may not read it.
+ */
+export const signinExportEndpoint = {
+  name: "signin.export",
+  method: "GET",
+  path: "/api/signin/export",
+  codes: signinExportCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/signin/export",
+      operation: "signin.export",
+      route: "GET /api/signin/export",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "bytes", types: ["application/json"] } },
+      codes: signinExportCodes,
+      noEffect: ["right_missing", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "http11_required", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["http11_required", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): globalThis.Blob => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeBlob(v);
+  },
+} as const;
+
+/**
+ * Take the settings away as a file
+ *
+ * Answers one JSON file with every section, and the tables of the app that belong to its settings. No secret is in it, only which ones there were. It asks for the right of each section, and leaves out one that belongs to this installation when the caller may not read it.
+ */
+export function signinExport(opts?: ClientOpts): globalThis.Promise<ClientResult<globalThis.Blob, SigninExportError, 200>> {
+  return clientRequest<globalThis.Blob, SigninExportError, 200>(buildSpec(() => signinExportEndpoint.request()), signinExportEndpoint.decode, opts);
+}
+
+const signinFactorsGetCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SigninFactorsGetError = (typeof signinFactorsGetCodes)[number];
+
+export type SigninFactorsGetFieldCode = SigninFactorsGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read the settings How people sign in
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export const signinFactorsGetEndpoint = {
+  name: "signin.factors.get",
+  method: "GET",
+  path: "/api/signin/factors",
+  codes: signinFactorsGetCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/signin/factors",
+      operation: "signin.factors.get",
+      route: "GET /api/signin/factors",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: signinFactorsGetCodes,
+      noEffect: ["stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): View_Factors => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_Factors(v);
+  },
+} as const;
+
+/**
+ * Read the settings How people sign in
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export function signinFactorsGet(opts?: ClientOpts): globalThis.Promise<ClientResult<View_Factors, SigninFactorsGetError, 200>> {
+  return clientRequest<View_Factors, SigninFactorsGetError, 200>(buildSpec(() => signinFactorsGetEndpoint.request()), signinFactorsGetEndpoint.decode, opts);
+}
+
+export interface SigninFactorsSaveArgs {
+  readonly body: Save_Factors_NoSecrets;
+  /** The tag a read of the row answered, sent as If-Match. */
+  readonly ifMatch: string;
+}
+
+const signinFactorsSaveCodes = ["invalid_body", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "factors_owner_needs_one", "factors_yours_first", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SigninFactorsSaveError = (typeof signinFactorsSaveCodes)[number];
+
+export type SigninFactorsSaveFieldCode = SigninFactorsSaveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Save the settings How people sign in
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export const signinFactorsSaveEndpoint = {
+  name: "signin.factors.save",
+  method: "PUT",
+  path: "/api/signin/factors",
+  codes: signinFactorsSaveCodes,
+  statuses: [200],
+  request(args: SigninFactorsSaveArgs): EndpointSpec<200, "PUT"> | undefined {
+    const headers: globalThis.Record<string, string> = globalThis.Object.create(null);
+    const ifMatch = ifMatchHeader(args.ifMatch);
+    if (ifMatch === undefined) {
+      return undefined;
+    }
+    headers["If-Match"] = ifMatch;
+    return {
+      method: "PUT",
+      path: "/api/signin/factors",
+      operation: "signin.factors.save",
+      route: "PUT /api/signin/factors",
+      wire: WIRE_VERSION,
+      headers,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: signinFactorsSaveCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "factors_owner_needs_one", "factors_yours_first", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["auth_recent_auth_required", "auth_right_required", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      replay: { tag: true },
+    };
+  },
+  decode: (v: unknown, status: number): View_Factors => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_Factors(v);
+  },
+} as const;
+
+/**
+ * Save the settings How people sign in
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export function signinFactorsSave(args: SigninFactorsSaveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<View_Factors, SigninFactorsSaveError, 200>> {
+  return clientRequest<View_Factors, SigninFactorsSaveError, 200>(buildSpec(() => signinFactorsSaveEndpoint.request(args)), signinFactorsSaveEndpoint.decode, opts);
+}
+
+export interface SigninFactorsSaveCheckArgs {
+  readonly body: Save_Factors_NoSecrets;
+}
+
+const signinFactorsSaveCheckCodes = ["invalid_body", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "factors_owner_needs_one", "factors_yours_first", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SigninFactorsSaveCheckError = (typeof signinFactorsSaveCheckCodes)[number];
+
+export type SigninFactorsSaveCheckFieldCode = SigninFactorsSaveCheckError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Check signin.factors.save
+ *
+ * Takes what signin.factors.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export const signinFactorsSaveCheckEndpoint = {
+  name: "signin.factors.save.check",
+  method: "POST",
+  path: "/api/signin/factors/check",
+  codes: signinFactorsSaveCheckCodes,
+  statuses: [200],
+  request(args: SigninFactorsSaveCheckArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/signin/factors/check",
+      operation: "signin.factors.save.check",
+      route: "POST /api/signin/factors/check",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: signinFactorsSaveCheckCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "factors_owner_needs_one", "factors_yours_first", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["auth_recent_auth_required", "auth_right_required", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Checked => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeChecked(v);
+  },
+} as const;
+
+/**
+ * Check signin.factors.save
+ *
+ * Takes what signin.factors.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export function signinFactorsSaveCheck(args: SigninFactorsSaveCheckArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Checked, SigninFactorsSaveCheckError, 200>> {
+  return clientRequest<Checked, SigninFactorsSaveCheckError, 200>(buildSpec(() => signinFactorsSaveCheckEndpoint.request(args)), signinFactorsSaveCheckEndpoint.decode, opts);
+}
+
+export interface SigninImportArgs {
+  /** Sent as the request body, as application/json. */
+  readonly body: globalThis.Blob;
+}
+
+const signinImportCodes = ["invalid_body", "right_missing", "settings_file_newer", "settings_file_too_old", "settings_file_breaks_rule", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "address_opened_elsewhere", "address_hidden_by_proxy", "address_needs_number", "address_old_name_missing", "address_shuts_this_page", "factors_owner_needs_one", "factors_yours_first", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "upload_over_cap", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SigninImportError = (typeof signinImportCodes)[number];
+
+export type SigninImportFieldCode = SigninImportError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+export interface SigninImportReasons {
+  readonly right_missing: (string & {});
+}
+
+/**
+ * Bring a file of settings in
+ *
+ * Takes a file that this app has written, all of it or nothing, in place of what is there. What belongs to this installation, such as its address, stays, and the values of the file are offered where the caller may save all of them. A field that is refused is named by its section, such as mail.port. It asks for the right of every other section, and for what a deletion asks for when a value of it deletes something. What the app deletes, trusts, shares or starts by a value that the file has changed waits until somebody confirms the settings.
+ */
+export const signinImportEndpoint = {
+  name: "signin.import",
+  method: "POST",
+  path: "/api/signin/import",
+  codes: signinImportCodes,
+  statuses: [200],
+  request(args: SigninImportArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/signin/import",
+      operation: "signin.import",
+      route: "POST /api/signin/import",
+      wire: WIRE_VERSION,
+      body: { kind: "bytes", value: args.body, type: "application/json" },
+      answers: { 200: { body: "json" } },
+      codes: signinImportCodes,
+      noEffect: ["invalid_body", "right_missing", "settings_file_newer", "settings_file_too_old", "settings_file_breaks_rule", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "address_opened_elsewhere", "address_hidden_by_proxy", "address_needs_number", "address_old_name_missing", "address_shuts_this_page", "factors_owner_needs_one", "factors_yours_first", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["auth_recent_auth_required", "auth_right_required", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Imported => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeImported(v);
+  },
+} as const;
+
+/**
+ * Bring a file of settings in
+ *
+ * Takes a file that this app has written, all of it or nothing, in place of what is there. What belongs to this installation, such as its address, stays, and the values of the file are offered where the caller may save all of them. A field that is refused is named by its section, such as mail.port. It asks for the right of every other section, and for what a deletion asks for when a value of it deletes something. What the app deletes, trusts, shares or starts by a value that the file has changed waits until somebody confirms the settings.
+ */
+export function signinImport(args: SigninImportArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Imported, SigninImportError, 200>> {
+  return clientRequest<Imported, SigninImportError, 200>(buildSpec(() => signinImportEndpoint.request(args)), signinImportEndpoint.decode, opts);
+}
+
+const signinSectionsCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SigninSectionsError = (typeof signinSectionsCodes)[number];
+
+export type SigninSectionsFieldCode = SigninSectionsError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * List the sections of the settings
+ *
+ * Answers each section that the caller may read, without its values: whether anybody has saved it, whether something of it is no longer valid, and whether a secret has to be typed again. It says as well what the app cannot work without and is not set now, and whether somebody has confirmed the settings: until then the app deletes, trusts and shares nothing by them.
+ */
+export const signinSectionsEndpoint = {
+  name: "signin.sections",
+  method: "GET",
+  path: "/api/signin/sections",
+  codes: signinSectionsCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/signin/sections",
+      operation: "signin.sections",
+      route: "GET /api/signin/sections",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: signinSectionsCodes,
+      noEffect: ["stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Sections => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeSections(v);
+  },
+} as const;
+
+/**
+ * List the sections of the settings
+ *
+ * Answers each section that the caller may read, without its values: whether anybody has saved it, whether something of it is no longer valid, and whether a secret has to be typed again. It says as well what the app cannot work without and is not set now, and whether somebody has confirmed the settings: until then the app deletes, trusts and shares nothing by them.
+ */
+export function signinSections(opts?: ClientOpts): globalThis.Promise<ClientResult<Sections, SigninSectionsError, 200>> {
+  return clientRequest<Sections, SigninSectionsError, 200>(buildSpec(() => signinSectionsEndpoint.request()), signinSectionsEndpoint.decode, opts);
+}
+
+const signinStayGetCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SigninStayGetError = (typeof signinStayGetCodes)[number];
+
+export type SigninStayGetFieldCode = SigninStayGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read the settings How long somebody stays signed in
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export const signinStayGetEndpoint = {
+  name: "signin.stay.get",
+  method: "GET",
+  path: "/api/signin/stay",
+  codes: signinStayGetCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/signin/stay",
+      operation: "signin.stay.get",
+      route: "GET /api/signin/stay",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: signinStayGetCodes,
+      noEffect: ["stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): View_Stay => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_Stay(v);
+  },
+} as const;
+
+/**
+ * Read the settings How long somebody stays signed in
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export function signinStayGet(opts?: ClientOpts): globalThis.Promise<ClientResult<View_Stay, SigninStayGetError, 200>> {
+  return clientRequest<View_Stay, SigninStayGetError, 200>(buildSpec(() => signinStayGetEndpoint.request()), signinStayGetEndpoint.decode, opts);
+}
+
+export interface SigninStaySaveArgs {
+  readonly body: Save_Stay_NoSecrets;
+  /** The tag a read of the row answered, sent as If-Match. */
+  readonly ifMatch: string;
+}
+
+const signinStaySaveCodes = ["invalid_body", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SigninStaySaveError = (typeof signinStaySaveCodes)[number];
+
+export type SigninStaySaveFieldCode = SigninStaySaveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Save the settings How long somebody stays signed in
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export const signinStaySaveEndpoint = {
+  name: "signin.stay.save",
+  method: "PUT",
+  path: "/api/signin/stay",
+  codes: signinStaySaveCodes,
+  statuses: [200],
+  request(args: SigninStaySaveArgs): EndpointSpec<200, "PUT"> | undefined {
+    const headers: globalThis.Record<string, string> = globalThis.Object.create(null);
+    const ifMatch = ifMatchHeader(args.ifMatch);
+    if (ifMatch === undefined) {
+      return undefined;
+    }
+    headers["If-Match"] = ifMatch;
+    return {
+      method: "PUT",
+      path: "/api/signin/stay",
+      operation: "signin.stay.save",
+      route: "PUT /api/signin/stay",
+      wire: WIRE_VERSION,
+      headers,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: signinStaySaveCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["auth_recent_auth_required", "auth_right_required", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      replay: { tag: true },
+    };
+  },
+  decode: (v: unknown, status: number): View_Stay => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_Stay(v);
+  },
+} as const;
+
+/**
+ * Save the settings How long somebody stays signed in
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export function signinStaySave(args: SigninStaySaveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<View_Stay, SigninStaySaveError, 200>> {
+  return clientRequest<View_Stay, SigninStaySaveError, 200>(buildSpec(() => signinStaySaveEndpoint.request(args)), signinStaySaveEndpoint.decode, opts);
+}
+
+export interface SigninStaySaveCheckArgs {
+  readonly body: Save_Stay_NoSecrets;
+}
+
+const signinStaySaveCheckCodes = ["invalid_body", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SigninStaySaveCheckError = (typeof signinStaySaveCheckCodes)[number];
+
+export type SigninStaySaveCheckFieldCode = SigninStaySaveCheckError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Check signin.stay.save
+ *
+ * Takes what signin.stay.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export const signinStaySaveCheckEndpoint = {
+  name: "signin.stay.save.check",
+  method: "POST",
+  path: "/api/signin/stay/check",
+  codes: signinStaySaveCheckCodes,
+  statuses: [200],
+  request(args: SigninStaySaveCheckArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/signin/stay/check",
+      operation: "signin.stay.save.check",
+      route: "POST /api/signin/stay/check",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: signinStaySaveCheckCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "stale_version", "settings_file_foreign", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["auth_recent_auth_required", "auth_right_required", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Checked => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeChecked(v);
+  },
+} as const;
+
+/**
+ * Check signin.stay.save
+ *
+ * Takes what signin.stay.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export function signinStaySaveCheck(args: SigninStaySaveCheckArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Checked, SigninStaySaveCheckError, 200>> {
+  return clientRequest<Checked, SigninStaySaveCheckError, 200>(buildSpec(() => signinStaySaveCheckEndpoint.request(args)), signinStaySaveCheckEndpoint.decode, opts);
+}
+
 const storeVerifyCodes = ["job_running", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
 export type StoreVerifyError = (typeof storeVerifyCodes)[number];
@@ -5121,6 +5811,19 @@ export const ENDPOINTS = {
   "settings.sonarr.save": settingsSonarrSaveEndpoint,
   "settings.sonarr.save.check": settingsSonarrSaveCheckEndpoint,
   "settings.sonarr.test": settingsSonarrTestEndpoint,
+  "signin.address.get": signinAddressGetEndpoint,
+  "signin.address.save": signinAddressSaveEndpoint,
+  "signin.address.save.check": signinAddressSaveCheckEndpoint,
+  "signin.changes": signinChangesEndpoint,
+  "signin.export": signinExportEndpoint,
+  "signin.factors.get": signinFactorsGetEndpoint,
+  "signin.factors.save": signinFactorsSaveEndpoint,
+  "signin.factors.save.check": signinFactorsSaveCheckEndpoint,
+  "signin.import": signinImportEndpoint,
+  "signin.sections": signinSectionsEndpoint,
+  "signin.stay.get": signinStayGetEndpoint,
+  "signin.stay.save": signinStaySaveEndpoint,
+  "signin.stay.save.check": signinStaySaveCheckEndpoint,
   "store.verify": storeVerifyEndpoint,
   "tags.all": tagsAllEndpoint,
 } as const;
@@ -5207,6 +5910,13 @@ export const ERROR_CODES = {
   "address_user_info": { status: 400, remediation: "Write the address differently: move the user name and password out of the address, to their own setting, and write any other @ as %40.", noEffect: true, preLookup: false },
   "upload_over_cap": { status: 413, remediation: "The body went over its cap while the request ran, so part of it may have taken effect. Read the result, then send a smaller body.", noEffect: false, preLookup: false },
   "cooldown_active": { status: 429, remediation: "Wait for retry_after_ms; this action ran on this item recently.", noEffect: true, preLookup: false },
+  "address_opened_elsewhere": { status: 422, remediation: "Open the app under the new address, and save it there.", noEffect: true, preLookup: false },
+  "address_hidden_by_proxy": { status: 422, remediation: "The proxy in front of the app hides the name it is opened by. Let it pass on the Host header, with its port, and save again.", noEffect: true, preLookup: false },
+  "address_needs_number": { status: 422, remediation: "Open the app by its number in your network, and take the address away there.", noEffect: true, preLookup: false },
+  "address_old_name_missing": { status: 422, remediation: "Keep the old address among the other names. Remove it once nobody opens the app by it.", noEffect: true, preLookup: false },
+  "address_shuts_this_page": { status: 422, remediation: "Keep the name you opened this page by, or open the app by another one and remove it there.", noEffect: true, preLookup: false },
+  "factors_owner_needs_one": { status: 422, remediation: "Let each owner set up an authenticator app first. A passkey does not work when the app is opened by a number.", noEffect: true, preLookup: false },
+  "factors_yours_first": { status: 422, remediation: "Set up your own authenticator app first, then ask everybody for a second factor.", noEffect: true, preLookup: false },
 } as const;
 
 /** The version of the API this client was built for, which the transport compares with each answer's Wire-Version. */

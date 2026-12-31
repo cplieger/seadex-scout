@@ -62,7 +62,7 @@ type Reads struct {
 	Held func() Held
 	// Access answers what is wrong with how people reach the app, and
 	// PublicURL the address they do it at; nil answers none.
-	Access    func() []health.Condition
+	Access    func(ctx context.Context) []health.Condition
 	PublicURL func() string
 	// Work reads the executor's in-memory queue and running pass; nil
 	// answers no work.

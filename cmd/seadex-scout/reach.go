@@ -1,18 +1,26 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"slices"
+	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/cplieger/access/accessadmin"
+	"github.com/cplieger/access/accesswire"
+	libsignin "github.com/cplieger/access/accesswire/signin"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
+	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/signin"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -37,6 +45,17 @@ type reach struct {
 	certs   *httpserver.Certs
 	trusted *httpserver.TrustedProxies
 	names   httpserver.AuthorityRefusals
+	// known are the sign-in's own conditions as they were asked last.
+	known health.LastKnown
+	// hosts are the names of ALLOWED_HOSTS as addresses, "" for an entry that is none, and
+	// address the names of the settings, nil until somebody can read them.
+	hosts   []string
+	address atomic.Pointer[libsignin.Address]
+	// byNumber is where somebody opens an app that has no address.
+	byNumber string
+	// renames run while the certificate for new names is made, one after the other.
+	renames  sync.WaitGroup
+	renaming sync.Mutex
 }
 
 // reachInputs are what a start opens reach over.
@@ -58,7 +77,10 @@ type reachInputs struct {
 func openReach(ctx context.Context, d *composeDeps, in *reachInputs) (r *reach, err error) {
 	// close ends what these start, not the end of ctx: the ports still drain.
 	ctx = context.WithoutCancel(ctx)
-	r = &reach{damaged: in.damaged}
+	r = &reach{
+		damaged: in.damaged, hosts: make([]string, len(d.listen.hosts)),
+		byNumber: "https://<IP address of this server>:" + server.WebPort(d.listen.addr),
+	}
 	trusted, refused := httpserver.NewTrustedProxies(ctx, d.listen.proxies, slog.Default())
 	r.trusted = trusted
 	defer func() {
@@ -70,39 +92,84 @@ func openReach(ctx context.Context, d *composeDeps, in *reachInputs) (r *reach, 
 	for _, at := range refused {
 		slog.Error("ignored a trusted proxy that is no address or network, or that names everybody", "variable", envTrustedProxies.String(), "position", at+1)
 	}
-	aliases := make([]string, len(d.listen.hosts))
 	for i, h := range d.listen.hosts {
 		if h != "" { // what a variable that is not set reads as
-			aliases[i] = "https://" + h
+			r.hosts[i] = "https://" + h
 		}
 	}
-	authorities, names := httpserver.NewAuthorities(nil, aliases)
-	r.names = names
-	for _, at := range names.Aliases {
+	_, r.names = httpserver.NewAuthorities(nil, r.hosts)
+	for _, at := range r.names.Aliases {
 		slog.Error("ignored an allowed host entry that no host name can match", "variable", wire.AllowedHostsVar, "position", at+1)
 	}
-	if r.certs, err = httpserver.OpenCerts(ctx, httpserver.CertConfig{
+	r.openPeople(ctx, d, in) // first, since the certificate has the names of their settings
+	r.certs, err = httpserver.OpenCerts(ctx, httpserver.CertConfig{
 		Dir: filepath.Join(d.dir, "tls"), TrustBundleFile: filepath.Join(d.dir, "tls-public", "bundle.pem"),
 		FixedName: certName, Logger: slog.Default(),
-	}, authorities); err != nil {
-		return r, err
-	}
-	perr := in.err
-	if perr == nil {
-		r.people, perr = signin.Open(ctx, &signin.Options{
-			DB: in.db, Keys: in.keys, Trusted: trusted.Live, Copy: in.copy, Log: slog.Default(),
+	}, r.authorities())
+	return r, err
+}
+
+// openPeople opens the sign-in, or says why nobody can sign in.
+func (r *reach) openPeople(ctx context.Context, d *composeDeps, in *reachInputs) {
+	err := in.err
+	if err == nil {
+		r.people, err = signin.Open(ctx, &signin.Options{
+			DB: in.db, Settings: d.schema.signIn, Named: r.rename, Keys: in.keys, Trusted: r.trusted.Live, Copy: in.copy, Log: slog.Default(),
 		})
 	}
-	if perr != nil {
-		r.people, r.since = nil, d.clock.Now()
-		if errors.Is(perr, sealed.ErrInvalid) {
-			slog.Error("the key file is not the one the accounts were made with, so nobody can sign in and no API key works; put that one back at this path and restart the container; the checks and the Torznab feed go on",
-				"path", d.keyPath, "error", perr)
-			return r, nil
-		}
-		slog.Error("nobody can sign in and no API key works until this is repaired and the container restarts; the checks and the Torznab feed go on", "error", perr)
+	if err == nil {
+		return
 	}
-	return r, nil
+	r.people, r.since = nil, d.clock.Now()
+	if errors.Is(err, sealed.ErrInvalid) {
+		slog.Error("the key file is not the one the accounts were made with, so nobody can sign in and no API key works; put that one back at this path and restart the container; the checks and the Torznab feed go on",
+			"path", d.keyPath, "error", err)
+		return
+	}
+	slog.Error("nobody can sign in and no API key works until this is repaired and the container restarts; the checks and the Torznab feed go on", "error", err)
+}
+
+// authorities are the names the app answers to: those of ALLOWED_HOSTS and of the settings.
+func (r *reach) authorities() *httpserver.Authorities {
+	var address []string
+	aliases := slices.Clone(r.hosts)
+	if of := r.address.Load(); of != nil {
+		address = append(address, string(of.Address))
+		for _, a := range of.Aliases {
+			aliases = append(aliases, string(a))
+		}
+	}
+	names, _ := httpserver.NewAuthorities(address, aliases)
+	return names
+}
+
+// openedAt is the address people open the app by, "" while it has none.
+func (r *reach) openedAt() string {
+	if of := r.address.Load(); of != nil {
+		return string(of.Address)
+	}
+	return ""
+}
+
+// rename has the app answer to the names of the settings. It can run inside a save, which must
+// not wait for a certificate.
+func (r *reach) rename(to libsignin.Address) {
+	r.address.Store(&to)
+	if r.certs == nil {
+		return // the start makes one for them
+	}
+	r.renames.Go(func() {
+		r.renaming.Lock()
+		defer r.renaming.Unlock()
+		if err := r.certs.Save(r.authorities(), func() error { return nil }); err != nil {
+			slog.Warn("the certificate for the new names of the app could not be made or not be written; the next start tries again", "error", err)
+		}
+	})
+}
+
+// setAddress is the command that saves where people open the app.
+func (r *reach) setAddress(ctx context.Context, address string) (account.RulesImpact, error) {
+	return r.people.SetAddress(ctx, address)
 }
 
 // accounts is the account service for the admin commands, nil while the
@@ -115,12 +182,23 @@ func (r *reach) accounts() *account.Service {
 }
 
 // conditions are what is wrong now with how people reach the app.
-func (r *reach) conditions() []health.Condition {
+func (r *reach) conditions(ctx context.Context) []health.Condition {
 	certs, since := r.certs.Facts(), r.since
 	if since.IsZero() && r.damaged != nil {
 		since = r.damaged()
 	}
-	return (&healthstate.AccessFacts{AccountsSince: since, Certs: &certs, Proxies: r.trusted.Refused(), Names: r.names}).Conditions()
+	return (&healthstate.AccessFacts{AccountsSince: since, Certs: &certs, Proxies: r.trusted.Refused(), Names: r.names, SignIn: r.ofSignIn(ctx)}).Conditions()
+}
+
+func (r *reach) ofSignIn(ctx context.Context) []health.Condition {
+	if r.people == nil {
+		return nil
+	}
+	is, err := r.people.Conditions(ctx)
+	if err != nil {
+		return r.known.Fill(nil, accesswire.ConditionCodes().Names()...)
+	}
+	return r.known.Fill(is)
 }
 
 // accountsLost reports that the people's file cannot be read or is damaged.
@@ -146,11 +224,7 @@ func (r *reach) sayHowToSetUp(ctx context.Context, lost bool) {
 			"To begin with nothing, set seadex-scout up in the web UI with the code that `docker exec <container> /seadex-scout admin setup-token` prints")
 		return
 	}
-	if !r.unowned(ctx) {
-		return
-	}
-	slog.Info("nobody has an account yet: open the web UI at its address in numbers from your home network and set one up. " +
-		"From anywhere else, or by a name, the setup asks for the code that `docker exec <container> /seadex-scout admin setup-token` prints")
+	accessadmin.LogSetup(ctx, slog.Default(), r.accounts(), "docker exec <container> /seadex-scout", cmp.Or(r.openedAt(), r.byNumber))
 }
 
 // close ends what openReach opened. Call it once the ports have stopped.
@@ -161,6 +235,7 @@ func (r *reach) close() error {
 	if r.people != nil {
 		errs = append(errs, r.people.Close(ctx))
 	}
+	r.renames.Wait()
 	if r.certs != nil {
 		errs = append(errs, r.certs.Close())
 	}

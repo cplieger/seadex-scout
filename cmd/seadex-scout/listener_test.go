@@ -271,7 +271,7 @@ func TestAnUnsetListIsNoFault(t *testing.T) {
 	if n := rec.CountLevel(slog.LevelError, ""); n != 0 {
 		t.Errorf("%d ERROR lines, want none: %v", n, rec.Messages())
 	}
-	if got := p.c.reach.conditions(); len(got) != 0 {
+	if got := p.c.reach.conditions(t.Context()); len(got) != 0 {
 		t.Errorf("the conditions of the ways in = %+v, want none", got)
 	}
 }

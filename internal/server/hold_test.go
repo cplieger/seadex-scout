@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -27,7 +28,7 @@ func holdServer(t *testing.T, class store.Reason) (*Server, *credentials) {
 	wrong := []health.Condition{{Code: string(class), ID: "seadex-scout", Level: health.LevelProblem, Since: readsT0}}
 	s, _ := testServer(t, &Config{
 		Hold: class, Hosts: []string{"nas.lan"}, People: creds.people, Deps: Deps{Health: marks.Checks()}, Version: "v3.0.0-test",
-		Held: func() (stored, access []health.Condition) { return wrong, nil },
+		Held: func(context.Context) (stored, access []health.Condition) { return wrong, nil },
 	})
 	return s, creds
 }

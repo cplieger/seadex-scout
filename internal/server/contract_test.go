@@ -23,7 +23,6 @@ import (
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/httpwire/httpwiretest"
-	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/callfail"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
@@ -174,20 +173,31 @@ func findingOf(t *testing.T, f *readsFixture) string {
 	return id
 }
 
-// settingsTag is the tag of all settings, which a yes to them names.
-func settingsTag(t *testing.T, f *readsFixture, api *httpwire.API, as caller) string {
+// answered is what as reads at target.
+func answered(t *testing.T, f *readsFixture, api *httpwire.API, as caller, target string) string {
 	t.Helper()
-	r := httptest.NewRequest(http.MethodGet, "/api/settings/sections", nil)
+	r := httptest.NewRequest(http.MethodGet, target, nil)
 	overTLS(r)
 	as(r)
 	f.resolve(t, r)
 	w := httptest.NewRecorder()
 	api.ServeHTTP(w, pastGate(t, api, r))
-	var all settingsapi.Sections
-	if err := json.Unmarshal(w.Body.Bytes(), &all); err != nil || w.Code != http.StatusOK || all.Tag == "" {
-		t.Fatalf("the sections = %d %s, %v; want them with a tag", w.Code, w.Body, err)
+	if w.Code != http.StatusOK {
+		t.Fatalf("%s = %d %s, want 200", target, w.Code, w.Body)
 	}
-	return `"` + all.Tag + `"`
+	return w.Body.String()
+}
+
+// tagAt is the tag of what as reads at target, as a save of it names it.
+func tagAt(t *testing.T, f *readsFixture, api *httpwire.API, as caller, target string) string {
+	t.Helper()
+	var is struct {
+		Tag string `json:"tag"`
+	}
+	if err := json.Unmarshal([]byte(answered(t, f, api, as, target)), &is); err != nil || is.Tag == "" {
+		t.Fatalf("%s has no tag: %v", target, err)
+	}
+	return `"` + is.Tag + `"`
 }
 
 // exported is f's settings as a file.
@@ -294,7 +304,7 @@ func productCases(t *testing.T, f *readsFixture, api *httpwire.API, dropped uint
 		get("settings."+whole, "", owner, "/api/settings/"+whole)
 		get("settings."+whole, access.CodeRightRequired, readKey, "/api/settings/"+whole)
 	}
-	add("settings.confirm", "", owner, http.MethodPost, "/api/settings/confirm", settingsTag(t, f, api, owner), "")
+	add("settings.confirm", "", owner, http.MethodPost, "/api/settings/confirm", tagAt(t, f, api, owner, "/api/settings/sections"), "")
 	add("settings.confirm", access.CodePersonRequired, allKey, http.MethodPost, "/api/settings/confirm", `"ANOTHERSTATE"`, "")
 	get("lists.now", "", readKey, "/api/lists/now?kind=library")
 	get("lists.now", access.CodeAuthRequired, nil, "/api/lists/now?kind=library")
@@ -354,6 +364,25 @@ func productCases(t *testing.T, f *readsFixture, api *httpwire.API, dropped uint
 		add(row, "", owner, http.MethodPut, at, f.sectionTag(t, section), bodies[section])
 		add(row, httpwire.CodeStaleVersion, owner, http.MethodPut, at, `"ANOTHERSTATE"`, bodies[section])
 	}
+	for section, body := range map[string]string{
+		"address": `{"value":{"address":"","aliases":["https://scout.example.org"]}}`,
+		"factors": `{"value":{"second_factor":true,"owner_passwords_only":true}}`,
+		"stay":    `{"value":{"trusted_days":7,"other_minutes":60}}`,
+	} {
+		row, at := "signin."+section, "/api/signin/"+section
+		get(row+".get", "", allKey, at)
+		get(row+".get", access.CodeRightRequired, readKey, at)
+		add(row+".save.check", "", owner, http.MethodPost, at+"/check", "", body)
+		add(row+".save.check", access.CodePersonRequired, allKey, http.MethodPost, at+"/check", "", body)
+		add(row+".save", access.CodePersonRequired, allKey, http.MethodPut, at, `"ANOTHERSTATE"`, body)
+		add(row+".save", "", owner, http.MethodPut, at, tagAt(t, f, api, owner, at), body)
+	}
+	for _, whole := range []string{"sections", "changes", "export"} {
+		get("signin."+whole, "", allKey, "/api/signin/"+whole)
+		get("signin."+whole, access.CodeRightRequired, readKey, "/api/signin/"+whole)
+	}
+	add("signin.import", "", owner, http.MethodPost, "/api/signin/import", "", answered(t, f, api, owner, "/api/signin/export"))
+	add("signin.import", "settings_file_foreign", owner, http.MethodPost, "/api/signin/import", "", `{"app":"another"}`)
 	add("settings.import", "", owner, http.MethodPost, "/api/settings/import", "", exported(t, f))
 	add("settings.import", "settings_file_foreign", owner, http.MethodPost, "/api/settings/import", "", `{"app":"another"}`)
 	add("entries.ignore", "", owner, http.MethodPost, "/api/entries/"+al+"/ignore", "", "")
@@ -434,7 +463,7 @@ func TestWhoMayCallEachRow(t *testing.T) {
 	}
 	st, sections := storetest.Open(t), settings.New(sealed.NewEphemeral())
 	table, err := wirespec.Table(guard, rate, &wirespec.SettingsBehind{
-		Sections: sections, File: st.File, Who: Who, Backups: backupsOf(t, st, sections),
+		Sections: sections, People: newCredentials(t, st).people, File: st.File, Who: Who, Backups: backupsOf(t, st, sections),
 	})
 	if err != nil {
 		t.Fatal(err)

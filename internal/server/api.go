@@ -60,7 +60,7 @@ func newAPI(cfg *Config, log *slog.Logger) (*httpwire.API, httpserver.Credential
 // answers that the store cannot be opened.
 func settingsBehind(cfg *Config) *wirespec.SettingsBehind {
 	b := &wirespec.SettingsBehind{
-		Sections: cfg.Sections, Who: Who, Backups: cfg.Backups,
+		Sections: cfg.Sections, People: cfg.People, Who: Who, Backups: cfg.Backups,
 		File: func() (*sqlitestore.DB, error) { return nil, holdRefusal(cfg.Hold) },
 	}
 	if cfg.Hold != "" {

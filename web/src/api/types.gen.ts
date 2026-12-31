@@ -360,6 +360,28 @@ export interface ActivityTotals {
   copies_removed: number;
 }
 
+/** Address is the section "address". */
+export interface Address {
+  /**
+   * Address is where people open the app, "https://notes.example.org", or empty
+   * while it has none: no passkeys, no single sign-on and no links then.
+   */
+  address: string;
+  /** Aliases are the other names the app answers to. */
+  aliases: string[];
+}
+
+/** Address is the section "address". */
+export interface AddressInput {
+  /**
+   * Address is where people open the app, "https://notes.example.org", or empty
+   * while it has none: no passkeys, no single sign-on and no links then.
+   */
+  address: string;
+  /** Aliases are the other names the app answers to. */
+  aliases: string[] | null;
+}
+
 /** ArrConnection is where Sonarr or Radarr is. */
 export interface ArrConnection {
   url: string;
@@ -1068,6 +1090,20 @@ export interface EnvelopeRange {
 export interface EpisodeRef {
   season: number;
   episode: number;
+}
+
+/** Factors is the section "factors": what people need to sign in. */
+export interface Factors {
+  /**
+   * SecondFactor asks everybody for a second factor: an authenticator app beside
+   * a password, or a passkey, which is two by itself.
+   */
+  second_factor: boolean;
+  /**
+   * OwnerPasswordsOnly leaves passwords to the owners. Everybody else signs in
+   * with a passkey or single sign-on.
+   */
+  owner_passwords_only: boolean;
 }
 
 /**
@@ -1974,6 +2010,18 @@ export interface Runs {
  * Save is a section as a save sends it, whole. S is a struct with one
  * [httpwire.Secret] for each secret of the section, or [NoSecrets].
  */
+export interface Save_Address_NoSecrets {
+  value: AddressInput;
+  /** Secrets are the ones to change. One that is left out or empty stays. */
+  secrets?: NoSecrets;
+  /** Clear names the secrets to remove. */
+  clear?: string[] | null;
+}
+
+/**
+ * Save is a section as a save sends it, whole. S is a struct with one
+ * [httpwire.Secret] for each secret of the section, or [NoSecrets].
+ */
 export interface Save_ArrConnection_ArrSecrets {
   value: ArrConnection;
   /** Secrets are the ones to change. One that is left out or empty stays. */
@@ -2022,6 +2070,18 @@ export interface Save_Display_NoSecrets {
  * Save is a section as a save sends it, whole. S is a struct with one
  * [httpwire.Secret] for each secret of the section, or [NoSecrets].
  */
+export interface Save_Factors_NoSecrets {
+  value: Factors;
+  /** Secrets are the ones to change. One that is left out or empty stays. */
+  secrets?: NoSecrets;
+  /** Clear names the secrets to remove. */
+  clear?: string[] | null;
+}
+
+/**
+ * Save is a section as a save sends it, whole. S is a struct with one
+ * [httpwire.Secret] for each secret of the section, or [NoSecrets].
+ */
 export interface Save_Filters_NoSecrets {
   value: FiltersInput;
   /** Secrets are the ones to change. One that is left out or empty stays. */
@@ -2060,6 +2120,18 @@ export interface Save_Indexer_IndexerSecrets {
  */
 export interface Save_Log_NoSecrets {
   value: Log;
+  /** Secrets are the ones to change. One that is left out or empty stays. */
+  secrets?: NoSecrets;
+  /** Clear names the secrets to remove. */
+  clear?: string[] | null;
+}
+
+/**
+ * Save is a section as a save sends it, whole. S is a struct with one
+ * [httpwire.Secret] for each secret of the section, or [NoSecrets].
+ */
+export interface Save_Stay_NoSecrets {
+  value: Stay;
   /** Secrets are the ones to change. One that is left out or empty stays. */
   secrets?: NoSecrets;
   /** Clear names the secrets to remove. */
@@ -2190,6 +2262,17 @@ export interface SkippedArr {
 }
 
 /**
+ * Stay is the section "stay": how long somebody stays signed in without using
+ * the app. A session in use has no fixed end.
+ */
+export interface Stay {
+  /** TrustedDays is for a device that somebody called trusted at the sign-in. */
+  trusted_days: number;
+  /** OtherMinutes is for any other. */
+  other_minutes: number;
+}
+
+/**
  * StoreDetail is what is wrong with the files of the store, their backups and the
  * settings in them. id names the file.
  */
@@ -2268,6 +2351,31 @@ export interface VersionAnswer {
    * (WithAppVersion).
    */
   app?: string;
+}
+
+/** View is a section as its calls answer it. */
+export interface View_Address {
+  /**
+   * Value is what the app works with now. A field that has another type in this
+   * version stands there with its default, and Invalid names it.
+   */
+  value: Address;
+  /** Tag comes back with a save, in If-Match. There is one before the first save too. */
+  tag: string;
+  /** Secrets says of each secret how it is, never what it is. */
+  secrets: { [key: string]: SecretState };
+  /** Saved is left out before the first save. */
+  saved?: Saved;
+  /**
+   * Offered is what a backup or a file says of a section that belongs to this
+   * installation. It has no effect until a person saves it.
+   */
+  offered?: Address;
+  /**
+   * Invalid is what this version no longer takes of what is stored. It has to be
+   * put right with the next save where it is the field's type that refuses it.
+   */
+  invalid?: Fault[];
 }
 
 /** View is a section as its calls answer it. */
@@ -2371,6 +2479,31 @@ export interface View_Display {
 }
 
 /** View is a section as its calls answer it. */
+export interface View_Factors {
+  /**
+   * Value is what the app works with now. A field that has another type in this
+   * version stands there with its default, and Invalid names it.
+   */
+  value: Factors;
+  /** Tag comes back with a save, in If-Match. There is one before the first save too. */
+  tag: string;
+  /** Secrets says of each secret how it is, never what it is. */
+  secrets: { [key: string]: SecretState };
+  /** Saved is left out before the first save. */
+  saved?: Saved;
+  /**
+   * Offered is what a backup or a file says of a section that belongs to this
+   * installation. It has no effect until a person saves it.
+   */
+  offered?: Factors;
+  /**
+   * Invalid is what this version no longer takes of what is stored. It has to be
+   * put right with the next save where it is the field's type that refuses it.
+   */
+  invalid?: Fault[];
+}
+
+/** View is a section as its calls answer it. */
 export interface View_Filters {
   /**
    * Value is what the app works with now. A field that has another type in this
@@ -2463,6 +2596,31 @@ export interface View_Log {
    * installation. It has no effect until a person saves it.
    */
   offered?: Log;
+  /**
+   * Invalid is what this version no longer takes of what is stored. It has to be
+   * put right with the next save where it is the field's type that refuses it.
+   */
+  invalid?: Fault[];
+}
+
+/** View is a section as its calls answer it. */
+export interface View_Stay {
+  /**
+   * Value is what the app works with now. A field that has another type in this
+   * version stands there with its default, and Invalid names it.
+   */
+  value: Stay;
+  /** Tag comes back with a save, in If-Match. There is one before the first save too. */
+  tag: string;
+  /** Secrets says of each secret how it is, never what it is. */
+  secrets: { [key: string]: SecretState };
+  /** Saved is left out before the first save. */
+  saved?: Saved;
+  /**
+   * Offered is what a backup or a file says of a section that belongs to this
+   * installation. It has no effect until a person saves it.
+   */
+  offered?: Stay;
   /**
    * Invalid is what this version no longer takes of what is stored. It has to be
    * put right with the next save where it is the field's type that refuses it.

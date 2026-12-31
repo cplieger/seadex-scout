@@ -8,6 +8,7 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -63,7 +64,7 @@ type Config struct {
 	Hold store.Reason
 	// Held is what is wrong in the hold state: with the store, and with how people reach the
 	// app.
-	Held func() (stored, access []health.Condition)
+	Held func(ctx context.Context) (stored, access []health.Condition)
 	// Version is this build, as the API's version call says it.
 	Version string
 	// Addr and PlainAddr are LISTEN_ADDR and PLAIN_LISTEN_ADDR, and OpsAddr is

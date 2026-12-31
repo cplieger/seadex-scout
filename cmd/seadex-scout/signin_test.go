@@ -283,7 +283,7 @@ func TestPeopleDamagedWhileRunning(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	p.owner(t)
 	p.reopen(t, harnessOptions{noSeed: true}) // which carries its log into the file
-	if got := p.c.reach.conditions(); len(got) != 0 {
+	if got := p.c.reach.conditions(t.Context()); len(got) != 0 {
 		t.Fatalf("the conditions before the damage = %+v, want none", got)
 	}
 	f, err := os.OpenFile(peopleFile(p.dir), os.O_RDWR, 0)
@@ -305,7 +305,7 @@ func TestPeopleDamagedWhileRunning(t *testing.T) {
 	if n := rec.CountLevel(slog.LevelError, "sqlitestore.damage.found"); n != 1 {
 		t.Errorf("ERROR lines = %d, want one: %v", n, rec.Messages())
 	}
-	if got := p.c.reach.conditions(); len(got) != 1 || got[0].Code != healthstate.CodeAccountsUnavailable || got[0].Since.IsZero() {
+	if got := p.c.reach.conditions(t.Context()); len(got) != 1 || got[0].Code != healthstate.CodeAccountsUnavailable || got[0].Since.IsZero() {
 		t.Errorf("the conditions = %+v, want accounts_unavailable", got)
 	}
 	if got := p.c.db.db.Conditions(t.Context()); len(got) != 0 {

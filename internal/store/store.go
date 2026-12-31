@@ -116,6 +116,8 @@ type Options struct {
 	// Settings are the sections whose tables stand in the app's file. nil is a set
 	// that opens no secret, enough for a command beside the stopped app.
 	Settings *settings.Sections
+	// SignIn are the settings that stand in the people's file. nil is a set that nobody opens.
+	SignIn *signin.Settings
 	// Now is the clock of the times the store writes. nil is time.Now.
 	Now func() time.Time
 	// Build names this build.
@@ -130,6 +132,13 @@ func (o *Options) sections() *settings.Sections {
 		o.Settings = settings.New(nil)
 	}
 	return o.Settings
+}
+
+func (o *Options) signIn() *signin.Settings {
+	if o.SignIn == nil {
+		o.SignIn = signin.NewSettings()
+	}
+	return o.SignIn
 }
 
 func (o *Options) now() time.Time {
@@ -153,9 +162,11 @@ type Store struct {
 	// damagedAt is when a read or a write first met damage in the app's file, nil for never.
 	damagedAt atomic.Pointer[time.Time]
 	known     health.LastKnown
-	opening   string
-	opts      Options
-	care      []retention
+	// knownSignIn is known of the settings beside the people.
+	knownSignIn health.LastKnown
+	opening     string
+	opts        Options
+	care        []retention
 	// lostAt is since when the store is there in place of one that is gone, nil for never.
 	lostAt   atomic.Pointer[time.Time]
 	stopping atomic.Bool
@@ -167,7 +178,7 @@ func config(dir string, o *Options) sqlitestore.Config {
 	return sqlitestore.Config{
 		Dir: LiveDir(dir), Version: o.Build, Signs: o.Signs,
 		Files: []sqlitestore.File{
-			{Name: peopleName, Parts: []sqlitestore.Part{accessdb.Part(), signin.Part}},
+			{Name: peopleName, Parts: []sqlitestore.Part{accessdb.Part(), signin.Part, o.signIn().Part()}},
 			{Name: FileName, Parts: append(o.sections().Parts(), appPart())},
 		},
 	}
@@ -288,13 +299,17 @@ func (st *Store) Lost() bool { return st.lostAt.Load() != nil }
 // follow hears of the saves that the settings' calls make by themselves: which section
 // is new, and that nobody knows how one ended.
 func (st *Store) follow() {
-	st.db.OnSaved(func(all []sqlitestore.Change) {
+	hear := func(all []sqlitestore.Change) {
 		for _, c := range all {
 			if section, is := strings.CutPrefix(c.Kind, "settings."); is && st.opts.OnSaved != nil {
 				st.opts.OnSaved(SectionTopic(section), nil)
 			}
 		}
-	})
+	}
+	st.db.OnSaved(hear)
+	if people, err := st.People(); err == nil {
+		people.OnSaved(hear)
+	}
 	closed := make(chan struct{})
 	st.closed = sync.OnceFunc(func() { close(closed) })
 	go func() {

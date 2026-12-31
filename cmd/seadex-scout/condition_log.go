@@ -37,5 +37,5 @@ func meaningOf(codes health.Codes) func(code string) string {
 // tell writes what of toldCodes has begun, changed or ended since the last call. Only one loop
 // may call it.
 func (c *composed) tell(ctx context.Context) {
-	c.conditions.Record(slices.Concat(c.db.db.Conditions(ctx), c.reach.conditions()))
+	c.conditions.Record(slices.Concat(c.db.db.Conditions(ctx), c.reach.conditions(ctx)))
 }

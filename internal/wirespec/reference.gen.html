@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="document-digest" content="8267d45ac2438d12">
+<meta name="document-digest" content="6d999a8b3084b6a7">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 1.0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -305,6 +305,23 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#opSettingsSonarrTest"><code>POST /api/settings/sonarr/test</code> settings.sonarr.test</a> - Test the connection to Sonarr</li>
 </ul>
 </li>
+<li><a href="#areaSignin">Area <code>signin</code></a>
+<ul>
+<li><a href="#opSigninAddressGet"><code>GET /api/signin/address</code> signin.address.get</a> - Read the settings Address</li>
+<li><a href="#opSigninAddressSave"><code>PUT /api/signin/address</code> signin.address.save</a> - Save the settings Address</li>
+<li><a href="#opSigninAddressSaveCheck"><code>POST /api/signin/address/check</code> signin.address.save.check</a> - Check signin.address.save</li>
+<li><a href="#opSigninChanges"><code>GET /api/signin/changes</code> signin.changes</a> - Page through the history of the settings</li>
+<li><a href="#opSigninExport"><code>GET /api/signin/export</code> signin.export</a> - Take the settings away as a file</li>
+<li><a href="#opSigninFactorsGet"><code>GET /api/signin/factors</code> signin.factors.get</a> - Read the settings How people sign in</li>
+<li><a href="#opSigninFactorsSave"><code>PUT /api/signin/factors</code> signin.factors.save</a> - Save the settings How people sign in</li>
+<li><a href="#opSigninFactorsSaveCheck"><code>POST /api/signin/factors/check</code> signin.factors.save.check</a> - Check signin.factors.save</li>
+<li><a href="#opSigninImport"><code>POST /api/signin/import</code> signin.import</a> - Bring a file of settings in</li>
+<li><a href="#opSigninSections"><code>GET /api/signin/sections</code> signin.sections</a> - List the sections of the settings</li>
+<li><a href="#opSigninStayGet"><code>GET /api/signin/stay</code> signin.stay.get</a> - Read the settings How long somebody stays signed in</li>
+<li><a href="#opSigninStaySave"><code>PUT /api/signin/stay</code> signin.stay.save</a> - Save the settings How long somebody stays signed in</li>
+<li><a href="#opSigninStaySaveCheck"><code>POST /api/signin/stay/check</code> signin.stay.save.check</a> - Check signin.stay.save</li>
+</ul>
+</li>
 <li><a href="#areaStore">Area <code>store</code></a>
 <ul>
 <li><a href="#opStoreVerify"><code>POST /api/store/verify</code> store.verify</a> - Verify the store</li>
@@ -328,6 +345,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeActivityRow">Shape <code>ActivityRow</code></a></li>
 <li><a href="#shapeActivityTotals">Shape <code>ActivityTotals</code></a></li>
 <li><a href="#shapeActivityView">Shape <code>ActivityView</code></a></li>
+<li><a href="#shapeAddress">Shape <code>Address</code></a></li>
+<li><a href="#shapeAddressInput">Shape <code>AddressInput</code></a></li>
 <li><a href="#shapeArr">Shape <code>Arr</code></a></li>
 <li><a href="#shapeArrAPI">Shape <code>ArrAPI</code></a></li>
 <li><a href="#shapeArrConnection">Shape <code>ArrConnection</code></a></li>
@@ -427,6 +446,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeEpisodeRef">Shape <code>EpisodeRef</code></a></li>
 <li><a href="#shapeExportFormat">Shape <code>ExportFormat</code></a></li>
 <li><a href="#shapeFactorRemovalRequest">Shape <code>FactorRemovalRequest</code></a></li>
+<li><a href="#shapeFactors">Shape <code>Factors</code></a></li>
+<li><a href="#shapeFactorsInput">Shape <code>FactorsInput</code></a></li>
 <li><a href="#shapeFacts">Shape <code>Facts</code></a></li>
 <li><a href="#shapeFailedTriesView">Shape <code>FailedTriesView</code></a></li>
 <li><a href="#shapeFault">Shape <code>Fault</code></a></li>
@@ -562,14 +583,17 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeRunRow">Shape <code>RunRow</code></a></li>
 <li><a href="#shapeRunningPass">Shape <code>RunningPass</code></a></li>
 <li><a href="#shapeRuns">Shape <code>Runs</code></a></li>
+<li><a href="#shapeSaveAddressNoSecrets">Shape <code>Save_Address_NoSecrets</code></a></li>
 <li><a href="#shapeSaveArrConnectionArrSecrets">Shape <code>Save_ArrConnection_ArrSecrets</code></a></li>
 <li><a href="#shapeSaveBackupSettingsNoSecrets">Shape <code>Save_BackupSettings_NoSecrets</code></a></li>
 <li><a href="#shapeSaveChecksNoSecrets">Shape <code>Save_Checks_NoSecrets</code></a></li>
 <li><a href="#shapeSaveDisplayNoSecrets">Shape <code>Save_Display_NoSecrets</code></a></li>
+<li><a href="#shapeSaveFactorsNoSecrets">Shape <code>Save_Factors_NoSecrets</code></a></li>
 <li><a href="#shapeSaveFiltersNoSecrets">Shape <code>Save_Filters_NoSecrets</code></a></li>
 <li><a href="#shapeSaveGeneralSettingsNoSecrets">Shape <code>Save_GeneralSettings_NoSecrets</code></a></li>
 <li><a href="#shapeSaveIndexerIndexerSecrets">Shape <code>Save_Indexer_IndexerSecrets</code></a></li>
 <li><a href="#shapeSaveLogNoSecrets">Shape <code>Save_Log_NoSecrets</code></a></li>
+<li><a href="#shapeSaveStayNoSecrets">Shape <code>Save_Stay_NoSecrets</code></a></li>
 <li><a href="#shapeSaved">Shape <code>Saved</code></a></li>
 <li><a href="#shapeScope">Shape <code>Scope</code></a></li>
 <li><a href="#shapeSeaDexFilter">Shape <code>SeaDexFilter</code></a></li>
@@ -594,6 +618,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeSkippedArr">Shape <code>SkippedArr</code></a></li>
 <li><a href="#shapeStartKind">Shape <code>StartKind</code></a></li>
 <li><a href="#shapeStateResponse">Shape <code>StateResponse</code></a></li>
+<li><a href="#shapeStay">Shape <code>Stay</code></a></li>
+<li><a href="#shapeStayInput">Shape <code>StayInput</code></a></li>
 <li><a href="#shapeStepUpCodeRequest">Shape <code>StepUpCodeRequest</code></a></li>
 <li><a href="#shapeStoreDetail">Shape <code>StoreDetail</code></a></li>
 <li><a href="#shapeStoreVerify">Shape <code>StoreVerify</code></a></li>
@@ -613,14 +639,17 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeUpstream">Shape <code>Upstream</code></a></li>
 <li><a href="#shapeVerdict">Shape <code>Verdict</code></a></li>
 <li><a href="#shapeVersionAnswer">Shape <code>VersionAnswer</code></a></li>
+<li><a href="#shapeViewAddress">Shape <code>View_Address</code></a></li>
 <li><a href="#shapeViewArrConnection">Shape <code>View_ArrConnection</code></a></li>
 <li><a href="#shapeViewBackupSettings">Shape <code>View_BackupSettings</code></a></li>
 <li><a href="#shapeViewChecks">Shape <code>View_Checks</code></a></li>
 <li><a href="#shapeViewDisplay">Shape <code>View_Display</code></a></li>
+<li><a href="#shapeViewFactors">Shape <code>View_Factors</code></a></li>
 <li><a href="#shapeViewFilters">Shape <code>View_Filters</code></a></li>
 <li><a href="#shapeViewGeneralSettings">Shape <code>View_GeneralSettings</code></a></li>
 <li><a href="#shapeViewIndexer">Shape <code>View_Indexer</code></a></li>
 <li><a href="#shapeViewLog">Shape <code>View_Log</code></a></li>
+<li><a href="#shapeViewStay">Shape <code>View_Stay</code></a></li>
 <li><a href="#shapeWhy">Shape <code>Why</code></a></li>
 <li><a href="#shapeWithdraw">Shape <code>Withdraw</code></a></li>
 <li><a href="#shapeWork">Shape <code>Work</code></a></li>
@@ -8873,6 +8902,703 @@ footer { margin-top: 3rem; color: var(--muted); }
 </tbody>
 </table>
 </section>
+<section aria-labelledby="areaSignin">
+<h2 id="areaSignin">Area <code>signin</code></h2>
+<p>The settings of the app: each section by itself, their history, and all of them as one file.</p>
+<h3 id="opSigninAddressGet"><code>GET /api/signin/address</code> signin.address.get</h3>
+<p>Read the settings Address</p>
+<p>Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.</p>
+<dl>
+<dt>Access</dt>
+<dd>an API key with scope <code>settings</code></dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>settings</code> or <code>key</code> (HTTP bearer) with scope <code>settings</code></dd>
+<dt>Adapter</dt>
+<dd><code>settingsapi</code></dd>
+</dl>
+<table>
+<caption>Answers of signin.address.get</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeViewAddress"><code>View_Address</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of signin.address.get</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opSigninAddressSave"><code>PUT /api/signin/address</code> signin.address.save</h3>
+<p>Save the settings Address</p>
+<p>Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.</p>
+<dl>
+<dt>Access</dt>
+<dd>a signed-in session with scope <code>owner</code>, after a recent full sign-in, a person&#39;s own session and never an API key</dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>owner</code></dd>
+<dt>Person only</dt>
+<dd>Reachable only by a person&#39;s own session, stepped up where the row requires recent authentication, or by the owner&#39;s admin principal; never by an API key.</dd>
+<dt>Adapter</dt>
+<dd><code>settingsapi</code></dd>
+<dt>After a lost answer</dt>
+<dd><a href="#conceptResend"><code>x-resend</code></a> a client sends it again by itself, with the same tag</dd>
+<dt>Check</dt>
+<dd><a href="#opSigninAddressSaveCheck"><code>signin.address.save.check</code></a> takes the same request, changes nothing and says what this call would refuse; it warns with <code>address_passkeys_stop</code>, <code>address_people_locked_out</code></dd>
+<dt>Request body</dt>
+<dd>JSON <a href="#shapeSaveAddressNoSecrets"><code>Save_Address_NoSecrets</code></a></dd>
+</dl>
+<table>
+<caption>Parameters of signin.address.save</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>If-Match</code></td><td>header</td><td>yes</td><td>string</td><td></td><td></td></tr>
+<tr><td><code>Wire-Version</code></td><td>header</td><td>no</td><td>string</td><td><code>3</code> to <code>13</code> characters; pattern <code>&#34;^[1-9][0-9]{0,5}\\.(?:0|[1-9][0-9]{0,5})$&#34;</code></td><td></td></tr>
+<tr><td><code>Account-Expect</code></td><td>header</td><td>no</td><td>string</td><td>at least <code>2</code> characters; pattern <code>&#34;^[\\x20-\\x7E]*$&#34;</code></td><td>The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, &#34;&#34; signed out. Required on a write by a signed-in session; a write with no principal may omit it. A request authenticated by anything but a session must omit it. A malformed value, or one naming another account, is refused account_mismatch.</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Answers of signin.address.save</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeViewAddress"><code>View_Address</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of signin.address.save</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>if_match_invalid</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_recent_auth_required</code></a>, <a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
+<tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a></td></tr>
+<tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>secret_in_the_open</code></a>, <a href="#errors"><code>address_opened_elsewhere</code></a>, <a href="#errors"><code>address_hidden_by_proxy</code></a>, <a href="#errors"><code>address_needs_number</code></a>, <a href="#errors"><code>address_old_name_missing</code></a>, <a href="#errors"><code>address_shuts_this_page</code></a>, <a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>428 Precondition Required</td><td><a href="#errors"><code>if_match_required</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opSigninAddressSaveCheck"><code>POST /api/signin/address/check</code> signin.address.save.check</h3>
+<p>Check signin.address.save</p>
+<p>Takes what signin.address.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.</p>
+<dl>
+<dt>Access</dt>
+<dd>a signed-in session with scope <code>owner</code>, a person&#39;s own session and never an API key</dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>owner</code></dd>
+<dt>Person only</dt>
+<dd>Reachable only by a person&#39;s own session, stepped up where the row requires recent authentication, or by the owner&#39;s admin principal; never by an API key.</dd>
+<dt>Adapter</dt>
+<dd><code>settingsapi</code></dd>
+<dt>After a lost answer</dt>
+<dd><a href="#conceptResend"><code>x-resend</code></a> no client sends it again by itself</dd>
+<dt>Request body</dt>
+<dd>JSON <a href="#shapeSaveAddressNoSecrets"><code>Save_Address_NoSecrets</code></a></dd>
+</dl>
+<table>
+<caption>Parameters of signin.address.save.check</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Wire-Version</code></td><td>header</td><td>no</td><td>string</td><td><code>3</code> to <code>13</code> characters; pattern <code>&#34;^[1-9][0-9]{0,5}\\.(?:0|[1-9][0-9]{0,5})$&#34;</code></td><td></td></tr>
+<tr><td><code>Account-Expect</code></td><td>header</td><td>no</td><td>string</td><td>at least <code>2</code> characters; pattern <code>&#34;^[\\x20-\\x7E]*$&#34;</code></td><td>The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, &#34;&#34; signed out. Required on a write by a signed-in session; a write with no principal may omit it. A request authenticated by anything but a session must omit it. A malformed value, or one naming another account, is refused account_mismatch.</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Answers of signin.address.save.check</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeChecked"><code>Checked</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of signin.address.save.check</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_recent_auth_required</code></a>, <a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
+<tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a></td></tr>
+<tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>secret_in_the_open</code></a>, <a href="#errors"><code>address_opened_elsewhere</code></a>, <a href="#errors"><code>address_hidden_by_proxy</code></a>, <a href="#errors"><code>address_needs_number</code></a>, <a href="#errors"><code>address_old_name_missing</code></a>, <a href="#errors"><code>address_shuts_this_page</code></a>, <a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opSigninChanges"><code>GET /api/signin/changes</code> signin.changes</h3>
+<p>Page through the history of the settings</p>
+<p>Answers who changed which fields and when, newest first. It never has a value. It holds the last 1,000 changes, and only those of sections that the caller may read.</p>
+<dl>
+<dt>Access</dt>
+<dd>an API key with scope <code>settings</code></dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>settings</code> or <code>key</code> (HTTP bearer) with scope <code>settings</code></dd>
+<dt>Adapter</dt>
+<dd><code>settingsapi</code></dd>
+</dl>
+<table>
+<caption>Parameters of signin.changes</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>cursor</code></td><td>query</td><td>no</td><td>string</td><td>at most <code>1416</code> bytes</td><td></td></tr>
+<tr><td><code>limit</code></td><td>query</td><td>no</td><td>integer</td><td><code>1</code> to <code>200</code></td><td></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Answers of signin.changes</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeListChange"><code>List_Change</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of signin.changes</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>bad_query</code></a>, <a href="#errors"><code>cursor_invalid</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>sealing_key_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opSigninExport"><code>GET /api/signin/export</code> signin.export</h3>
+<p>Take the settings away as a file</p>
+<p>Answers one JSON file with every section, and the tables of the app that belong to its settings. No secret is in it, only which ones there were. It asks for the right of each section, and leaves out one that belongs to this installation when the caller may not read it.</p>
+<dl>
+<dt>Access</dt>
+<dd>an API key with scope <code>settings</code></dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>settings</code> or <code>key</code> (HTTP bearer) with scope <code>settings</code></dd>
+<dt>Adapter</dt>
+<dd><code>settingsapi</code></dd>
+</dl>
+<table>
+<caption>Answers of signin.export</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON any JSON value</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Reasons of signin.export</caption>
+<thead>
+<tr><th scope="col">Code</th><th scope="col">Reasons</th></tr>
+</thead>
+<tbody>
+<tr><td><code>right_missing</code></td><td>, and reasons not listed here</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of signin.export</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>right_missing</code></a>, <a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>426 Upgrade Required</td><td><a href="#errors"><code>http11_required</code></a></td></tr>
+<tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opSigninFactorsGet"><code>GET /api/signin/factors</code> signin.factors.get</h3>
+<p>Read the settings How people sign in</p>
+<p>Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.</p>
+<dl>
+<dt>Access</dt>
+<dd>an API key with scope <code>settings</code></dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>settings</code> or <code>key</code> (HTTP bearer) with scope <code>settings</code></dd>
+<dt>Adapter</dt>
+<dd><code>settingsapi</code></dd>
+</dl>
+<table>
+<caption>Answers of signin.factors.get</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeViewFactors"><code>View_Factors</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of signin.factors.get</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opSigninFactorsSave"><code>PUT /api/signin/factors</code> signin.factors.save</h3>
+<p>Save the settings How people sign in</p>
+<p>Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.</p>
+<dl>
+<dt>Access</dt>
+<dd>a signed-in session with scope <code>owner</code>, after a recent full sign-in, a person&#39;s own session and never an API key</dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>owner</code></dd>
+<dt>Person only</dt>
+<dd>Reachable only by a person&#39;s own session, stepped up where the row requires recent authentication, or by the owner&#39;s admin principal; never by an API key.</dd>
+<dt>Adapter</dt>
+<dd><code>settingsapi</code></dd>
+<dt>After a lost answer</dt>
+<dd><a href="#conceptResend"><code>x-resend</code></a> a client sends it again by itself, with the same tag</dd>
+<dt>Check</dt>
+<dd><a href="#opSigninFactorsSaveCheck"><code>signin.factors.save.check</code></a> takes the same request, changes nothing and says what this call would refuse; it warns with <code>factors_people_locked_out</code>, <code>factors_sign_in_again</code></dd>
+<dt>Request body</dt>
+<dd>JSON <a href="#shapeSaveFactorsNoSecrets"><code>Save_Factors_NoSecrets</code></a></dd>
+</dl>
+<table>
+<caption>Parameters of signin.factors.save</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>If-Match</code></td><td>header</td><td>yes</td><td>string</td><td></td><td></td></tr>
+<tr><td><code>Wire-Version</code></td><td>header</td><td>no</td><td>string</td><td><code>3</code> to <code>13</code> characters; pattern <code>&#34;^[1-9][0-9]{0,5}\\.(?:0|[1-9][0-9]{0,5})$&#34;</code></td><td></td></tr>
+<tr><td><code>Account-Expect</code></td><td>header</td><td>no</td><td>string</td><td>at least <code>2</code> characters; pattern <code>&#34;^[\\x20-\\x7E]*$&#34;</code></td><td>The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, &#34;&#34; signed out. Required on a write by a signed-in session; a write with no principal may omit it. A request authenticated by anything but a session must omit it. A malformed value, or one naming another account, is refused account_mismatch.</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Answers of signin.factors.save</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeViewFactors"><code>View_Factors</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of signin.factors.save</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>if_match_invalid</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_recent_auth_required</code></a>, <a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
+<tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a></td></tr>
+<tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>secret_in_the_open</code></a>, <a href="#errors"><code>factors_owner_needs_one</code></a>, <a href="#errors"><code>factors_yours_first</code></a>, <a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>428 Precondition Required</td><td><a href="#errors"><code>if_match_required</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opSigninFactorsSaveCheck"><code>POST /api/signin/factors/check</code> signin.factors.save.check</h3>
+<p>Check signin.factors.save</p>
+<p>Takes what signin.factors.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.</p>
+<dl>
+<dt>Access</dt>
+<dd>a signed-in session with scope <code>owner</code>, a person&#39;s own session and never an API key</dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>owner</code></dd>
+<dt>Person only</dt>
+<dd>Reachable only by a person&#39;s own session, stepped up where the row requires recent authentication, or by the owner&#39;s admin principal; never by an API key.</dd>
+<dt>Adapter</dt>
+<dd><code>settingsapi</code></dd>
+<dt>After a lost answer</dt>
+<dd><a href="#conceptResend"><code>x-resend</code></a> no client sends it again by itself</dd>
+<dt>Request body</dt>
+<dd>JSON <a href="#shapeSaveFactorsNoSecrets"><code>Save_Factors_NoSecrets</code></a></dd>
+</dl>
+<table>
+<caption>Parameters of signin.factors.save.check</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Wire-Version</code></td><td>header</td><td>no</td><td>string</td><td><code>3</code> to <code>13</code> characters; pattern <code>&#34;^[1-9][0-9]{0,5}\\.(?:0|[1-9][0-9]{0,5})$&#34;</code></td><td></td></tr>
+<tr><td><code>Account-Expect</code></td><td>header</td><td>no</td><td>string</td><td>at least <code>2</code> characters; pattern <code>&#34;^[\\x20-\\x7E]*$&#34;</code></td><td>The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, &#34;&#34; signed out. Required on a write by a signed-in session; a write with no principal may omit it. A request authenticated by anything but a session must omit it. A malformed value, or one naming another account, is refused account_mismatch.</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Answers of signin.factors.save.check</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeChecked"><code>Checked</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of signin.factors.save.check</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_recent_auth_required</code></a>, <a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
+<tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a></td></tr>
+<tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>secret_in_the_open</code></a>, <a href="#errors"><code>factors_owner_needs_one</code></a>, <a href="#errors"><code>factors_yours_first</code></a>, <a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opSigninImport"><code>POST /api/signin/import</code> signin.import</h3>
+<p>Bring a file of settings in</p>
+<p>Takes a file that this app has written, all of it or nothing, in place of what is there. What belongs to this installation, such as its address, stays, and the values of the file are offered where the caller may save all of them. A field that is refused is named by its section, such as mail.port. It asks for the right of every other section, and for what a deletion asks for when a value of it deletes something. What the app deletes, trusts, shares or starts by a value that the file has changed waits until somebody confirms the settings.</p>
+<dl>
+<dt>Access</dt>
+<dd>a signed-in session with scope <code>owner</code>, after a recent full sign-in, a person&#39;s own session and never an API key</dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>owner</code></dd>
+<dt>Person only</dt>
+<dd>Reachable only by a person&#39;s own session, stepped up where the row requires recent authentication, or by the owner&#39;s admin principal; never by an API key.</dd>
+<dt>Adapter</dt>
+<dd><code>settingsapi</code></dd>
+<dt>After a lost answer</dt>
+<dd><a href="#conceptResend"><code>x-resend</code></a> no client sends it again by itself</dd>
+<dt>Request body</dt>
+<dd>JSON any JSON value</dd>
+</dl>
+<table>
+<caption>Parameters of signin.import</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Wire-Version</code></td><td>header</td><td>no</td><td>string</td><td><code>3</code> to <code>13</code> characters; pattern <code>&#34;^[1-9][0-9]{0,5}\\.(?:0|[1-9][0-9]{0,5})$&#34;</code></td><td></td></tr>
+<tr><td><code>Account-Expect</code></td><td>header</td><td>no</td><td>string</td><td>at least <code>2</code> characters; pattern <code>&#34;^[\\x20-\\x7E]*$&#34;</code></td><td>The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, &#34;&#34; signed out. Required on a write by a signed-in session; a write with no principal may omit it. A request authenticated by anything but a session must omit it. A malformed value, or one naming another account, is refused account_mismatch.</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Answers of signin.import</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeImported"><code>Imported</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Reasons of signin.import</caption>
+<thead>
+<tr><th scope="col">Code</th><th scope="col">Reasons</th></tr>
+</thead>
+<tbody>
+<tr><td><code>right_missing</code></td><td>, and reasons not listed here</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of signin.import</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>right_missing</code></a>, <a href="#errors"><code>auth_recent_auth_required</code></a>, <a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
+<tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a>, <a href="#errors"><code>upload_over_cap</code></a></td></tr>
+<tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>settings_file_newer</code></a>, <a href="#errors"><code>settings_file_too_old</code></a>, <a href="#errors"><code>settings_file_breaks_rule</code></a>, <a href="#errors"><code>secret_in_the_open</code></a>, <a href="#errors"><code>address_opened_elsewhere</code></a>, <a href="#errors"><code>address_hidden_by_proxy</code></a>, <a href="#errors"><code>address_needs_number</code></a>, <a href="#errors"><code>address_old_name_missing</code></a>, <a href="#errors"><code>address_shuts_this_page</code></a>, <a href="#errors"><code>factors_owner_needs_one</code></a>, <a href="#errors"><code>factors_yours_first</code></a>, <a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opSigninSections"><code>GET /api/signin/sections</code> signin.sections</h3>
+<p>List the sections of the settings</p>
+<p>Answers each section that the caller may read, without its values: whether anybody has saved it, whether something of it is no longer valid, and whether a secret has to be typed again. It says as well what the app cannot work without and is not set now, and whether somebody has confirmed the settings: until then the app deletes, trusts and shares nothing by them.</p>
+<dl>
+<dt>Access</dt>
+<dd>an API key with scope <code>settings</code></dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>settings</code> or <code>key</code> (HTTP bearer) with scope <code>settings</code></dd>
+<dt>Adapter</dt>
+<dd><code>settingsapi</code></dd>
+</dl>
+<table>
+<caption>Answers of signin.sections</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeSections"><code>Sections</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of signin.sections</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opSigninStayGet"><code>GET /api/signin/stay</code> signin.stay.get</h3>
+<p>Read the settings How long somebody stays signed in</p>
+<p>Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.</p>
+<dl>
+<dt>Access</dt>
+<dd>an API key with scope <code>settings</code></dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>settings</code> or <code>key</code> (HTTP bearer) with scope <code>settings</code></dd>
+<dt>Adapter</dt>
+<dd><code>settingsapi</code></dd>
+</dl>
+<table>
+<caption>Answers of signin.stay.get</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeViewStay"><code>View_Stay</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of signin.stay.get</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opSigninStaySave"><code>PUT /api/signin/stay</code> signin.stay.save</h3>
+<p>Save the settings How long somebody stays signed in</p>
+<p>Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.</p>
+<dl>
+<dt>Access</dt>
+<dd>a signed-in session with scope <code>owner</code>, after a recent full sign-in, a person&#39;s own session and never an API key</dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>owner</code></dd>
+<dt>Person only</dt>
+<dd>Reachable only by a person&#39;s own session, stepped up where the row requires recent authentication, or by the owner&#39;s admin principal; never by an API key.</dd>
+<dt>Adapter</dt>
+<dd><code>settingsapi</code></dd>
+<dt>After a lost answer</dt>
+<dd><a href="#conceptResend"><code>x-resend</code></a> a client sends it again by itself, with the same tag</dd>
+<dt>Check</dt>
+<dd><a href="#opSigninStaySaveCheck"><code>signin.stay.save.check</code></a> takes the same request, changes nothing and says what this call would refuse</dd>
+<dt>Request body</dt>
+<dd>JSON <a href="#shapeSaveStayNoSecrets"><code>Save_Stay_NoSecrets</code></a></dd>
+</dl>
+<table>
+<caption>Parameters of signin.stay.save</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>If-Match</code></td><td>header</td><td>yes</td><td>string</td><td></td><td></td></tr>
+<tr><td><code>Wire-Version</code></td><td>header</td><td>no</td><td>string</td><td><code>3</code> to <code>13</code> characters; pattern <code>&#34;^[1-9][0-9]{0,5}\\.(?:0|[1-9][0-9]{0,5})$&#34;</code></td><td></td></tr>
+<tr><td><code>Account-Expect</code></td><td>header</td><td>no</td><td>string</td><td>at least <code>2</code> characters; pattern <code>&#34;^[\\x20-\\x7E]*$&#34;</code></td><td>The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, &#34;&#34; signed out. Required on a write by a signed-in session; a write with no principal may omit it. A request authenticated by anything but a session must omit it. A malformed value, or one naming another account, is refused account_mismatch.</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Answers of signin.stay.save</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeViewStay"><code>View_Stay</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of signin.stay.save</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>if_match_invalid</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_recent_auth_required</code></a>, <a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
+<tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a></td></tr>
+<tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>secret_in_the_open</code></a>, <a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>428 Precondition Required</td><td><a href="#errors"><code>if_match_required</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opSigninStaySaveCheck"><code>POST /api/signin/stay/check</code> signin.stay.save.check</h3>
+<p>Check signin.stay.save</p>
+<p>Takes what signin.stay.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.</p>
+<dl>
+<dt>Access</dt>
+<dd>a signed-in session with scope <code>owner</code>, a person&#39;s own session and never an API key</dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>owner</code></dd>
+<dt>Person only</dt>
+<dd>Reachable only by a person&#39;s own session, stepped up where the row requires recent authentication, or by the owner&#39;s admin principal; never by an API key.</dd>
+<dt>Adapter</dt>
+<dd><code>settingsapi</code></dd>
+<dt>After a lost answer</dt>
+<dd><a href="#conceptResend"><code>x-resend</code></a> no client sends it again by itself</dd>
+<dt>Request body</dt>
+<dd>JSON <a href="#shapeSaveStayNoSecrets"><code>Save_Stay_NoSecrets</code></a></dd>
+</dl>
+<table>
+<caption>Parameters of signin.stay.save.check</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Wire-Version</code></td><td>header</td><td>no</td><td>string</td><td><code>3</code> to <code>13</code> characters; pattern <code>&#34;^[1-9][0-9]{0,5}\\.(?:0|[1-9][0-9]{0,5})$&#34;</code></td><td></td></tr>
+<tr><td><code>Account-Expect</code></td><td>header</td><td>no</td><td>string</td><td>at least <code>2</code> characters; pattern <code>&#34;^[\\x20-\\x7E]*$&#34;</code></td><td>The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, &#34;&#34; signed out. Required on a write by a signed-in session; a write with no principal may omit it. A request authenticated by anything but a session must omit it. A malformed value, or one naming another account, is refused account_mismatch.</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Answers of signin.stay.save.check</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeChecked"><code>Checked</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of signin.stay.save.check</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_recent_auth_required</code></a>, <a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
+<tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a></td></tr>
+<tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>secret_in_the_open</code></a>, <a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+</section>
 <section aria-labelledby="areaStore">
 <h2 id="areaStore">Area <code>store</code></h2>
 <p>A read-only check of the store, and a backup download, which needs a recent sign-in.</p>
@@ -8977,12 +9703,17 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>account_mismatch</code></td><td>409</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Another account is signed in on this server now; reload, then act again as that account or sign in again.</td></tr>
 <tr><td><code>accounts_unavailable</code></td><td>503</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The service is unavailable. Try again shortly.</td></tr>
+<tr><td><code>address_hidden_by_proxy</code></td><td>422</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The proxy in front of the app hides the name it is opened by. Let it pass on the Host header, with its port, and save again.</td></tr>
 <tr><td><code>address_host</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Write the address differently: its host has to be a name or an IP address.</td></tr>
 <tr><td><code>address_malformed</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Write the address differently: write it in full, such as https://nas.example:8989/sonarr, or http://192.168.1.20:8989 where the app allows http, with only digits in the port, no space in it and an IPv6 address in brackets.</td></tr>
+<tr><td><code>address_needs_number</code></td><td>422</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Open the app by its number in your network, and take the address away there.</td></tr>
+<tr><td><code>address_old_name_missing</code></td><td>422</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Keep the old address among the other names. Remove it once nobody opens the app by it.</td></tr>
+<tr><td><code>address_opened_elsewhere</code></td><td>422</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Open the app under the new address, and save it there.</td></tr>
 <tr><td><code>address_path</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Write the address differently: its path must not hold a part that is . or .., a backslash or an encoded slash.</td></tr>
 <tr><td><code>address_port</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Write the address differently: its port has to be a number from 1 to 65535.</td></tr>
 <tr><td><code>address_query</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Write the address differently: it must not hold a ? or a #.</td></tr>
 <tr><td><code>address_scheme</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Write the address differently: it has to begin with https://, or with http:// where the app allows that.</td></tr>
+<tr><td><code>address_shuts_this_page</code></td><td>422</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Keep the name you opened this page by, or open the app by another one and remove it there.</td></tr>
 <tr><td><code>address_torznab_query</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Behind the ? it must not hold a key, a passkey, a space or a #.</td></tr>
 <tr><td><code>address_user_info</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Write the address differently: move the user name and password out of the address, to their own setting, and write any other @ as %40.</td></tr>
 <tr><td><code>auth_assertion_failed</code></td><td>401</td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The passkey could not be verified.</td></tr>
@@ -9040,6 +9771,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>cross_origin_refused</code></td><td>403</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Send the request from a page served by this server&#39;s own origin.</td></tr>
 <tr><td><code>cursor_invalid</code></td><td>400</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Read the list again from its first page, without a cursor.</td></tr>
 <tr><td><code>duplicate_item</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>List each copy once.</td></tr>
+<tr><td><code>factors_owner_needs_one</code></td><td>422</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Let each owner set up an authenticator app first. A passkey does not work when the app is opened by a number.</td></tr>
+<tr><td><code>factors_yours_first</code></td><td>422</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Set up your own authenticator app first, then ask everybody for a second factor.</td></tr>
 <tr><td><code>feed_key_invalid</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Name the key with 1 to 64 bytes once trimmed.</td></tr>
 <tr><td><code>feed_key_name_taken</code></td><td>409</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Pick a name no other usable feed key has, ignoring case.</td></tr>
 <tr><td><code>finding_changed</code></td><td>409</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Reload the entry; SeaDex&#39;s recommendation changed.</td></tr>
@@ -9207,6 +9940,30 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>entries</code></td><td>array of <a href="#shapeActivityEntryView"><code>ActivityEntryView</code></a> or null</td><td>yes</td><td></td></tr>
 <tr><td><code>failed_tries</code></td><td>array of <a href="#shapeFailedTriesView"><code>FailedTriesView</code></a> or null</td><td>yes</td><td></td></tr>
+</tbody>
+</table>
+<h3 id="shapeAddress">Shape <code>Address</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of Address</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>address</code></td><td>string</td><td>yes</td><td>at most <code>267</code> bytes</td></tr>
+<tr><td><code>aliases</code></td><td>array of string or null</td><td>yes</td><td><code>0</code> to <code>32</code> items</td></tr>
+</tbody>
+</table>
+<h3 id="shapeAddressInput">Shape <code>AddressInput</code></h3>
+<p>A member not listed here is refused.</p>
+<table>
+<caption>Members of AddressInput</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>address</code></td><td>string</td><td>yes</td><td>at most <code>267</code> bytes</td></tr>
+<tr><td><code>aliases</code></td><td>array of string or null</td><td>yes</td><td><code>0</code> to <code>32</code> items</td></tr>
 </tbody>
 </table>
 <h3 id="shapeArr">Shape <code>Arr</code></h3>
@@ -10416,6 +11173,30 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>ceremony</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>code</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>end_other_sessions</code></td><td>boolean</td><td>no</td><td></td></tr>
+</tbody>
+</table>
+<h3 id="shapeFactors">Shape <code>Factors</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of Factors</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>owner_passwords_only</code></td><td>boolean</td><td>yes</td><td></td></tr>
+<tr><td><code>second_factor</code></td><td>boolean</td><td>yes</td><td></td></tr>
+</tbody>
+</table>
+<h3 id="shapeFactorsInput">Shape <code>FactorsInput</code></h3>
+<p>A member not listed here is refused.</p>
+<table>
+<caption>Members of FactorsInput</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>owner_passwords_only</code></td><td>boolean</td><td>yes</td><td></td></tr>
+<tr><td><code>second_factor</code></td><td>boolean</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeFacts">Shape <code>Facts</code></h3>
@@ -11962,6 +12743,19 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>same_disk</code></td><td>boolean</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
+<h3 id="shapeSaveAddressNoSecrets">Shape <code>Save_Address_NoSecrets</code></h3>
+<p>A member not listed here is refused.</p>
+<table>
+<caption>Members of Save_Address_NoSecrets</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>clear</code></td><td>array of string or null</td><td>no</td><td></td></tr>
+<tr><td><code>secrets</code></td><td><a href="#shapeNoSecrets"><code>NoSecrets</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>value</code></td><td><a href="#shapeAddressInput"><code>AddressInput</code></a></td><td>yes</td><td></td></tr>
+</tbody>
+</table>
 <h3 id="shapeSaveArrConnectionArrSecrets">Shape <code>Save_ArrConnection_ArrSecrets</code></h3>
 <p>A member not listed here is refused.</p>
 <table>
@@ -12014,6 +12808,19 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>value</code></td><td><a href="#shapeDisplayInput"><code>DisplayInput</code></a></td><td>yes</td><td></td></tr>
 </tbody>
 </table>
+<h3 id="shapeSaveFactorsNoSecrets">Shape <code>Save_Factors_NoSecrets</code></h3>
+<p>A member not listed here is refused.</p>
+<table>
+<caption>Members of Save_Factors_NoSecrets</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>clear</code></td><td>array of string or null</td><td>no</td><td></td></tr>
+<tr><td><code>secrets</code></td><td><a href="#shapeNoSecrets"><code>NoSecrets</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>value</code></td><td><a href="#shapeFactorsInput"><code>FactorsInput</code></a></td><td>yes</td><td></td></tr>
+</tbody>
+</table>
 <h3 id="shapeSaveFiltersNoSecrets">Shape <code>Save_Filters_NoSecrets</code></h3>
 <p>A member not listed here is refused.</p>
 <table>
@@ -12064,6 +12871,19 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>clear</code></td><td>array of string or null</td><td>no</td><td></td></tr>
 <tr><td><code>secrets</code></td><td><a href="#shapeNoSecrets"><code>NoSecrets</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>value</code></td><td><a href="#shapeLogInput"><code>LogInput</code></a></td><td>yes</td><td></td></tr>
+</tbody>
+</table>
+<h3 id="shapeSaveStayNoSecrets">Shape <code>Save_Stay_NoSecrets</code></h3>
+<p>A member not listed here is refused.</p>
+<table>
+<caption>Members of Save_Stay_NoSecrets</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>clear</code></td><td>array of string or null</td><td>no</td><td></td></tr>
+<tr><td><code>secrets</code></td><td><a href="#shapeNoSecrets"><code>NoSecrets</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>value</code></td><td><a href="#shapeStayInput"><code>StayInput</code></a></td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeSaved">Shape <code>Saved</code></h3>
@@ -12340,6 +13160,30 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>totp</code></td><td>boolean</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
+<h3 id="shapeStay">Shape <code>Stay</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of Stay</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>other_minutes</code></td><td>integer</td><td>yes</td><td><code>1</code> to <code>52560000</code></td></tr>
+<tr><td><code>trusted_days</code></td><td>integer</td><td>yes</td><td><code>1</code> to <code>36500</code></td></tr>
+</tbody>
+</table>
+<h3 id="shapeStayInput">Shape <code>StayInput</code></h3>
+<p>A member not listed here is refused.</p>
+<table>
+<caption>Members of StayInput</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>other_minutes</code></td><td>integer</td><td>yes</td><td><code>1</code> to <code>52560000</code></td></tr>
+<tr><td><code>trusted_days</code></td><td>integer</td><td>yes</td><td><code>1</code> to <code>36500</code></td></tr>
+</tbody>
+</table>
 <h3 id="shapeStepUpCodeRequest">Shape <code>StepUpCodeRequest</code></h3>
 <p>A member not listed here is refused.</p>
 <table>
@@ -12515,6 +13359,22 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>app</code></td><td>string</td><td>no</td><td></td></tr>
 </tbody>
 </table>
+<h3 id="shapeViewAddress">Shape <code>View_Address</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of View_Address</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>invalid</code></td><td>array of <a href="#shapeFault"><code>Fault</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>offered</code></td><td><a href="#shapeAddress"><code>Address</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>saved</code></td><td><a href="#shapeSaved"><code>Saved</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>secrets</code></td><td>map of string to <a href="#shapeSecretState"><code>SecretState</code></a> or null</td><td>yes</td><td></td></tr>
+<tr><td><code>tag</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>value</code></td><td><a href="#shapeAddress"><code>Address</code></a></td><td>yes</td><td></td></tr>
+</tbody>
+</table>
 <h3 id="shapeViewArrConnection">Shape <code>View_ArrConnection</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -12579,6 +13439,22 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>value</code></td><td><a href="#shapeDisplay"><code>Display</code></a></td><td>yes</td><td></td></tr>
 </tbody>
 </table>
+<h3 id="shapeViewFactors">Shape <code>View_Factors</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of View_Factors</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>invalid</code></td><td>array of <a href="#shapeFault"><code>Fault</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>offered</code></td><td><a href="#shapeFactors"><code>Factors</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>saved</code></td><td><a href="#shapeSaved"><code>Saved</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>secrets</code></td><td>map of string to <a href="#shapeSecretState"><code>SecretState</code></a> or null</td><td>yes</td><td></td></tr>
+<tr><td><code>tag</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>value</code></td><td><a href="#shapeFactors"><code>Factors</code></a></td><td>yes</td><td></td></tr>
+</tbody>
+</table>
 <h3 id="shapeViewFilters">Shape <code>View_Filters</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -12641,6 +13517,22 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>secrets</code></td><td>map of string to <a href="#shapeSecretState"><code>SecretState</code></a> or null</td><td>yes</td><td></td></tr>
 <tr><td><code>tag</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>value</code></td><td><a href="#shapeLog"><code>Log</code></a></td><td>yes</td><td></td></tr>
+</tbody>
+</table>
+<h3 id="shapeViewStay">Shape <code>View_Stay</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of View_Stay</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>invalid</code></td><td>array of <a href="#shapeFault"><code>Fault</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>offered</code></td><td><a href="#shapeStay"><code>Stay</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>saved</code></td><td><a href="#shapeSaved"><code>Saved</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>secrets</code></td><td>map of string to <a href="#shapeSecretState"><code>SecretState</code></a> or null</td><td>yes</td><td></td></tr>
+<tr><td><code>tag</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>value</code></td><td><a href="#shapeStay"><code>Stay</code></a></td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeWhy">Shape <code>Why</code></h3>

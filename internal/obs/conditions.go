@@ -2,6 +2,7 @@ package obs
 
 import (
 	"cmp"
+	"context"
 	"slices"
 	"time"
 
@@ -153,7 +154,7 @@ type Tables struct {
 	KeysOff  func() []string
 	// Access answers what is wrong with how people reach the app, and
 	// PublicURL the address they do it at; nil answers none.
-	Access    func() []health.Condition
+	Access    func(ctx context.Context) []health.Condition
 	PublicURL func() string
 	// Now is the clock a component's state is worked out at; nil is time.Now.
 	Now func() time.Time
@@ -175,7 +176,8 @@ func (t *Tables) read(r *store.ReadTx) (*Inputs, error) {
 		in.KeysOff = t.KeysOff()
 	}
 	if t.Access != nil {
-		in.Access = t.Access()
+		ctx, _ := r.SQL()
+		in.Access = t.Access(ctx)
 	}
 	if t.PublicURL != nil {
 		in.PublicURL = t.PublicURL()

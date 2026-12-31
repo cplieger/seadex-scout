@@ -21,7 +21,7 @@ The page answers only to an IP address, `localhost` and the names in `ALLOWED_HO
 | --- | --- | --- | --- |
 | `seadex_scout_release_finding` | gauge | the 18 labels below | one series per release finding: `1` while it is open, `0` for 12 hours after it resolves, then gone |
 | `seadex_scout_condition` | gauge | `code`, `id` | `1` while seadex-scout reports that trouble, else `0` |
-| `seadex_scout_info` | gauge | `public_url` | always `1`. The label is the address of the web UI, which no setting of this version holds, so it is empty |
+| `seadex_scout_info` | gauge | `public_url` | always `1`. The label is [the address of seadex-scout](hardening.md#the-address-of-seadex-scout), empty while it has none. The alerts of the releases link there |
 | `seadex_scout_build_info` | gauge | `version` | always `1`. The label is the running version |
 | `seadex_scout_scan_deadline_timestamp_seconds` | gauge | none | the time by which the next check must have finished |
 | `seadex_scout_last_full_check_timestamp_seconds` | gauge | none | when the last full check completed, `0` before the first one |
@@ -190,7 +190,7 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
   - `store_log_long`: SQLite's log is longer than 64 MB, because the disk is slow or a read does not end. Restart the container.
   - `store_end_unknown`: nobody knows whether the last save is on the disk. seadex-scout ends then, and its next start reads what is there.
   - `settings_unconfirmed`: the settings came with a backup, or an update brought a new one that deletes something. Finished checks and old backups all stay until somebody has looked at the settings and confirmed them.
-  - `settings_invalid`: a stored setting is not valid any more, such as after an update to a version that does not take it. The Store component names the section, and what rests on the setting waits. [Configuration](configuration.md#where-settings-live) says what that is for each section. Save the section again in Settings.
+  - `settings_invalid`: a stored setting is not valid any more, such as after an update to a version that does not take it. The Store component names the section, and what rests on the setting waits. [Configuration](configuration.md#where-settings-live) says what that is for each section. `address`, `factors` and `stay` are those of [the sign-in](api.md#the-settings-of-the-sign-in): a second factor that cannot be read counts as asked for. Save the section again in Settings.
   - `backup_late`: no backup was made within 2 hours of the nightly hour. Restart the container, because seadex-scout makes a missed backup right after a start.
   - `backup_folder_gone`: a folder chosen for the backups, such as a network share, was not there at the last try. seadex-scout writes them nowhere else and tries again every 15 minutes.
   - `backup_old_stay`: a backup that is too old could not be removed, so the folder grows.

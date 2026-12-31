@@ -18,7 +18,7 @@ import (
 
 func newDB(t *testing.T) *sqlitestore.DB {
 	t.Helper()
-	return storetest.DB(t, accessdb.Part(), signin.Part)
+	return storetest.DB(t, accessdb.Part(), signin.Part, signin.NewSettings().Part())
 }
 
 // open answers the people of db, closed with the test.
@@ -27,6 +27,7 @@ func open(t *testing.T, o *signin.Options) (*signin.Service, error) {
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
+	o.Settings = signin.NewSettings()
 	s, err := signin.Open(t.Context(), o)
 	if err == nil {
 		t.Cleanup(func() { _ = s.Close(context.WithoutCancel(t.Context())) })

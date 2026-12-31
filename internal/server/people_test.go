@@ -44,7 +44,7 @@ func newCredentials(t testing.TB, st *store.Store) *credentials {
 	if err != nil {
 		t.Fatal(err)
 	}
-	people, err := signin.Open(t.Context(), &signin.Options{DB: db, Keys: sealed.NewEphemeral(), Log: slog.New(slog.DiscardHandler)})
+	people, err := signin.Open(t.Context(), &signin.Options{DB: db, Settings: signin.NewSettings(), Keys: sealed.NewEphemeral(), Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}

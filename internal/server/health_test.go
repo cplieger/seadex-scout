@@ -484,7 +484,7 @@ func TestHealthWork(t *testing.T) {
 func TestHealthAccess(t *testing.T) {
 	f := newReadsFixture(t)
 	facts := healthstate.AccessFacts{}
-	f.rd.Access = func() []health.Condition { return facts.Conditions() }
+	f.rd.Access = func(context.Context) []health.Condition { return facts.Conditions() }
 	component := func(t *testing.T) wire.Component {
 		t.Helper()
 		var got wire.Health

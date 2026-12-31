@@ -10,6 +10,8 @@ A save is checked before anything is stored. A value that fails a check is refus
 
 A section that cannot be read never stops the container from starting. The log names it, and the Store component of the web UI does. While seadex-scout runs, the values from before go on counting, and finished checks are no longer deleted while the number of days in Checks cannot be read. After a restart nobody knows those values. While Sonarr, Radarr, Filters, Indexer or the overrides cannot be read then, every check fails and changes nothing, and a save that judges the copies again is refused. While Checks cannot be read, the default schedule applies, and while Indexer cannot be read, the feed is not served either. Save the section again, or restore the store from a backup, to clear it.
 
+How you sign in has settings of its own beside your account: the address of seadex-scout, the second factor, and how long a sign-in lasts ([The settings of the sign-in](api.md#the-settings-of-the-sign-in)).
+
 You can take all settings away as one file and bring them into another installation ([The HTTP API](api.md#the-settings)). The file holds no key: you type those again there.
 
 A save takes effect without a restart:

@@ -156,6 +156,21 @@ auth.security_log                    GET    /api/auth/security-log              
 auth.well_known.change_password      GET    /.well-known/change-password                   public -
 auth.well_known.passkey_endpoints    GET    /.well-known/passkey-endpoints                 public -
 
+# the settings of the sign-in
+signin.address.get                   GET    /api/signin/address                            both settings
+signin.address.save                  PUT    /api/signin/address                            person+fresh owner
+signin.address.save.check            POST   /api/signin/address/check                      person owner
+signin.factors.get                   GET    /api/signin/factors                            both settings
+signin.factors.save                  PUT    /api/signin/factors                            person+fresh owner
+signin.factors.save.check            POST   /api/signin/factors/check                      person owner
+signin.stay.get                      GET    /api/signin/stay                               both settings
+signin.stay.save                     PUT    /api/signin/stay                               person+fresh owner
+signin.stay.save.check               POST   /api/signin/stay/check                         person owner
+signin.sections                      GET    /api/signin/sections                           both settings
+signin.changes                       GET    /api/signin/changes                            both settings
+signin.export                        GET    /api/signin/export                             both settings
+signin.import                        POST   /api/signin/import                             person+fresh owner
+
 # not mounted
 - auth.oidc.start.signin
 - auth.oidc.start.link

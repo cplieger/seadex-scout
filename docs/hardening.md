@@ -10,7 +10,7 @@ seadex-scout listens on three ports:
 - Port `9118` serves the [indexer](torznab-indexer.md) under `/nyaa` and `/ab` over plain HTTP, because many Sonarr and Radarr setups ask it that way. Only a machine of the home network gets an answer there. A page opened on `9118` leads to `9119`, and a request with an API key or a change is refused with `403` and the code `auth_https_required`.
 - Port `8119`, unless `OPS_LISTEN_ADDR` moves it, serves `/healthz`, `/readyz` and `/metrics` and nothing else. They need no sign-in, so publish the port to your monitoring network only. `/healthz` answers `{"status":"ok"}`, or `503` with one fixed sentence for each of seadex-scout's own faults. `/readyz` answers `503` while seadex-scout starts, stops or cannot open its store. [Monitoring](monitoring.md#metrics) lists the series of `/metrics`.
 
-Every port answers only when the address names seadex-scout: an IP address, `localhost`, or a name in `ALLOWED_HOSTS`. A web page on another site cannot reach it through a name of its own. Any other name gets `403` with the code `host_not_allowed`, and `<error code="900">` from the indexer, because Sonarr, Radarr and Prowlarr read an error only on a `200` answer.
+Every port answers only when the address names seadex-scout: an IP address, `localhost`, a name in `ALLOWED_HOSTS`, or on ports `9119` and `9118` a name in [the address of seadex-scout](#the-address-of-seadex-scout). A web page on another site cannot reach it through a name of its own. Any other name gets `403` with the code `host_not_allowed`, and `<error code="900">` from the indexer, because Sonarr, Radarr and Prowlarr read an error only on a `200` answer.
 
 `ALLOWED_HOSTS` takes names separated by commas, such as `seadex-scout,nas.lan`. An entry that is no host name is ignored. The start log names the variable and the entry's position, never the entry itself, and the status page shows it under Access until a restart with the variable fixed. A wrong entry can refuse a name but never admit one.
 
@@ -30,7 +30,7 @@ The certificate is signed by a root of seadex-scout's own, whose fingerprint is 
 
 ### Behind a reverse proxy
 
-1. Put the name people open into `ALLOWED_HOSTS`, such as `scout.example.com`, and the proxy's IP address into `TRUSTED_PROXIES`. For a proxy on the same server, put both containers into one Docker network and list that network, such as `172.18.0.0/16`. Through the published port such a proxy arrives with the address of the network's gateway, which never counts.
+1. Put the name you open into `ALLOWED_HOSTS`, such as `scout.example.com`, and the proxy's IP address into `TRUSTED_PROXIES`. For a proxy on the same server, put both containers into one Docker network and list that network, such as `172.18.0.0/16`. Through the published port such a proxy arrives with the address of the network's gateway, which never counts.
 2. Give the proxy the file `data/tls-public/bundle.pem`, so that it knows seadex-scout's certificate. It has to check the certificate for the name `seadex-scout.internal`, which is always in it.
 3. Point the proxy at port `9119` over HTTPS. From another machine that is `https://<server>:9119`, as in the examples below. In one Docker network with seadex-scout it is `https://seadex-scout:9119`, the name of its container. Let the proxy pass the visitor's `Host`, `X-Forwarded-Proto` and `X-Forwarded-For`. Without `X-Forwarded-Proto`, seadex-scout answers `forwarded_proto_required`. What anybody else sends in these headers does not count.
 
@@ -86,7 +86,7 @@ Several apps can share one address: in the same public IPv6 `/64` network, where
 
 ## Your account
 
-seadex-scout has one account, that of its owner, with a mail address as the user name, such as `anna@example.com`. seadex-scout sends no mail today. You sign in with a password and a second factor: a code from an authenticator app, or the recovery code, which is shown once when the app is set up. Keep that code apart from the password. Single sign-on, passkeys and a sign-in without a second factor are not part of this version.
+seadex-scout has one account, that of its owner, with a mail address as the user name, such as `anna@example.com`. seadex-scout sends no mail today. You sign in with a password and a second factor: a code from an authenticator app, or the recovery code, which is shown once when the app is set up. Keep that code apart from the password. A passkey takes the place of both, once seadex-scout has [an address](#the-address-of-seadex-scout). Single sign-on is not part of this version.
 
 ### The first account
 
@@ -96,9 +96,25 @@ A new seadex-scout has no account, and whoever sets it up owns it. Somebody in y
 docker exec seadex-scout /seadex-scout admin setup-token
 ```
 
+### The address of seadex-scout
+
+The address is the name you open seadex-scout by, such as `https://scout.example.com`. Passkeys belong to it. If you open a new seadex-scout by its name when you set it up, that name is saved as the address. If you set it up by its IP address, it has none, and works with a password and an authenticator app.
+
+To change the address, seadex-scout first has to answer to the new name. Add it to `aliases`, up to 32 further names, or to `ALLOWED_HOSTS`. Then open seadex-scout by the new name and save it there as the address. Passkeys of the old address stop working, and the check before the save says how many. The old name still works until you remove it from `aliases`. The web UI has no page for this yet, so [the API](api.md#the-settings-of-the-sign-in) shows the calls. If you cannot open seadex-scout by its name at all, save the address on the server:
+
+```sh
+docker exec seadex-scout /seadex-scout admin set-address https://scout.example.com
+```
+
+The certificate names the address and the further names too. They lie beside your account, so seadex-scout does not know them while the accounts cannot be read. Put the names that Sonarr, Radarr and Prowlarr use for the feed into `ALLOWED_HOSTS`, which always counts.
+
+### The second factor
+
+Everybody needs a second factor until you turn that off in [the settings of the sign-in](api.md#the-settings-of-the-sign-in). Only you can, right after you signed in, and never an API key. An authenticator app that is set up is asked for all the same. While the second factor is off, keep seadex-scout inside your home network.
+
 ### Sessions
 
-A sign-in on a device you call trusted lasts 7 days without use, and 30 minutes on any other device. The session is the cookie `__Host-seadex_scout_session`, which a browser sends over HTTPS alone and no script can read. A restart ends no session.
+A sign-in on a device you call trusted lasts 7 days without use, and 30 minutes on any other device. You can [change both times](api.md#the-settings-of-the-sign-in). The session is the cookie `__Host-seadex_scout_session`, which a browser sends over HTTPS alone and no script can read. A restart ends no session.
 
 ### API keys
 
@@ -122,6 +138,7 @@ Whoever runs the server can always let you back in. The commands talk to the run
 | --- | --- |
 | `docker exec seadex-scout /seadex-scout admin temporary-password <user>` | You lost your password. It prints one that works once within a day, and you then choose your own. It ends your sessions and deletes your API keys. `--keep-keys` keeps the keys. |
 | `docker exec seadex-scout /seadex-scout admin reset-second-factor <user>` | You lost your authenticator app and the recovery code. You set up a new one with your next sign-in. `temporary-password` takes `--reset-second-factor` to do both at once. |
+| `docker exec seadex-scout /seadex-scout admin set-address <https://name>` | seadex-scout has no address yet, or nobody can open it by the one it has. `none` takes the address away. |
 | `docker exec seadex-scout /seadex-scout admin create-key --label <text> --right <right>` | A server without a browser needs an API key. |
 
 `docker exec seadex-scout /seadex-scout admin help` lists every command. The secret alone goes to standard output and every other word to standard error. The exit code is `1` for a refusal and `2` for a command that does not exist. The log says that a command ran, never what it printed.

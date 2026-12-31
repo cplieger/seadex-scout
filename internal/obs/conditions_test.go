@@ -1,6 +1,7 @@
 package obs_test
 
 import (
+	"context"
 	"maps"
 	"os"
 	"regexp"
@@ -414,7 +415,7 @@ func TestInfoFollowsThePublicURL(t *testing.T) {
 func TestAccessConditionsEachHaveTheirSeries(t *testing.T) {
 	m, p := obs.New("v3.0.0-test"), newConditionStore(t)
 	facts := healthstate.AccessFacts{}
-	p.tables.Access = func() []health.Condition { return facts.Conditions() }
+	p.tables.Access = func(context.Context) []health.Condition { return facts.Conditions() }
 	m.WatchConditions(p.st, p.tables)
 	people, proxy := plain("accounts_unavailable"), plain("trusted_proxies_refused")
 	wantCondition(t, m, "nothing wrong", people, 0)

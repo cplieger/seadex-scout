@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
 )
@@ -16,10 +17,13 @@ import (
 const CodeAccountsUnavailable = "accounts_unavailable"
 
 // AccessCodes are what can be wrong with how people and programs reach the
-// app: httpserver's codes, but for those of a certificate from outside, which
-// nobody can choose yet, and the people's file.
+// app: httpserver's codes and those of the sign-in, but for those of a certificate from
+// outside, which nobody can choose yet, and of a login service, which the app does not have,
+// and the people's file.
 func AccessCodes() health.Codes {
-	codes := slices.DeleteFunc(httpserver.ConditionCodes(), func(c health.Code) bool { return strings.HasPrefix(c.Name, "tls_files_") })
+	codes := slices.DeleteFunc(slices.Concat(httpserver.ConditionCodes(), accesswire.ConditionCodes()), func(c health.Code) bool {
+		return strings.HasPrefix(c.Name, "tls_files_") || strings.HasPrefix(c.Name, "login_service_")
+	})
 	return append(codes, health.Code{
 		Name: CodeAccountsUnavailable, Level: health.LevelProblem,
 		Meaning: "The accounts cannot be read or are damaged, or their key file is not the right one, so nobody can sign in and API keys do not work. The checks and the feed go on.",
@@ -35,12 +39,14 @@ type AccessFacts struct {
 	AccountsSince time.Time
 	Names         httpserver.AuthorityRefusals
 	Proxies       httpserver.ProxyRefusals
+	// SignIn is what the sign-in says of itself.
+	SignIn []health.Condition
 }
 
 // Conditions are what is wrong at these facts, in AccessCodes' levels. A
 // refused entry is named by its position, never by its text.
 func (f *AccessFacts) Conditions() []health.Condition {
-	var out []health.Condition
+	out := slices.Clone(f.SignIn)
 	codes := AccessCodes()
 	add := func(code, id string, since time.Time) *health.Condition {
 		at := slices.IndexFunc(codes, func(c health.Code) bool { return c.Name == code })

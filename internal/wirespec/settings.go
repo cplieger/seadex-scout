@@ -16,12 +16,15 @@ import (
 	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/signin"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // SettingsBehind is what stands behind the calls of the settings.
 type SettingsBehind struct {
 	Sections *settings.Sections
+	// People have the settings of the sign-in, which are a set of their own.
+	People *signin.Service
 	// File is the open file of the settings, or why it is not open.
 	File func() (*sqlitestore.DB, error)
 	// Who is the name of whoever makes a call, for the history.
@@ -105,23 +108,32 @@ func SettingsSet(b *SettingsBehind) (settingsapi.Set, error) {
 	}, nil
 }
 
-// settingsCalls are the library's calls over the sections.
+// signInSections are the sections of the sign-in's settings.
+var signInSections = []string{"address", "factors", "stay"}
+
+// settingsCalls are the library's calls over the sections of the app and those of the sign-in.
 func settingsCalls(b *SettingsBehind) (*httpwire.Adapter, error) {
 	set, err := SettingsSet(b)
 	if err != nil {
 		return nil, err
 	}
-	a, err := settingsapi.Adapter(set)
+	a, err := b.People.Adapter(set)
 	if err != nil {
 		return nil, err
 	}
 	for i := range a.Endpoints {
 		ep := &a.Endpoints[i]
-		switch section, isGet := strings.CutSuffix(strings.TrimPrefix(ep.Name, "settings."), ".get"); {
+		of, call, _ := strings.Cut(ep.Name, ".")
+		switch section, isGet := strings.CutSuffix(call, ".get"); {
 		case isGet:
 			ep.Changes = []string{store.SectionTopic(section)}
-		case section == "sections", section == "changes":
+		case call != "sections" && call != "changes":
+		case of == set.Name:
 			ep.Changes = []string{store.TopicSettings}
+		default:
+			for _, section := range signInSections {
+				ep.Changes = append(ep.Changes, store.SectionTopic(section))
+			}
 		}
 	}
 	return a, nil

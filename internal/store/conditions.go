@@ -58,6 +58,7 @@ func (st *Store) Conditions(ctx context.Context) []health.Condition {
 	}
 	all = append(all, st.files.Backups.State(time.Now()).Conditions...)
 	var wait, invalid []health.Condition
+	all = append(all, st.ofSignIn(ctx)...)
 	err := st.View(ctx, func(r *ReadTx) (err error) {
 		if wait, err = settingsapi.Conditions(r.ctx, r.tx); err != nil {
 			return err
@@ -69,6 +70,16 @@ func (st *Store) Conditions(ctx context.Context) []health.Condition {
 		return st.known.Fill(all, append(unknown, settingsCodes().Names()...)...)
 	}
 	return st.known.Fill(slices.Concat(all, wait, invalid), unknown...)
+}
+
+// ofSignIn are those of the settings beside the people. They have a memory of their own: while
+// that file is not open, a setting of the app that is right again is no longer wrong.
+func (st *Store) ofSignIn(ctx context.Context) []health.Condition {
+	is, err := st.opts.SignIn.Conditions(ctx)
+	if err != nil {
+		return st.knownSignIn.Fill(nil, settings.ConditionCodes().Names()...)
+	}
+	return st.knownSignIn.Fill(is)
 }
 
 func isDamage(c health.Condition) bool { return c.Code == sqlitestore.CondDamaged }

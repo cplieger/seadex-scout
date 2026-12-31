@@ -66,6 +66,20 @@ Fewer `keep_days` delete the older finished checks, so such a save takes a perso
 
 After a restore, and after an update that goes by a new number of days, seadex-scout deletes no finished check and no old backup before you have confirmed the settings, and for a day after that. Read `GET /api/settings/sections`, look at the values, then send its `tag` in `If-Match` to `POST /api/settings/confirm`. Beside each section that deletes, `deletes` in that list says how many things go and how old the oldest is. When a value has changed since that list, the answer is `stale_version` and nothing is confirmed.
 
+## The settings of the sign-in
+
+How you sign in has settings of its own, which lie beside your account and stay as they are when a backup comes back:
+
+| Call | Value |
+| --- | --- |
+| `GET` and `PUT /api/signin/address` | `address`, where you open seadex-scout, or empty, and `aliases`, the further names it answers to |
+| `GET` and `PUT /api/signin/factors` | `second_factor`, whether everybody needs one, `true` at first, and `owner_passwords_only`, which changes nothing in an app with one owner |
+| `GET` and `PUT /api/signin/stay` | `trusted_days`, 7 at first, and `other_minutes`, 30 at first: how long a sign-in lasts without use |
+
+They are read and saved like the sections above, with a tag, a `check` before the save, `GET /api/signin/changes` for the history, and `GET /api/signin/sections`. A key with the right `settings` reads them. Only the owner saves them, signed in a moment ago, and never a key.
+
+A new `address` is refused with `address_opened_elsewhere` at its field unless you send it from a page that was opened there, so a mistyped name never shuts you out. [Security](hardening.md#the-address-of-seadex-scout) says what the address is for.
+
 ## The backups
 
 | Call | What it does |

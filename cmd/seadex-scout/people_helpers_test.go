@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/base32"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -283,8 +284,15 @@ func (p *passHarness) atHomeBrowser() *browser {
 
 func (b *browser) ask(t testing.TB, method, target, body string) *httptest.ResponseRecorder {
 	t.Helper()
+	return b.askWith(t, method, target, body, nil)
+}
+
+// askWith is ask with hdr's headers beside the browser's own.
+func (b *browser) askWith(t testing.TB, method, target, body string, hdr http.Header) *httptest.ResponseRecorder {
+	t.Helper()
 	r := httptest.NewRequestWithContext(t.Context(), method, "https://"+b.host+target, strings.NewReader(body))
 	r.RemoteAddr = b.peer
+	maps.Copy(r.Header, hdr)
 	if b.proto != "" {
 		r.Header.Set("X-Forwarded-Proto", b.proto)
 		r.Header.Set("X-Forwarded-For", "192.168.1.30")

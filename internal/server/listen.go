@@ -50,6 +50,12 @@ const (
 // health subcommand both read it here.
 func OpsAddr(raw string) string { return httpserver.ListenAddr(raw, defaultOpsAddr) }
 
+// WebPort is the port of the web UI from LISTEN_ADDR's raw value.
+func WebPort(raw string) string {
+	_, port, _ := net.SplitHostPort(httpserver.ListenAddr(raw, defaultAddr)) // Listen refuses one that has none
+	return port
+}
+
 // Listeners are the bound ports, served by [Listeners.Serve].
 type Listeners struct {
 	s            *Server

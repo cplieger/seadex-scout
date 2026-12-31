@@ -86,8 +86,9 @@ type storeSchema struct {
 	runs   *passes.Tables
 	health *healthstate.Tables
 	grabs  *grablog.Log
-	// settings, overrides and feedKeys are what the owner edits.
+	// settings, signIn, overrides and feedKeys are what the owner edits.
 	settings  *settings.Sections
+	signIn    *signin.Settings
 	overrides *overrides.Tables
 	feedKeys  *feedkeys.Tables
 	alerts    *alerting.Tables
@@ -100,7 +101,7 @@ type storeSchema struct {
 // now, which in the daemon is its clock's Now (daemonDeps).
 func newStoreSchema(now func() time.Time) storeSchema {
 	s := storeSchema{
-		inputs: &inputs.Tables{}, feed: &indexer.Tables{}, view: &view.Tables{}, settings: settings.New(nil),
+		inputs: &inputs.Tables{}, feed: &indexer.Tables{}, view: &view.Tables{}, settings: settings.New(nil), signIn: signin.NewSettings(),
 		overrides: &overrides.Tables{}, feedKeys: &feedkeys.Tables{}, arrText: &arrTextRule{},
 	}
 	s.triage = triage.New(s.view)
@@ -404,7 +405,7 @@ func (p *pages) on(list string) func() { return func() { p.moved(list, nil) } }
 // write and each change of the store's facts to the open pages.
 func storeOptions(d *composeDeps, open *pages) store.Options {
 	o := d.open
-	o.Settings = d.schema.settings
+	o.Settings, o.SignIn = d.schema.settings, d.schema.signIn
 	o.OnSaved = open.moved
 	o.OnFactsChanged = open.on(wirespec.ListStoreHealth)
 	return o
@@ -560,7 +561,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	}
 	c.copies.begin(ctx, db.db, re, inForce.general.TimeZone)
 	db.db.Retain("runs", passes.Prune(oldChecks(d.schema.settings, re.accountsLost)))
-	c.reach, reads.Access, tables.Access = re, re.conditions, re.conditions
+	c.reach, reads.Access, tables.Access, tables.PublicURL = re, re.conditions, re.conditions, re.openedAt
 	c.checks = c.checksOver(d)
 	c.cleanup = func() {
 		if cerr := c.reach.close(); cerr != nil {
@@ -1649,10 +1650,10 @@ func holdServer(d *composeDeps, oerr *store.OpenError, re *reach, keys *sealed.S
 	c.people.Store(re.people)
 	cfg := listenerConfig(d, re, keys)
 	cfg.Hold, cfg.Backups = oerr.Reason, c.calls
-	cfg.Held = func() (stored, access []health.Condition) {
-		return []health.Condition{oerr.Condition()}, re.conditions()
+	cfg.Held = func(ctx context.Context) (stored, access []health.Condition) {
+		return []health.Condition{oerr.Condition()}, re.conditions(ctx)
 	}
-	cfg.Deps.Metrics = obs.NewHold(d.open.Build, func() []health.Condition { return slices.Concat(cfg.Held()) }).Handler()
+	cfg.Deps.Metrics = obs.NewHold(d.open.Build, func() []health.Condition { return slices.Concat(cfg.Held(context.Background())) }).Handler()
 	return server.New(&cfg)
 }
 

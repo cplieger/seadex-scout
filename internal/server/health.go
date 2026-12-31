@@ -35,7 +35,7 @@ func (rd *Reads) HealthList(ctx context.Context, _ httpwire.Call[none, none, non
 		if err := rd.components(r, g, &out); err != nil {
 			return err
 		}
-		out.Components = append(out.Components, storeComponentOf(wrong), rd.accessComponent())
+		out.Components = append(out.Components, storeComponentOf(wrong), accessComponentOf(rd.access(ctx)))
 		rd.storeNotices(&out)
 		if rd.NextFull == nil {
 			return nil
@@ -53,7 +53,7 @@ func (rd *Reads) HealthList(ctx context.Context, _ httpwire.Call[none, none, non
 	if wrong = rd.Store.Conditions(ctx); len(wrong) == 0 || ctx.Err() != nil {
 		return out, err
 	}
-	return troubled(rd.Build, wrong, rd.access()), nil
+	return troubled(rd.Build, wrong, rd.access(ctx)), nil
 }
 
 // troubled is GET /api/health's answer while the store cannot be read: what is wrong with it,
@@ -68,13 +68,13 @@ func troubled(version string, stored, access []health.Condition) wire.Health {
 // heldHealth are the two health calls in the hold state.
 type heldHealth struct{ cfg *Config }
 
-func (h heldHealth) list(context.Context, httpwire.Call[none, none, none, none]) (wire.Health, error) {
-	stored, access := h.cfg.Held()
+func (h heldHealth) list(ctx context.Context, _ httpwire.Call[none, none, none, none]) (wire.Health, error) {
+	stored, access := h.cfg.Held(ctx)
 	return troubled(h.cfg.Version, stored, access), nil
 }
 
-func (h heldHealth) detail(_ context.Context, c httpwire.Call[wire.ComponentParams, none, none, none]) (wire.HealthDetail, error) {
-	stored, access := h.cfg.Held()
+func (h heldHealth) detail(ctx context.Context, c httpwire.Call[wire.ComponentParams, none, none, none]) (wire.HealthDetail, error) {
+	stored, access := h.cfg.Held(ctx)
 	out := wire.HealthDetail{Envelope: wire.NewEnvelope(0, h.cfg.Version)}
 	switch string(c.Params.Component) {
 	case storeComponent:
@@ -229,15 +229,13 @@ func storeComponentOf(wrong []health.Condition) wire.Component {
 	}
 }
 
-// access is what is wrong with how people reach the app, from memory.
-func (rd *Reads) access() []health.Condition {
+// access is what is wrong with how people reach the app.
+func (rd *Reads) access(ctx context.Context) []health.Condition {
 	if rd.Access == nil {
 		return nil
 	}
-	return rd.Access()
+	return rd.Access(ctx)
 }
-
-func (rd *Reads) accessComponent() wire.Component { return accessComponentOf(rd.access()) }
 
 func accessComponentOf(wrong []health.Condition) wire.Component {
 	v := healthstate.Worst(wrong)
@@ -275,7 +273,8 @@ func (rd *Reads) healthDetail(ctx context.Context, c httpwire.Call[wire.Componen
 // held is false only when nothing is stored and unobserved declines id.
 func (rd *Reads) detailComponent(r *store.ReadTx, id string, g *healthstate.GateReads) (c wire.Component, held bool, err error) {
 	if id == accessComponent {
-		return rd.accessComponent(), true, nil
+		ctx, _ := r.SQL()
+		return accessComponentOf(rd.access(ctx)), true, nil
 	}
 	cond, found, err := rd.Health.Condition(r, id, rd.now())
 	switch {
@@ -332,7 +331,8 @@ func (rd *Reads) componentFacts(r *store.ReadTx, g *healthstate.GateReads, out *
 	case wire.ComponentCredentials:
 		out.Credentials = rd.projectCredentials(g)
 	case wire.ComponentAccess:
-		out.Access = &wire.AccessDetail{Conditions: append([]health.Condition{}, rd.access()...)}
+		ctx, _ := r.SQL()
+		out.Access = &wire.AccessDetail{Conditions: append([]health.Condition{}, rd.access(ctx)...)}
 	case wire.ComponentArr:
 		f, err := rd.Health.ArrFacts(r, string(out.Component.Arr))
 		if err != nil {

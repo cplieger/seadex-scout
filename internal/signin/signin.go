@@ -12,11 +12,16 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accessdb"
+	"github.com/cplieger/access/accesswire"
+	libsignin "github.com/cplieger/access/accesswire/signin"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/go/storewire/settingsapi"
 )
 
 // RightTriage is what the app names itself beside the rights that mean the
@@ -37,8 +42,13 @@ func Rights() []account.Right {
 
 // Options is what Open needs.
 type Options struct {
-	// DB is the people's file, with Part beside access's own.
+	// DB is the people's file, with Part and that of Settings beside access's own.
 	DB *sqlitestore.DB
+	// Settings are those of DB, which Close ends.
+	Settings *Settings
+	// Named hears the names of the settings before the app goes by them, also inside a save:
+	// it must not wait for one. nil hears nothing.
+	Named func(libsignin.Address)
 	// Keys is the key file's sealer.
 	Keys *sealed.Sealer
 	// Trusted answers the proxies whose word on a client is taken.
@@ -58,27 +68,31 @@ const (
 	keyPrefix  = "seadex_scout_"
 )
 
-// rules are the app's own rules for signing in. Neither the app's address nor
-// a login service is a setting yet, so no link names one and no passkey is
-// offered, and everybody has a second factor.
-func rules(o *Options) account.Rules {
-	home := account.Locality{Forwarder: o.Forwarder, Copy: o.Copy}
-	if home.Forwarder == nil {
-		home.Forwarder = httpserver.NewForwarderCheck().IsForwarder
-	}
-	return account.Rules{
-		SetupTokenRequired:  home.TokenRequired,
-		RequireSecondFactor: true,
-		KeyPrefix:           keyPrefix,
-		ForbiddenWords:      []string{"seadex-scout", "seadex"},
-	}
-}
-
 // Service is the people of an open file.
 type Service struct {
 	*account.Service
-	limiter *ratelimit.Limiter
-	people  account.Store
+	limiter  *ratelimit.Limiter
+	people   account.Store
+	settings *Settings
+	unfollow func()
+}
+
+// Adapter are the calls over the settings of the sign-in and over those of others, since a
+// table takes one adapter for all.
+func (s *Service) Adapter(others ...settingsapi.Set) (*httpwire.Adapter, error) {
+	return s.settings.Adapter(s.Service, others...)
+}
+
+// SetAddress saves the address people open the app by without a page that was opened there,
+// "" for none, and answers what that takes from them.
+func (s *Service) SetAddress(ctx context.Context, address string) (account.RulesImpact, error) {
+	return s.settings.SetAddress(ctx, s.Service, address)
+}
+
+// Conditions are what the owner has to know about the sign-in, with a code of
+// accesswire.ConditionCodes. An error says that nobody can tell now.
+func (s *Service) Conditions(ctx context.Context) ([]health.Condition, error) {
+	return accesswire.Conditions(ctx, s.Service)
 }
 
 // Note writes into the security log that p does what kind says, "backup.restore", to detail.
@@ -90,7 +104,7 @@ func (s *Service) Note(ctx context.Context, p access.Principal, kind, detail str
 }
 
 // Open answers the people of o.DB. Close ends it.
-func Open(ctx context.Context, o *Options) (*Service, error) {
+func Open(ctx context.Context, o *Options) (s *Service, err error) {
 	log := o.Log
 	if log == nil {
 		log = slog.Default()
@@ -104,32 +118,46 @@ func Open(ctx context.Context, o *Options) (*Service, error) {
 	people := accessdb.New(o.DB)
 	authn, err3 := access.New(account.AuthStore(people), access.Config{
 		Cookie: access.CookieConfig{Name: cookieName}, ActivityThrottle: time.Minute, ClientAddr: clientAddr(o.Trusted), Logger: log,
+		TimeoutSource: o.Settings.Timeouts,
 	})
 	if e := errors.Join(err1, err2, err3); e != nil {
 		return nil, e
 	}
-	// Close ends what these two start, and not the end of ctx.
+	// Close ends what these start, and not the end of ctx.
 	ctx = context.WithoutCancel(ctx)
+	o.Settings.home, o.Settings.named = account.Locality{Forwarder: o.Forwarder, Copy: o.Copy}, o.Named
+	if o.Forwarder == nil {
+		o.Settings.home.Forwarder = httpserver.NewForwarderCheck().IsForwarder
+	}
+	unfollow, err := o.Settings.Open(ctx, o.DB)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			unfollow()
+		}
+	}()
 	limits := ratelimit.DefaultConfig()
 	limits.Logger = log
 	limiter, err := ratelimit.New(ctx, limits)
 	if err != nil {
 		return nil, err
 	}
-	r := rules(o)
-	s, err := account.New(ctx, account.Config{
+	accounts, err := account.New(ctx, account.Config{
 		Store: people, Policy: account.SingleOwnerPolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
-		Rules: func(context.Context, account.Tx) (account.Rules, error) { return r, nil }, TOTP: account.TOTPConfig{Sealer: codes, Issuer: "seadex-scout"},
+		Rules: o.Settings.Rules, FirstOwner: o.Settings.FirstOwner(), TOTP: account.TOTPConfig{Sealer: codes, Issuer: appName},
 		Rights: Rights(), FailureKey: keys.failures, Logger: log,
 	})
 	if err != nil {
 		return nil, errors.Join(err, limiter.Shutdown(ctx))
 	}
-	return &Service{Service: s, limiter: limiter, people: people}, nil
+	return &Service{Service: accounts, limiter: limiter, people: people, settings: o.Settings, unfollow: unfollow}, nil
 }
 
 // Close ends what Open started.
 func (s *Service) Close(ctx context.Context) error {
+	defer s.unfollow()
 	return errors.Join(s.Shutdown(ctx), s.limiter.Shutdown(ctx))
 }
 
