@@ -139,11 +139,6 @@ func (f Filter) Excludes(tags []string, s Surface) bool {
 	return false
 }
 
-// Len reports how many (tag, surface) exclusions the policy holds; zero is the
-// zero Filter, which excludes nothing on every surface. It exists so the
-// composition root can echo the configured policy at startup.
-func (f Filter) Len() int { return len(f.excluded) }
-
 // Canonical is the one normalization both sides of a match go through:
 // each unsafe rune read as a space (textsafe.SanitizeSingleLine), then
 // trimmed and lowercased, so matching is exact and case-insensitive. The tag
