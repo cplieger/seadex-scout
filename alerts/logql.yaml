@@ -87,7 +87,7 @@ groups:
       # is judged per arr, so arr is in the grouping and each arr resolves alone.
       - alert: SeadexScoutLibraryDegraded
         expr: |
-          sum by (condition, arr) (count_over_time(
+          sum by (arr, condition) (count_over_time(
             {container="seadex-scout"} | json | level=`ERROR`
             | condition=~`library-walk-shrunk|library-walk-partial` [1h]
           )) > 0
@@ -155,7 +155,7 @@ groups:
       # keep_firing_for, so the [12h] window holds the alert between passes.
       - alert: SeadexScoutBetterReleaseFound
         expr: |
-          sum by (title, alert_title, al_id, arr, arr_url, nyaa_url, public_url, public_tracker, ab_url, ab_tracker, season, recommended_group, alert_recommended_group, seadex_tags, info_hash) (
+          sum by (ab_tracker, ab_url, al_id, alert_recommended_group, alert_title, arr, arr_url, info_hash, nyaa_url, public_tracker, public_url, recommended_group, seadex_tags, season, title) (
             count_over_time(
               {container="seadex-scout"} | json | msg=`better release available` [12h]
             )
@@ -177,7 +177,7 @@ groups:
       # AniList entry can own an item in each arr.
       - alert: SeadexScoutMixedGroupManual
         expr: |
-          sum by (title, alert_title, al_id, arr, arr_url, season, recommended_group, alert_recommended_group, seadex_tags) (
+          sum by (al_id, alert_recommended_group, alert_title, arr, arr_url, recommended_group, seadex_tags, season, title) (
             count_over_time(
               {container="seadex-scout"} | json | msg=`series spans multiple release groups, manual review` [12h]
             )
