@@ -51,6 +51,13 @@ func (d *disableStore) DeleteDisable(ctx context.Context, gate, fingerprint stri
 	})
 }
 
+// ForgetDisables deletes in tx the record of every key that gate turned off, for a save
+// that moves the gate to another address.
+func ForgetDisables(tx *store.Tx, gate string) error {
+	_, err := tx.ExecFor([]string{store.TopicHealth}, "delete from gate_disables where gate = ?", gate)
+	return err
+}
+
 func (*disableStore) Hash(_ context.Context, credential masked.Secret) (string, error) {
 	sum := sha256.Sum256([]byte(credential.Reveal()))
 	return hex.EncodeToString(sum[:]), nil

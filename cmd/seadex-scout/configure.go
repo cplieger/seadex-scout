@@ -669,6 +669,14 @@ func goneComponents(f *settings.Follows) (ids []string) {
 	return ids
 }
 
+// addressGates is the gate each address in the settings is the destination of. What refused
+// a key at the old address says nothing of it at the new one, also when the process ends
+// before the save is in force (forget).
+var addressGates = map[string]string{
+	settings.SectionSonarr + ".url": gates.Sonarr, settings.SectionRadarr + ".url": gates.Radarr,
+	settings.SectionIndexer + ".nyaa_torznab_url": gates.ProwlarrNyaa, settings.SectionIndexer + ".ab_torznab_url": gates.ProwlarrAB,
+}
+
 // follow saves in tx what follows from a save of section, and answers how many copies
 // have another state now.
 func (c *composed) follow(tx *store.Tx, section string, changed []string, f *settings.Follows) (copies int, err error) {
@@ -676,6 +684,11 @@ func (c *composed) follow(tx *store.Tx, section string, changed []string, f *set
 	now := c.clock.Now()
 	if f.Moved != "" {
 		err = c.schema.inputs.ForgetReads(tx, f.Moved)
+	}
+	for _, field := range changed {
+		if gate := addressGates[section+"."+field]; err == nil && gate != "" {
+			err = gates.ForgetDisables(tx, gate)
+		}
 	}
 	if ids := goneComponents(f); err == nil && len(ids) > 0 {
 		err = c.schema.health.Unconfigure(tx, ids, now)
