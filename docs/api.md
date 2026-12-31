@@ -115,7 +115,47 @@ The activity log's `kind` takes `pass` or `grab`, one `kind=` per kind, in any o
 
 `GET /api/library/counts` takes the same query without `sort`, `limit` or `cursor`, and answers `total`, the copies the matcher does not hide, `matched`, the copies the query matches, and `facets`: for each filter group, the count each of its values would match with that group's own filter replaced by the value and every other filter kept. A page's `total` at a facet value's query equals that facet's count in the same read.
 
-`GET /api/library/export` answers every copy the query matches, in its order, as one file download. It takes the query with `sort` but no `limit` or `cursor`, and `format`, required: `csv` (codes), `md` (a Markdown table in the on-screen words) or `json` (`{"copies": [...], "schema_version": 1}`). `with_hidden=1` adds, after them, the copies `hidden=1` lists under the same query, each with its `hidden_reason`.
+`GET /api/library/export` answers every copy the query matches, in its order, as one file download. It takes the query with `sort` but no `limit` or `cursor`, and `format`, required: `csv` (codes), `md` (a Markdown table in the on-screen words) or `json`. `with_hidden=1` adds, after them, the copies `hidden=1` lists under the same query, each with its `hidden_reason`.
+
+- `json` is `{"copies": [...], "schema_version": 2}`. Each copy has the fields `GET /api/library` answers for it, without `id`, `version`, `state_seq`, `grab`, `offers` and `new`. It adds `special`, `arr_url`, the title's page in Sonarr or Radarr, and `seadex_url`, the entry's page on SeaDex.
+- `csv` has one line for each copy, with the same codes. `seadex_best` lists the groups SeaDex recommends and `notes` what is wrong with each of them, both in the same order and separated by `;`. `reason` says why a copy was not compared or not announced. A cell that a spreadsheet would run as a formula begins with `'`.
+- `md` has a table for each judgement, the one with the most to do first, and explains its words at the end.
+
+```json
+{
+  "copies": [
+    {
+      "arr_url": "http://192.0.2.10:8989/series/example-show",
+      "seadex_url": "https://seadex.moe/1/",
+      "title": "Example Show",
+      "shape": "judged",
+      "verdict": "have_older_revision",
+      "action": "newer_revision",
+      "arr": "sonarr",
+      "matched_by": "mapping",
+      "holds": { "bytes": 1503238553, "episodes": 1, "revision": "v1", "newest_revision": "v2", "groups": ["Group"] },
+      "seadex": [
+        { "group": "Group", "tracker": "Nyaa", "url": "https://nyaa.si/view/1", "best": true },
+        { "group": "Other", "tracker": "Nyaa", "url": "https://nyaa.si/view/2", "notes": ["broken"], "best": true }
+      ],
+      "scope": { "kind": "episodes", "episodes": [{ "season": 0, "episode": 1 }, { "season": 0, "episode": 2 }], "missing": [{ "season": 0, "episode": 2 }] },
+      "al_id": 1,
+      "special": true
+    }
+  ],
+  "schema_version": 2
+}
+```
+
+The example leaves some fields out. What a copy says of the releases SeaDex lists:
+
+| Field | Meaning |
+| --- | --- |
+| `seadex[].notes` | What is wrong with the release, left out when nothing is. `broken` and `incomplete` are SeaDex's own marks. `url_error` is an address in SeaDex's record that is no page of its tracker, and `unknown_tracker` a tracker this version does not know. `unobtainable` has no usable link, or is on a tracker you do not use. `filtered` has a tag that your filters keep out of the report |
+| `hidden_animebytes` | How many of the best releases are left out because AnimeBytes is off in the filters |
+| `holds.newest_revision` | The newest revision SeaDex lists of a group that you hold at the older `holds.revision` |
+| `scope.missing` | The episodes of the entry without a file |
+| `series_anilist_ids` | The AniList entries Sonarr links the series to, on a copy that is not compared because this entry is not among them |
 
 ## Saves and tags
 

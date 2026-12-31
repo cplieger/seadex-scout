@@ -1,19 +1,15 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"encoding/csv"
-	"encoding/json"
-	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/copyquery"
 	"github.com/cplieger/seadex-scout/internal/grablog"
+	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/triage"
@@ -60,9 +56,9 @@ func (rd *Reads) readLibrary(ctx context.Context, r *store.ReadTx, f *wire.Libra
 	if out.dismissals, err = rd.Triage.Dismissals(r); err != nil {
 		return out, err
 	}
-	titles := map[arrItem][]string{}
+	var items map[arrItem]*library.Item
 	if q.Q != "" {
-		if titles, err = rd.altTitles(r); err != nil {
+		if items, err = rd.arrItems(r); err != nil {
 			return out, err
 		}
 	}
@@ -71,7 +67,9 @@ func (rd *Reads) readLibrary(ctx context.Context, r *store.ReadTx, f *wire.Libra
 		row := rowOf(k, c)
 		_, row.Dismissed = out.dismissals[k]
 		_, row.Ignored = ignored[k.AniListID]
-		row.AltTitles = titles[arrItem{k.Arr, c.Item}]
+		if it := items[arrItem{k.Arr, c.Item}]; it != nil {
+			row.AltTitles = it.AltTitles
+		}
 		out.rows = append(out.rows, row)
 		return true
 	})
@@ -84,16 +82,16 @@ type arrItem struct {
 	id  int
 }
 
-// altTitles are the alternative titles of every stored arr item.
-func (rd *Reads) altTitles(r *store.ReadTx) (map[arrItem][]string, error) {
-	out := map[arrItem][]string{}
+// arrItems are the stored items of both arrs.
+func (rd *Reads) arrItems(r *store.ReadTx) (map[arrItem]*library.Item, error) {
+	out := map[arrItem]*library.Item{}
 	for _, arr := range arrs {
 		items, err := rd.Inputs.Library(r, string(arr))
 		if err != nil {
 			return nil, err
 		}
 		for i := range items {
-			out[arrItem{items[i].Arr, items[i].ArrID}] = items[i].AltTitles
+			out[arrItem{items[i].Arr, items[i].ArrID}] = &items[i]
 		}
 	}
 	return out, nil
@@ -267,13 +265,15 @@ func (rd *Reads) libraryCopy(r *store.ReadTx, grabs *grablog.Grabs, lib *library
 	k := rowKey(row)
 	cp := lib.copies[k]
 	wc, err := rd.copy(r, grabs, k, &cp)
-	out := wire.LibraryCopy{Copy: wc, New: copyquery.IsNew(row, lib.q.Mark)}
-	if d, ok := lib.dismissals[k]; ok {
-		out.Dismissal = &wire.CopyDismissal{
-			At: d.At, ReleaseKey: d.ReleaseKey, Action: wire.Action(d.Action), HeldGroups: lines(d.Groups),
-		}
+	return wire.LibraryCopy{Copy: wc, New: copyquery.IsNew(row, lib.q.Mark), Dismissal: lib.dismissal(k)}, err
+}
+
+func (lib *libraryRead) dismissal(k view.Key) *wire.CopyDismissal {
+	d, ok := lib.dismissals[k]
+	if !ok {
+		return nil
 	}
-	return out, err
+	return &wire.CopyDismissal{At: d.At, ReleaseKey: d.ReleaseKey, Action: wire.Action(d.Action), HeldGroups: lines(d.Groups)}
 }
 
 // libraryCounts answers GET /api/library/counts.
@@ -305,179 +305,4 @@ func facet[K ~string](n copyquery.Counts, group string) map[K]wire.Count {
 		out[K(v)] = wire.Count(count)
 	}
 	return out
-}
-
-// exportSchemaVersion is the JSON export's schema_version, bumped when a
-// row field changes meaning.
-const exportSchemaVersion = 1
-
-// exportRow is one copy in an export file.
-type exportRow struct {
-	HiddenReason *string `json:"hidden_reason,omitempty"`
-	Hidden       *bool   `json:"hidden,omitempty"`
-	Monitored    *bool   `json:"monitored,omitempty"`
-	Arr          string  `json:"arr"`
-	Title        string  `json:"title"`
-	Verdict      string  `json:"verdict,omitempty"`
-	Action       string  `json:"action,omitempty"`
-	LastChange   string  `json:"last_change"`
-	ALID         int     `json:"al_id"`
-	Special      bool    `json:"special"`
-}
-
-// libraryExport answers GET /api/library/export. The rows are read out
-// of the transaction before the first byte goes out.
-func (rd *Reads) libraryExport(w http.ResponseWriter, req *http.Request, c httpwire.Call[none, wire.LibraryExportQuery, none, none]) error {
-	q := &c.Query
-	withHidden := q.WithHidden != nil
-	var rows []exportRow
-	err := rd.Store.View(req.Context(), func(r *store.ReadTx) error {
-		lib, rerr := rd.readLibrary(req.Context(), r, &q.LibraryFilters, q.Sort)
-		if rerr != nil {
-			return rerr
-		}
-		match := copyquery.Export(lib.rows, &lib.q, withHidden)
-		rows = make([]exportRow, 0, len(match))
-		for i := range match {
-			c := lib.copies[rowKey(&match[i])]
-			rows = append(rows, exportRowOf(&match[i], &c, withHidden))
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	body, ctype, ext, err := encodeExport(q.Format, rows, withHidden)
-	if err != nil {
-		return err
-	}
-	h := w.Header()
-	h.Set("Content-Type", ctype)
-	h.Set("Content-Disposition", `attachment; filename="seadex-scout-library.`+ext+`"`)
-	_, err = w.Write(body)
-	return err
-}
-
-func exportRowOf(row *copyquery.Row, c *view.Copy, withHidden bool) exportRow {
-	out := exportRow{
-		ALID: row.ALID, Arr: row.Arr, Title: text(row.Title), Verdict: row.Verdict, Action: row.Action,
-		LastChange: row.LastChange, Monitored: c.Judged.Monitored, Special: row.Special,
-	}
-	if withHidden {
-		hidden := row.Shape == copyquery.ShapeHidden
-		out.Hidden = &hidden
-		if hidden {
-			out.HiddenReason = &c.HiddenReason
-		}
-	}
-	return out
-}
-
-func encodeExport(format wire.ExportFormat, rows []exportRow, withHidden bool) (body []byte, ctype, ext string, err error) {
-	switch format {
-	case wire.ExportJSON:
-		body, err = json.MarshalIndent(struct {
-			Copies        []exportRow `json:"copies"`
-			SchemaVersion int         `json:"schema_version"`
-		}{rows, exportSchemaVersion}, "", "  ")
-		return body, "application/json", "json", err
-	case wire.ExportCSV:
-		body, err = exportCSV(rows, withHidden)
-		return body, "text/csv; charset=utf-8", "csv", err
-	case wire.ExportMarkdown:
-		return exportMarkdown(rows, withHidden), "text/markdown; charset=utf-8", "md", nil
-	}
-	return nil, "", "", &httpwire.Error{Code: wire.CodeBadQuery, Message: "unknown export format"}
-}
-
-func yesNo(b bool) string {
-	if b {
-		return "yes"
-	}
-	return "no"
-}
-
-// yesNoOf is yesNo of b, empty where it is not known.
-func yesNoOf(b *bool) string {
-	if b == nil {
-		return ""
-	}
-	return yesNo(*b)
-}
-
-func hiddenReasonOf(r *exportRow) string {
-	if r.HiddenReason == nil {
-		return ""
-	}
-	return *r.HiddenReason
-}
-
-// exportCells is a row's CSV cells in exportHeader's order, as codes.
-func exportCells(r *exportRow, withHidden bool) []string {
-	cells := []string{strconv.Itoa(r.ALID), r.Arr, r.Title, r.Verdict, r.Action}
-	if withHidden {
-		cells = append(cells, hiddenReasonOf(r))
-	}
-	return append(cells, yesNoOf(r.Monitored), yesNo(r.Special), r.LastChange)
-}
-
-func exportHeader(withHidden bool) []string {
-	h := []string{"al_id", "arr", "title", "verdict", "action"}
-	if withHidden {
-		h = append(h, "hidden_reason")
-	}
-	return append(h, "monitored", "special", "change")
-}
-
-// markdownCells is a row's Markdown cells in markdownHeader's order, in the
-// on-screen words.
-func markdownCells(r *exportRow, withHidden bool) []string {
-	cells := []string{
-		strconv.Itoa(r.ALID), wire.Arr(r.Arr).Label(), r.Title,
-		wire.Verdict(r.Verdict).Label(), wire.Action(r.Action).Label(),
-	}
-	if withHidden {
-		cells = append(cells, wire.HiddenReason(hiddenReasonOf(r)).Label())
-	}
-	return append(cells, yesNoOf(r.Monitored), yesNo(r.Special), wire.LastChange(r.LastChange).Label())
-}
-
-func markdownHeader(withHidden bool) []string {
-	h := []string{"AniList id", "Arr", "Title", "Verdict", "Action"}
-	if withHidden {
-		h = append(h, "Hidden")
-	}
-	return append(h, "Monitored", "Special", "Change")
-}
-
-func exportCSV(rows []exportRow, withHidden bool) ([]byte, error) {
-	var b bytes.Buffer
-	cw := csv.NewWriter(&b)
-	cw.UseCRLF = true
-	_ = cw.Write(exportHeader(withHidden))
-	for i := range rows {
-		_ = cw.Write(exportCells(&rows[i], withHidden))
-	}
-	cw.Flush()
-	return b.Bytes(), cw.Error()
-}
-
-// exportMarkdown is a Markdown table of the rows in their on-screen words.
-func exportMarkdown(rows []exportRow, withHidden bool) []byte {
-	cell := strings.NewReplacer(`\`, `\\`, "|", `\|`, "\r\n", " ", "\r", " ", "\n", " ")
-	var b bytes.Buffer
-	line := func(cells []string) {
-		b.WriteString("|")
-		for _, c := range cells {
-			b.WriteString(" " + cell.Replace(c) + " |")
-		}
-		b.WriteString("\n")
-	}
-	head := markdownHeader(withHidden)
-	line(head)
-	b.WriteString("|" + strings.Repeat(" --- |", len(head)) + "\n")
-	for i := range rows {
-		line(markdownCells(&rows[i], withHidden))
-	}
-	return b.Bytes()
 }

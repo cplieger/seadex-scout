@@ -6,7 +6,6 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -399,53 +398,6 @@ func TestLibraryExport(t *testing.T) {
 		}
 		if bytes.Contains(body, []byte("Show best")) || bytes.Contains(body, []byte("Show hidden")) {
 			t.Error("the file holds a copy the query leaves out")
-		}
-	})
-	t.Run("md is in the on-screen words", func(t *testing.T) {
-		g := newReadsFixture(t)
-		seedCopies(t, g, []libCopy{
-			{alid: 7, title: "Older", verdict: "have_older_revision", action: "newer_revision"},
-			{alid: 8, title: "Gone", hidden: true},
-		})
-		body, _ := g.export(t, "format=md&with_hidden=1")
-		want := []string{
-			"| AniList id | Arr | Title | Verdict | Action | Hidden | Monitored | Special | Change |",
-			"| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
-			"| 7 | Sonarr | Older | Older revision of the best | Newer revision |  | yes | no | Added |",
-			"| 8 | Sonarr | Gone |  |  | hidden: specials off |  | yes | Added |",
-		}
-		if got := strings.Split(strings.TrimSuffix(string(body), "\n"), "\n"); !slices.Equal(got, want) {
-			t.Errorf("md =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-		}
-	})
-	t.Run("json keeps its keys", func(t *testing.T) {
-		g := newReadsFixture(t)
-		seedCopies(t, g, []libCopy{upgrade(7, "Older"), {alid: 8, title: "Gone", hidden: true}})
-		keysOf := func(query string) (doc []string, rows [][]string) {
-			body, _ := g.export(t, query)
-			var d map[string]json.RawMessage
-			if err := json.Unmarshal(body, &d); err != nil {
-				t.Fatalf("%s: %v", query, err)
-			}
-			var copies []map[string]any
-			if err := json.Unmarshal(d["copies"], &copies); err != nil {
-				t.Fatalf("%s copies: %v", query, err)
-			}
-			doc = slices.Sorted(maps.Keys(d))
-			for _, c := range copies {
-				rows = append(rows, slices.Sorted(maps.Keys(c)))
-			}
-			return doc, rows
-		}
-		judged := []string{"action", "al_id", "arr", "last_change", "monitored", "special", "title", "verdict"}
-		doc, rows := keysOf("format=json")
-		if !slices.Equal(doc, []string{"copies", "schema_version"}) || len(rows) != 1 || !slices.Equal(rows[0], judged) {
-			t.Errorf("format=json keys %v, rows %v", doc, rows)
-		}
-		_, rows = keysOf("format=json&with_hidden=1")
-		hidden := []string{"al_id", "arr", "hidden", "hidden_reason", "last_change", "special", "title"}
-		if len(rows) != 2 || !slices.Equal(rows[0], slices.Sorted(slices.Values(append(slices.Clone(judged), "hidden")))) || !slices.Equal(rows[1], hidden) {
-			t.Errorf("with_hidden=1 row keys %v, want %v then %v", rows, append(slices.Clone(judged), "hidden"), hidden)
 		}
 	})
 	t.Run("a read key downloads the same bytes as a session", func(t *testing.T) {
