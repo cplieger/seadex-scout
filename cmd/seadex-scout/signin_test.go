@@ -425,6 +425,9 @@ func TestRestoreOnANewServer(t *testing.T) {
 			if w := p.atHomeBrowser().ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, madeUpPassword, "")); w.Code != http.StatusUnauthorized {
 				t.Errorf("signing in as before the restore = %d %s, want 401", w.Code, w.Body)
 			}
+			if p.c.db.db.Lost() {
+				t.Error("the store counts as gone, though somebody has brought it back")
+			}
 			b := p.atHomeBrowser()
 			if !asksForTheCode(t, b) {
 				t.Fatal("no setup code is asked for")

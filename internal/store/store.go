@@ -152,6 +152,8 @@ type Store struct {
 	// lostAt is since when the store is there in place of one that is gone, nil for never.
 	lostAt   atomic.Pointer[time.Time]
 	stopping atomic.Bool
+	// broughtBack is that one of the files came from a backup.
+	broughtBack bool
 }
 
 func config(dir string, o *Options) sqlitestore.Config {
@@ -240,6 +242,8 @@ func (f *Files) Open(ctx context.Context, earlier func(context.Context) bool) (*
 		return nil, f.classifyOpen(err)
 	}
 	st.restored = Restore{At: at, BackupAt: from.Made}
+	_, peopleAt, _, _ := f.Backups.Source(ctx, peopleName) // the sign-in tells of people that are not open
+	st.broughtBack = !at.IsZero() || !peopleAt.IsZero()
 	if f.opts.Opened != nil {
 		f.opts.Opened(st.db)
 	}
@@ -271,6 +275,9 @@ func (st *Store) SetLost(is bool) {
 		st.factsChanged()
 	}
 }
+
+// BroughtBack reports that a backup has taken the place of one of the files.
+func (st *Store) BroughtBack() bool { return st.broughtBack }
 
 // Lost reports what SetLost has said last.
 func (st *Store) Lost() bool { return st.lostAt.Load() != nil }

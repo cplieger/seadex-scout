@@ -80,7 +80,7 @@ func (c *copies) carryOut(ctx context.Context) {
 func (c *copies) begin(ctx context.Context, st *store.Store, re *reach, zone settingsapi.TimeZone) {
 	c.people.Store(re.people)
 	c.setZone(zone)
-	if !st.Lost() && re.unowned(ctx) {
+	if !st.Lost() && !st.BroughtBack() && re.unowned(ctx) {
 		st.SetLost(c.calls.Found(ctx))
 	}
 	if err := c.keep(ctx, re.accountsLost()); err != nil {
