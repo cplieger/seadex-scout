@@ -474,7 +474,7 @@ func TestVerifyEntry(t *testing.T) {
 	t.Run("changed files answer updated with what the arr returned and commit nothing", func(t *testing.T) {
 		f := newVerifyFixture(t)
 		before, _ := f.copy(t)
-		f.arr.files[7] = []sonarr.EpisodeFile{{Season: 1, ReleaseGroup: "SubsPlease"}}
+		f.arr.files[7] = []sonarr.EpisodeFile{{ID: 70, Season: 1, ReleaseGroup: "SubsPlease"}}
 		rev := storetest.Rev(t, f.st.db)
 		got := f.verify(t)
 		subsPlease := release.NormalizeGroup("SubsPlease")

@@ -89,7 +89,9 @@ func (w *Walker) ReadItem(ctx context.Context, ref ItemRef, deadline time.Durati
 		it, found, err := readItem(ctx, w.log, deadline, w.sonarr.Binding(), func(ctx context.Context) (library.Item, bool, error) {
 			return w.readSeries(ctx, ref.ID)
 		})
-		it, err = untorn(it, err)
+		if whole, torn := untorn(err); torn {
+			return whole, true, nil
+		}
 		return it, found, err
 	case ref.Arr == library.ArrRadarr && w.radarrItems != nil:
 		return readItem(ctx, w.log, deadline, w.radarr.Binding(), func(ctx context.Context) (library.Item, bool, error) {
@@ -171,12 +173,13 @@ func (*tornError) Error() string { return "arrwalk: an episode is on a file that
 // IsTransient makes it an httpclient.Transient.
 func (*tornError) IsTransient() bool { return true }
 
-// untorn is it and err, or the item of the torn series that err is after the last try.
-func untorn(it library.Item, err error) (library.Item, error) { //nolint:gocritic // hugeParam: it is answered
-	if torn, ok := errors.AsType[*tornError](err); ok {
-		return torn.item(), nil
+// untorn is the item of the torn series that err is, false for any other.
+func untorn(err error) (library.Item, bool) {
+	torn, ok := errors.AsType[*tornError](err)
+	if !ok {
+		return library.Item{}, false
 	}
-	return it, err
+	return torn.item(), true
 }
 
 // WalkItems is the single-item walk of the entry re-check: it reads each ref by
@@ -210,7 +213,7 @@ func (w *Walker) WalkItems(ctx context.Context, refs []ItemRef) []ItemRead {
 			return err
 		}, read: func(ctx context.Context, r *ItemRead) { w.walkSeries(ctx, &b, r) }})
 		for _, i := range son {
-			if it, err := untorn(library.Item{}, out[i].Err); err == nil && out[i].Err != nil {
+			if it, torn := untorn(out[i].Err); torn {
 				out[i] = ItemRead{Ref: out[i].Ref, Item: it, Found: true, Kept: true}
 			}
 		}

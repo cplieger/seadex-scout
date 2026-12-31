@@ -435,7 +435,7 @@ func (w *Walker) episodeItems(kept []sonarr.Series, reads []seriesRead) (items [
 	items = make([]library.Item, 0, len(kept))
 	for i := range reads {
 		s, r := &kept[i], &reads[i]
-		if it, err := untorn(library.Item{}, r.err); err == nil && r.err != nil {
+		if it, torn := untorn(r.err); torn {
 			r.item, r.err = &it, nil
 		}
 		switch {

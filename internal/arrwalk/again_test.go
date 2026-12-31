@@ -323,7 +323,10 @@ func TestListsThatContradictEachOtherAreAskedForAgain(t *testing.T) {
 			return r.Item, r.Err
 		},
 		"a title a person opens": func(w *Walker) (library.Item, error) {
-			it, _, err := w.ReadItem(t.Context(), ItemRef{Arr: library.ArrSonarr, ID: 7}, readDeadline)
+			it, found, err := w.ReadItem(t.Context(), ItemRef{Arr: library.ArrSonarr, ID: 7}, readDeadline)
+			if !found {
+				t.Error("the title is not found")
+			}
 			return it, err
 		},
 	}
