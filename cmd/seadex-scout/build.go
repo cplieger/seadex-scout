@@ -824,7 +824,6 @@ type scoutCore struct {
 	mapping scout.MappingSource
 	seadex  scout.SeaDexSource
 	matcher *match.Matcher
-	anilist *anilist.Client
 	cleanup func()
 }
 
@@ -907,7 +906,6 @@ func buildCore(ctx context.Context, d *composeDeps, gs *gates.Gates, al *aniList
 		seadex: seadexapi.NewClient(seadexHTTP, up.seadex,
 			seadexapi.WithBinding(sdGate.Bind(ctx, masked.Secret{})), seadexapi.WithLogger(log)),
 		matcher: match.New(match.Config{AniList: anilistClient, Logger: log, Now: d.clock.Now}),
-		anilist: anilistClient,
 		cleanup: func() {
 			seadexHTTP.CloseIdleConnections()
 			mappingHTTP.CloseIdleConnections()
