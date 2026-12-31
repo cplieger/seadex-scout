@@ -4,7 +4,10 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/cplieger/seadex-scout/internal/audit"
 	"github.com/cplieger/seadex-scout/internal/compare"
+	"github.com/cplieger/seadex-scout/internal/library"
+	"github.com/cplieger/seadex-scout/internal/match"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -26,5 +29,15 @@ func TestReleaseNotesAreInTheirOrder(t *testing.T) {
 	}
 	if got := notes("Nyaa", "https://nyaa.si/view/1", []string{"BD"}, true); got != nil {
 		t.Errorf("a clean release has %v, want none", got)
+	}
+}
+
+// TestACoarseJudgementSaysSo: what the comparison calls approximate is so in the stored copy.
+func TestACoarseJudgementSaysSo(t *testing.T) {
+	for _, approx := range []bool{true, false} {
+		cv := &audit.CopyVerdict{Match: &match.Match{}, Item: &library.Item{}, Verdict: audit.VerdictUnlisted}
+		if got := judgedCopy(cv, &compare.Outcome{Approx: approx}).Judged.Approx; got != approx {
+			t.Errorf("the copy's approx = %t, want %t", got, approx)
+		}
 	}
 }

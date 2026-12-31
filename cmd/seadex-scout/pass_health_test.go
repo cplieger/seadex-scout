@@ -438,6 +438,10 @@ func TestAFullCheckThatWasNotWholeIsTriedAgain(t *testing.T) {
 	}
 	p.reopen(t, harnessOptions{noSeed: true})
 	due("a whole check", 24*time.Hour)
+	up.failLists(http.StatusForbidden, 0, 0)
+	p.runExecuted(t, passes.KindFull)
+	p.reopen(t, harnessOptions{noSeed: true})
+	due("the first failed one after it", quarter)
 }
 
 // TestASecondStartReadsNothingAnew starts the daemon twice within 15 minutes and counts what
