@@ -90,85 +90,109 @@ func (rd *Reads) libraryExport(w http.ResponseWriter, req *http.Request, c httpw
 	return err
 }
 
-// exportFile is what an export file says: the copies, when it was made, when the last whole
-// full check before that ended, zero for none, and the last one that ran to its end.
+// exportFile is what an export file says: the copies, when it was made, the last full check
+// that compared the library, a later one that ran to its end and compared nothing, and when
+// the last whole one ended, zero where nothing tells or, with never, for none.
 type exportFile struct {
-	at, whole time.Time
-	last      *passes.Record
-	rows      []exportRow
+	at, whole   time.Time
+	last, later *passes.Record
+	rows        []exportRow
+	never       bool
 }
 
 // restsOn reads what checks f's copies are from.
 func (f *exportFile) restsOn(runs *passes.Tables, r *store.ReadTx) error {
 	fulls, err := runs.Fulls(r)
+	if err != nil {
+		return err
+	}
 	for i := range fulls {
 		c := &fulls[i]
-		switch c.Result {
-		case passes.ResultOK, passes.ResultDegraded, passes.ResultFailed:
-			if f.last == nil {
-				f.last = c
-			}
-			if c.Result == passes.ResultOK {
-				f.whole = c.At
-				return err
-			}
-		case passes.ResultCancelled, passes.ResultInterrupted, passes.ResultSkipped:
+		if c.Compared {
+			f.last = c
+			break
+		}
+		if f.later == nil && c.RanToEnd() {
+			f.later = c
 		}
 	}
+	f.whole, f.never, err = runs.LastWhole(r)
 	return err
 }
 
-// exportCheck is the last full check as the JSON tells it.
+// exportCheck is a full check as the JSON tells it.
 type exportCheck struct {
 	Ended   time.Time     `json:"ended"`
 	Outcome passes.Result `json:"outcome"`
 	Reasons []string      `json:"reasons,omitempty"`
 }
 
+func exportCheckOf(c *passes.Record) *exportCheck {
+	if c == nil {
+		return nil
+	}
+	return &exportCheck{Ended: c.At.UTC(), Outcome: c.Result, Reasons: c.Reasons}
+}
+
 // name tells the times too, since a CSV has no other place for them.
 func (f *exportFile) name(format wire.ExportFormat) string {
 	const layout = "2006-01-02T1504Z"
 	name := "seadex-scout-library-" + f.at.UTC().Format(layout)
-	if !f.whole.IsZero() {
-		name += "-full-check-" + f.whole.UTC().Format(layout)
+	if f.last != nil {
+		name += "-full-check-" + f.last.At.UTC().Format(layout)
+		if f.last.Result != passes.ResultOK {
+			name += "-partial"
+		}
 	}
 	return name + "." + string(format)
 }
 
-// says is what the copies rest on, in a sentence or two.
+// says is what the copies rest on, in a few sentences.
 func (f *exportFile) says() string {
-	const layout = "2006-01-02 15:04 UTC"
-	out := "No whole check has ended yet."
-	if !f.whole.IsZero() {
-		out = "The last whole check ended " + f.whole.UTC().Format(layout) + "."
+	when := func(at time.Time) string { return at.UTC().Format("2006-01-02 15:04 UTC") }
+	var out []string
+	add := func(words ...string) { out = append(out, strings.Join(words, "")) }
+	one := "A later one"
+	switch {
+	case f.last != nil:
+		add("The last full check ended ", when(f.last.At), ".")
+		if lacked, many := passes.MissingWords(f.last.Missing); many {
+			add("It could not read ", lacked, ", which stand as they were last read.")
+		} else if lacked != "" {
+			add("It could not read ", lacked, ", which stands as it was last read.")
+		}
+	case f.whole.IsZero() && !f.never:
+		add("When the last full check ended is not known any more.")
+	default:
+		one = "The last one"
 	}
-	if f.last == nil || f.last.Result == passes.ResultOK {
-		return out
+	switch {
+	case f.never:
+		add("No whole check has ended yet.")
+	case !f.whole.IsZero() && (f.last == nil || f.last.Result != passes.ResultOK):
+		add("The last whole one ended ", when(f.whole), ".")
 	}
-	one, at := " A later one", f.last.At.UTC().Format(layout)
-	if f.whole.IsZero() {
-		one = " The last one"
+	if f.later != nil {
+		if lacked, _ := passes.MissingWords(f.later.Missing); lacked != "" {
+			add(one, " ended ", when(f.later.At), " and compared nothing, because it could not read ", lacked, ".")
+		} else {
+			add(one, " failed at ", when(f.later.At), ".")
+		}
 	}
-	if lacked := passes.MissingWords(f.last.Missing); lacked != "" {
-		return out + one + " ended " + at + " and could not read " + lacked + "."
-	}
-	return out + one + " failed at " + at + "."
+	return strings.Join(out, " ")
 }
 
 func (f *exportFile) encode(format wire.ExportFormat) (body []byte, ctype string, err error) {
 	switch format {
 	case wire.ExportJSON:
-		var last *exportCheck
-		if f.last != nil {
-			last = &exportCheck{Ended: f.last.At.UTC(), Outcome: f.last.Result, Reasons: f.last.Reasons}
-		}
 		body, err = json.MarshalIndent(struct {
 			LastCheck      *exportCheck `json:"last_check,omitempty"`
+			LaterCheck     *exportCheck `json:"later_check,omitempty"`
 			GeneratedAt    time.Time    `json:"generated_at"`
 			LastWholeCheck time.Time    `json:"last_whole_check,omitzero"`
 			Copies         []exportRow  `json:"copies"`
 			SchemaVersion  int          `json:"schema_version"`
-		}{last, f.at.UTC(), f.whole.UTC(), f.rows, exportSchemaVersion}, "", "  ")
+		}{exportCheckOf(f.last), exportCheckOf(f.later), f.at.UTC(), f.whole.UTC(), f.rows, exportSchemaVersion}, "", "  ")
 		return body, "application/json", err
 	case wire.ExportCSV:
 		body, err = exportCSV(f.rows)

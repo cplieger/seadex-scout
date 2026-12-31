@@ -116,6 +116,12 @@ type Record struct {
 	Repeat bool `json:"repeat,omitempty"`
 }
 
+// RanToEnd says that nothing cut r short: neither a person, nor a save, nor the end of the
+// process.
+func (r *Record) RanToEnd() bool {
+	return r.Result == ResultOK || r.Result == ResultDegraded || r.Result == ResultFailed
+}
+
 // Latest is the last pass of any kind that ended, the last full check that
 // ended and the last completed (ok or degraded) full check. A cancelled or
 // interrupted pass did not finish its work and one that never started did
@@ -242,6 +248,17 @@ func (*Tables) Latest(r *store.ReadTx) (Latest, error) {
 // Fulls are the last full checks that began and ended, the newest first.
 func (*Tables) Fulls(r *store.ReadTx) ([]Record, error) {
 	return store.All(r, scanRun, selectRuns+lastOfKind+"order by finished_at desc, id desc limit ?", string(KindFull), fullsRead)
+}
+
+// LastWhole is when the last full check ended that could read everything. never says that
+// there was none: a zero at alone can mean that its row is gone (Prune).
+func (*Tables) LastWhole(r *store.ReadTx) (at time.Time, never bool, err error) {
+	at, _, err = store.One(r, func(scan store.Scan) (time.Time, error) {
+		var ms store.Millis
+		err := scan(&ms, &never)
+		return ms.TimeOrZero(), err
+	}, "select coalesce(max(finished_at) filter (where kind = ? and result = ?), 0), coalesce(min(id), 1) = 1 from runs", string(KindFull), string(ResultOK))
+	return at, never && at.IsZero(), err
 }
 
 // fullsRead bounds Fulls by about three months of daily full checks.

@@ -33,12 +33,12 @@ func MissingTitle(arr string, id int) Missing {
 }
 
 // MissingWords says in words what a check that ended with missing could not read, "" for
-// nothing it told.
-func MissingWords(missing []Missing) string {
-	var words []string
+// nothing it told, and whether that is more than one thing.
+func MissingWords(missing []Missing) (words string, many bool) {
+	var parts []string
 	add := func(m Missing, word string) {
 		if slices.Contains(missing, m) {
-			words = append(words, word)
+			parts = append(parts, word)
 		}
 	}
 	add(MissingSeaDex, "SeaDex")
@@ -57,15 +57,16 @@ func MissingWords(missing []Missing) string {
 		switch titles {
 		case 0:
 		case 1:
-			words = append(words, "a title of "+name)
+			parts = append(parts, "1 title of "+name)
 		default:
-			words = append(words, strconv.Itoa(titles)+" titles of "+name)
+			many = true
+			parts = append(parts, strconv.Itoa(titles)+" titles of "+name)
 		}
 	}
-	if len(words) < 2 {
-		return strings.Join(words, "")
+	if len(parts) < 2 {
+		return strings.Join(parts, ""), many
 	}
-	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
+	return strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1], true
 }
 
 func (r *Record) missing() []Missing {
@@ -157,11 +158,9 @@ func NextFull(f *Facts, repeats bool) Next {
 // standing are the full checks that ran to their end, the newest first, and how many since the
 // last that ended in any other way the end of the process cut short.
 func (f *Facts) standing() (ended []Record, cut int) {
-	for _, r := range f.Fulls {
-		switch r.Result {
-		case ResultOK, ResultDegraded, ResultFailed:
-			ended = append(ended, r)
-		case ResultCancelled, ResultSkipped, ResultInterrupted:
+	for i := range f.Fulls {
+		if f.Fulls[i].RanToEnd() {
+			ended = append(ended, f.Fulls[i])
 		}
 	}
 	return ended, leading(f.Fulls, func(r *Record) bool { return r.Result == ResultInterrupted })

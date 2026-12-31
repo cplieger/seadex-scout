@@ -79,16 +79,16 @@ func exportedCopies(t *testing.T) *readsFixture {
 func fullCheckEnded(t *testing.T, f *readsFixture) {
 	t.Helper()
 	f.write(t, func(tx *store.Tx) error {
-		rec := passes.Record{ID: 1, Kind: passes.KindFull, Started: readsT0.Add(-2 * time.Hour)}
-		rec.At, rec.Result = readsT0.Add(-90*time.Minute), passes.ResultOK
+		rec := passes.Record{ID: 2, Kind: passes.KindFull, Started: readsT0.Add(-2 * time.Hour)}
+		rec.At, rec.Result, rec.Compared = readsT0.Add(-90*time.Minute), passes.ResultOK, true
 		_, err := f.rd.Runs.Finish(tx, &rec)
 		return err
 	})
 }
 
-// TestExportFilesTellWhatTheyRestOn: the name of each file, and what is inside but for a
-// CSV, tells when it was made and when the last whole check ended. A later one that could
-// not read everything is named with what it lacked.
+// TestExportFilesTellWhatTheyRestOn: each file leads with the last full check that compared
+// the library, the CSV in its name alone, and with what that one lacked. A whole one is named
+// where its row is still there, and none is denied unless every row is.
 func TestExportFilesTellWhatTheyRestOn(t *testing.T) {
 	f := exportedCopies(t)
 	type check struct {
@@ -96,50 +96,88 @@ func TestExportFilesTellWhatTheyRestOn(t *testing.T) {
 		Outcome string    `json:"outcome"`
 		Reasons []string  `json:"reasons"`
 	}
-	want := func(when, name, says string, whole time.Time, last *check) {
+	type about struct {
+		LastCheck      *check    `json:"last_check"`
+		LaterCheck     *check    `json:"later_check"`
+		GeneratedAt    time.Time `json:"generated_at"`
+		LastWholeCheck time.Time `json:"last_whole_check"`
+	}
+	want := func(when, name, says string, is about) {
 		t.Helper()
-		if got := f.get(t, "/api/library/export?format=json", nil).Header().Get("Content-Disposition"); got != `attachment; filename="seadex-scout-library-2026-11-09T1200Z`+name+`.json"` {
+		if got := f.get(t, "/api/library/export?format=csv", nil).Header().Get("Content-Disposition"); got != `attachment; filename="seadex-scout-library-2026-11-09T1200Z`+name+`.csv"` {
 			t.Errorf("%s: the file is %s, want %q in its name", when, got, name)
 		}
 		body, _ := f.export(t, "format=json")
-		var file struct {
-			GeneratedAt    time.Time `json:"generated_at"`
-			LastWholeCheck time.Time `json:"last_whole_check"`
-			LastCheck      *check    `json:"last_check"`
-		}
-		if err := json.Unmarshal(body, &file); err != nil || !file.GeneratedAt.Equal(readsT0) || !file.LastWholeCheck.Equal(whole) || !reflect.DeepEqual(file.LastCheck, last) {
-			t.Errorf("%s: the JSON says %+v with the last check %+v, %v; want %v, whole %v and %+v", when, file, file.LastCheck, err, readsT0, whole, last)
+		var got about
+		is.GeneratedAt = readsT0
+		if err := json.Unmarshal(body, &got); err != nil || !reflect.DeepEqual(got, is) {
+			t.Errorf("%s: the JSON says %+v, last %+v, later %+v, %v; want %+v, last %+v, later %+v", when, got, got.LastCheck, got.LaterCheck, err, is, is.LastCheck, is.LaterCheck)
 		}
 		if body, _ = f.export(t, "format=md"); !strings.HasPrefix(string(body), "# The library against SeaDex\n\nMade 2026-11-09 12:00 UTC. "+says+"\n\n") {
-			t.Errorf("%s: md =\n%.300s\nwant %q", when, body, says)
+			t.Errorf("%s: md =\n%.400s\nwant %q", when, body, says)
 		}
 	}
-	want("before a check", "", "No whole check has ended yet.", time.Time{}, nil)
-
-	fullCheckEnded(t, f)
-	whole := readsT0.Add(-90 * time.Minute)
-	want("after a whole one", "-full-check-2026-11-09T1030Z", "The last whole check ended 2026-11-09 10:30 UTC.", whole, &check{Ended: whole, Outcome: "ok"})
-
-	later := func(id uint64, ago time.Duration, fin passes.Finish) {
+	id := uint64(0)
+	ended := func(ago time.Duration, fin passes.Finish) *check {
+		at := readsT0.Add(-ago)
 		f.write(t, func(tx *store.Tx) error {
-			rec := passes.Record{ID: id, Kind: passes.KindFull, Started: readsT0.Add(-ago), Finish: fin}
-			rec.At = readsT0.Add(-ago)
+			id++
+			rec := passes.Record{ID: id, Kind: passes.KindFull, Started: at, Finish: fin}
+			rec.At = at
 			_, err := f.rd.Runs.Finish(tx, &rec)
 			return err
 		})
+		return &check{Ended: at, Outcome: string(fin.Result), Reasons: fin.Reasons}
 	}
-	later(2, time.Hour, passes.Finish{Result: passes.ResultDegraded, Reasons: []string{"seadex-fetch-failed", "partial-walk"}, Missing: []passes.Missing{
-		passes.MissingTitle("sonarr", 7), passes.MissingSeaDex, passes.MissingTitle("sonarr", 8), passes.MissingTitle("radarr", 0), passes.MissingMap,
-	}})
-	want("after one that lacked something", "-full-check-2026-11-09T1030Z",
-		"The last whole check ended 2026-11-09 10:30 UTC. A later one ended 2026-11-09 11:00 UTC and could not read SeaDex, the ID map, 2 titles of Sonarr and any title of Radarr.",
-		whole, &check{Ended: readsT0.Add(-time.Hour), Outcome: "degraded", Reasons: []string{"seadex-fetch-failed", "partial-walk"}})
+	partial := func(missing ...passes.Missing) passes.Finish {
+		return passes.Finish{Result: passes.ResultDegraded, Compared: true, Reasons: []string{"partial-walk"}, Missing: missing}
+	}
+	want("before a check", "", "No whole check has ended yet.", about{})
+	first := ended(3*time.Hour, passes.Finish{Result: passes.ResultFailed, Reasons: []string{"pass failed"}})
+	want("after a first one that failed", "", "No whole check has ended yet. The last one failed at 2026-11-09 09:00 UTC.", about{LaterCheck: first})
 
-	later(3, 30*time.Minute, passes.Finish{Result: passes.ResultInterrupted})
-	later(4, 15*time.Minute, passes.Finish{Result: passes.ResultFailed, Reasons: []string{"pass failed"}})
-	want("after one that failed", "-full-check-2026-11-09T1030Z",
-		"The last whole check ended 2026-11-09 10:30 UTC. A later one failed at 2026-11-09 11:45 UTC.",
-		whole, &check{Ended: readsT0.Add(-15 * time.Minute), Outcome: "failed", Reasons: []string{"pass failed"}})
+	fullCheckEnded(t, f)
+	id++
+	whole := readsT0.Add(-90 * time.Minute)
+	want("after a whole one", "-full-check-2026-11-09T1030Z", "The last full check ended 2026-11-09 10:30 UTC.",
+		about{LastCheck: &check{Ended: whole, Outcome: "ok"}, LastWholeCheck: whole})
+
+	last := ended(time.Hour, partial(passes.MissingTitle("sonarr", 7)))
+	want("after one that lacked a title", "-full-check-2026-11-09T1100Z-partial",
+		"The last full check ended 2026-11-09 11:00 UTC. It could not read 1 title of Sonarr, which stands as it was last read. The last whole one ended 2026-11-09 10:30 UTC.",
+		about{LastCheck: last, LastWholeCheck: whole})
+
+	last = ended(50*time.Minute, partial(passes.MissingTitle("sonarr", 7), passes.MissingSeaDex, passes.MissingTitle("sonarr", 8), passes.MissingTitle("radarr", 0), passes.MissingMap))
+	lacked := "The last full check ended 2026-11-09 11:10 UTC. It could not read SeaDex, the ID map, 2 titles of Sonarr and any title of Radarr, which stand as they were last read. " +
+		"The last whole one ended 2026-11-09 10:30 UTC."
+	want("after one that lacked more", "-full-check-2026-11-09T1110Z-partial", lacked, about{LastCheck: last, LastWholeCheck: whole})
+
+	ended(30*time.Minute, passes.Finish{Result: passes.ResultInterrupted})
+	later := ended(20*time.Minute, passes.Finish{Result: passes.ResultDegraded, Reasons: []string{"walk-failed"}, Missing: []passes.Missing{passes.MissingLibrary("sonarr"), passes.MissingLibrary("radarr")}})
+	want("after one that compared nothing", "-full-check-2026-11-09T1110Z-partial",
+		lacked+" A later one ended 2026-11-09 11:40 UTC and compared nothing, because it could not read Sonarr and Radarr.",
+		about{LastCheck: last, LaterCheck: later, LastWholeCheck: whole})
+	later = ended(15*time.Minute, passes.Finish{Result: passes.ResultFailed, Reasons: []string{"pass failed"}})
+	want("after one that failed", "-full-check-2026-11-09T1110Z-partial", lacked+" A later one failed at 2026-11-09 11:45 UTC.",
+		about{LastCheck: last, LaterCheck: later, LastWholeCheck: whole})
+
+	for i := range 100 {
+		last = ended(10*time.Minute-time.Duration(i)*time.Second, partial(passes.MissingLibrary("sonarr")))
+	}
+	since := "The last full check ended 2026-11-09 11:51 UTC. It could not read Sonarr, which stands as it was last read."
+	want("after a hundred more", "-full-check-2026-11-09T1151Z-partial", since+" The last whole one ended 2026-11-09 10:30 UTC.", about{LastCheck: last, LastWholeCheck: whole})
+	forget := func(where string) {
+		f.write(t, func(tx *store.Tx) error {
+			_, err := tx.Exec("delete from runs where " + where)
+			return err
+		})
+	}
+	forget("id < 50")
+	want("once the row of the whole one is gone", "-full-check-2026-11-09T1151Z-partial", since, about{LastCheck: last})
+	forget("true")
+	id = 200
+	ended(time.Hour, passes.Finish{Result: passes.ResultCancelled})
+	want("once every full check's row is gone", "", "When the last full check ended is not known any more.", about{})
 }
 
 func TestExportCSV(t *testing.T) {
@@ -202,7 +240,7 @@ func TestExportMarkdown(t *testing.T) {
 	fullCheckEnded(t, f)
 	body, _ = f.export(t, "format=md&with_hidden=1&sort=title")
 	const head = "| Title | Scope | Your group | SeaDex best | Notes | Links |\n| --- | --- | --- | --- | --- | --- |\n"
-	want := "# The library against SeaDex\n\nMade 2026-11-09 12:00 UTC. The last whole check ended 2026-11-09 10:30 UTC.\n\n" +
+	want := "# The library against SeaDex\n\nMade 2026-11-09 12:00 UTC. The last full check ended 2026-11-09 10:30 UTC.\n\n" +
 		"| Judgement | Copies |\n| --- | --- |\n| Not a SeaDex release | 0 |\n| On a SeaDex alt | 1 |\n| Older revision of the best | 1 |\n" +
 		"| Cannot verify | 0 |\n| Not placed on episodes | 1 |\n| Withheld | 1 |\n| Not downloaded | 0 |\n| On the SeaDex best | 0 |\n| Not on SeaDex | 1 |\n| Hidden | 1 |\n\n" +
 		"## On a SeaDex alt (1)\n\nSeaDex lists your release as an alternative and recommends another one.\n\n" + head +
