@@ -417,9 +417,13 @@ tests:
   - name: SeadexScoutStoreUnavailable fires on a store that did not open, after its for
     interval: 1m
     input_series:
-      - series: 'seadex_scout_store_open{job="seadex-scout",instance="a:8119"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="store_unreadable"}'
+        values: "1x10"
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="b:8119",code="store_unreadable"}'
         values: "0x10"
-      - series: 'seadex_scout_store_open{job="seadex-scout",instance="b:8119"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="c:8119",code="store_format"}'
+        values: "1x10"
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="d:8119",code="store_update_failed"}'
         values: "1x10"
     alert_rule_test:
       - eval_time: 4m
@@ -428,10 +432,18 @@ tests:
       - eval_time: 5m
         alertname: SeadexScoutStoreUnavailable
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119"}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: store_unreadable}
             exp_annotations:
               summary: "seadex-scout cannot open its store and runs no checks"
-              description: "seadex-scout runs no check and writes nothing, and the web UI and the Torznab feed answer 503. Stop the container, then run `docker compose run --rm seadex-scout store check`, which says what is wrong and what to do."
+              description: "seadex-scout writes nothing, and the web UI and the Torznab feed answer 503. Stop the container, then run `docker compose run --rm seadex-scout store check`, which says what is wrong and what to do."
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "c:8119", code: store_format}
+            exp_annotations:
+              summary: "seadex-scout cannot open its store and runs no checks"
+              description: "Another version wrote it. Start that version, or take a backup of this one back."
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "d:8119", code: store_update_failed}
+            exp_annotations:
+              summary: "seadex-scout cannot open its store and runs no checks"
+              description: "An update of it did not go through, most often because /data is full. Free some space and restart the container."
 
   - name: SeadexScoutRestarting fires on the third restart within an hour
     interval: 1m

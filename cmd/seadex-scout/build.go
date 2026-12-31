@@ -1641,7 +1641,10 @@ func holdServer(d *composeDeps, oerr *store.OpenError, re *reach, keys *sealed.S
 	c.people.Store(re.people)
 	cfg := listenerConfig(d, re, keys)
 	cfg.Hold, cfg.Backups = oerr.Reason, c.calls
-	cfg.Deps.Metrics = obs.NewHold(d.open.Build).Handler()
+	cfg.Held = func() (stored, access []health.Condition) {
+		return []health.Condition{oerr.Condition()}, re.conditions()
+	}
+	cfg.Deps.Metrics = obs.NewHold(d.open.Build, func() []health.Condition { return slices.Concat(cfg.Held()) }).Handler()
 	return server.New(&cfg)
 }
 

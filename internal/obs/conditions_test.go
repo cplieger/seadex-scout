@@ -13,6 +13,8 @@ import (
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/measure/v3"
+	"github.com/cplieger/go/sqlitestore"
+	sqltest "github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
@@ -203,9 +205,9 @@ type conditionStore struct {
 	tables *obs.Tables
 }
 
-func newConditionStore(t *testing.T) *conditionStore {
+func newConditionStore(t *testing.T, with ...func(*store.Options)) *conditionStore {
 	t.Helper()
-	p := &conditionStore{st: storetest.Open(t), tables: &obs.Tables{Settings: settings.New(sealed.NewEphemeral()), Now: func() time.Time { return at }}}
+	p := &conditionStore{st: storetest.Open(t, with...), tables: &obs.Tables{Settings: settings.New(sealed.NewEphemeral()), Now: func() time.Time { return at }}}
 	p.tables.Health = healthstate.New(func(s string) string { return s })
 	return p
 }
@@ -259,6 +261,26 @@ func TestConditionSeries(t *testing.T) {
 	wantCondition(t, m, "a turned-off key", secret, 1)
 	keysOff = nil
 	wantCondition(t, m, "the key in use again", secret, 0)
+}
+
+// TestADamagedStoreKeepsWhatIsKnown: once the store cannot be read, its damage is at 1 at the
+// next scrape, and a trouble of before keeps its last value, so its alarm does not go quiet.
+func TestADamagedStoreKeepsWhatIsKnown(t *testing.T) {
+	m := obs.New("v3.0.0-test")
+	var db *sqlitestore.DB
+	p := newConditionStore(t, storetest.File(&db))
+	m.WatchConditions(p.st, p.tables)
+	walk, damage := obs.Condition{Code: "walk_failed", ID: "sonarr"}, plain("store_damaged")
+	failed := arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable}
+	storetest.Write(t, p.st, func(tx *store.Tx) error {
+		return p.tables.Health.ObserveArr(tx, "sonarr", &healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed}, &failed, at)
+	})
+	wantCondition(t, m, "a failed walk", walk, 1)
+	wantCondition(t, m, "a sound store", damage, 0)
+	undo := sqltest.FailReads(t, db, sqlitestore.ErrDamaged)
+	wantCondition(t, m, "the store cannot be read", damage, 1)
+	wantCondition(t, m, "the failed walk of before", walk, 1)
+	undo()
 }
 
 // TestAComponentAgesBetweenWrites: a map refused since the facts were

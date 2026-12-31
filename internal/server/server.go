@@ -61,6 +61,9 @@ type Config struct {
 	// UI's paths answer its fixed text, each call that needs the store answers
 	// 503, people still sign in, and /readyz stays 503.
 	Hold store.Reason
+	// Held is what is wrong in the hold state: with the store, and with how people reach the
+	// app.
+	Held func() (stored, access []health.Condition)
 	// Version is this build, as the API's version call says it.
 	Version string
 	// Addr and PlainAddr are LISTEN_ADDR and PLAIN_LISTEN_ADDR, and OpsAddr is

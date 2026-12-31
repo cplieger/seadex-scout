@@ -22,10 +22,15 @@ const CondLost = "store_lost"
 // ConditionCodes are what can be wrong with the store's files, with their backups and with
 // the settings in them.
 func ConditionCodes() health.Codes {
-	return slices.Concat(health.Codes{{
-		Name: CondLost, Level: health.LevelProblem, Urgent: true,
-		Meaning: "the store is gone, and a backup or the key file of it is still there",
-	}}, sqlitestore.ConditionCodes(), backup.ConditionCodes(), settingsapi.ConditionCodes())
+	own := func(name, meaning string) health.Code {
+		return health.Code{Name: name, Level: health.LevelProblem, Urgent: true, Meaning: meaning}
+	}
+	return slices.Concat(health.Codes{
+		own(string(ReasonUnreadable), "the store could not be opened, because its file is gone, damaged or not readable"),
+		own(string(ReasonFormat), "the store could not be opened, because another version wrote it"),
+		own(string(ReasonUpdateFailed), "the store could not be opened, because an update of it did not go through"),
+		own(CondLost, "the store is gone, and a backup or the key file of it is still there"),
+	}, sqlitestore.ConditionCodes(), backup.ConditionCodes(), settingsapi.ConditionCodes())
 }
 
 // lastConditions are what the last call of Conditions answered.

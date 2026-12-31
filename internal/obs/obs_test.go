@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/measure/v3"
 	"github.com/cplieger/seadex-scout/internal/obs"
 )
@@ -157,16 +158,24 @@ func TestSeriesTable(t *testing.T) {
 }
 
 func TestHoldRegistry(t *testing.T) {
-	m := obs.NewHold("v3.0.0-test")
+	m := obs.NewHold("v3.0.0-test", func() []health.Condition {
+		return []health.Condition{{Code: "store_format", ID: "seadex-scout", Level: health.LevelProblem}}
+	})
 	m.WatchConditions(nil, nil)
 	fams := gather(t, m)
 	if v := mustValue(t, fams, storeOpen, nil); v != 0 {
 		t.Errorf("%s = %v in the hold state, want 0", storeOpen, v)
 	}
 	for name := range fams {
-		if strings.HasPrefix(name, "seadex_scout_") && name != storeOpen && name != build {
-			t.Errorf("the hold state serves %s, want only %s and %s", name, storeOpen, build)
+		if strings.HasPrefix(name, "seadex_scout_") && name != storeOpen && name != build && name != condition {
+			t.Errorf("the hold state serves %s, want only %s, %s and %s", name, storeOpen, build, condition)
 		}
+	}
+	if v := mustValue(t, fams, condition, conditionLabels(plain("store_format"))); v != 1 {
+		t.Errorf("what is wrong with the store = %v, want 1", v)
+	}
+	if v, there := value(fams, condition, conditionLabels(plain("pass_failed"))); there {
+		t.Errorf("pass_failed = %v in the hold state, want no series: nobody can judge it", v)
 	}
 	if v := mustValue(t, fams, build, map[string]string{"version": "v3.0.0-test"}); v != 1 {
 		t.Errorf("%s = %v, want 1", build, v)

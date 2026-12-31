@@ -206,6 +206,9 @@ func TestARestoreBesideADamagedStore(t *testing.T) {
 		}
 	}
 	end := held()
+	if w := p.call(t, owner, http.MethodGet, "/api/health", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"reason":"store_unreadable"`) {
+		t.Errorf("the health beside the damaged store = %d %s, want 200 and store_unreadable", w.Code, w.Body)
+	}
 	var all backupapi.Runs
 	p.backupCall(t, owner, http.MethodGet, "runs", "", http.StatusOK, &all)
 	if !slices.ContainsFunc(all.Runs, func(r backupapi.Run) bool { return string(r.Run) == run && r.Refused == "" }) {

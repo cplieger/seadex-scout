@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/measure/v3"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -33,6 +34,8 @@ type Metrics struct {
 type conditionSource struct {
 	st     *store.Store
 	tables *Tables
+	// last is what the last good read gave.
+	last atomic.Pointer[Inputs]
 }
 
 // Condition is one series of the condition family: the trouble's code, and the
@@ -52,11 +55,7 @@ func New(version string) *Metrics {
 			"Unix time by which the next guaranteed pass must have finished; 0 until set.", measure.UnitSeconds),
 		fullCheck: measure.NewGauge("seadex_scout_last_full_check_timestamp_seconds",
 			"Unix time the last full check completed; 0 before the first.", measure.UnitSeconds),
-		conditions: measure.NewGaugeDesc("seadex_scout_condition",
-			"1 while the app reports this trouble, else 0; id is the arr or the setting it names.", measure.UnitNone,
-			[]string{"code", "id"},
-			measure.WithValues("code", slices.Concat(plainCodes(), arrCodes, []string{codeSecretRejected})...),
-			measure.WithValues("id", ids()...)),
+		conditions: conditionDesc(),
 		info: measure.NewGaugeDesc("seadex_scout_info",
 			"Always 1, labelled with the public address of the app, empty while none is set.", measure.UnitNone, []string{"public_url"}),
 		requests: measure.NewLabeledCounter("seadex_scout_http_requests_total",
@@ -71,12 +70,26 @@ func New(version string) *Metrics {
 	return m
 }
 
-// NewHold returns the registry of the hold state, which has no store: it
-// serves store_open at 0, build_info and the Go and process families only, and
-// every setter and Register do nothing.
-func NewHold(version string) *Metrics {
-	m := &Metrics{reg: measure.NewRegistry(""), hold: true}
-	m.reg.MustRegister(storeOpen(0), buildInfo(version))
+func conditionDesc() *measure.Desc {
+	return measure.NewGaugeDesc("seadex_scout_condition",
+		"1 while the app reports this trouble, else 0; id is the arr or the setting it names.", measure.UnitNone,
+		[]string{"code", "id"},
+		measure.WithValues("code", slices.Concat(plainCodes(), arrCodes, []string{codeSecretRejected})...),
+		measure.WithValues("id", ids()...))
+}
+
+// NewHold returns the registry of the hold state, which has no store: it serves store_open at
+// 0, build_info, the Go and process families, and each condition of wrong at 1. No other one
+// is there, since nobody can judge it. Every setter and Register do nothing.
+func NewHold(version string, wrong func() []health.Condition) *Metrics {
+	m := &Metrics{reg: measure.NewRegistry(""), hold: true, conditions: conditionDesc()}
+	m.reg.MustRegister(storeOpen(0), buildInfo(version), measure.NewCollector(func(_ context.Context, e *measure.Emitter) error {
+		_, active := Conditions(&Inputs{Store: wrong()})
+		for _, c := range active {
+			e.Emit(m.conditions, 1, c.Code, c.ID)
+		}
+		return nil
+	}, m.conditions))
 	return m
 }
 
@@ -125,8 +138,9 @@ func (m *Metrics) WatchConditions(st *store.Store, t *Tables) {
 	}
 }
 
-// collect emits nothing before WatchConditions, and on a failed read serves
-// its last run: a 0 would store a false resolved value.
+// collect emits nothing before WatchConditions. On a failed read it serves what the last good
+// one gave, since a 0 would store a false resolved value, with what is wrong with the store
+// now.
 func (m *Metrics) collect(ctx context.Context, e *measure.Emitter) error {
 	src := m.source.Load()
 	if src == nil {
@@ -137,11 +151,19 @@ func (m *Metrics) collect(ctx context.Context, e *measure.Emitter) error {
 		in, err = src.tables.read(r)
 		return err
 	})
-	if err != nil {
+	wrong := src.st.Conditions(ctx)
+	was := src.last.Load()
+	switch {
+	case err == nil:
+		src.last.Store(in)
+	case was == nil || len(wrong) == 0:
 		return err
+	default:
+		in = was // what is wrong with the store itself is new, and it has said why
 	}
-	in.Store = src.st.Conditions(ctx)
-	known, active := Conditions(in)
+	now := *in
+	now.Store = wrong
+	known, active := Conditions(&now)
 	for _, c := range known {
 		v := 0.0
 		if slices.Contains(active, c) {
@@ -149,7 +171,7 @@ func (m *Metrics) collect(ctx context.Context, e *measure.Emitter) error {
 		}
 		e.Emit(m.conditions, v, c.Code, c.ID)
 	}
-	e.Emit(m.info, 1, in.PublicURL)
+	e.Emit(m.info, 1, now.PublicURL)
 	return nil
 }
 

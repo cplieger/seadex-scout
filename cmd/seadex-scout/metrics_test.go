@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"io"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,7 +17,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
-	"github.com/cplieger/seadex-scout/internal/obs"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -329,24 +327,6 @@ func TestARefusedURLFailsItsConnection(t *testing.T) {
 		if got := reads.Judge(id, ok); got != want {
 			t.Errorf("Judge(%s) = %+v, want %+v", id, got, want)
 		}
-	}
-}
-
-func TestHoldStateMetrics(t *testing.T) {
-	t.Parallel()
-	pg := scrapeHandler(t, obs.NewHold("v3.0.0-test").Handler())
-	pg.want(t, "the hold state", seriesStoreOpen, nil, 0)
-	names := map[string]bool{}
-	for _, s := range pg {
-		names[s.name] = true
-	}
-	for name := range maps.Keys(names) {
-		if strings.HasPrefix(name, "seadex_scout_") && name != seriesStoreOpen && name != seriesBuild {
-			t.Errorf("the hold state serves %s, want only %s and %s", name, seriesStoreOpen, seriesBuild)
-		}
-	}
-	if !names["process_start_time_seconds"] {
-		t.Error("the hold state serves no process family")
 	}
 }
 

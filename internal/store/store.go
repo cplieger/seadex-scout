@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access/accessdb"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -59,8 +60,15 @@ const (
 type OpenError struct {
 	Err error
 	// Files are the store's, of which the people's can be open.
-	Files  *Files
+	Files *Files
+	// At is when it was met.
+	At     time.Time
 	Reason Reason
+}
+
+// Condition is what is wrong, for the health and the figures of the hold state.
+func (e *OpenError) Condition() health.Condition {
+	return health.Condition{Code: string(e.Reason), ID: FileName, Level: health.LevelProblem, Since: e.At.UTC().Truncate(time.Second)}
 }
 
 // People is the file of who may use the app, which opens without the app's.
@@ -309,11 +317,11 @@ func (f *Files) classifyOpen(err error) error {
 	case errors.Is(err, sqlitestore.ErrLocked), errors.Is(err, sqlitestore.ErrNotMounted):
 		return err
 	case errors.Is(err, sqlitestore.ErrNewer), errors.Is(err, sqlitestore.ErrEdited):
-		return &OpenError{Reason: ReasonFormat, Err: err, Files: f}
+		return &OpenError{Reason: ReasonFormat, Err: err, Files: f, At: f.opts.now()}
 	case errors.Is(err, sqlitestore.ErrRule), errors.Is(err, sqlitestore.ErrNoRoom):
-		return &OpenError{Reason: ReasonUpdateFailed, Err: err, Files: f}
+		return &OpenError{Reason: ReasonUpdateFailed, Err: err, Files: f, At: f.opts.now()}
 	default:
-		return &OpenError{Reason: ReasonUnreadable, Err: err, Files: f}
+		return &OpenError{Reason: ReasonUnreadable, Err: err, Files: f, At: f.opts.now()}
 	}
 }
 

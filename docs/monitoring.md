@@ -37,9 +37,9 @@ The last read of the feed is counted from the start of the process, so its serie
 
 The two HTTP families count every request to the web UI and the API except the Torznab feed and the open lines of the live lists. `route` is the route's template, never the path a request sent, and `unmatched` for a path no route serves and for a request that is refused before a route is looked for, such as a change sent from another site. An API route's template reads like `/api/entries/{al_id}`. `method` is one of the standard methods or `other`. `code` is the answer's status. `refusal` is the code a request was refused with before any route ran, such as `non_canonical_path`, and empty otherwise. The request counter starts with no series, so a rule that must see a single request also counts the series that appeared in its window, as in `increase(c[15m]) > 0 or (c unless c offset 15m) > 0`.
 
-If a scrape cannot read the store, `condition`, `info` and `release_finding` repeat the last scrape's values, and the failure is logged once, rather than dropping series a rule reads.
+If a scrape cannot read the store, `condition`, `info` and `release_finding` repeat the last scrape's values, and the failure is logged once, rather than dropping series a rule reads. What is wrong with the store itself is new at each scrape.
 
-While the store cannot be opened, the page holds `seadex_scout_store_open` at `0`, `seadex_scout_build_info` and the Go and process families, and no condition, clock or release series. It answers to the same names as before.
+While the store cannot be opened, the page holds `seadex_scout_store_open` at `0`, `seadex_scout_build_info`, the Go and process families, and `seadex_scout_condition` at `1` for what is wrong: `store_unreadable`, `store_format` or `store_update_failed`, and what is wrong with the accounts and the certificate. Every other condition, the clocks and the release series are away, because nobody can judge them. It answers to the same names as before.
 
 The page also carries the Go runtime and process families (`go_*`, `process_*`) under the names Go's official Prometheus client uses, so stock Go dashboards work. No rule reads them.
 

@@ -46,7 +46,45 @@ func (rd *Reads) HealthList(ctx context.Context, _ httpwire.Call[none, none, non
 		}
 		return err
 	})
-	return out, err
+	if err == nil {
+		return out, nil
+	}
+	// A store that cannot be read says so. The rest is not told, since nobody can judge it.
+	if wrong = rd.Store.Conditions(ctx); len(wrong) == 0 || ctx.Err() != nil {
+		return out, err
+	}
+	return troubled(rd.Build, wrong, rd.access()), nil
+}
+
+// troubled is GET /api/health's answer while the store cannot be read: what is wrong with it,
+// and with how people reach the app.
+func troubled(version string, stored, access []health.Condition) wire.Health {
+	return wire.Health{
+		Envelope: wire.NewEnvelope(0, version), Notices: []wire.Notice{}, Work: wire.Work{Queued: []wire.QueuedPass{}},
+		Components: []wire.Component{storeComponentOf(stored), accessComponentOf(access)},
+	}
+}
+
+// heldHealth are the two health calls in the hold state.
+type heldHealth struct{ cfg *Config }
+
+func (h heldHealth) list(context.Context, httpwire.Call[none, none, none, none]) (wire.Health, error) {
+	stored, access := h.cfg.Held()
+	return troubled(h.cfg.Version, stored, access), nil
+}
+
+func (h heldHealth) detail(_ context.Context, c httpwire.Call[wire.ComponentParams, none, none, none]) (wire.HealthDetail, error) {
+	stored, access := h.cfg.Held()
+	out := wire.HealthDetail{Envelope: wire.NewEnvelope(0, h.cfg.Version)}
+	switch string(c.Params.Component) {
+	case storeComponent:
+		out.Component, out.Store = storeComponentOf(stored), &wire.StoreDetail{Conditions: stored}
+	case accessComponent:
+		out.Component, out.Access = accessComponentOf(access), &wire.AccessDetail{Conditions: append([]health.Condition{}, access...)}
+	default:
+		return out, holdRefusal(h.cfg.Hold)
+	}
+	return out, nil
 }
 
 // HealthShown is what GET /api/health shows but for the executor's work, and how
@@ -199,8 +237,10 @@ func (rd *Reads) access() []health.Condition {
 	return rd.Access()
 }
 
-func (rd *Reads) accessComponent() wire.Component {
-	v := healthstate.Worst(rd.access())
+func (rd *Reads) accessComponent() wire.Component { return accessComponentOf(rd.access()) }
+
+func accessComponentOf(wrong []health.Condition) wire.Component {
+	v := healthstate.Worst(wrong)
 	return wire.Component{ID: accessComponent, Kind: wire.ComponentAccess, State: wire.HealthState(v.State), Reason: v.Reason}
 }
 

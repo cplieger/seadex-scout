@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
@@ -23,7 +24,11 @@ func holdServer(t *testing.T, class store.Reason) (*Server, *credentials) {
 	marks.SetStoreUnavailable(healthmark.OpenClass(class))
 	marks.Ready()
 	creds := newCredentials(t, storetest.Open(t))
-	s, _ := testServer(t, &Config{Hold: class, Hosts: []string{"nas.lan"}, People: creds.people, Deps: Deps{Health: marks.Checks()}})
+	wrong := []health.Condition{{Code: string(class), ID: "seadex-scout", Level: health.LevelProblem, Since: readsT0}}
+	s, _ := testServer(t, &Config{
+		Hold: class, Hosts: []string{"nas.lan"}, People: creds.people, Deps: Deps{Health: marks.Checks()}, Version: "v3.0.0-test",
+		Held: func() (stored, access []health.Condition) { return wrong, nil },
+	})
 	return s, creds
 }
 
@@ -115,7 +120,7 @@ func TestHoldLetsPeopleSignIn(t *testing.T) {
 	}
 	for _, row := range []struct{ method, target string }{
 		{http.MethodGet, "/api/library"},
-		{http.MethodGet, "/api/health"},
+		{http.MethodGet, "/api/health/arr:sonarr"},
 		{http.MethodGet, "/api/library/export?format=csv"},
 		{http.MethodPost, "/api/store/verify"},
 		{http.MethodPost, "/api/entries/1/ignore"},
@@ -127,10 +132,20 @@ func TestHoldLetsPeopleSignIn(t *testing.T) {
 			t.Errorf("%s %s = %d %s %s %q, want 503 store_unavailable naming the class and the command", row.method, row.target, w.Code, env.Code, env.Reason, env.Message)
 		}
 	}
+	reader, _ := creds.bearer(t, time.Time{}, reading...)
+	for who, as := range map[string]caller{"the owner": owner, "a key": reader} {
+		for target, want := range map[string]string{
+			"/api/health":       `{"id":"store","kind":"store","state":"failing","reason":"store_format"}`,
+			"/api/health/store": `"conditions":[{"code":"store_format","id":"seadex-scout","level":"problem","since":"2026-11-09T12:00:00Z"}]`,
+		} {
+			if w := ask(http.MethodGet, target, as); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
+				t.Errorf("%s of %s = %d %s, want 200 with %s", target, who, w.Code, w.Body, want)
+			}
+		}
+	}
 	if w := ask(http.MethodGet, "/api/library", nil); w.Code != http.StatusUnauthorized {
 		t.Errorf("GET /api/library with no sign-in = %d, want 401", w.Code)
 	}
-	reader, _ := creds.bearer(t, time.Time{}, reading...)
 	if w := ask(http.MethodPost, "/api/entries/1/ignore", reader); w.Code != http.StatusForbidden {
 		t.Errorf("a key without the right = %d, want 403", w.Code)
 	}
