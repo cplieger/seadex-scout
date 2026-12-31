@@ -30,12 +30,12 @@ var (
 // store's component, the notices and the executor's work.
 func (rd *Reads) HealthList(ctx context.Context, _ httpwire.Call[none, none, none, none]) (wire.Health, error) {
 	out := wire.Health{Components: []wire.Component{}, Notices: []wire.Notice{}, Work: rd.work()}
-	g := rd.gateReads(ctx)
+	g, wrong := rd.gateReads(ctx), rd.Store.Conditions(ctx)
 	err := rd.read(ctx, &out.Envelope, func(r *store.ReadTx) error {
 		if err := rd.components(r, g, &out); err != nil {
 			return err
 		}
-		out.Components = append(out.Components, rd.storeComponent(), rd.accessComponent())
+		out.Components = append(out.Components, storeComponentOf(wrong), rd.accessComponent())
 		rd.storeNotices(&out)
 		if rd.NextFull == nil {
 			return nil
@@ -182,11 +182,10 @@ func gateState(kind healthstate.Kind, id string, g *healthstate.GateReads) *wire
 	return out
 }
 
-// storeComponent is the store's component from its in-memory facts: a store
-// that cannot commit cannot record its own state.
-func (rd *Reads) storeComponent() wire.Component {
-	f := healthstate.StoreFactsOf(rd.Store)
-	v := healthstate.Store(f)
+// storeComponentOf is the store's component by what is wrong with it, which no row says: a
+// store that cannot save cannot save that.
+func storeComponentOf(wrong []health.Condition) wire.Component {
+	v := healthstate.Worst(wrong)
 	return wire.Component{
 		ID: storeComponent, Kind: wire.ComponentStore, State: wire.HealthState(v.State), Reason: v.Reason,
 	}
@@ -201,13 +200,18 @@ func (rd *Reads) access() []health.Condition {
 }
 
 func (rd *Reads) accessComponent() wire.Component {
-	v := healthstate.Access(rd.access())
+	v := healthstate.Worst(rd.access())
 	return wire.Component{ID: accessComponent, Kind: wire.ComponentAccess, State: wire.HealthState(v.State), Reason: v.Reason}
 }
 
 func (rd *Reads) healthDetail(ctx context.Context, c httpwire.Call[wire.ComponentParams, none, none, none]) (wire.HealthDetail, error) {
 	id := string(c.Params.Component)
 	var out wire.HealthDetail
+	if id == storeComponent {
+		wrong := rd.Store.Conditions(ctx)
+		out.Component, out.Store = storeComponentOf(wrong), &wire.StoreDetail{Conditions: append([]health.Condition{}, wrong...)}
+		return out, rd.read(ctx, &out.Envelope, func(*store.ReadTx) error { return nil })
+	}
 	held := true
 	g := rd.gateReads(ctx)
 	err := rd.read(ctx, &out.Envelope, func(r *store.ReadTx) error {
@@ -225,14 +229,11 @@ func (rd *Reads) healthDetail(ctx context.Context, c httpwire.Call[wire.Componen
 	return out, err
 }
 
-// detailComponent is id's component: the store's from memory, a stored
+// detailComponent is id's component: a stored
 // condition's, or an unobserved one's, each with its gate's state in g. A
 // stored condition is held whether or not the configuration still names id;
 // held is false only when nothing is stored and unobserved declines id.
 func (rd *Reads) detailComponent(r *store.ReadTx, id string, g *healthstate.GateReads) (c wire.Component, held bool, err error) {
-	if id == storeComponent {
-		return rd.storeComponent(), true, nil
-	}
 	if id == accessComponent {
 		return rd.accessComponent(), true, nil
 	}

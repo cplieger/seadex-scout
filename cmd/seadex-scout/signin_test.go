@@ -284,8 +284,8 @@ func TestAnotherKeyFileIsNamed(t *testing.T) {
 	}
 }
 
-// TestPeopleDamagedWhileRunning: the check after a full check reads the
-// people's file too, and tells its damage by a line and by the condition.
+// TestPeopleDamagedWhileRunning: the check of each night reads the people's file too, and
+// tells its damage by a line and by the condition.
 func TestPeopleDamagedWhileRunning(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	p.owner(t)
@@ -306,17 +306,17 @@ func TestPeopleDamagedWhileRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := capture.Default(t)
-	for range 2 {
-		p.c.pass(t.Context(), passes.Request{Kind: passes.KindFull})
+	if faults, err := p.c.db.db.Check(t.Context()); err != nil || len(faults) == 0 {
+		t.Fatalf("the check finds %v, %v; want the damage", faults, err)
 	}
-	if n := rec.CountLevel(slog.LevelError, "the accounts are damaged"); n != 1 {
+	if n := rec.CountLevel(slog.LevelError, "sqlitestore.damage.found"); n != 1 {
 		t.Errorf("ERROR lines = %d, want one: %v", n, rec.Messages())
 	}
 	if got := p.c.reach.conditions(); len(got) != 1 || got[0].Code != healthstate.CodeAccountsUnavailable || got[0].Since.IsZero() {
 		t.Errorf("the conditions = %+v, want accounts_unavailable", got)
 	}
-	if p.c.db.db.Damaged() {
-		t.Error("the app's own file reads damaged")
+	if got := p.c.db.db.Conditions(t.Context()); len(got) != 0 {
+		t.Errorf("the store's own conditions = %+v, want none: the accounts say it", got)
 	}
 }
 

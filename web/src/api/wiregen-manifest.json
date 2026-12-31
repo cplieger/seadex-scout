@@ -905,6 +905,36 @@
     {
       "go": {
         "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "SectionLoss"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbSectionLoss"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "SectionLoss"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeSectionLoss"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "SectionLoss"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "SectionLoss"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
         "name": "SectionState"
       },
       "ts": {
@@ -6650,6 +6680,36 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "StartKind"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "StoreDetail"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbStoreDetail"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "StoreDetail"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeStoreDetail"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "StoreDetail"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "StoreDetail"
       }
     },
     {

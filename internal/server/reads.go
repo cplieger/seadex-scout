@@ -30,8 +30,7 @@ import (
 type Store interface {
 	View(ctx context.Context, fn func(*store.ReadTx) error) error
 	Opening() string
-	Damaged() bool
-	BackupFault() string
+	Conditions(ctx context.Context) []health.Condition
 	Restored() store.Restore
 	Check(ctx context.Context) (faults []string, err error)
 	Snapshot(ctx context.Context) (*os.File, error)

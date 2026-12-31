@@ -60,9 +60,7 @@ var errorLines = map[string]string{
 	"pass panicked":                                    "pass_failed",
 	"func finishLine":                                  "pass_failed",
 	"the product table does not bind":                  ends,
-	"the store's check found a fault":                  "store_damaged",
 	"the store is damaged; stop the container":         "store_damaged",
-	"the accounts are damaged":                         "accounts_unavailable",
 	"store write failed":                               ends,
 	"the store has no room to save; nothing was saved": "pass_failed", // the next check fails for the same reason
 }

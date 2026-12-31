@@ -3242,6 +3242,9 @@
             "minimum": 0,
             "type": "integer"
           },
+          "store": {
+            "$ref": "#/components/schemas/StoreDetail"
+          },
           "walk": {
             "$ref": "#/components/schemas/ArrWalkDetail"
           },
@@ -6129,9 +6132,39 @@
         ],
         "type": "object"
       },
+      "SectionLoss": {
+        "additionalProperties": true,
+        "properties": {
+          "count": {
+            "maximum": 2147483647,
+            "minimum": -2147483648,
+            "type": "integer"
+          },
+          "field": {
+            "type": "string"
+          },
+          "oldest_at": {
+            "format": "date-time",
+            "maxLength": 35,
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "count"
+        ],
+        "type": "object"
+      },
       "SectionState": {
         "additionalProperties": true,
         "properties": {
+          "deletes": {
+            "items": {
+              "$ref": "#/components/schemas/SectionLoss"
+            },
+            "type": "array"
+          },
           "effects": {
             "items": {
               "$ref": "#/components/schemas/SectionEffect"
@@ -6522,6 +6555,24 @@
         },
         "required": [
           "code"
+        ],
+        "type": "object"
+      },
+      "StoreDetail": {
+        "additionalProperties": true,
+        "properties": {
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "conditions"
         ],
         "type": "object"
       },

@@ -469,7 +469,6 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	bi := buildIndexer(&db, &d.schema, &ups, prowlarr, d.clock.Now, func() []netip.Prefix { return re.trusted.Live() })
 	b := buildScout(ctx, d, db, bi.feed, &parts, gs, al, fetch, &ups, prowlarr)
 	cadence := fetch.cadence
-	report := reportPass(b.scout, func(ctx context.Context) { checkStore(ctx, db.db) })
 	c := &composed{
 		inForce:    inForce,
 		owed:       owed,
@@ -478,7 +477,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 		clock:      d.clock,
 		db:         db,
 		scout:      b.scout,
-		pass:       runPass(report),
+		pass:       runPass(b.scout.Run),
 		cleanup:    b.cleanup,
 		metrics:    metrics,
 		fetch:      fetch,
@@ -974,18 +973,6 @@ func buildScout(ctx context.Context, d *composeDeps, db openedStore, served *ind
 // name the cause.
 const failedPassReason = "the pass failed; the daemon's log names the cause"
 
-// reportPass runs each pass kind on sc, and care after each full check,
-// inside the pass so the long reads never overlap one.
-func reportPass(sc *scout.Scout, care func(context.Context)) func(context.Context, passes.Request) scout.Report {
-	return func(ctx context.Context, req passes.Request) scout.Report {
-		rep := sc.Run(ctx, req)
-		if req.Kind == passes.KindFull {
-			care(ctx)
-		}
-		return rep
-	}
-}
-
 // runPass is report's answer to the executor.
 func runPass(report func(context.Context, passes.Request) scout.Report) passes.RunFunc {
 	return func(ctx context.Context, req passes.Request) passes.Outcome {
@@ -1224,13 +1211,6 @@ func radarrClient(r *radarr.Client, b *callgate.Binding) arrwalk.RadarrClient {
 		return nil
 	}
 	return arrwalk.FromRadarr(r, b)
-}
-
-// checkStore reads the whole file after a full check.
-func checkStore(ctx context.Context, db *store.Store) {
-	if _, err := db.Check(ctx); err != nil && ctx.Err() == nil {
-		slog.Warn("store check failed", "error", err)
-	}
 }
 
 // writeAllowance is the longest one write takes, its wait for the one

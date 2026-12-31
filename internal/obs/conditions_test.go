@@ -184,20 +184,15 @@ func TestConditionsFromRejectedSecrets(t *testing.T) {
 	})
 }
 
-func TestConditionsFromStoreFacts(t *testing.T) {
-	for name, tc := range map[string]struct {
-		facts healthstate.StoreFacts
-		want  []obs.Condition
-	}{
-		"healthy":       {},
-		"damaged":       {facts: healthstate.StoreFacts{Damaged: true}, want: []obs.Condition{plain("store_damaged")}},
-		"a late backup": {facts: healthstate.StoreFacts{Backup: "backup_late"}, want: []obs.Condition{plain("backup_late")}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, active := obs.Conditions(&obs.Inputs{Store: tc.facts}); !slices.Equal(active, tc.want) {
-				t.Errorf("active = %+v, want %+v", active, tc.want)
-			}
-		})
+func TestConditionsFromTheStore(t *testing.T) {
+	in := &obs.Inputs{Store: []health.Condition{
+		{Code: "store_damaged", ID: "seadex-scout", Level: health.LevelProblem},
+		{Code: "store_disk_low", ID: "seadex-scout", Level: health.LevelWarning},
+		{Code: "store_disk_low", ID: "accounts", Level: health.LevelWarning},
+		{Code: "backup_late", Level: health.LevelProblem},
+	}}
+	if _, active := obs.Conditions(in); !slices.Equal(active, []obs.Condition{plain("store_damaged"), plain("store_disk_low"), plain("backup_late")}) {
+		t.Errorf("active = %+v, want each code once, warnings too", active)
 	}
 }
 
@@ -419,7 +414,7 @@ func TestEachConditionHasOneRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	ruled := map[string]int{}
-	for _, m := range regexp.MustCompile(`seadex_scout_condition\{code=~"([^"]+)"\} == 1`).FindAllStringSubmatch(string(raw), -1) {
+	for _, m := range regexp.MustCompile(`seadex_scout_condition\{code=~?"([^"]+)"\} == 1`).FindAllStringSubmatch(string(raw), -1) {
 		for code := range strings.SplitSeq(m[1], "|") {
 			ruled[code]++
 		}

@@ -87,15 +87,14 @@ func rankOf(l health.Level) int {
 	return 1
 }
 
-// Access is the access component's rule: the first problem, else the first
-// warning.
-func Access(conditions []health.Condition) Verdict {
-	if len(conditions) == 0 {
-		return Verdict{State: OK}
+// Worst is the rule of a component that is a list of conditions: its first problem, else its
+// first warning.
+func Worst(all []health.Condition) Verdict {
+	if i := slices.IndexFunc(all, func(c health.Condition) bool { return c.Level == health.LevelProblem }); i >= 0 {
+		return Verdict{State: Failing, Reason: all[i].Code}
 	}
-	state := Degraded
-	if conditions[0].Level == health.LevelProblem {
-		state = Failing
+	if len(all) > 0 {
+		return Verdict{State: Degraded, Reason: all[0].Code}
 	}
-	return Verdict{State: state, Reason: conditions[0].Code}
+	return Verdict{State: OK}
 }

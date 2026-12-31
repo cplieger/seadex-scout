@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/cplieger/go/health/v2"
-	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/library"
@@ -22,24 +21,15 @@ const (
 	codeWalkFailed     = "walk_failed"
 	codeNoFeedKey      = "no_feed_key"
 	codeSecretRejected = "secret_rejected"
-	codeStoreDamaged   = "store_damaged"
 )
 
 // plainCodes are the conditions that name nothing.
 func plainCodes() []string {
 	return append([]string{
-		codePassFailed, codeNoFeedKey, codeStoreDamaged,
+		codePassFailed, codeNoFeedKey,
 		string(degradation.SeaDexUnreachable), string(degradation.SeaDexWindowOversize), string(degradation.SeaDexCatalogueFetchFailing),
 		string(degradation.AniListLookupsFailing), string(degradation.MappingStale),
-	}, slices.Concat(namesOf(backup.ConditionCodes()), namesOf(healthstate.AccessCodes()))...)
-}
-
-func namesOf(codes health.Codes) []string {
-	out := make([]string, len(codes))
-	for i := range codes {
-		out[i] = codes[i].Name
-	}
-	return out
+	}, slices.Concat(store.ConditionCodes().Names(), healthstate.AccessCodes().Names())...)
 }
 
 // arrCodes are the conditions that name an arr.
@@ -56,8 +46,8 @@ func ids() []string {
 	return out
 }
 
-// Inputs are the facts the condition family is computed from: Store from the
-// store's memory, the rest from one read of the committed state.
+// Inputs are the facts the condition family is computed from: Store from the store
+// itself, the rest from one read of the committed state.
 type Inputs struct {
 	// PublicURL is the web UI's public address, "" while none is set.
 	PublicURL  string
@@ -66,16 +56,14 @@ type Inputs struct {
 	KeysOff []string
 	// Arrs are the enabled arrs.
 	Arrs []string
-	// Access is what is wrong with how people reach the app.
-	Access []health.Condition
-	Store  healthstate.StoreFacts
+	// Access is what is wrong with how people reach the app, and Store with the store.
+	Access, Store []health.Condition
 }
 
 // Conditions is the condition family over in: every known series, and the
 // active ones, each also in known. A Failing component yields its series; a
-// Degraded one yields none, but for the store, whose backups fail where nobody
-// looks, and for access, each of whose codes has its series: which entry of a
-// list it means is the API's to say.
+// Degraded one yields none, but for the store and for access, each of whose codes has its
+// series: which file or which entry of a list it means is the API's to say.
 func Conditions(in *Inputs) (known, active []Condition) {
 	known = seeds(knownArrs(in))
 	add := func(c Condition) {
@@ -94,11 +82,8 @@ func Conditions(in *Inputs) (known, active []Condition) {
 	for _, name := range in.KeysOff {
 		add(Condition{Code: codeSecretRejected, ID: name})
 	}
-	if v := healthstate.Store(in.Store); v.State.Problem() {
-		add(Condition{Code: v.Reason})
-	}
-	for i := range in.Access {
-		add(Condition{Code: in.Access[i].Code})
+	for _, c := range slices.Concat(in.Store, in.Access) {
+		add(Condition{Code: c.Code})
 	}
 	return known, active
 }

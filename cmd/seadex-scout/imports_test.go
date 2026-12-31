@@ -67,7 +67,7 @@ func importRules() []importrules.Rule {
 		importrules.NotFrom("github.com/cplieger/go/sqlitestore/backup", "./internal/server").Production(),
 
 		importrules.OnlyImports("./internal/store", "./internal/settings", "./internal/signin", "github.com/cplieger/access/accessdb", "github.com/cplieger/go/sqlitestore", "github.com/cplieger/go/sqlitestore/backup",
-			"github.com/cplieger/go/core/slogx").Production(),
+			"github.com/cplieger/go/core/slogx", "github.com/cplieger/go/health/v2", "github.com/cplieger/go/storewire/settingsapi").Production(),
 		importrules.OnlyImports("./internal/healthmark", "github.com/cplieger/go/health/v2").Production(),
 		importrules.OnlyImports("./internal/arrtext", "github.com/cplieger/go/core/textsafe").Production(),
 		// A List row's query embeds httpwire.Page and its answer httpwire.List;

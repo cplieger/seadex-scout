@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/sqlitestore"
-	sqlitetest "github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
@@ -352,25 +350,6 @@ func TestObserveMappingCountsFromTheFailedRun(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestStoreComponent(t *testing.T) {
-	verdict := func(f *fixture) healthstate.Verdict { return healthstate.Store(healthstate.StoreFactsOf(f.st)) }
-
-	t.Run("a write nobody knows the end of gives no store verdict", func(t *testing.T) {
-		var db *sqlitestore.DB
-		f := openStore(t, storetest.File(&db))
-		sqlitetest.LoseTrack(t, db, sqlitetest.Lost)
-		err := f.st.Write(t.Context(), store.Op{Name: "test"}, func(tx *store.Tx) error {
-			return f.h.ObserveArr(tx, "sonarr", &walkOK, nil, t0)
-		})
-		if !errors.Is(err, store.ErrUnknown) {
-			t.Fatalf("write = %v, want ErrUnknown", err)
-		}
-		if got := verdict(f); got.State != healthstate.OK {
-			t.Errorf("verdict = %+v, want OK: the process exits instead", got)
-		}
-	})
 }
 
 func TestUnreadSeries(t *testing.T) {

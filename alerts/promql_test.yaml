@@ -68,37 +68,105 @@ tests:
               summary: "An upstream rejected seadex-scout's sonarr_api_key"
               description: "The last use of the sonarr_api_key setting was rejected, so the calls that need it fail. Replace its value. The Credentials status block in the web UI's Security settings names the upstream."
 
-  - name: SeadexScoutFault says what is wrong with the store and its backups
+  - name: SeadexScoutStoreFault says what is wrong with the store and its backups
     interval: 1m
     input_series:
-      - series: 'seadex_scout_condition{instance="a:8119",code="store_damaged"}'
+      - series: 'seadex_scout_condition{instance="a:8119",code="store_gone"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="b:8119",code="backup_failed"}'
+      - series: 'seadex_scout_condition{instance="b:8119",code="store_damaged"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="c:8119",code="backup_late"}'
+      - series: 'seadex_scout_condition{instance="c:8119",code="store_saves_failing"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="d:8119",code="backup_folder_gone"}'
+      - series: 'seadex_scout_condition{instance="d:8119",code="store_limit_near"}'
+        values: "1x5"
+      - series: 'seadex_scout_condition{instance="e:8119",code="store_disk_low"}'
+        values: "1x5"
+      - series: 'seadex_scout_condition{instance="f:8119",code="store_log_long"}'
+        values: "1x5"
+      - series: 'seadex_scout_condition{instance="g:8119",code="settings_unconfirmed"}'
+        values: "1x5"
+      - series: 'seadex_scout_condition{instance="h:8119",code="backup_late"}'
+        values: "1x5"
+      - series: 'seadex_scout_condition{instance="i:8119",code="backup_folder_gone"}'
+        values: "1x5"
+      - series: 'seadex_scout_condition{instance="j:8119",code="backup_old_stay"}'
+        values: "1x5"
+      - series: 'seadex_scout_condition{instance="k:8119",code="store_end_unknown"}'
         values: "1x5"
     alert_rule_test:
+      - eval_time: 4m
+        alertname: SeadexScoutStoreFault
+        exp_alerts: []
       - eval_time: 5m
-        alertname: SeadexScoutFault
+        alertname: SeadexScoutStoreFault
         exp_alerts:
-          - exp_labels: {severity: warning, instance: "a:8119", code: store_damaged}
+          - exp_labels: {severity: warning, instance: "a:8119", code: store_gone}
+            exp_annotations:
+              summary: "seadex-scout's data folder is gone, so nothing is saved"
+              description: "The store's file was deleted or replaced while seadex-scout runs, or its disk is gone. Put the folder back, and saves go on by themselves. If it is lost, restart the container and take a backup back."
+          - exp_labels: {severity: warning, instance: "b:8119", code: store_damaged}
             exp_annotations:
               summary: "seadex-scout's store is damaged"
-              description: "A read met damage in the store. Stop the container and take a backup back with `docker compose run --rm seadex-scout store restore <backup>`. The same command with `store backups` lists them."
-          - exp_labels: {severity: warning, instance: "b:8119", code: backup_failed}
+              description: "A file of the store is damaged. Stop the container and take a backup back with `docker compose run --rm seadex-scout store restore <backup>`. The same command with `store backups` lists them."
+          - exp_labels: {severity: warning, instance: "c:8119", code: store_saves_failing}
             exp_annotations:
-              summary: "seadex-scout could not back up its store"
-              description: "The last backup failed, most often because /data is full or cannot be written. seadex-scout tries again every 15 minutes, and the alert resolves with the next good backup."
-          - exp_labels: {severity: warning, instance: "c:8119", code: backup_late}
+              summary: "seadex-scout cannot save anything"
+              description: "The disk has refused every save for 2 minutes. Check the free space and the permissions of /data. Saves go on by themselves once it takes them again."
+          - exp_labels: {severity: warning, instance: "d:8119", code: store_limit_near}
+            exp_annotations:
+              summary: "seadex-scout's store has little or no room left"
+              description: "The file of the store has a limit, and it is nearly or fully used. Keep finished checks for fewer days in the Checks settings."
+          - exp_labels: {severity: warning, instance: "e:8119", code: store_disk_low}
+            exp_annotations:
+              summary: "The disk with seadex-scout's data is nearly full"
+              description: "An update or a backup may not fit. Free some space on the disk of /data."
+          - exp_labels: {severity: warning, instance: "f:8119", code: store_log_long}
+            exp_annotations:
+              summary: "The log of seadex-scout's store does not get shorter"
+              description: "It is longer than 64 MB, because the disk is slow or a read does not end. Restart the container."
+          - exp_labels: {severity: warning, instance: "g:8119", code: settings_unconfirmed}
+            exp_annotations:
+              summary: "seadex-scout asks whether its settings are right"
+              description: "The settings came with a backup, or an update brought new ones. seadex-scout deletes nothing by its age until somebody has looked at them and confirmed them in Settings."
+          - exp_labels: {severity: warning, instance: "h:8119", code: backup_late}
             exp_annotations:
               summary: "seadex-scout's nightly backup is over 2 hours late"
               description: "No backup was made since the hour of the last nightly one. Restart the container, because seadex-scout makes a missed backup right after a start."
-          - exp_labels: {severity: warning, instance: "d:8119", code: backup_folder_gone}
+          - exp_labels: {severity: warning, instance: "i:8119", code: backup_folder_gone}
             exp_annotations:
               summary: "seadex-scout cannot find the folder for its backups"
               description: "The folder chosen for the backups was not there at the last try, so nothing was written. Check that its share is mounted. seadex-scout tries again every 15 minutes."
+          - exp_labels: {severity: warning, instance: "j:8119", code: backup_old_stay}
+            exp_annotations:
+              summary: "seadex-scout cannot remove an old backup"
+              description: "A backup that is too old could not be removed, so the folder grows. Check the permissions of the folder for the backups."
+          - exp_labels: {severity: warning, instance: "k:8119", code: store_end_unknown}
+            exp_annotations:
+              summary: "seadex-scout reports a fault of its store: store_end_unknown"
+              description: "seadex-scout reports the fault store_end_unknown. The Store status block in the web UI names it."
+
+  - name: SeadexScoutBackupFailed waits for the tries of an hour
+    interval: 1m
+    input_series:
+      # a fails for an hour, b once, and its next try 15 minutes later is good.
+      - series: 'seadex_scout_condition{instance="a:8119",code="backup_failed"}'
+        values: "1x60 0x5"
+      - series: 'seadex_scout_condition{instance="b:8119",code="backup_failed"}'
+        values: "1x15 0x50"
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: SeadexScoutBackupFailed
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: SeadexScoutBackupFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: "a:8119", code: backup_failed}
+            exp_annotations:
+              summary: "seadex-scout could not back up its store for an hour"
+              description: "Every try of the last hour failed, most often because the disk of the backups is full or cannot be written. seadex-scout tries again every 15 minutes, and the alert resolves with the next good backup."
+      - eval_time: 61m
+        alertname: SeadexScoutBackupFailed
+        exp_alerts: []
 
   - name: SeadexScoutAccessFault says what is wrong with how people reach it
     interval: 1m
@@ -377,7 +445,7 @@ tests:
           - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119"}
             exp_annotations:
               summary: "seadex-scout restarted 3 times in an hour"
-              description: "seadex-scout restarted 3 times in the last hour. A write it could not save, usually on a full disk or a read-only /data volume, restarts it on each write. Check free space and permissions on /data. The log's ERROR line before each restart names the write and its cause."
+              description: "seadex-scout restarted 3 times in the last hour. The log's ERROR line before each restart names the cause. A disk that fails in the middle of a save is one, too little memory for the container another, which writes no line."
       - eval_time: 80m
         alertname: SeadexScoutRestarting
         exp_alerts: []
@@ -600,8 +668,6 @@ tests:
     input_series:
       - series: 'seadex_scout_condition{instance="a:8119",code="no_feed_key"}'
         values: "1x6"
-      - series: 'seadex_scout_condition{instance="a:8119",code="backup_old_stay"}'
-        values: "1x6"
       - series: 'seadex_scout_condition{instance="a:8119",code="seadex-catalogue-fetch-failing"}'
         values: "1x6"
       - series: 'seadex_scout_condition{instance="a:8119",code="seadex-window-oversize"}'
@@ -614,10 +680,6 @@ tests:
       - eval_time: 5m
         alertname: SeadexScoutFault
         exp_alerts:
-          - exp_labels: {severity: warning, instance: "a:8119", code: backup_old_stay}
-            exp_annotations:
-              summary: "seadex-scout reports a fault: backup_old_stay"
-              description: "seadex-scout reports the fault backup_old_stay. The status indicator in the web UI names the component and its cause."
           - exp_labels: {severity: warning, instance: "a:8119", code: no_feed_key}
             exp_annotations:
               summary: "seadex-scout's Torznab feed has no key, so it refuses every read"

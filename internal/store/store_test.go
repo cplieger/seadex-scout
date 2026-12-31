@@ -312,8 +312,12 @@ func TestWrite(t *testing.T) {
 				t.Fatalf("View = %v, want ErrDamaged", err)
 			}
 		}
-		if !st.Damaged() || changed != 1 || rec.CountLevel(slog.LevelError, "the store is damaged; stop the container and restore a backup") != 1 {
-			t.Errorf("damaged %t, told %d times, lines %v", st.Damaged(), changed, rec.Messages())
+		if changed != 1 || rec.CountLevel(slog.LevelError, "the store is damaged; stop the container and restore a backup") != 1 {
+			t.Errorf("told %d times, lines %v", changed, rec.Messages())
+		}
+		libtest.FailReads(t, db, nil)
+		if all := st.Conditions(t.Context()); len(all) != 1 || all[0].Code != sqlitestore.CondDamaged || all[0].ID != store.FileName || time.Since(all[0].Since) > time.Minute {
+			t.Errorf("the conditions = %+v, want the app's file damaged since now", all)
 		}
 	})
 }

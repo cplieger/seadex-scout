@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 )
@@ -185,13 +186,21 @@ func TestProwlarrRule(t *testing.T) {
 	})
 }
 
-func TestStoreRule(t *testing.T) {
-	runRule(t, func(f *healthstate.StoreFacts) healthstate.Verdict { return healthstate.Store(*f) }, map[string]ruleCase[healthstate.StoreFacts]{
-		"ok":                               {healthstate.StoreFacts{}, v(healthstate.OK, "")},
-		"failing on a damaged file":        {healthstate.StoreFacts{Damaged: true}, v(healthstate.Failing, "store_damaged")},
-		"degraded when a backup is late":   {healthstate.StoreFacts{Backup: "backup_late"}, v(healthstate.Degraded, "backup_late")},
-		"a damaged file outranks a backup": {healthstate.StoreFacts{Backup: "backup_failed", Damaged: true}, v(healthstate.Failing, "store_damaged")},
-	})
+func TestWorst(t *testing.T) {
+	late := health.Condition{Code: "backup_old_stay", Level: health.LevelWarning}
+	damaged := health.Condition{Code: "store_damaged", Level: health.LevelProblem}
+	for name, tc := range map[string]struct {
+		all  []health.Condition
+		want healthstate.Verdict
+	}{
+		"nothing":                      {nil, v(healthstate.OK, "")},
+		"a warning":                    {[]health.Condition{late}, v(healthstate.Degraded, "backup_old_stay")},
+		"a problem outranks a warning": {[]health.Condition{late, damaged}, v(healthstate.Failing, "store_damaged")},
+	} {
+		if got := healthstate.Worst(tc.all); got != tc.want {
+			t.Errorf("%s: %+v, want %+v", name, got, tc.want)
+		}
+	}
 }
 
 func TestCredentialsRule(t *testing.T) {

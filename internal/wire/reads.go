@@ -180,13 +180,14 @@ type GatePool struct {
 
 // HealthDetail is GET /api/health/{component}'s answer: the component and
 // its kind's facts: the series an arr's last walk could not read, a Prowlarr
-// scope's calls, the credentials, or what is wrong with how people reach the
-// app.
+// scope's calls, the credentials, or what is wrong with the store or with how
+// people reach the app.
 type HealthDetail struct {
 	Walk        *ArrWalkDetail     `json:"walk,omitempty"`
 	Prowlarr    *ProwlarrDetail    `json:"prowlarr,omitempty"`
 	Credentials *CredentialsDetail `json:"credentials,omitempty"`
 	Access      *AccessDetail      `json:"access,omitempty"`
+	Store       *StoreDetail       `json:"store,omitempty"`
 	Component   Component          `json:"component"`
 	Envelope
 }
@@ -217,6 +218,12 @@ type ProwlarrFailures struct {
 // worst first. A refused entry of a list is named by its position from 0, never
 // by its text.
 type AccessDetail struct {
+	Conditions []health.Condition `json:"conditions"`
+}
+
+// StoreDetail is what is wrong with the files of the store, their backups and the
+// settings in them. id names the file.
+type StoreDetail struct {
 	Conditions []health.Condition `json:"conditions"`
 }
 

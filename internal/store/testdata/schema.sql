@@ -191,7 +191,7 @@ CREATE TABLE settingsapi_confirmed(
 CREATE TABLE settingsapi_shorter(
   section text not null primary key,
   saved_at integer not null
-) strict, without rowid;
+, again_at integer not null default 0) strict, without rowid;
 CREATE TABLE settingsapi_waits(
   effect text not null primary key,
   since integer not null

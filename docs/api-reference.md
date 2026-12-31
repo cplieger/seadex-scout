@@ -395,6 +395,7 @@ Version\: `1.0`
   - [Shape `SecondFactorProof`](#shape-secondfactorproof)
   - [Shape `SecretState`](#shape-secretstate)
   - [Shape `SectionEffect`](#shape-sectioneffect)
+  - [Shape `SectionLoss`](#shape-sectionloss)
   - [Shape `SectionState`](#shape-sectionstate)
   - [Shape `Sections`](#shape-sections)
   - [Shape `SecurityLogView`](#shape-securitylogview)
@@ -410,6 +411,7 @@ Version\: `1.0`
   - [Shape `StartKind`](#shape-startkind)
   - [Shape `StateResponse`](#shape-stateresponse)
   - [Shape `StepUpCodeRequest`](#shape-stepupcoderequest)
+  - [Shape `StoreDetail`](#shape-storedetail)
   - [Shape `StoreVerify`](#shape-storeverify)
   - [Shape `Surface`](#shape-surface)
   - [Shape `TOTPBeginResponse`](#shape-totpbeginresponse)
@@ -8031,6 +8033,7 @@ Members of HealthDetail
 | `credentials` | [`CredentialsDetail`](#shape-credentialsdetail) | no | |
 | `prowlarr` | [`ProwlarrDetail`](#shape-prowlarrdetail) | no | |
 | `seq` | integer | yes | `0` to `9007199254740991` |
+| `store` | [`StoreDetail`](#shape-storedetail) | no | |
 | `walk` | [`ArrWalkDetail`](#shape-arrwalkdetail) | no | |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 
@@ -9272,6 +9275,18 @@ Members of SectionEffect
 | `effect` | [`Effect`](#shape-effect) | yes | |
 | `fields` | array of string or null | yes | |
 
+### Shape `SectionLoss`
+
+An answer may carry members not listed here; a client ignores them.
+
+Members of SectionLoss
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `count` | integer | yes | `-2147483648` to `2147483647` |
+| `field` | string | yes | |
+| `oldest_at` | string | no | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
+
 ### Shape `SectionState`
 
 An answer may carry members not listed here; a client ignores them.
@@ -9280,6 +9295,7 @@ Members of SectionState
 
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
+| `deletes` | array of [`SectionLoss`](#shape-sectionloss) | no | |
 | `effects` | array of [`SectionEffect`](#shape-sectioneffect) or null | yes | |
 | `invalid` | boolean | yes | |
 | `name` | string | yes | |
@@ -9448,6 +9464,16 @@ Members of StepUpCodeRequest
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
 | `code` | string | yes | |
+
+### Shape `StoreDetail`
+
+An answer may carry members not listed here; a client ignores them.
+
+Members of StoreDetail
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `conditions` | array of [`Condition`](#shape-condition) or null | yes | |
 
 ### Shape `StoreVerify`
 

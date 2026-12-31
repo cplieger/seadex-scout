@@ -94,7 +94,7 @@ type Options struct {
 	// OnUnknown runs once, after the first write nobody knows the end of: the
 	// process must stop. It must not write.
 	OnUnknown func()
-	// OnFactsChanged runs after Damaged or BackupFault changed. It must not write.
+	// OnFactsChanged runs when Conditions can have changed. It must not write.
 	OnFactsChanged func()
 	// Refuse, when set, is asked at the end of each write, by its op's name;
 	// its error refuses the write as a full disk does. Tests set it.
@@ -135,14 +135,14 @@ type Store struct {
 	joinedMu sync.Mutex
 	closed   func()
 	backups  *backup.Backups
-	// peopleDamagedAt is PeopleDamagedAt, nil for never.
-	peopleDamagedAt atomic.Pointer[time.Time]
-	opening         string
-	conf            backup.Config
-	opts            Options
-	care            []retention
-	stopping        atomic.Bool
-	damaged         atomic.Bool
+	// damagedAt is when a read or a write first met damage in the app's file, nil for never.
+	damagedAt atomic.Pointer[time.Time]
+	last      lastConditions
+	opening   string
+	conf      backup.Config
+	opts      Options
+	care      []retention
+	stopping  atomic.Bool
 }
 
 func config(dir string, o *Options) sqlitestore.Config {
@@ -273,11 +273,9 @@ func (st *Store) Close() error {
 	return st.set.Close(context.Background())
 }
 
-// Damaged reports that a read or a write met damage in the file.
-func (st *Store) Damaged() bool { return st.damaged.Load() }
-
 func (st *Store) noteDamage(op string, err error) {
-	if !errors.Is(err, sqlitestore.ErrDamaged) || !st.damaged.CompareAndSwap(false, true) {
+	now := st.opts.now()
+	if !errors.Is(err, sqlitestore.ErrDamaged) || !st.damagedAt.CompareAndSwap(nil, &now) {
 		return
 	}
 	slog.Error("the store is damaged; stop the container and restore a backup", "op", op, "error", err)

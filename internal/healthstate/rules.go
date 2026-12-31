@@ -310,25 +310,6 @@ func Prowlarr(f *ProwlarrFacts) Verdict {
 	}
 }
 
-// StoreFacts are the store's facts, all held in memory.
-type StoreFacts struct {
-	// Backup is what is wrong with the backups, one of backup.Conditions.
-	Backup  string
-	Damaged bool
-}
-
-// Store is the store's rule.
-func Store(f StoreFacts) Verdict {
-	switch {
-	case f.Damaged:
-		return Verdict{State: Failing, Reason: "store_damaged"}
-	case f.Backup != "":
-		return Verdict{State: Degraded, Reason: f.Backup}
-	default:
-		return Verdict{State: OK}
-	}
-}
-
 // CredentialsFacts are whether a feed request presented no known key in the
 // last 24 hours.
 type CredentialsFacts struct {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="document-digest" content="941222514b80824a">
+<meta name="document-digest" content="24ec0205160e628e">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 1.0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -523,6 +523,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeSecondFactorProof">Shape <code>SecondFactorProof</code></a></li>
 <li><a href="#shapeSecretState">Shape <code>SecretState</code></a></li>
 <li><a href="#shapeSectionEffect">Shape <code>SectionEffect</code></a></li>
+<li><a href="#shapeSectionLoss">Shape <code>SectionLoss</code></a></li>
 <li><a href="#shapeSectionState">Shape <code>SectionState</code></a></li>
 <li><a href="#shapeSections">Shape <code>Sections</code></a></li>
 <li><a href="#shapeSecurityLogView">Shape <code>SecurityLogView</code></a></li>
@@ -538,6 +539,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeStartKind">Shape <code>StartKind</code></a></li>
 <li><a href="#shapeStateResponse">Shape <code>StateResponse</code></a></li>
 <li><a href="#shapeStepUpCodeRequest">Shape <code>StepUpCodeRequest</code></a></li>
+<li><a href="#shapeStoreDetail">Shape <code>StoreDetail</code></a></li>
 <li><a href="#shapeStoreVerify">Shape <code>StoreVerify</code></a></li>
 <li><a href="#shapeSurface">Shape <code>Surface</code></a></li>
 <li><a href="#shapeTOTPBeginResponse">Shape <code>TOTPBeginResponse</code></a></li>
@@ -9197,6 +9199,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>credentials</code></td><td><a href="#shapeCredentialsDetail"><code>CredentialsDetail</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>prowlarr</code></td><td><a href="#shapeProwlarrDetail"><code>ProwlarrDetail</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>store</code></td><td><a href="#shapeStoreDetail"><code>StoreDetail</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>walk</code></td><td><a href="#shapeArrWalkDetail"><code>ArrWalkDetail</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
@@ -10472,6 +10475,19 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>fields</code></td><td>array of string or null</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
+<h3 id="shapeSectionLoss">Shape <code>SectionLoss</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of SectionLoss</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>count</code></td><td>integer</td><td>yes</td><td><code>-2147483648</code> to <code>2147483647</code></td></tr>
+<tr><td><code>field</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>oldest_at</code></td><td>string</td><td>no</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
+</tbody>
+</table>
 <h3 id="shapeSectionState">Shape <code>SectionState</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -10480,6 +10496,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
 </thead>
 <tbody>
+<tr><td><code>deletes</code></td><td>array of <a href="#shapeSectionLoss"><code>SectionLoss</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>effects</code></td><td>array of <a href="#shapeSectionEffect"><code>SectionEffect</code></a> or null</td><td>yes</td><td></td></tr>
 <tr><td><code>invalid</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>name</code></td><td>string</td><td>yes</td><td></td></tr>
@@ -10653,6 +10670,17 @@ footer { margin-top: 3rem; color: var(--muted); }
 </thead>
 <tbody>
 <tr><td><code>code</code></td><td>string</td><td>yes</td><td></td></tr>
+</tbody>
+</table>
+<h3 id="shapeStoreDetail">Shape <code>StoreDetail</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of StoreDetail</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>conditions</code></td><td>array of <a href="#shapeCondition"><code>Condition</code></a> or null</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeStoreVerify">Shape <code>StoreVerify</code></h3>

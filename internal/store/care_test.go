@@ -42,7 +42,7 @@ func TestCare(t *testing.T) {
 
 func TestCheck(t *testing.T) {
 	st := storetest.Open(t)
-	if faults, err := st.Check(t.Context()); err != nil || len(faults) != 0 || st.Damaged() {
-		t.Errorf("Check of a sound store = %v, %v", faults, err)
+	if faults, err := st.Check(t.Context()); err != nil || len(faults) != 0 || len(st.Conditions(t.Context())) != 0 {
+		t.Errorf("Check of a sound store = %v, %v, conditions %+v", faults, err, st.Conditions(t.Context()))
 	}
 }

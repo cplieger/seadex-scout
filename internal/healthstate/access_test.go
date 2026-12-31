@@ -31,8 +31,8 @@ func TestAccess(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := tc.facts.Conditions()
-			if verdict := healthstate.Access(got); verdict != tc.want {
-				t.Errorf("Access = %+v, want %+v", verdict, tc.want)
+			if verdict := healthstate.Worst(got); verdict != tc.want {
+				t.Errorf("Worst = %+v, want %+v", verdict, tc.want)
 			}
 			if len(got) != len(tc.ids) {
 				t.Fatalf("conditions = %+v, want %d", got, len(tc.ids))

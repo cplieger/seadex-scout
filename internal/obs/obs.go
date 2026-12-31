@@ -13,7 +13,6 @@ import (
 
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/measure/v3"
-	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
@@ -141,7 +140,7 @@ func (m *Metrics) collect(ctx context.Context, e *measure.Emitter) error {
 	if err != nil {
 		return err
 	}
-	in.Store = healthstate.StoreFactsOf(src.st)
+	in.Store = src.st.Conditions(ctx)
 	known, active := Conditions(in)
 	for _, c := range known {
 		v := 0.0

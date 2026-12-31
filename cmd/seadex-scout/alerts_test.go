@@ -22,6 +22,8 @@ import (
 var shippedAlerts = map[string]string{
 	"SeadexScoutDown":                "",
 	"SeadexScoutFault":               "",
+	"SeadexScoutStoreFault":          "",
+	"SeadexScoutBackupFailed":        "",
 	"SeadexScoutUpstreamUnavailable": "",
 	"SeadexScoutLibraryDegraded":     "",
 	"SeadexScoutFeedNotRead":         "",

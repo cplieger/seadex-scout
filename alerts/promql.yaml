@@ -27,7 +27,7 @@ groups:
       # applies its own thresholds before it sets a series to 1.
       - alert: SeadexScoutFault
         expr: >-
-          seadex_scout_condition{code=~"pass_failed|walk_failed|no_feed_key|secret_rejected|store_damaged|backup_failed|backup_late|backup_folder_gone|backup_old_stay"} == 1
+          seadex_scout_condition{code=~"pass_failed|walk_failed|no_feed_key|secret_rejected"} == 1
         for: 5m
         labels:
           severity: warning
@@ -41,14 +41,6 @@ groups:
             seadex-scout's Torznab feed has no key, so it refuses every read
             {{- else if eq $labels.code "secret_rejected" -}}
             An upstream rejected seadex-scout's {{ $labels.id }}
-            {{- else if eq $labels.code "store_damaged" -}}
-            seadex-scout's store is damaged
-            {{- else if eq $labels.code "backup_failed" -}}
-            seadex-scout could not back up its store
-            {{- else if eq $labels.code "backup_late" -}}
-            seadex-scout's nightly backup is over 2 hours late
-            {{- else if eq $labels.code "backup_folder_gone" -}}
-            seadex-scout cannot find the folder for its backups
             {{- else -}}
             seadex-scout reports a fault: {{ $labels.code }}
             {{- end }}
@@ -70,15 +62,72 @@ groups:
             The last use of the {{ $labels.id }} setting was rejected, so
             the calls that need it fail. Replace its value. The Credentials
             status block in the web UI's Security settings names the upstream.
+            {{- else -}}
+            seadex-scout reports the fault {{ $labels.code }}. The
+            status indicator in the web UI names the component and its cause.
+            {{- end }}
+
+      # The files of the store, their backups and the settings in them. The Store
+      # component of the web UI shows the same codes, with the file in id.
+      - alert: SeadexScoutStoreFault
+        expr: >-
+          seadex_scout_condition{code=~"store_gone|store_end_unknown|store_damaged|store_saves_failing|store_limit_reached|store_limit_near|store_disk_low|store_log_long|settings_unconfirmed|backup_late|backup_folder_gone|backup_old_stay"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ if eq $labels.code "store_gone" -}}
+            seadex-scout's data folder is gone, so nothing is saved
             {{- else if eq $labels.code "store_damaged" -}}
-            A read met damage in the store. Stop the container and take a
+            seadex-scout's store is damaged
+            {{- else if eq $labels.code "store_saves_failing" -}}
+            seadex-scout cannot save anything
+            {{- else if or (eq $labels.code "store_limit_reached") (eq $labels.code "store_limit_near") -}}
+            seadex-scout's store has little or no room left
+            {{- else if eq $labels.code "store_disk_low" -}}
+            The disk with seadex-scout's data is nearly full
+            {{- else if eq $labels.code "store_log_long" -}}
+            The log of seadex-scout's store does not get shorter
+            {{- else if eq $labels.code "settings_unconfirmed" -}}
+            seadex-scout asks whether its settings are right
+            {{- else if eq $labels.code "backup_late" -}}
+            seadex-scout's nightly backup is over 2 hours late
+            {{- else if eq $labels.code "backup_folder_gone" -}}
+            seadex-scout cannot find the folder for its backups
+            {{- else if eq $labels.code "backup_old_stay" -}}
+            seadex-scout cannot remove an old backup
+            {{- else -}}
+            seadex-scout reports a fault of its store: {{ $labels.code }}
+            {{- end }}
+          description: >-
+            {{ if eq $labels.code "store_gone" -}}
+            The store's file was deleted or replaced while seadex-scout runs, or
+            its disk is gone. Put the folder back, and saves go on by
+            themselves. If it is lost, restart the container and take a backup
+            back.
+            {{- else if eq $labels.code "store_damaged" -}}
+            A file of the store is damaged. Stop the container and take a
             backup back with `docker compose run --rm seadex-scout store
             restore <backup>`. The same command with `store backups` lists
             them.
-            {{- else if eq $labels.code "backup_failed" -}}
-            The last backup failed, most often because /data is full or
-            cannot be written. seadex-scout tries again every 15 minutes, and
-            the alert resolves with the next good backup.
+            {{- else if eq $labels.code "store_saves_failing" -}}
+            The disk has refused every save for 2 minutes. Check the free space
+            and the permissions of /data. Saves go on by themselves once it
+            takes them again.
+            {{- else if or (eq $labels.code "store_limit_reached") (eq $labels.code "store_limit_near") -}}
+            The file of the store has a limit, and it is nearly or fully used.
+            Keep finished checks for fewer days in the Checks settings.
+            {{- else if eq $labels.code "store_disk_low" -}}
+            An update or a backup may not fit. Free some space on the disk of
+            /data.
+            {{- else if eq $labels.code "store_log_long" -}}
+            It is longer than 64 MB, because the disk is slow or a read does not
+            end. Restart the container.
+            {{- else if eq $labels.code "settings_unconfirmed" -}}
+            The settings came with a backup, or an update brought new ones.
+            seadex-scout deletes nothing by its age until somebody has looked at
+            them and confirmed them in Settings.
             {{- else if eq $labels.code "backup_late" -}}
             No backup was made since the hour of the last nightly one. Restart
             the container, because seadex-scout makes a missed backup right
@@ -87,10 +136,26 @@ groups:
             The folder chosen for the backups was not there at the last try,
             so nothing was written. Check that its share is mounted.
             seadex-scout tries again every 15 minutes.
+            {{- else if eq $labels.code "backup_old_stay" -}}
+            A backup that is too old could not be removed, so the folder grows.
+            Check the permissions of the folder for the backups.
             {{- else -}}
-            seadex-scout reports the fault {{ $labels.code }}. The
-            status indicator in the web UI names the component and its cause.
+            seadex-scout reports the fault {{ $labels.code }}. The Store status
+            block in the web UI names it.
             {{- end }}
+
+      # The next try comes after 15 minutes, so one that fails once is no alarm.
+      - alert: SeadexScoutBackupFailed
+        expr: seadex_scout_condition{code="backup_failed"} == 1
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "seadex-scout could not back up its store for an hour"
+          description: >-
+            Every try of the last hour failed, most often because the disk of
+            the backups is full or cannot be written. seadex-scout tries again
+            every 15 minutes, and the alert resolves with the next good backup.
 
       # How people and programs reach the app: the file of the accounts, the
       # certificate and the two lists given at the start. The checks and the
@@ -289,9 +354,9 @@ groups:
             compose run --rm seadex-scout store check`, which says what is
             wrong and what to do.
 
-      # A store write that fails ends the process, and the restart policy
-      # starts it again, so a full disk or a read-only /data shows as
-      # restarts. Three in an hour is past a deploy's or an upgrade's one.
+      # The process ends when nobody knows whether a save is on the disk, or when
+      # it cannot start, and the restart policy starts it again. Three in an hour
+      # is past a deploy's or an upgrade's one.
       - alert: SeadexScoutRestarting
         expr: changes(process_start_time_seconds{job="seadex-scout"}[1h]) > 2
         for: 0m
@@ -300,11 +365,10 @@ groups:
         annotations:
           summary: "seadex-scout restarted 3 times in an hour"
           description: >-
-            seadex-scout restarted 3 times in the last hour. A write it could
-            not save, usually on a full disk or a read-only /data volume,
-            restarts it on each write. Check free space and permissions on
-            /data. The log's ERROR line before each restart names the write
-            and its cause.
+            seadex-scout restarted 3 times in the last hour. The log's ERROR
+            line before each restart names the cause. A disk that fails in the
+            middle of a save is one, too little memory for the container
+            another, which writes no line.
 
       # The release rules read the last value of the past 12h. A restart or
       # a dead app keeps an open finding firing; the app exports 0 for 12h

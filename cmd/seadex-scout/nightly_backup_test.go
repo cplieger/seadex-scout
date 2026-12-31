@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -58,7 +59,7 @@ func TestNightlyBackup(t *testing.T) {
 		hour, _ := backupHour()
 		tonight := time.Date(time.Now().Year(), time.Now().Month(), time.Now().Day()+1, hour, 0, 0, 0, time.Local)
 		change := func(tx *store.Tx) error { _, err := tx.Seq(); return err }
-		at := func(when time.Time, what string, backups int, state wire.HealthState, reason string) {
+		at := func(when time.Time, what string, backups int, state wire.HealthState, reason string, more ...string) {
 			t.Helper()
 			time.Sleep(time.Until(when.Add(time.Minute)))
 			synctest.Wait()
@@ -66,7 +67,7 @@ func TestNightlyBackup(t *testing.T) {
 			page := p.scrape(t)
 			for _, code := range backup.ConditionCodes() {
 				active := 0.0
-				if code.Name == reason {
+				if code.Name == reason || slices.Contains(more, code.Name) {
 					active = 1
 				}
 				page.want(t, what, seriesCondition, map[string]string{"code": code.Name}, active)
@@ -92,8 +93,8 @@ func TestNightlyBackup(t *testing.T) {
 		at(tonight, "after the first night", 2, wire.HealthOK, "")
 		unblock := p.blockBackups(t)
 		night := tonight.AddDate(0, 0, 1)
-		at(night, "while the folder is a file", 0, wire.HealthDegraded, "backup_failed")
-		at(night.Add(150*time.Minute), "when the night's backup is late too", 0, wire.HealthDegraded, "backup_failed")
+		at(night, "while the folder is a file", 0, wire.HealthFailing, "backup_failed")
+		at(night.Add(150*time.Minute), "when the night's backup is late too", 0, wire.HealthFailing, "backup_failed", "backup_late")
 		unblock()
 		p.write(t, change)
 		at(night.Add(166*time.Minute), "a quarter of an hour after the last failed try", 3, wire.HealthOK, "")

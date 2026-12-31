@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"time"
 
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
@@ -65,16 +64,6 @@ func (st *Store) MadeByPeople(ctx context.Context) (made bool, err error) {
 
 // Backups are the store's backups.
 func (st *Store) Backups() *backup.Backups { return st.backups }
-
-// BackupFault is what is wrong with the backups now, one of
-// backup.Conditions, "" for nothing.
-func (st *Store) BackupFault() string {
-	all := st.backups.State(time.Now()).Conditions
-	if len(all) == 0 {
-		return ""
-	}
-	return all[0].Code
-}
 
 // Snapshot makes a backup of the app's file for a download, which is none of
 // the kept ones. Its file is gone from the folder when Snapshot returns; the
