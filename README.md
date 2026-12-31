@@ -200,14 +200,14 @@ On the server, first stop the container with `docker compose stop seadex-scout`.
 | `docker compose run --rm seadex-scout store backup` | Makes a backup now. |
 | `docker compose run --rm seadex-scout store backups` | Lists the backups, and the older stores that can come back. `--from=/backups/nas` lists those of another folder. |
 | `docker compose run --rm seadex-scout store restore <backup>` | Takes a backup back, and lists the settings that count then. Give its name from the list. To take back the settings and the account, give both names. |
-| `docker compose run --rm seadex-scout store back` | Returns to the store from before the last update, restore or reset, with the API keys it held. The feed keys you have now stay. |
+| `docker compose run --rm seadex-scout store back` | Returns to the store from before the last update, restore or reset, with the API keys it held. The feed keys you have now stay, as after a restore. |
 | `docker compose run --rm seadex-scout store reset seadex-scout` | Starts a new, empty store. You enter the settings again. |
 
 While seadex-scout runs, `backups` still lists, and every other command answers `seadex-scout is running. Stop it first.` and changes nothing. What `restore`, `back` and `reset` replace stays in `/data/sqlite-live` for 30 days. After a reset, the backups of the old store stay until you delete them. `store help` lists every command and option.
 
 A restore replaces what was saved since the backup, with these exceptions:
 
-- Your feed keys stay as they are today. Sonarr and Radarr go on reading the feed, and a revoked key stays revoked.
+- Your feed keys stay as they are today. Sonarr and Radarr go on reading the feed, and a revoked key stays revoked. On a new server, after a reset, or when the current store cannot be read, the feed keys of the backup are off, because nobody can tell which of them you revoked since. Make a new one in Settings, Indexer, and put it into Sonarr and Radarr.
 - Your account stays as it is now, with its password, sign-ins and API keys.
 - The API keys of Sonarr, Radarr and Prowlarr and the AnimeBytes passkey stay when the backup has the same address for them. Enter any other again in Settings.
 - The settings of the backups and of the log stay as they are now.
@@ -215,9 +215,9 @@ A restore replaces what was saved since the backup, with these exceptions:
 
 After a restore seadex-scout deletes no finished check and no old backup before you have looked at the settings and confirmed them, because the numbers in them can be older than what you chose since. After your yes everything stays for one more day.
 
-If the current store is damaged, `restore` says so and changes nothing. Add `--without-today=seadex-scout` to go on without it, as the command says itself. Then type the API keys of Sonarr, Radarr and Prowlarr and every other secret again, because no backup holds a key, and a damaged or lost store cannot give them back. Revoke again each feed key you revoked after the backup, because the backup brings it back. The same holds for a restore after a reset.
+If the current store is damaged, `restore` says so and changes nothing. Add `--without-today=seadex-scout` to go on without it, as the command says itself. Then type the API keys of Sonarr, Radarr and Prowlarr and every other secret again, because no backup holds a key, and a damaged or lost store cannot give them back. The same holds for a restore after a reset.
 
-On a new server, put your saved backups into `/data/backups`, or mount their folder below `/backups`, before the first start. If you copied them as another user, run `sudo chown -R 1000:1000 data`, or seadex-scout cannot read them. It then waits for you, asks everybody for the setup code and makes no backup of its own. Stop it and give `restore` both files of a night. If you have only one, give that one, and `restore` makes the other new and empty. Your account comes back without a password, because a backup holds no secret. After the start, set it up again with the setup code, under your old address if you like, and enter every API key and other secret.
+On a new server, put your saved backups into `/data/backups`, or mount their folder below `/backups`, before the first start. If you copied them as another user, run `sudo chown -R 1000:1000 data`, or seadex-scout cannot read them. It then waits for you, asks everybody for the setup code and makes no backup of its own. Stop it and give `restore` both files of a night. If you have only one, give that one, and `restore` makes the other new and empty. Your account comes back without a password, because a backup holds no secret. After the start, set it up again with the setup code, under your old address if you like, enter every API key and other secret, and make a new feed key for Sonarr and Radarr.
 
 ## Monitoring
 

@@ -162,7 +162,7 @@ func (rd *Reads) storeNotices(out *wire.Health) {
 	if !restore.At.After(cutoff) {
 		return
 	}
-	out.Notices = append(out.Notices, wire.Notice{Kind: wire.NoticeStoreRestored, At: timePtr(restore.At), BackupAt: timePtr(restore.BackupAt)})
+	out.Notices = append(out.Notices, wire.Notice{Kind: wire.NoticeStoreRestored, At: timePtr(restore.At), BackupAt: timePtr(restore.BackupAt), FeedKeysOff: restore.FeedKeysOff})
 }
 
 // gateReads is the gates' states now, nil with no gates.

@@ -193,7 +193,7 @@ func appPart() sqlitestore.Part {
 		Steps:    []sqlitestore.Step{{SQL: schema}},
 		NoBackup: noBackup,
 		Restored: restored,
-		WentBack: wentBack,
+		WentBack: keepFeedKeys,
 	}
 }
 
@@ -255,7 +255,17 @@ func (f *Files) Open(ctx context.Context, earlier func(context.Context) bool) (*
 	if err != nil {
 		return nil, f.classifyOpen(err)
 	}
-	st.restored = Restore{At: at, BackupAt: from.Made}
+	var off Millis
+	if err = st.View(ctx, func(r *ReadTx) (err error) {
+		off, err = Value[Millis](r, "select feed_keys_off_at from meta")
+		return err
+	}); err != nil {
+		return nil, f.classifyOpen(err)
+	}
+	st.restored = Restore{At: at, BackupAt: from.Made, FeedKeysOff: off != 0}
+	if at.IsZero() {
+		st.restored.At = off.TimeOrZero()
+	}
 	_, peopleAt, _, _ := f.Backups.Source(ctx, peopleName) // the sign-in tells of people that are not open
 	st.broughtBack = !at.IsZero() || !peopleAt.IsZero()
 	if f.opts.Opened != nil {

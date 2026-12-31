@@ -25,6 +25,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/cplieger/go/core/memlimit"
 	"github.com/cplieger/go/core/slogx"
@@ -547,12 +548,12 @@ func logListenerStop(ctx context.Context, err error) {
 func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	o := store.Options{Build: buildName()}
+	o, began := store.Options{Build: buildName()}, time.Now()
 	if key, err := readKeyPath(dir); err == nil {
 		o.Signs = signs(key, backupPlace)
 	}
 	code := storecmd.Run(ctx, store.BackupConfig(dir, &o), args, out, errs)
-	if code != storecmd.Done || len(args) == 0 || args[0] != "restore" && args[0] != "reset" {
+	if code != storecmd.Done || len(args) == 0 || !slices.Contains([]string{verbRestore, verbReset, verbBack}, args[0]) {
 		return code
 	}
 	made, err := store.MakeMissing(ctx, dir, &o)
@@ -563,23 +564,47 @@ func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 	for _, name := range made {
 		fmt.Fprintf(out, "There was no %s.db, so a new, empty one was made. If you have a backup of it, take that back as well.\n", name)
 	}
-	if args[0] == "restore" {
-		if err := tellSettings(ctx, dir, &o, out); err != nil {
-			fmt.Fprintf(errs, "the settings that count now could not be read: %v\n", err)
-			return storecmd.Failed
-		}
+	if args[0] == verbReset {
+		return storecmd.Done
+	}
+	if err := tellRestored(ctx, dir, &o, &replaced{verb: args[0], since: began, anew: slices.Contains(made, store.FileName)}, out); err != nil {
+		fmt.Fprintf(errs, "what counts now could not be read: %v\n", err)
+		return storecmd.Failed
 	}
 	return storecmd.Done
 }
 
-// tellSettings writes the settings that count after a restore into out: the numbers in them
-// can be older than what somebody has chosen since.
-func tellSettings(ctx context.Context, dir string, o *store.Options, out io.Writer) error {
+// The commands of modeStore that put another store in place.
+const (
+	verbRestore = "restore"
+	verbReset   = "reset"
+	verbBack    = "back"
+)
+
+// replaced is a command that is done: its verb, since when it ran, and whether the app's file
+// is a new one after it.
+type replaced struct {
+	since time.Time
+	verb  string
+	anew  bool
+}
+
+// tellRestored writes what a person has to know after r into out, when the app's file is
+// another now: whether their feed keys are off, and after a restore the settings that count,
+// whose numbers can be older than what they have chosen since.
+func tellRestored(ctx context.Context, dir string, o *store.Options, r *replaced, out io.Writer) error {
 	st, err := store.Open(ctx, dir, *o)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = st.Close() }()
+	came := !st.Restored().At.Before(r.since.Truncate(time.Millisecond))
+	if came && st.Restored().FeedKeysOff {
+		fmt.Fprintln(out, "\n"+store.FeedKeysOffSays)
+	}
+	if r.verb != verbRestore || !came && !r.anew {
+		return nil
+	}
 	sections := settings.New(nil)
 	var values map[string]any
 	if err := st.View(ctx, func(r *store.ReadTx) (err error) {

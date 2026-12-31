@@ -230,6 +230,7 @@ var wallClockAllowed = map[string]string{
 	"internal/server/reads.go:(*Reads).now":                   "Reads.Now's nil default; the root passes the daemon's clock",
 	"internal/obs/conditions.go:(*Tables).read":               "Tables.Now's nil default; the root passes the daemon's clock",
 	"internal/store/conditions.go:(*Store).Conditions":        "whether a backup is late, by the clock sqlitestore makes them on",
+	"internal/store/restore.go:revokeFeedKeys":                "when a restore revoked feed keys, by a command beside the stopped daemon or before its start",
 	"internal/store/store.go:(*Options).now":                  "Options.Now's nil default; the root passes the daemon's clock",
 }
 

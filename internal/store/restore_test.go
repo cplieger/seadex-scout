@@ -125,14 +125,21 @@ func TestRestore(t *testing.T) {
 		if err := os.WriteFile(live(r.dir), []byte("damaged"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		wantKeys(t, r.restore(t, "seadex-scout"), 0, "before")
+		wantKeys(t, r.restore(t, "seadex-scout"), 0)
 	})
-	t.Run("after a reset the backup's feed keys come back", func(t *testing.T) {
+	t.Run("after a reset the backup's feed keys come back revoked, and it is told", func(t *testing.T) {
 		r := newRestoring(t)
 		if err := sqlitestore.Reset(t.Context(), store.BackupConfig(r.dir, &r.o).Store, "seadex-scout"); err != nil {
 			t.Fatal(err)
 		}
-		wantKeys(t, r.restore(t), 0, "before")
+		rec, st := capture.Default(t), r.restore(t)
+		wantKeys(t, st, 0)
+		if n := storetest.Count(t, st, "feed_keys", "name = 'before' and revoked_at > 0"); n != 1 {
+			t.Errorf("%d revoked keys of the backup in the list, want its one", n)
+		}
+		if err := st.Start(t.Context()); err != nil || !rec.HasAttr("store restored", "detail", store.FeedKeysOffSays) || !st.Restored().FeedKeysOff {
+			t.Errorf("Start = %v, told %+v; want the log and the store to say that the feed keys are off", err, st.Restored())
+		}
 	})
 	t.Run("a feed key only the backup has does not come in", func(t *testing.T) {
 		r := newRestoring(t)
@@ -141,6 +148,21 @@ func TestRestore(t *testing.T) {
 		r.close(t, st)
 		wantKeys(t, r.restore(t), 1, "after")
 	})
+}
+
+// TestGoingBackAfterAReset: the store of today knows no feed key, so nobody can tell which of
+// those of then were revoked since.
+func TestGoingBackAfterAReset(t *testing.T) {
+	r := newRestoring(t)
+	conf := store.BackupConfig(r.dir, &r.o).Store
+	if err := errors.Join(sqlitestore.Reset(t.Context(), conf, "seadex-scout"), sqlitestore.Back(t.Context(), conf, "")); err != nil {
+		t.Fatal(err)
+	}
+	st := r.open(t)
+	wantKeys(t, st, 1)
+	if got := st.Restored(); !got.FeedKeysOff || time.Since(got.At) > time.Minute || !got.BackupAt.IsZero() {
+		t.Errorf("the return is told as %+v, want the feed keys off since now, and no backup", got)
+	}
 }
 
 // TestGoingBack: the state before a restore comes back whole, but a key

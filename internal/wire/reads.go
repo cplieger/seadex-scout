@@ -131,11 +131,13 @@ type QueuedPass struct {
 }
 
 // Notice is a past event the owner should read, which changes no
-// component's state. A store_restored notice carries the backup's time.
+// component's state. A store_restored notice carries the backup's time, and
+// FeedKeysOff when its feed keys came back revoked: make a new one, and put it into Sonarr and Radarr.
 type Notice struct {
-	At       *time.Time `json:"at,omitempty"`
-	BackupAt *time.Time `json:"backup_at,omitempty"`
-	Kind     NoticeKind `json:"kind"`
+	At          *time.Time `json:"at,omitempty"`
+	BackupAt    *time.Time `json:"backup_at,omitempty"`
+	Kind        NoticeKind `json:"kind"`
+	FeedKeysOff bool       `json:"feed_keys_off,omitzero"`
 }
 
 // Component is one health component's state. ID is the string a client

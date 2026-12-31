@@ -147,7 +147,8 @@ CREATE TABLE meta (
   restore_told integer not null default 1,
   cadence_at integer not null default 0,
   arr_tags_at integer not null default 0,
-  covered_at integer not null default 0
+  covered_at integer not null default 0,
+  feed_keys_off_at integer not null default 0
 ) strict;
 CREATE TABLE overrides (
   al_id integer primary key check (al_id > 0),

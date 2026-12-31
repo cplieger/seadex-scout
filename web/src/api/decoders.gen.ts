@@ -1637,6 +1637,10 @@ export const decodeNotice: Decoder<Notice> = (v) => {
     const $v = own(o, "backup_at");
     if ($v !== undefined && $v !== null) out.backup_at = checkInstant(reqStr(o, "backup_at", "$.notice"), "$.notice.backup_at");
   }
+  {
+    const $v = own(o, "feed_keys_off");
+    if ($v !== undefined && $v !== null) out.feed_keys_off = reqBool(o, "feed_keys_off", "$.notice");
+  }
   return out;
 };
 

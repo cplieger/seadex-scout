@@ -1687,12 +1687,14 @@ export interface NoSecrets {
 
 /**
  * Notice is a past event the owner should read, which changes no
- * component's state. A store_restored notice carries the backup's time.
+ * component's state. A store_restored notice carries the backup's time, and
+ * FeedKeysOff when its feed keys came back revoked: make a new one, and put it into Sonarr and Radarr.
  */
 export interface Notice {
   at?: string;
   backup_at?: string;
   kind: NoticeKind;
+  feed_keys_off?: boolean;
 }
 
 /**

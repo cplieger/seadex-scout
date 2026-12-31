@@ -1512,6 +1512,7 @@ const arbModel = fc.letrec<{
       at: fc.date({ min: new globalThis.Date("0000-01-01T00:00:00.000Z"), max: new globalThis.Date("9999-12-31T23:59:59.999Z"), noInvalidDate: true }).map((d) => d.toISOString()),
       backup_at: fc.date({ min: new globalThis.Date("0000-01-01T00:00:00.000Z"), max: new globalThis.Date("9999-12-31T23:59:59.999Z"), noInvalidDate: true }).map((d) => d.toISOString()),
       kind: arbNoticeKind,
+      feed_keys_off: fc.boolean(),
     },
     { requiredKeys: ["kind"] },
   ),

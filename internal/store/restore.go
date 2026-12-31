@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -10,8 +11,16 @@ import (
 )
 
 // Restore is when a backup took the place of the file and when that backup was
-// made, both zero for a store no backup was restored into.
-type Restore struct{ At, BackupAt time.Time }
+// made, both zero for a store no backup was restored into. A return to an earlier state has
+// At alone, and only with FeedKeysOff.
+type Restore struct {
+	At, BackupAt time.Time
+	// FeedKeysOff is that its feed keys came back revoked: FeedKeysOffSays.
+	FeedKeysOff bool
+}
+
+// FeedKeysOffSays is what a person has to know of a restore with Restore.FeedKeysOff.
+const FeedKeysOffSays = "The feed keys of this backup are off, because nobody can tell which of them were revoked since. Make a new one in Settings, Indexer, and put it into Sonarr and Radarr."
 
 // restored is the app part's hook of a restore: it leaves the restore to be told
 // at the next start, and takes over from the file of today what a backup leaves out.
@@ -22,34 +31,46 @@ func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	if _, err := tx.ExecContext(ctx, "update meta set restore_told = 0"); err != nil {
 		return err
 	}
-	if today == nil {
-		return nil
-	}
 	return keepFeedKeys(ctx, today, tx)
 }
 
-// wentBack is the app part's hook of a return to an earlier state.
-func wentBack(ctx context.Context, today, tx *sqlitestore.Tx) error {
-	if today == nil {
-		return nil
-	}
-	return keepFeedKeys(ctx, today, tx)
-}
-
-// keepFeedKeys puts today's feed keys in the place of those of then: one made
-// since still reads the feed, one revoked since stays revoked, and one planted
-// in a backup opens nothing. Those of then stay where today's store has none,
-// as after a reset.
+// keepFeedKeys, the hook of a return to an earlier state too, puts today's feed keys in the
+// place of those of then: one made since still reads the feed, one revoked since stays revoked,
+// and one planted in a backup opens nothing. Where today has none, or nobody can read it,
+// nobody can tell which were revoked since, and a feed key opens links that carry the key of
+// Prowlarr. So all of then come back revoked.
 func keepFeedKeys(ctx context.Context, today, tx *sqlitestore.Tx) error {
-	_, some, err := sqlitestore.One(ctx, today, func(*sql.Rows) (struct{}, error) { return struct{}{}, nil }, "select 1 from feed_keys")
-	if err != nil || !some {
-		return err
+	some := false
+	if today != nil {
+		var err error
+		if _, some, err = sqlitestore.One(ctx, today, func(*sql.Rows) (struct{}, error) { return struct{}{}, nil }, "select 1 from feed_keys"); err != nil {
+			return err
+		}
 	}
-	if _, err := tx.ExecContext(ctx, "delete from feed_keys"); err != nil {
-		return err
+	if !some {
+		return revokeFeedKeys(ctx, tx)
+	}
+	for _, statement := range []string{"delete from feed_keys", "update meta set feed_keys_off_at = 0"} {
+		if _, err := tx.ExecContext(ctx, statement); err != nil {
+			return err
+		}
 	}
 	return copyRows(ctx, today, tx, 7, "select id, name, prefix, suffix, hash, created_at, revoked_at from feed_keys",
 		"insert into feed_keys (id, name, prefix, suffix, hash, created_at, revoked_at) values (?, ?, ?, ?, ?, ?, ?)")
+}
+
+func revokeFeedKeys(ctx context.Context, tx *sqlitestore.Tx) error {
+	now := MillisOf(time.Now())
+	res, err := tx.ExecContext(ctx, "update feed_keys set revoked_at = ? where revoked_at = 0", now)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		_, e := tx.ExecContext(ctx, "update meta set feed_keys_off_at = 0")
+		return errors.Join(err, e)
+	}
+	_, err = tx.ExecContext(ctx, "update meta set feed_keys_off_at = ?, restore_told = 0", now)
+	return err
 }
 
 // copyRows runs insert in tx with each row of query in today, of n columns.
@@ -92,7 +113,11 @@ func (st *Store) Start(ctx context.Context, closers ...func(*Tx) error) error {
 			return err
 		}
 		if n > 0 {
-			tx.Line(slog.LevelWarn, "store restored", "backup_at", st.restored.BackupAt)
+			var more []any
+			if st.restored.FeedKeysOff {
+				more = []any{"detail", FeedKeysOffSays}
+			}
+			tx.Line(slog.LevelWarn, "store restored", append(more, "backup_at", st.restored.BackupAt)...)
 		}
 		for _, c := range closers {
 			if err := c(tx); err != nil {

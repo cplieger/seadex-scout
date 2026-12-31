@@ -76,7 +76,7 @@ A Prowlarr proxy link contains your Prowlarr API key, because Prowlarr asks for 
 
 Treat the endpoint as sensitive and keep it on your local network. An internal reverse proxy in front of it is fine, and the names per tracker in the [setup guide](torznab-indexer.md#per-tracker-search-gating) exist for that. Do not put it on the public internet.
 
-The indexer also holds two secrets of its own. A feed key opens the feed, and never the web UI or the API of seadex-scout. The feed reads no browser cookie, and takes no API key. A key made in Settings, Indexer works until you revoke it there, and the store keeps only its hash. The AnimeBytes passkey goes only into the direct AnimeBytes links the feed serves to the arrs. The store keeps it sealed under the key file, and you replace it in Settings, Indexer with a new one from AnimeBytes. Neither appears in a log line, and an arr message that quotes the passkey shows it as `[redacted]`.
+The indexer also holds two secrets of its own. A feed key opens the feed, and never the web UI or the API of seadex-scout. The feed reads no browser cookie, and takes no API key. A key made in Settings, Indexer works until you revoke it there, and the store keeps only its hash. A backup that comes back without the feed keys of today, as on a new server, brings its own back revoked, because one of them can have been revoked since. The AnimeBytes passkey goes only into the direct AnimeBytes links the feed serves to the arrs. The store keeps it sealed under the key file, and you replace it in Settings, Indexer with a new one from AnimeBytes. Neither appears in a log line, and an arr message that quotes the passkey shows it as `[redacted]`.
 
 ### Wrong feed keys
 

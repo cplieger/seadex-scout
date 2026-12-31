@@ -21,6 +21,7 @@ import (
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
+	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -352,6 +353,9 @@ func TestRestoreKeepsTodaysPeople(t *testing.T) {
 	}
 }
 
+// keyOfThen is a feed key in the backup that fromBackups brings back.
+const keyOfThen = "made-up-feed-key-of-then"
+
 // fromBackups is an app on a new server that took back the files of a night of
 // another app, with the person set up there and one override.
 //
@@ -360,6 +364,10 @@ func fromBackups(t *testing.T, restores ...[]string) *passHarness {
 	t.Helper()
 	old := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
 	old.atHomeBrowser().setUp(t, "")
+	old.write(t, func(tx *store.Tx) error {
+		_, err := old.deps.schema.feedKeys.Create(tx, &feedkeys.New{Name: "Sonarr", Hash: []byte(access.APIKeyHash(keyOfThen).Reveal())}, old.clock.now())
+		return err
+	})
 	old.saveOverride(t, 1, movieOverride(1, 11))
 	made, err := old.c.db.db.Files().Backups.Run(t.Context(), backup.ByHand, "")
 	if err != nil {
@@ -386,6 +394,12 @@ func fromBackups(t *testing.T, restores ...[]string) *passHarness {
 		var said strings.Builder
 		if code := runStoreCommand(args, dir, &said, &said); code != 0 {
 			t.Fatalf("store restore of %v exits %d: %s", files, code, said.String())
+		}
+		if app := slices.Contains(files, store.FileName); strings.Contains(said.String(), store.FeedKeysOffSays) != app {
+			t.Errorf("store restore of %v says %q, want it to say that the feed keys are off: %t", files, said.String(), app)
+		}
+		if told := strings.Contains(said.String(), "These settings count now."); told != (slices.Contains(files, store.FileName) || i == 0) {
+			t.Errorf("store restore of %v lists the settings: %t; want it when they came back or begin anew", files, told)
 		}
 	}
 	return openPassHarness(t, dir, newUpstreamFakes(t), harnessOptions{noSeed: true})
@@ -427,6 +441,9 @@ func TestRestoreOnANewServer(t *testing.T) {
 			}
 			if p.c.db.db.Lost() {
 				t.Error("the store counts as gone, though somebody has brought it back")
+			}
+			if n := apiHealth(t, p.c.reads).Notices; tc.app && (len(n) != 1 || !n[0].FeedKeysOff) {
+				t.Errorf("the notices = %+v, want one of the restore that says that the feed keys are off", n)
 			}
 			b := p.atHomeBrowser()
 			if !asksForTheCode(t, b) {
