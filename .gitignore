@@ -7,8 +7,10 @@
 .env
 *.env
 
-# The data folder of the compose example, which holds the store and its key file
+# The data folder of the compose example, which holds the store and its key file, and
+# the one of version 2, whose config.yaml holds API keys
 /data/
+/config/
 
 # go.work / go.work.sum are local-dev only (never committed)
 go.work
