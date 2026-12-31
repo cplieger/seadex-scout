@@ -78,8 +78,12 @@ func TestLoader_refreshCache_followsAMovedRepository(t *testing.T) {
 	rel := newRelease(t, testTag, entriesBody(t, entry{AniList: 42, Type: "tv", TVDB: 100, Lands: targets(at(1, 1))}))
 	old := rel.srv.Config.Handler
 	rel.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if at, ok := strings.CutPrefix(req.URL.Path, "/"+DefaultRepo+"/"); ok {
+		switch at, ok := strings.CutPrefix(req.URL.Path, "/"+DefaultRepo+"/"); {
+		case at == "releases/latest":
 			http.Redirect(w, req, rel.srv.URL+"/"+moved+"/"+at, http.StatusMovedPermanently)
+			return
+		case ok: // the files have to be read at the new address
+			http.NotFound(w, req)
 			return
 		}
 		w = movedLocation{ResponseWriter: w, moved: moved}
@@ -92,6 +96,10 @@ func TestLoader_refreshCache_followsAMovedRepository(t *testing.T) {
 	}
 	if len(next.Records) != 1 || next.Tag != testTag || next.RejectedRefreshes != 0 {
 		t.Errorf("refresh = %d records at %q, streak %d, want 1 at %q, 0", len(next.Records), next.Tag, next.RejectedRefreshes, testTag)
+	}
+	next.FetchedAt = time.Now().Add(-2 * time.Hour)
+	if again, err := rel.loader(WithRefresh(time.Hour)).refreshCache(t.Context(), &next); err != nil || again.Tag != testTag || rel.downloads() != 1 {
+		t.Errorf("a second refresh = tag %q, %v, %d downloads in all, want %q, none, 1", again.Tag, err, rel.downloads(), testTag)
 	}
 }
 
