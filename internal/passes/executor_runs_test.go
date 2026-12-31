@@ -565,7 +565,7 @@ func TestRunTimer_FirstPass(t *testing.T) {
 				done := make(chan struct{})
 				go func() {
 					defer close(done)
-					passes.RunTimer(ctx, passes.NewCadenceSource(tc.cadence, time.Time{}), ex, func(time.Time) bool { return false }, tc.first)
+					passes.RunTimer(ctx, passes.NewCadenceSource(tc.cadence, time.Time{}), ex, func(time.Time) bool { return false }, func() passes.Kind { return tc.first })
 				}()
 				time.Sleep(time.Minute)
 				cancel()

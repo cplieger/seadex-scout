@@ -1534,6 +1534,21 @@ func (c *composed) waitQuiet(ctx context.Context) bool {
 	}
 }
 
+// runTimer waits out quietUntil and then submits the timer's passes until ctx ends, first
+// the start's. When somebody ran a full check meanwhile, the start's own is not needed.
+func (c *composed) runTimer(ctx context.Context, first passes.Kind) {
+	before := c.ex.LastFullFinished()
+	if !c.waitQuiet(ctx) {
+		return
+	}
+	passes.RunTimer(ctx, c.cadence, c.ex, c.fullDue, func() passes.Kind {
+		if first == passes.KindFull && c.ex.LastFullFinished().After(before) {
+			return passes.KindQuick
+		}
+		return first
+	})
+}
+
 // fullDue reports whether the timer's next pass is a full check: a day has
 // passed since the last one, less after one that failed (passes.FullCheckDue), or a save
 // owes one.

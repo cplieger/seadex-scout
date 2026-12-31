@@ -12,21 +12,22 @@ import (
 // timerJitter spreads each scheduled wake across ±10% of the interval.
 const timerJitter = 0.10
 
-// RunTimer submits the timer's passes to ex until ctx is done: at start first
-// (FirstPass's choice), then a full check when fullDue says one is due, asked
+// RunTimer submits the timer's passes to ex until ctx is done: at start what first answers
+// then (FirstPass's choice), then a full check when fullDue says one is due, asked
 // every MinInterval on either cadence, and on a Scheduled cadence a quick
 // check at each interval wake when no full check is due; a TriggerOnly start
 // whose first is a quick check submits nothing. A wake while ex is busy
 // submits nothing, so a long pass is never queued twice. A change in src
 // restarts the wait from the change on the new cadence, with no fire at the
 // change itself.
-func RunTimer(ctx context.Context, src *CadenceSource, ex *Executor, fullDue func(now time.Time) bool, first Kind) {
+func RunTimer(ctx context.Context, src *CadenceSource, ex *Executor, fullDue func(now time.Time) bool, first func() Kind) {
 	fireOnStart, firstPending := true, true
 	pick := func(scheduled bool) (Kind, bool) {
 		switch {
 		case firstPending:
 			firstPending = false
-			return first, first != KindQuick || scheduled
+			kind := first()
+			return kind, kind != KindQuick || scheduled
 		case fullDue(ex.clock.Now()):
 			return KindFull, true
 		default:

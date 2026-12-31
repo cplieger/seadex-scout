@@ -360,11 +360,7 @@ func run(dir string) (err error) {
 		ex.Run(ctx)
 	}()
 	var loops sync.WaitGroup
-	loops.Go(func() {
-		if c.waitQuiet(ctx) {
-			passes.RunTimer(ctx, cadence, ex, c.fullDue, first)
-		}
-	})
+	loops.Go(func() { c.runTimer(ctx, first) })
 	loops.Go(func() { runCare(ctx, c) })
 	loops.Go(func() { c.db.db.Backups().Nights(ctx, backupHour) })
 	loops.Go(func() { runWatch(ctx, c) })

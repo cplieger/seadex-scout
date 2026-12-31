@@ -32,7 +32,7 @@ func newCadenceHarness(t *testing.T, interval settings.Minutes) (*passHarness, h
 // waits, and the test's end calls it.
 func (p *passHarness) runLoops(t *testing.T, first passes.Kind) (stop func()) {
 	t.Helper()
-	ex, cadence, marks := p.c.ex, p.c.cadence, p.deps.marks
+	ex, marks := p.c.ex, p.deps.marks
 	marks.Ready()
 	ctx, cancel := context.WithCancel(context.Background())
 	ran := make(chan struct{})
@@ -41,9 +41,7 @@ func (p *passHarness) runLoops(t *testing.T, first passes.Kind) (stop func()) {
 		ex.Run(ctx)
 	}()
 	var loops sync.WaitGroup
-	loops.Go(func() {
-		passes.RunTimer(ctx, cadence, ex, p.c.fullDue, first)
-	})
+	loops.Go(func() { p.c.runTimer(ctx, first) })
 	loops.Go(func() { _ = marks.Run(ctx) })
 	stop = sync.OnceFunc(func() {
 		cancel()

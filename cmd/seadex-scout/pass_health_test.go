@@ -324,48 +324,120 @@ func TestRunRowCounts(t *testing.T) {
 	}
 }
 
-// TestARestartLoopWaitsBeforeTheNextFullCheck starts over a store whose last two full
-// checks the end of the process cut short. The timer, and an arr that answers again, begin
-// none before 15 minutes after the older one.
-func TestARestartLoopWaitsBeforeTheNextFullCheck(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		rec := capture.Default(t)
-		p, o := newCadenceHarness(t, 60)
-		older := time.Now().Add(-4 * time.Minute)
-		p.write(t, func(tx *store.Tx) error {
-			for i, at := range []time.Time{older, older.Add(2 * time.Minute)} {
-				if err := p.deps.schema.runs.Begin(tx, &passes.Record{ID: uint64(i + 1), Kind: passes.KindFull, Trigger: passes.SourceTimer, Queued: at, Started: at}); err != nil {
-					return err
-				}
-				if err := p.deps.schema.runs.CloseInterrupted(tx); err != nil {
-					return err
-				}
+// cutShortTwice opens a store whose last two full checks the end of the process cut short,
+// the older one 4 minutes ago, and runs the timer over it as a start does.
+func cutShortTwice(t *testing.T) (p *passHarness) {
+	t.Helper()
+	p, o := newCadenceHarness(t, 60)
+	(&libraryFixture{entries: map[int]int64{1: gib}}).serve(t, p.up, time.Now())
+	older := time.Now().Add(-4 * time.Minute)
+	p.write(t, func(tx *store.Tx) error {
+		for i, at := range []time.Time{older, older.Add(2 * time.Minute)} {
+			if err := p.deps.schema.runs.Begin(tx, &passes.Record{ID: uint64(i + 1), Kind: passes.KindFull, Trigger: passes.SourceTimer, Queued: at, Started: at}); err != nil {
+				return err
 			}
-			return nil
-		})
-		o.noSeed = true
-		p.reopen(t, o)
-		if got := p.c.firstPass(t.Context(), p.deps.open.Build); got != passes.KindFull {
-			t.Fatalf("the first pass is a %s check, want a full one", got)
-		}
-		if want := older.Add(15 * time.Minute); !p.c.quietUntil.Equal(want) {
-			t.Fatalf("quiet until %v, want %v", p.c.quietUntil, want)
-		}
-		done := make(chan bool, 1)
-		go func() { done <- p.c.waitQuiet(t.Context()) }()
-		minutes(10, func(m int) {
-			if len(done) != 0 {
-				t.Fatalf("the timer began %d minutes after the start", m)
+			if err := p.deps.schema.runs.CloseInterrupted(tx); err != nil {
+				return err
 			}
-		})
-		minutes(2, func(int) {})
-		if len(done) != 1 || !<-done {
-			t.Error("the timer did not begin 15 minutes after the older check")
 		}
-		if n := rec.CountLevel(slog.LevelWarn, "the last two full checks were cut short"); n != 1 {
-			t.Errorf("the wait was said %d times, want once", n)
-		}
+		return nil
 	})
+	o.noSeed = true
+	p.reopen(t, o)
+	first := p.c.firstPass(t.Context(), p.deps.open.Build)
+	if first != passes.KindFull {
+		t.Fatalf("the first pass is a %s check, want a full one", first)
+	}
+	if want := older.Add(15 * time.Minute); !p.c.quietUntil.Equal(want) {
+		t.Fatalf("quiet until %v, want %v", p.c.quietUntil, want)
+	}
+	p.runLoops(t, first)
+	return p
+}
+
+// ranSince are the kind and the starter of each run after the first n.
+func (p *passHarness) ranSince(t *testing.T, n int) (out []string) {
+	t.Helper()
+	for _, r := range p.runRows(t)[n:] {
+		out = append(out, string(r.Kind)+" by "+string(r.Trigger))
+	}
+	return out
+}
+
+// TestARestartLoopWaitsBeforeTheNextFullCheck: after two full checks that were cut short the
+// timer begins none before 15 minutes after the older one, and none beside one that somebody
+// ran meanwhile.
+func TestARestartLoopWaitsBeforeTheNextFullCheck(t *testing.T) {
+	t.Run("nobody runs one", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			rec := capture.Default(t)
+			p := cutShortTwice(t)
+			minutes(10, func(m int) {
+				if ran := p.ranSince(t, 2); len(ran) != 0 {
+					t.Fatalf("%v began %d minutes after the start", ran, m)
+				}
+			})
+			minutes(2, func(int) {})
+			if ran := p.ranSince(t, 2); !slices.Equal(ran, []string{"full by timer"}) {
+				t.Errorf("15 minutes after the older check ran %v, want the full one", ran)
+			}
+			if n := rec.CountLevel(slog.LevelWarn, "the last two full checks were cut short"); n != 1 {
+				t.Errorf("the wait was said %d times, want once", n)
+			}
+		})
+	})
+	t.Run("somebody runs one", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			p := cutShortTwice(t)
+			minutes(9, func(int) {})
+			ticket, err := p.c.ex.Submit(passes.Request{Kind: passes.KindFull, Source: passes.SourceUI})
+			if err != nil {
+				t.Fatal(err)
+			}
+			answer(t, ticket)
+			minutes(5, func(int) {})
+			if ran := p.ranSince(t, 2); !slices.Equal(ran, []string{"full by ui", "quick by timer"}) {
+				t.Errorf("%v ran, want the person's full check and then a quick one", ran)
+			}
+		})
+	})
+}
+
+// TestAFullCheckThatWasNotWholeIsTriedAgain: the waits after it grow until they are a day,
+// the restart after each of them does not start them anew, and a whole check does.
+func TestAFullCheckThatWasNotWholeIsTriedAgain(t *testing.T) {
+	t.Parallel()
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{})
+	f := skipFixture()
+	firstFullCheck(t, p, &f)
+	p.clock.advance(24 * time.Hour)
+	up.failLists(http.StatusForbidden, 0, 0)
+	due := func(what string, wait time.Duration) {
+		t.Helper()
+		p.clock.advance(wait - time.Minute)
+		if p.c.fullDue(p.clock.now()) {
+			t.Errorf("%s: the next full check is due before %v", what, wait)
+		}
+		p.clock.advance(time.Minute)
+		if !p.c.fullDue(p.clock.now()) {
+			t.Errorf("%s: no full check is due after %v", what, wait)
+		}
+	}
+	const quarter = 15 * time.Minute
+	for n, wait := range []time.Duration{quarter, quarter, quarter, quarter, time.Hour, 4 * time.Hour, 24 * time.Hour, 24 * time.Hour} {
+		if run := p.runExecuted(t, passes.KindFull); run.Result != passes.ResultDegraded {
+			t.Fatalf("the check without SeaDex ended %s, want degraded", run.Result)
+		}
+		p.reopen(t, harnessOptions{noSeed: true})
+		due("failed check "+strconv.Itoa(n+1), wait)
+	}
+	up.failLists(0, 0, 0)
+	if run := p.runExecuted(t, passes.KindFull); run.Result != passes.ResultOK {
+		t.Fatalf("the check with SeaDex back ended %s %v, want ok", run.Result, run.Reasons)
+	}
+	p.reopen(t, harnessOptions{noSeed: true})
+	due("a whole check", 24*time.Hour)
 }
 
 // TestASecondStartReadsNothingAnew starts the daemon twice within 15 minutes and counts what

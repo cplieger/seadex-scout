@@ -221,7 +221,7 @@ func startDaemon(t *testing.T, c passes.Cadence, passTime map[passes.Kind]time.D
 	if fullDue(d.ex, time.Now()) {
 		first = passes.KindFull
 	}
-	go passes.RunTimer(ctx, d.cadence, d.ex, func(now time.Time) bool { return fullDue(d.ex, now) }, first)
+	go passes.RunTimer(ctx, d.cadence, d.ex, func(now time.Time) bool { return fullDue(d.ex, now) }, func() passes.Kind { return first })
 	// A pass mid-sleep is durably blocked, so synctest.Wait alone can return
 	// before Run does and leave the bubble with a goroutine still asleep.
 	d.stop = func() {
