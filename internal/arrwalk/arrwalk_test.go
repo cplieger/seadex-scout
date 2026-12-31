@@ -1558,8 +1558,10 @@ func TestWalkRadarrMissingFilePayloadWarns(t *testing.T) {
 	if len(snap.Items) != 3 {
 		t.Fatalf("items = %d, want 3 (a payload-less movie is kept, not dropped)", len(snap.Items))
 	}
-	if snap.Partial {
-		t.Error("snapshot is Partial; a missing file payload is a per-item defect, not an unread library (the report refuses a partial snapshot)")
+	if f := snap.FetchFailures; !snap.Partial || len(f) != 1 || f[0].Arr != library.ArrRadarr || f[0].ArrID != 10 {
+		t.Errorf("partial %t with the failures %+v, want a partial walk that names movie 10", snap.Partial, f)
+	} else if class, ok := Classify(f[0].Err); !ok || class.Code != FailureBadAnswer {
+		t.Errorf("the failure's class = %+v, want %s", class, FailureBadAnswer)
 	}
 	comparable := map[int]bool{}
 	for i := range snap.Items {
@@ -1571,13 +1573,17 @@ func TestWalkRadarrMissingFilePayloadWarns(t *testing.T) {
 	if !comparable[20] || !comparable[30] {
 		t.Errorf("comparable = %v, want the honestly fileless (20) and the with-file (30) movies comparable", comparable)
 	}
-	const msg = "radarr movies report a file but carry no file payload; they are kept as placeholders with no comparable file state - re-scan those movies in Radarr (the per-movie ids are logged at debug level)"
+	const msg = "radarr movies report a file but carry no file payload; they are kept as placeholders with no comparable file state - re-scan those movies in Radarr"
 	if n := rec.CountExact(msg); n != 1 {
 		t.Fatalf("no-payload warnings = %d, want exactly 1; messages = %q", n, rec.Messages())
 	}
 	if !rec.HasAttr(msg, "movies", "1") {
 		v, _ := rec.AttrValue(msg, "movies")
 		t.Errorf("no-payload warning movies attr = %q, want 1 (only the payload-less movie counts)", v)
+	}
+	if !rec.HasAttr(msg, "ids", "[10]") {
+		v, _ := rec.AttrValue(msg, "ids")
+		t.Errorf("no-payload warning ids attr = %q, want the movie named", v)
 	}
 	if !rec.HasAttr(msg, "kept", "3") {
 		v, _ := rec.AttrValue(msg, "kept")
@@ -1599,7 +1605,7 @@ func TestWalkRadarrCleanWalkLogsNoPayloadWarning(t *testing.T) {
 	if _, err := w.Walk(t.Context()); err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
-	const msg = "radarr movies report a file but carry no file payload; they are kept as placeholders with no comparable file state - re-scan those movies in Radarr (the per-movie ids are logged at debug level)"
+	const msg = "radarr movies report a file but carry no file payload; they are kept as placeholders with no comparable file state - re-scan those movies in Radarr"
 	if n := rec.CountExact(msg); n != 0 {
 		t.Errorf("clean radarr walk logged %d no-payload warnings, want none; messages = %q", n, rec.Messages())
 	}

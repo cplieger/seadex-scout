@@ -175,6 +175,9 @@ var notSentReasons = []struct {
 	{callgate.ErrDestinationRefused, string(callgate.CodeDestinationRefused)},
 }
 
+// errNoFilePayload is a movie that Radarr says has a file and sends none of.
+var errNoFilePayload = errors.New("arrwalk: the movie has a file and the answer holds none")
+
 // causeRedirect is a server that sent the call on to another address, as a
 // sign-in page in front of the arr does.
 const causeRedirect = "redirect"
@@ -197,6 +200,9 @@ func notSentReason(refused *callgate.RefusedError) (string, bool) {
 func Classify(err error) (f ArrFailure, ok bool) {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return ArrFailure{}, false
+	}
+	if errors.Is(err, errNoFilePayload) {
+		return ArrFailure{Code: FailureBadAnswer}, true
 	}
 	if errors.Is(err, ErrNoKey) {
 		return ArrFailure{Code: FailureNotSent, Reason: reasonKeyMissing}, true

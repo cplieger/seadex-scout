@@ -206,9 +206,9 @@ groups:
             {{- end }}
           description: >-
             {{ if eq $labels.code "library-walk-partial" -}}
-            On the last 2 full checks, {{ $labels.id }} failed to return the
-            episode list for some series. Those series are not compared and
-            keep their findings. The {{ $labels.id }} status block in the web
+            On the last 2 full checks, {{ $labels.id }} did not return some
+            series' episodes or films' files. Those titles are not compared
+            and keep their findings. The {{ $labels.id }} status block in the web
             UI's Connections settings lists them.
             {{- else if eq $labels.code "library-walk-empty" -}}
             On the last 2 full checks, {{ $labels.id }} answered its series or

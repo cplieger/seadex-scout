@@ -159,6 +159,8 @@ type fakeMovie struct {
 	TMDBID int
 	Year   int
 	Off    bool
+	// NoDetails leaves the file out of the answer, which says that there is one.
+	NoDetails bool
 }
 
 // arrReads are an arr's queue and history, as the arr watch reads them; its
@@ -1249,6 +1251,9 @@ func movieWire(m *fakeMovie) arrMovie {
 	if m.File != nil {
 		f := m.File.wire(m.File.id(m.ID, 0))
 		wm.MovieFile, wm.HasFile = &f, true
+	}
+	if m.NoDetails {
+		wm.MovieFile = nil
 	}
 	return wm
 }

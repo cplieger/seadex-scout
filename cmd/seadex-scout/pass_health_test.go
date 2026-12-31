@@ -16,10 +16,12 @@ import (
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
+	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/scout"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/view"
 )
 
 // runExecuted runs one pass of kind through an executor over p, as the
@@ -283,6 +285,27 @@ func TestPartialWalkStoresItsUnreadSeries(t *testing.T) {
 	if len(facts.Unread) != 1 || facts.Unread[0].ArrID != 2 || facts.Unread[0].Failure.Code != arrwalk.FailureStatus ||
 		facts.Unread[0].Failure.Status != http.StatusInternalServerError || facts.UnreadMore != 0 || facts.Walk != healthstate.WalkPartial {
 		t.Errorf("sonarr's facts = %+v, want partial with series 2 unread as arr_status 500", facts)
+	}
+}
+
+// TestAFilmWithoutItsFilesDetailsKeepsItsCopy: Radarr says that a film has a file and sends
+// nothing of it. The film is named as unread, the check is partial and its copy stands.
+func TestAFilmWithoutItsFilesDetailsKeepsItsCopy(t *testing.T) {
+	t.Parallel()
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{})
+	f := skipFixture()
+	film := f.copies[slices.IndexFunc(f.copies, func(c fixtureCopy) bool { return c.arr() == library.ArrRadarr })]
+	before := firstFullCheck(t, p, &f)[film.key()]
+	file := film.file()
+	up.setMovies(fakeMovie{Title: film.title(), ID: film.ID, TMDBID: film.ID * 10, File: &file, NoDetails: true})
+	p.clock.advance(time.Hour)
+	run := p.runExecuted(t, passes.KindFull)
+	if want := passes.MissingTitle(library.ArrRadarr, film.ID); run.Result != passes.ResultDegraded || !slices.Contains(run.Missing, want) {
+		t.Errorf("the check ended %s and lacks %v, want it degraded for %s", run.Result, run.Missing, want)
+	}
+	if got := p.copies(t)[film.key()]; got.Shape != view.ShapeKept || got.Judged.Verdict != before.Judged.Verdict || !slices.Equal(got.Judged.Holds.Groups, before.Judged.Holds.Groups) {
+		t.Errorf("its copy = %+v, want the one of before kept", got)
 	}
 }
 

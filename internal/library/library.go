@@ -174,16 +174,16 @@ type Snapshot struct {
 	ArrTags map[string][]string `json:"-"`
 	TakenAt time.Time           `json:"taken_at"`
 	Items   []Item              `json:"items,omitempty"`
-	// FetchFailures are the series whose episode fetch failed in the walk
+	// FetchFailures are the titles whose files could not be read in the walk
 	// that took this snapshot, in walk order; a stored snapshot holds none.
 	FetchFailures []FetchFailure `json:"-"`
-	// Partial reports that the walk could not READ part of the library: at
-	// least one series' episode fetch failed.
+	// Partial reports that the walk could not read part of the library, so
+	// FetchFailures names a title.
 	Partial bool `json:"partial,omitempty"`
 }
 
-// FetchFailure is one series whose episode fetch failed: its arr, its arr
-// item id and the fetch's error.
+// FetchFailure is one title whose files could not be read: its arr, its arr
+// item id and why.
 type FetchFailure struct {
 	Err   error
 	Arr   string

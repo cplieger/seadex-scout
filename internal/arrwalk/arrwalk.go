@@ -197,10 +197,6 @@ type sideResult struct {
 	fetchFailures []library.FetchFailure
 	// tags are the arr's tag labels, nil when the walk's tag read failed.
 	tags []string
-	// failedEpisodeFetches counts series whose episode fetch failed (Sonarr
-	// only). Each is kept as a placeholder item, and any failure makes the
-	// published snapshot partial.
-	failedEpisodeFetches int
 }
 
 // walkTotals folds every enabled side's items and walk-quality facts into the
@@ -210,7 +206,6 @@ type walkTotals struct {
 	tags          map[string][]string
 	items         []library.Item
 	fetchFailures []library.FetchFailure
-	partial       bool
 }
 
 // add folds one arr side's result in: its items, plus the walk-quality facts
@@ -224,7 +219,6 @@ func (t *walkTotals) add(arr string, side *sideResult) {
 	}
 	t.items = append(t.items, side.items...)
 	t.fetchFailures = append(t.fetchFailures, side.fetchFailures...)
-	t.partial = t.partial || side.failedEpisodeFetches > 0
 }
 
 // SideFailure is one enabled arr whose walk failed.
@@ -271,13 +265,13 @@ func (w *Walker) WalkSides(ctx context.Context, starting func(arr string)) (snap
 		return library.Snapshot{}, failures, err
 	}
 
-	w.log.Info("library walk complete", "items", len(totals.items), "partial", totals.partial,
+	w.log.Info("library walk complete", "items", len(totals.items), "partial", len(totals.fetchFailures) > 0,
 		"sonarr", w.sonarr != nil, "radarr", w.radarr != nil, "failed_arrs", len(failures))
 	return library.Snapshot{
 		TakenAt:       w.now().UTC(),
 		Items:         totals.items,
 		FetchFailures: totals.fetchFailures,
-		Partial:       totals.partial,
+		Partial:       len(totals.fetchFailures) > 0,
 		ArrTags:       totals.tags,
 	}, failures, nil
 }
@@ -350,7 +344,7 @@ func (w *Walker) walkSonarr(ctx context.Context) (sideResult, error) {
 		w.log.Warn("sonarr episode fetches failed; failed series kept as placeholders; snapshot is partial",
 			"skipped", failed, "kept", len(kept))
 	}
-	return sideResult{items: items, fetchFailures: failures, failedEpisodeFetches: failed, tags: tags.labels}, nil
+	return sideResult{items: items, fetchFailures: failures, tags: tags.labels}, nil
 }
 
 // seriesRead is what a walk read of one kept series: its item, or the last failure. With
@@ -707,28 +701,28 @@ func (w *Walker) walkRadarr(ctx context.Context) (sideResult, error) {
 	includeIDs, excludeIDs := tags.include, tags.exclude
 
 	items := make([]library.Item, 0, len(movies))
-	noPayload := 0
+	var failures []library.FetchFailure
+	var ids []int
 	for i := range movies {
 		if !keepByTags(movies[i].Tags, includeIDs, excludeIDs) {
 			continue
 		}
 		item := w.movieItem(&movies[i])
 		if item.Failed {
-			noPayload++
-			w.log.Debug("radarr movie reports a file but carries no file payload",
-				"movie", logattr.Text(movies[i].Title), "id", movies[i].ID)
+			failures = append(failures, library.FetchFailure{Arr: library.ArrRadarr, ArrID: item.ArrID, Err: errNoFilePayload})
+			ids = append(ids, item.ArrID)
 		}
 		items = append(items, item)
 	}
-	if noPayload > 0 {
-		w.log.Warn("radarr movies report a file but carry no file payload; they are kept as placeholders with no comparable file state - re-scan those movies in Radarr (the per-movie ids are logged at debug level)",
-			"movies", noPayload, "kept", len(items))
+	if len(ids) > 0 {
+		w.log.Warn("radarr movies report a file but carry no file payload; they are kept as placeholders with no comparable file state - re-scan those movies in Radarr",
+			"movies", len(ids), "ids", ids[:min(len(ids), 20)], "kept", len(items))
 	}
 	w.warnFilteredEmpty(library.ArrRadarr, len(movies), len(items), includeIDs != nil || excludeIDs != nil)
 	if err := ctx.Err(); err != nil {
 		return sideResult{}, err
 	}
-	return sideResult{items: items, tags: tags.labels}, nil
+	return sideResult{items: items, fetchFailures: failures, tags: tags.labels}, nil
 }
 
 // keyable is items without those whose arr id is not positive, logging how
