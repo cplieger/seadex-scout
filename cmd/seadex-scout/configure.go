@@ -796,7 +796,7 @@ func (c *composed) takeOwed(ctx context.Context) {
 	if len(c.inForce.unread) == 0 {
 		return
 	}
-	if s, err := readStored(ctx, c.db.db, c.schema.settings, c.inForce); err == nil && len(s.unread) < len(c.inForce.unread) {
+	if s, err := readStored(ctx, c.db.db, c.schema.settings, c.inForce); err == nil && !maps.EqualFunc(s.unread, c.inForce.unread, func(_, _ error) bool { return true }) {
 		c.put(&s)
 		c.open.moved(store.TopicSettings, nil)
 	}
