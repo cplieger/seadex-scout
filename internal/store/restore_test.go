@@ -48,7 +48,7 @@ func (r *restoring) open(t *testing.T) *store.Store {
 	return st
 }
 
-func (r *restoring) close(t *testing.T, st *store.Store) {
+func (*restoring) close(t *testing.T, st *store.Store) {
 	t.Helper()
 	if err := st.Close(); err != nil {
 		t.Fatal(err)

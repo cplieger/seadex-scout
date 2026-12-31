@@ -106,7 +106,7 @@ func wait[T any](t *testing.T, what string, c <-chan T) T {
 }
 
 // decodeChecked is the 200 answer w to the check of id.
-func (f *readsFixture) decodeChecked(t *testing.T, id int, w *httptest.ResponseRecorder) wire.EntryChecked {
+func (*readsFixture) decodeChecked(t *testing.T, id int, w *httptest.ResponseRecorder) wire.EntryChecked {
 	t.Helper()
 	if w.Code != http.StatusOK {
 		t.Fatalf("verify of %d = %d %s", id, w.Code, w.Body)

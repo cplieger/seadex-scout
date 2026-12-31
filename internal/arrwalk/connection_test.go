@@ -39,14 +39,14 @@ func checkKey() masked.Secret { return masked.NewSecret("test-key") }
 const testBudget = time.Minute
 
 // checkSonarrAt runs CheckSonarr at base through its own probe gate.
-func checkSonarrAt(t *testing.T, base string, hc *http.Client) (Connection, *callgate.Gate) {
+func checkSonarrAt(t *testing.T, base string, hc *http.Client) Connection {
 	t.Helper()
 	g := probeGate(t, base)
 	c, err := CheckSonarr(t.Context(), g, base, checkKey(), &http.Client{Transport: g.Wrap(hc.Transport)}, testBudget)
 	if err != nil {
 		t.Fatalf("CheckSonarr: %v", err)
 	}
-	return c, g
+	return c
 }
 
 func plainClient() *http.Client {
@@ -67,7 +67,7 @@ const checkedSeries = `[{"id":1,"title":"A","tvdbId":1},{"id":2,"title":"B","tvd
 
 func TestCheckSonarrPasses(t *testing.T) {
 	fake := sonarr4Fake(map[string]arrAnswer{"GET /api/v3/series": ok200(checkedSeries)})
-	c, _ := checkSonarrAt(t, serve(t, fake), plainClient())
+	c := checkSonarrAt(t, serve(t, fake), plainClient())
 	if c.Failure != nil || c.ListFailure != nil || c.Version != sonarr4Version || c.API != arrapi.APIv3 || c.Items != 2 {
 		t.Errorf("check = %+v, want version %s, API v3 and 2 series", c, sonarr4Version)
 	}
@@ -143,7 +143,7 @@ func TestCheckUnderAnEarlierDeadline(t *testing.T) {
 
 func TestCheckListFailureKeepsTheDetection(t *testing.T) {
 	fake := sonarr4Fake(map[string]arrAnswer{"GET /api/v3/series": {status: http.StatusInternalServerError, body: `{"message":"boom"}`}})
-	c, _ := checkSonarrAt(t, serve(t, fake), plainClient())
+	c := checkSonarrAt(t, serve(t, fake), plainClient())
 	if c.Failure != nil || c.Version != sonarr4Version || c.ListFailure == nil || c.ListFailure.Code != FailureStatus || c.ListFailure.Status != 500 {
 		t.Errorf("check = %+v (list %+v), want the version kept and the list's arr_status 500", c, c.ListFailure)
 	}
@@ -170,7 +170,7 @@ func TestCheckFailedDetection(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			c, _ := checkSonarrAt(t, serve(t, tc.fake), plainClient())
+			c := checkSonarrAt(t, serve(t, tc.fake), plainClient())
 			if c.Failure == nil || c.Failure.Code != tc.wantCode || c.Failure.Status != tc.wantStatus || c.Reason != tc.wantReason {
 				t.Fatalf("check = %+v (failure %+v), want %s status %d reason %d", c, c.Failure, tc.wantCode, tc.wantStatus, tc.wantReason)
 			}
@@ -193,7 +193,7 @@ func TestCheckUnreachableNamesTheURL(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			c, _ := checkSonarrAt(t, tc.base, plainClient())
+			c := checkSonarrAt(t, tc.base, plainClient())
 			if c.Failure == nil || c.Failure.Code != FailureUnreachable || c.Failure.Cause != tc.cause || c.Reason != arrapi.CheckURL {
 				t.Errorf("check = %+v (failure %+v), want arr_unreachable %s naming the URL", c, c.Failure, tc.cause)
 			}

@@ -132,7 +132,7 @@ func (a *verifyArr) Episodes(_ context.Context, id int) ([]sonarr.Episode, error
 	return a.episodes[id], nil
 }
 
-func (a *verifyArr) Tags(context.Context) ([]arrapi.Tag, error) { return nil, nil }
+func (*verifyArr) Tags(context.Context) ([]arrapi.Tag, error) { return nil, nil }
 
 var (
 	frierenCopy = view.Key{Arr: library.ArrSonarr, AniListID: 154587}

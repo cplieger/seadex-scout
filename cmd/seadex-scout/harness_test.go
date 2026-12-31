@@ -511,7 +511,8 @@ func openPassHarness(t harnessT, dir string, up *upstreamFakes, o harnessOptions
 func (p *passHarness) compose(t harnessT, o harnessOptions) {
 	t.Helper()
 	var clock passes.Clock = p.clock
-	now, parts, up := p.clock.now, o.seed, upstreams{}
+	var up upstreams
+	now, parts := p.clock.now, o.seed
 	if o.inBubble {
 		clock, now, up = passes.WallClock{}, time.Now, p.up.memoryUpstreams()
 	} else {

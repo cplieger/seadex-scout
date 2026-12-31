@@ -10,10 +10,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-var (
-	revOriginal = release.ArrRevision(1, false)
-	revV2       = release.ArrRevision(2, false)
-)
+var revOriginal = release.ArrRevision(1, false)
 
 func olderRevisionMatch(incomplete bool) match.Match {
 	item := &library.Item{

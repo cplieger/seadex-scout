@@ -213,8 +213,8 @@ func TestBuildRefusesAMissingURLTarget(t *testing.T) {
 
 // themeColour is theme-color.gen.json as cp-shell-colours writes it.
 type themeColour struct {
-	Light struct{ Shell, Page string } `json:"light"`
-	Dark  struct{ Shell, Page string } `json:"dark"`
+	Light struct{ Shell string } `json:"light"`
+	Dark  struct{ Shell string } `json:"dark"`
 }
 
 func committedThemeColour(t *testing.T) themeColour {

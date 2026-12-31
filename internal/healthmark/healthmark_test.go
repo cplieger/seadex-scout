@@ -223,7 +223,7 @@ func TestStoppedOwnerNamesItself(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			_ = healthmark.RunOwnerOnly(ctx, s)
+			healthmark.RunOwnerOnly(ctx, s)
 		}()
 		s.Ready()
 		advance(tick)
