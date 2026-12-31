@@ -323,6 +323,18 @@ func NoteCadence(tx *store.Tx, at time.Time) error {
 	return err
 }
 
+// NoteArrTags says that a save changed the arr tags at at, which only a full check reads.
+func NoteArrTags(tx *store.Tx, at time.Time) error {
+	_, err := tx.Exec("update meta set arr_tags_at = ?", store.MillisOf(at))
+	return err
+}
+
+// ArrTagsAt is when NoteArrTags was called last, zero for never.
+func ArrTagsAt(r *store.ReadTx) (time.Time, error) {
+	at, err := store.Value[store.Millis](r, "select arr_tags_at from meta")
+	return at.TimeOrZero(), err
+}
+
 // CadenceAt is when NoteCadence was called last, zero for never.
 func CadenceAt(r *store.ReadTx) (time.Time, error) {
 	at, err := store.Value[store.Millis](r, "select cadence_at from meta")

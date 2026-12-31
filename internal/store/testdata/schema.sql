@@ -156,6 +156,7 @@ CREATE TABLE meta (
   overrides_version integer not null default 0,
   restore_told integer not null default 1,
   cadence_at integer not null default 0,
+  arr_tags_at integer not null default 0,
   covered_at integer not null default 0
 ) strict;
 CREATE TABLE overrides (

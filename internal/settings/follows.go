@@ -14,6 +14,8 @@ type Follows struct {
 	Rejudge bool
 	// Cadence says that quick checks come at other times now.
 	Cadence bool
+	// ArrTags says that other titles of the arrs count now, which only a full check reads.
+	ArrTags bool
 }
 
 // Follows is what a save of arr's section brings about.
@@ -48,4 +50,9 @@ func (c *Checks) Follows(changed []string) Follows {
 }
 
 // Follows is what a save of the filters brings about.
-func (*Filters) Follows(changed []string) Follows { return Follows{Rejudge: len(changed) > 0} }
+func (*Filters) Follows(changed []string) Follows {
+	return Follows{
+		Rejudge: len(changed) > 0,
+		ArrTags: slices.Contains(changed, "arr_tags_include") || slices.Contains(changed, "arr_tags_exclude"),
+	}
+}

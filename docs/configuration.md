@@ -15,7 +15,7 @@ You can take all settings away as one file and bring them into another installat
 A save takes effect without a restart:
 
 - A Filters save judges every copy again in the same write, so the library never shows a new filter beside a verdict made under the old one.
-- A save of Sonarr or Radarr, or a change to the arr tags, applies from the next check. After a save of Sonarr or Radarr, the next scheduled check is a full one, so a new Sonarr or Radarr is read within one check interval. A save that turns an arr on or off judges every copy again in the same write, so a turned-off arr's copies go at once; its stored library goes when the next full check that walks an arr finishes.
+- A save of Sonarr or Radarr, or a change to the arr tags, applies from the next scheduled check, which is a full one. It starts within 15 minutes when no other check runs. A save that turns an arr on or off judges every copy again in the same write, so a turned-off arr's copies go at once; its stored library goes when the next full check that walks an arr finishes.
 - A check that is running when Filters, Sonarr, Radarr or an override is saved stores nothing it fetched. It finishes `skipped` with the reason `settings-changed`, and a re-evaluate follows at once, judging the stored library and catalogue under the saved settings without calling an arr or SeaDex. The next scheduled check fetches again, and it is a full check when the skipped one was.
 - A Checks save moves the schedule, and the check deadline the alert rules read, at once. A restart keeps both.
 - A new Sonarr or Radarr API key applies from the next check.

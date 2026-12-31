@@ -370,17 +370,41 @@ func TestARestartLoopWaitsBeforeTheNextFullCheck(t *testing.T) {
 
 // TestASecondStartReadsNothingAnew starts the daemon twice within 15 minutes and counts what
 // the second start asks. After a full check that read everything it asks SeaDex for what
-// changed and Sonarr for no list. After one that did not, or once Sonarr has another
-// address, it reads all of it again.
+// changed and Sonarr for no list. After one that did not, or once a save changed what only
+// a full check reads, it reads all of it again, also when another build starts.
 func TestASecondStartReadsNothingAnew(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		before func(p *passHarness)
 		after  func(t *testing.T, p *passHarness)
+		build  string
 		first  passes.Kind
 		lists  int
 	}{
 		"a whole check": {first: passes.KindQuick},
+		"another build": {build: "next", before: func(p *passHarness) { p.up.failLists(0, 0, http.StatusInternalServerError) }, first: passes.KindFull, lists: 1},
+		"one series could not be read": {
+			before: func(p *passHarness) { p.up.failEpisodes(http.StatusInternalServerError, 2) },
+			after:  func(_ *testing.T, p *passHarness) { p.up.failEpisodes(0, 2) }, first: passes.KindFull, lists: 1,
+		},
+		"another arr tag counts since": {
+			after: func(t *testing.T, p *passHarness) {
+				p.clock.advance(time.Minute)
+				p.saveSettings(t, &settings.Filters{ArrTagsExclude: []settings.ArrTag{"4k"}})
+				if !p.c.fetch.fullCheckOwed(p.clock.now().Add(-time.Second)) {
+					t.Error("without a restart the next check is no full one")
+				}
+			}, first: passes.KindFull, lists: 1,
+		},
+		"another filter since": {
+			after: func(t *testing.T, p *passHarness) {
+				p.clock.advance(time.Minute)
+				p.saveSettings(t, &settings.Filters{Ignore: settings.Ignored{77}})
+				if p.c.fetch.fullCheckOwed(p.clock.now().Add(-time.Second)) {
+					t.Error("an ignored entry owes a full check")
+				}
+			}, first: passes.KindQuick,
+		},
 		"SeaDex did not answer it": {
 			before: func(p *passHarness) { p.up.failLists(http.StatusForbidden, 0, 0) }, first: passes.KindFull, lists: 1,
 		},
@@ -413,7 +437,7 @@ func TestASecondStartReadsNothingAnew(t *testing.T) {
 			}
 
 			p.clock.advance(5 * time.Minute)
-			p.reopen(t, harnessOptions{noSeed: true})
+			p.reopen(t, harnessOptions{noSeed: true, build: tc.build})
 			first := p.c.firstPass(t.Context(), p.deps.open.Build)
 			sonarr, seadex := up.fakeCalls(fakeSonarr), up.fakeCalls(fakeSeaDex)
 			run := p.runExecuted(t, first)

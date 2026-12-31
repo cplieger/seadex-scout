@@ -127,14 +127,14 @@ type stored struct {
 
 // fetchParts are the settings a pass's fetch half and the feed's upstreams are built from.
 type fetchParts struct {
-	// connectionsAt is when the connections were saved, and cadenceAt when a save
-	// last gave the quick checks other times.
-	connectionsAt, cadenceAt time.Time
-	filtersTag               string
-	connections              settings.Connections
-	indexer                  settings.Indexer
-	filters                  settings.Filters
-	checks                   settings.Checks
+	// connectionsAt is when the connections were saved, arrTagsAt when a save last changed
+	// the arr tags, and cadenceAt when one last gave the quick checks other times.
+	connectionsAt, arrTagsAt, cadenceAt time.Time
+	filtersTag                          string
+	connections                         settings.Connections
+	indexer                             settings.Indexer
+	filters                             settings.Filters
+	checks                              settings.Checks
 }
 
 const checksFail = "every check fails"
@@ -179,6 +179,9 @@ func readStored(ctx context.Context, db *store.Store, t *settings.Sections, from
 		log, err := t.Log.Get(r.SQL())
 		take(&s, settings.SectionLog, &s.log, log, err)
 		if s.cadenceAt, err = passes.CadenceAt(r); err != nil {
+			return err
+		}
+		if s.arrTagsAt, err = passes.ArrTagsAt(r); err != nil {
 			return err
 		}
 		s.secrets, err = t.Secrets(r.SQL())
@@ -601,12 +604,12 @@ func (f *fetchConfig) forget(old, now *configured) {
 // upstream is the live Indexer configuration.
 func (f *fetchConfig) upstream() *indexer.UpstreamConfig { return f.live.Load() }
 
-// fullCheckOwed reports whether the connections were saved since the last full
-// check that ran, at lastFull: only a full check reads what is there now.
+// fullCheckOwed reports whether the connections were saved, or the arr tags changed, since
+// the last full check that ran, at lastFull: only a full check reads what counts now.
 func (f *fetchConfig) fullCheckOwed(lastFull time.Time) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.applied.connectionsAt.After(lastFull)
+	return f.applied.connectionsAt.After(lastFull) || f.applied.arrTagsAt.After(lastFull)
 }
 
 // key is the key name's connection sends now.
@@ -731,6 +734,9 @@ func (c *composed) follow(tx *store.Tx, section string, changed []string, f *set
 	}
 	if err == nil && f.Cadence {
 		err = passes.NoteCadence(tx, now)
+	}
+	if err == nil && f.ArrTags {
+		err = passes.NoteArrTags(tx, now)
 	}
 	if err != nil || !f.Rejudge {
 		return 0, err

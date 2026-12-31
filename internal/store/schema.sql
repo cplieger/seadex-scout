@@ -3,14 +3,15 @@
 -- milliseconds in UTC, 0 for none.
 
 -- meta is one row: the change sequence, whether the newest restore was told, when a save
--- last gave the quick checks other times, and until when the catalogue holds each change
--- of SeaDex.
+-- last gave the quick checks other times and last changed the arr tags, and until when the
+-- catalogue holds each change of SeaDex.
 create table meta (
   id integer primary key check (id = 1),
   seq integer not null default 0,
   overrides_version integer not null default 0,
   restore_told integer not null default 1,
   cadence_at integer not null default 0,
+  arr_tags_at integer not null default 0,
   covered_at integer not null default 0
 ) strict;
 insert into meta (id) values (1);
