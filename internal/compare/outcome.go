@@ -58,15 +58,18 @@ const (
 
 // Option is one best or alt torrent SeaDex lists for the entry, with its size
 // and the size of the copy's files it would replace whole. Each size is 0 when
-// unknown.
+// unknown. Torrent is SeaDex's record of it, Filtered says that the owner's tags keep it out
+// of the judgement, and Obtainable that it can be had from a tracker they use.
 type Option struct {
-	Notes        []classify.Note
+	Torrent      *seadex.Torrent
 	Group        string
 	Tracker      string
 	URL          string
 	Bytes        int64
 	CurrentBytes int64
 	Best         bool
+	Filtered     bool
+	Obtainable   bool
 }
 
 // Outcome is the comparison of one in-library copy: exactly one of Finding and
@@ -195,8 +198,10 @@ func (c *Comparer) options(m *match.Match, d *align.Decision, judged bool) []Opt
 			continue
 		}
 		cand := candidate{rel: classify.Labels(t), torrent: *t}
-		o := Option{Group: cand.rel.Group, Tracker: cand.rel.Tracker, URL: classify.PublishURL(t), Best: t.IsBest}
-		o.Notes = classify.Notes(t, c.tags.Excludes(t.Tags, tagfilter.SurfaceReport), c.animeBytes)
+		o := Option{
+			Torrent: t, Group: cand.rel.Group, Tracker: cand.rel.Tracker, URL: classify.PublishURL(t), Best: t.IsBest,
+			Filtered: c.tags.Excludes(t.Tags, tagfilter.SurfaceReport), Obtainable: classify.Obtainable(&cand.rel, t, c.animeBytes),
+		}
 		set, ok := downloadSet([]candidate{cand})
 		if !ok {
 			out = append(out, o)

@@ -21,6 +21,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/trackerlink"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -354,22 +355,34 @@ func heldBytes(it *library.Item, held *align.Held) (int64, bool) {
 
 func offers(options []compare.Option) []view.Offer {
 	out := make([]view.Offer, 0, len(options))
-	for i, o := range options {
+	for i := range options {
+		o := &options[i]
 		out = append(out, view.Offer{
-			Group: o.Group, Tracker: o.Tracker, URL: o.URL, Bytes: o.Bytes, CurrentBytes: o.CurrentBytes, Pos: i, Best: o.Best, Notes: notesOf(o.Notes),
+			Group: o.Group, Tracker: o.Tracker, URL: o.URL, Bytes: o.Bytes, CurrentBytes: o.CurrentBytes, Pos: i, Best: o.Best, Notes: releaseNotes(o),
 		})
 	}
 	return out
 }
 
-// notesOf are notes in the wire's words, which are the same (TestNotesAreTheWires).
-func notesOf(notes []classify.Note) []wire.ReleaseNote {
-	if len(notes) == 0 {
-		return nil
-	}
-	out := make([]wire.ReleaseNote, len(notes))
-	for i, n := range notes {
-		out[i] = wire.ReleaseNote(n)
+// releaseNotes is what the owner is told of o, in the order of the notes' values. A refused
+// address stands before unobtainable, which it explains.
+func releaseNotes(o *compare.Option) []wire.ReleaseNote {
+	_, refusal := classify.PublishRefusal(o.Torrent)
+	var out []wire.ReleaseNote
+	for _, n := range []struct {
+		note wire.ReleaseNote
+		on   bool
+	}{
+		{wire.NoteBroken, classify.Tagged(o.Torrent.Tags, "broken")},
+		{wire.NoteIncomplete, classify.Tagged(o.Torrent.Tags, "incomplete")},
+		{wire.NoteURLError, refusal == trackerlink.RefusalUnvouchableURL},
+		{wire.NoteUnknownTracker, refusal == trackerlink.RefusalUnknownTracker},
+		{wire.NoteUnobtainable, !o.Obtainable},
+		{wire.NoteFiltered, o.Filtered},
+	} {
+		if n.on {
+			out = append(out, n.note)
+		}
 	}
 	return out
 }
