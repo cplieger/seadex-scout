@@ -598,3 +598,36 @@ func TestKeepDaysDecideWhatGoes(t *testing.T) {
 		})
 	}
 }
+
+// TestASaveThatIsTakenBackLeavesNothing: the judging after the save fails, so the save is
+// taken back whole, and nobody hears of one.
+func TestASaveThatIsTakenBackLeavesNothing(t *testing.T) {
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{})
+	f := skipFixture()
+	firstFullCheck(t, p, &f)
+	p.clock.advance(time.Minute)
+	c := p.ownerSession(t, time.Now())
+	before := section[settings.Filters](t, p, c, settings.SectionFilters)
+	p.write(t, func(tx *store.Tx) error {
+		_, err := tx.Exec("create trigger made_up before update on copies begin select raise(abort, 'made up'); end")
+		return err
+	})
+	rec := capture.Default(t)
+	next := wholeFilters(&settings.Filters{Ignore: settings.Ignored{2}, ArrTagsExclude: []settings.ArrTag{"4k"}, ExcludeRemux: true, RequireDualAudio: true})
+	save := func() int { return p.putSection(t, c, settings.SectionFilters, before.Tag, next).Code }
+	if code := save(); code != http.StatusInternalServerError {
+		t.Fatalf("the save = %d, want it to fail with the judging", code)
+	}
+	if n := rec.CountExact("settings saved"); n != 0 {
+		t.Errorf("the save that was taken back is in the log %d times", n)
+	}
+	owed := p.c.fetch.fullCheckOwed(p.clock.now().Add(-time.Second))
+	if got := section[settings.Filters](t, p, c, settings.SectionFilters); got.Tag != before.Tag || owed || len(p.c.fetch.arrs.tags.exclude) != 0 {
+		t.Errorf("after it the section is %+v, a full check owed %t, the tags %v; want all as before", got, owed, p.c.fetch.arrs.tags.exclude)
+	}
+	p.write(t, func(tx *store.Tx) error { _, err := tx.Exec("drop trigger made_up"); return err })
+	if code := save(); code != http.StatusOK || rec.CountExact("settings saved") != 1 {
+		t.Errorf("the same save then = %d and %d lines, want 200 and one", code, rec.CountExact("settings saved"))
+	}
+}
