@@ -281,7 +281,7 @@ func answered(err error) bool {
 	_, undecoded := errors.AsType[*arrapi.DecodeError](err)
 	_, tooLarge := errors.AsType[*arrapi.ResponseTooLargeError](err)
 	_, episodes := errors.AsType[*episodeBudgetError](err)
-	return unsupported || undecoded || tooLarge || episodes
+	return unsupported || undecoded || tooLarge || episodes || isTorn(err)
 }
 
 // GateAnswer is the arr gate's switch (its Config.Classify): a 401 is

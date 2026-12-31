@@ -86,9 +86,11 @@ type ItemRead struct {
 func (w *Walker) ReadItem(ctx context.Context, ref ItemRef, deadline time.Duration) (library.Item, bool, error) {
 	switch {
 	case ref.Arr == library.ArrSonarr && w.sonarrItems != nil:
-		return readItem(ctx, w.log, deadline, w.sonarr.Binding(), func(ctx context.Context) (library.Item, bool, error) {
+		it, found, err := readItem(ctx, w.log, deadline, w.sonarr.Binding(), func(ctx context.Context) (library.Item, bool, error) {
 			return w.readSeries(ctx, ref.ID)
 		})
+		it, err = untorn(it, err)
+		return it, found, err
 	case ref.Arr == library.ArrRadarr && w.radarrItems != nil:
 		return readItem(ctx, w.log, deadline, w.radarr.Binding(), func(ctx context.Context) (library.Item, bool, error) {
 			m, found, err := w.radarrItems.MovieByID(ctx, ref.ID)
@@ -133,11 +135,11 @@ func (w *Walker) readSeries(ctx context.Context, id int) (library.Item, bool, er
 		return library.Item{}, false, err
 	}
 	item, err := w.wholeSeries(ctx, pass, &s)
-	return item, err == nil, err
+	return item, true, err
 }
 
 // wholeSeries is the item of s with its files and its episode list, both read
-// through pass.
+// through pass, or a *tornError.
 func (w *Walker) wholeSeries(ctx context.Context, pass SonarrPass, s *sonarr.Series) (library.Item, error) {
 	files, err := pass.EpisodeFiles(ctx, s.ID)
 	if err != nil {
@@ -147,9 +149,34 @@ func (w *Walker) wholeSeries(ctx context.Context, pass SonarrPass, s *sonarr.Ser
 	if err != nil {
 		return library.Item{}, err
 	}
-	item := w.seriesItem(s, files)
-	w.joinEpisodes(s, files, episodes, &item)
-	return item, nil
+	join := func() library.Item {
+		item := w.seriesItem(s, files)
+		w.joinEpisodes(s, files, episodes, &item)
+		return item
+	}
+	byID := filesByID(files)
+	if slices.ContainsFunc(episodes, func(ep sonarr.Episode) bool { return ep.FileID > 0 && byID[ep.FileID] == nil }) {
+		return library.Item{}, &tornError{item: join}
+	}
+	return join(), nil
+}
+
+// tornError is a series with an episode on a file that its file list lacks, as an import
+// between the two reads leaves it: both are worth another try. When that is no help, item is
+// the series as the two lists have it.
+type tornError struct{ item func() library.Item }
+
+func (*tornError) Error() string { return "arrwalk: an episode is on a file that the file list lacks" }
+
+// IsTransient makes it an httpclient.Transient.
+func (*tornError) IsTransient() bool { return true }
+
+// untorn is it and err, or the item of the torn series that err is after the last try.
+func untorn(it library.Item, err error) (library.Item, error) { //nolint:gocritic // hugeParam: it is answered
+	if torn, ok := errors.AsType[*tornError](err); ok {
+		return torn.item(), nil
+	}
+	return it, err
 }
 
 // WalkItems is the single-item walk of the entry re-check: it reads each ref by
@@ -182,6 +209,11 @@ func (w *Walker) WalkItems(ctx context.Context, refs []ItemRef) []ItemRead {
 			b.include, b.exclude, err = w.resolveTags(ctx, b.pass.Tags)
 			return err
 		}, read: func(ctx context.Context, r *ItemRead) { w.walkSeries(ctx, &b, r) }})
+		for _, i := range son {
+			if it, err := untorn(library.Item{}, out[i].Err); err == nil && out[i].Err != nil {
+				out[i] = ItemRead{Ref: out[i].Ref, Item: it, Found: true, Kept: true}
+			}
+		}
 	}
 	if len(rad) > 0 {
 		var tags tagSets

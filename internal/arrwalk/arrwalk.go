@@ -396,7 +396,7 @@ func (w *Walker) readMissing(ctx context.Context, pass SonarrPass, kept []sonarr
 			switch {
 			case r.item != nil:
 				inARow.Store(0)
-			case r.err == nil:
+			case r.err == nil, isTorn(r.err):
 			case endsWalk(r.err):
 				stop(r.err)
 			case inARow.Add(1) >= int64(limit):
@@ -435,6 +435,9 @@ func (w *Walker) episodeItems(kept []sonarr.Series, reads []seriesRead) (items [
 	items = make([]library.Item, 0, len(kept))
 	for i := range reads {
 		s, r := &kept[i], &reads[i]
+		if it, err := untorn(library.Item{}, r.err); err == nil && r.err != nil {
+			r.item, r.err = &it, nil
+		}
 		switch {
 		case r.item != nil:
 			// A declared-but-empty episode list makes the item compare as genuinely
@@ -458,6 +461,8 @@ func (w *Walker) episodeItems(kept []sonarr.Series, reads []seriesRead) (items [
 	}
 	return items, failures
 }
+
+func isTorn(err error) bool { _, torn := errors.AsType[*tornError](err); return torn }
 
 // endsWalk reports a failure that every further read of the arr would meet: a refused key, a
 // limit, a gate that holds the calls, or another version than the pass's.

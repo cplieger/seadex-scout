@@ -3,6 +3,8 @@ package arrwalk
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -17,6 +19,7 @@ import (
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/seadex-scout/internal/library"
 )
@@ -297,4 +300,57 @@ func TestAPersonsReadEndsInTime(t *testing.T) {
 type slowClient struct {
 	onePass
 	sonarrItemClient
+}
+
+// TestListsThatContradictEachOtherAreAskedForAgain: an import between the reads of a series'
+// two lists leaves an episode on a file the file list does not have. Both are read again,
+// and after the third time they are taken as they are, with a line for it.
+func TestListsThatContradictEachOtherAreAskedForAgain(t *testing.T) {
+	const unplaced = "sonarr episode list marks a file it does not place; this series' upgrade sizes are unknown"
+	routes := map[string]arrAnswer{
+		"GET /api/v3/series": ok200("[" + series7V4 + "]"), "GET /api/v3/tag": ok200("[]"), "GET /api/v3/series/7": ok200(series7V4),
+		"GET /api/v3/episodefile?seriesId=7": ok200(files7V4), "GET /api/v3/episode?seriesId=7": ok200(episodes7V4),
+	}
+	before := maps.Clone(routes)
+	before["GET /api/v3/episodefile?seriesId=7"] = ok200("[]")
+	reads := map[string]func(w *Walker) (library.Item, error){
+		"the walk of the library": func(w *Walker) (library.Item, error) {
+			snap, err := w.Walk(t.Context())
+			return snap.Items[0], err
+		},
+		"the titles of one entry": func(w *Walker) (library.Item, error) {
+			r := w.WalkItems(t.Context(), []ItemRef{{Arr: library.ArrSonarr, ID: 7}})[0]
+			return r.Item, r.Err
+		},
+		"a title a person opens": func(w *Walker) (library.Item, error) {
+			it, _, err := w.ReadItem(t.Context(), ItemRef{Arr: library.ArrSonarr, ID: 7}, readDeadline)
+			return it, err
+		},
+	}
+	for name, read := range reads {
+		for torn, whole := range map[int]bool{1: true, 2: true, 3: false} {
+			t.Run(fmt.Sprintf("%s, %d times", name, torn), func(t *testing.T) {
+				old, now, asked := sonarr4Fake(before), sonarr4Fake(routes), 0
+				client, err := sonarr.New(serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if strings.Contains(r.URL.Path, "episodefile") {
+						asked++
+					}
+					if asked <= torn {
+						old.ServeHTTP(w, r)
+						return
+					}
+					now.ServeHTTP(w, r)
+				})), masked.NewSecret("test-key"), sonarr.WithMaxAttempts(1))
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(client.Close)
+				logger, rec := capture.New()
+				it, err := read(NewWalker(&Config{Sonarr: FromSonarr(client, testBinding()), Logger: logger}))
+				if err != nil || it.HasFile != whole || (rec.CountExact(unplaced) == 0) != whole || asked != min(torn+1, 3) {
+					t.Errorf("the item = %+v, %v after %d reads and %d lines; want its file: %t after %d", it, err, asked, rec.CountExact(unplaced), whole, min(torn+1, 3))
+				}
+			})
+		}
+	}
 }
