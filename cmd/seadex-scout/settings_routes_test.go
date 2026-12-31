@@ -21,10 +21,12 @@ import (
 	"github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/gates"
+	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -362,4 +364,43 @@ func TestRejudgingWriteNamesOneOp(t *testing.T) {
 		}
 		wantOneWriteFailed(t, rec, overrides.OpRemove)
 	})
+}
+
+// TestAnImportJudgesOnce: a file that turns Radarr off and brings another filter has the
+// copies judged once, under both.
+func TestAnImportJudgesOnce(t *testing.T) {
+	t.Parallel()
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{feed: true})
+	owner := p.ownerSession(t, time.Now())
+	f := skipFixture()
+	firstFullCheck(t, p, &f)
+	arrs := settings.Connections{
+		Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL)},
+		Radarr: settings.ArrConnection{URL: settings.Address(up.radarr.URL)},
+	}
+	p.saveSettings(t, &arrs)
+	p.saveSettings(t, &settings.Filters{RequireDualAudio: true})
+	file := p.call(t, owner, http.MethodGet, "/api/settings/export", nil)
+	arrs.Radarr.Enabled = true
+	p.saveSettings(t, &arrs)
+	p.saveSettings(t, &settings.Filters{})
+	p.feed.take()
+
+	decodeAnswer[settingsapi.Imported](t, "the import", p.call(t, owner, http.MethodPost, "/api/settings/import", file.Body.Bytes()), http.StatusOK)
+	if n := len(p.feed.take()); n != 1 {
+		t.Errorf("the import judged %d times, want once", n)
+	}
+	got := p.copies(t)
+	if n := len(copiesOf(got, library.ArrRadarr)); n != 0 {
+		t.Errorf("%d copies of Radarr after the import, want none", n)
+	}
+	k := view.Key{Arr: library.ArrSonarr, AniListID: 2}
+	if a := got[k].Judged.Action; a != string(wire.ActionNoneFiltered) {
+		t.Errorf("%v after the import = %q, want %s as the imported filter judges it", k, a, wire.ActionNoneFiltered)
+	}
+	p.saveSettings(t, &settings.Filters{})
+	if n := len(p.feed.take()); n != 1 {
+		t.Errorf("the save after the import judged %d times, want once", n)
+	}
 }

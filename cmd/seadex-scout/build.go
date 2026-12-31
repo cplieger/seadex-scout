@@ -311,8 +311,10 @@ type composed struct {
 	inForce stored
 	owed    bool
 	taking  sync.Mutex
-	level   *slog.LevelVar
-	loops   workLoops
+	// judged is the last save SettingsSaved judged the copies in. Only a save touches it.
+	judged *sqlitestore.Tx
+	level  *slog.LevelVar
+	loops  workLoops
 	// open tells the open pages, and told is what feedRound told them last.
 	open *pages
 	told feedNews
