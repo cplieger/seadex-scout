@@ -26,12 +26,11 @@ const (
 )
 
 // RunResult is how the last finished pass ended, as the scout's rule reads
-// it; RunNone is no pass yet.
+// it; "" is no pass yet.
 type RunResult string
 
 // The run results.
 const (
-	RunNone        RunResult = ""
 	RunOK          RunResult = "ok"
 	RunDegraded    RunResult = "degraded"
 	RunFailed      RunResult = "failed"
@@ -78,9 +77,8 @@ func Scout(f *ScoutFacts, now time.Time) (Verdict, time.Time) {
 // WalkOutcome is how a full check's walk of one arr ended.
 type WalkOutcome string
 
-// The walk outcomes; WalkNone is no full check yet.
+// The walk outcomes; "" is no full check yet.
 const (
-	WalkNone     WalkOutcome = ""
 	WalkComplete WalkOutcome = "complete"
 	WalkPartial  WalkOutcome = "partial"
 	WalkFailed   WalkOutcome = "walk-failed"

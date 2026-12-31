@@ -37,7 +37,7 @@ func rowsGen() *rapid.Generator[[]Row] {
 				ALID:       rapid.IntRange(1, 30).Draw(t, "alid"),
 				Arr:        rapid.SampledFrom(arrCodes).Draw(t, "arr"),
 				Title:      rapid.SampledFrom(titles).Draw(t, "title"),
-				Shape:      rapid.SampledFrom([]string{ShapeJudged, ShapeJudged, ShapeKept, shapeHidden}).Draw(t, "shape"),
+				Shape:      rapid.SampledFrom([]string{"judged", "judged", "kept", shapeHidden}).Draw(t, "shape"),
 				LastChange: rapid.SampledFrom(lastChanges).Draw(t, "change"),
 				AltTitles:  rapid.SliceOfN(rapid.SampledFrom(titles), 0, 2).Draw(t, "alt"),
 				Groups:     rapid.SliceOfN(rapid.SampledFrom(groupPool), 0, 2).Draw(t, "groups"),
@@ -99,7 +99,7 @@ func queryGen() *rapid.Generator[Query] {
 			q.Changes, q.HasChanges = rapid.Uint64Range(1, 20).Draw(t, "changes"), true
 		}
 		if rapid.Bool().Draw(t, "sorted") {
-			q.Sort = Sort{Column: rapid.SampledFrom(SortColumns).Draw(t, "column"), Desc: rapid.Bool().Draw(t, "desc")}
+			q.Sort = Sort{Column: rapid.SampledFrom([]string{"title", "arr", "verdict", "action", "size", "change", "special"}).Draw(t, "column"), Desc: rapid.Bool().Draw(t, "desc")}
 		}
 		return q
 	})

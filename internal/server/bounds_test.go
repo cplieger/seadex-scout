@@ -101,7 +101,7 @@ func serveAt(t *testing.T, f *readsFixture, c *boundCase, n int64) (env httpwire
 	}
 	env = decodeEnvelope(t, w.Body)
 	switch env.Code {
-	case codeInvalidPath, codeInvalidBody, wire.CodeBadQuery, wire.CodeBadBody:
+	case codeInvalidPath, codeInvalidBody, wire.CodeBadQuery, httpwire.CodeBadBody:
 		refused = true
 	default:
 	}

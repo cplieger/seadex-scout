@@ -14,14 +14,6 @@ import (
 // Op is one domain operation, declared once by the package that owns it.
 type Op struct{ Name string }
 
-type opKey struct{}
-
-// OpOf returns the op of the write whose context ctx is.
-func OpOf(ctx context.Context) (string, bool) {
-	op, ok := ctx.Value(opKey{}).(Op)
-	return op.Name, ok
-}
-
 type actorKey struct{}
 
 // ActorScout is the app itself, which a write acts for that no person's or
@@ -91,7 +83,6 @@ func (st *Store) Write(ctx context.Context, op Op, fn func(*Tx) error) error {
 	if st.stopping.Load() {
 		return ErrStopping
 	}
-	ctx = context.WithValue(ctx, opKey{}, op)
 	tx, err := st.save(ctx, op, fn)
 	if err != nil {
 		return err
@@ -159,7 +150,6 @@ const kindJoined = "joined"
 // Join runs fn in sq, a save of the app's file that the settings' calls make. What fn
 // leaves for after the commit waits for Settle.
 func (st *Store) Join(ctx context.Context, sq *sqlitestore.Tx, op Op, fn func(*Tx) error) error {
-	ctx = context.WithValue(ctx, opKey{}, op)
 	tx := &Tx{r: ReadTx{ctx: ctx, tx: sq}, op: op}
 	if err := st.run(tx, fn); err != nil {
 		return err

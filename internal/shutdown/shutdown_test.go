@@ -3,33 +3,8 @@ package shutdown
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 )
-
-// TestInterruptedAsClassifiesNonCanceledCause pins the interruption
-// classification against a cancellation cause that does NOT itself wrap
-// context.Canceled. A WithCancelCause cause is whatever the cancelling site
-// passed, so only ctx.Err() is guaranteed to be context.Canceled (net/http's
-// cause is not). The caller's prefix leads the message.
-func TestInterruptedAsClassifiesNonCanceledCause(t *testing.T) {
-	ctx, cancel := context.WithCancelCause(t.Context())
-	cause := errors.New("terminated signal received")
-	cancel(cause)
-	const prefix = "audit: walk interrupted"
-
-	err := InterruptedAs(ctx, prefix)
-
-	if !errors.Is(err, context.Canceled) {
-		t.Errorf("err = %v, want it to wrap context.Canceled regardless of the cancellation cause", err)
-	}
-	if !errors.Is(err, cause) {
-		t.Errorf("err = %v, want the cancellation cause to stay errors.Is-able", err)
-	}
-	if !strings.HasPrefix(err.Error(), prefix+": ") {
-		t.Errorf("err = %q, want it to lead with %q", err, prefix)
-	}
-}
 
 // TestIs pins which errors count as this context's shutdown: its Err or its
 // cause, and only once the context is done.

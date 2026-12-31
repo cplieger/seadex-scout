@@ -92,8 +92,8 @@ func TestExecutor_QueuesAReevaluate(t *testing.T) {
 				t.Errorf("the full check answered %+v, want OK", out)
 			}
 			for _, tk := range behind {
-				if rec := f.record(t, tk.ID); rec.Result != passes.ResultOK || slices.Contains(rec.Reasons, "covered") {
-					t.Errorf("run %d = %s %v, want it run and finished ok", tk.ID, rec.Result, rec.Reasons)
+				if rec := f.record(t, passes.RunID(tk)); rec.Result != passes.ResultOK || slices.Contains(rec.Reasons, "covered") {
+					t.Errorf("run %d = %s %v, want it run and finished ok", passes.RunID(tk), rec.Result, rec.Reasons)
 				}
 			}
 		})

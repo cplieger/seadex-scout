@@ -44,7 +44,7 @@ func TestASettingsSaveAfterTheJudgingOvertakesThePass(t *testing.T) {
 		t.Fatal(err)
 	}
 	awaitResult(t, tk)
-	if rec := f.run(t, tk.ID); rec.Result != passes.ResultSkipped || !slices.Equal(rec.Reasons, []string{passes.ReasonSettingsChanged}) {
+	if rec := lastRun(t, f.st); rec.Result != passes.ResultSkipped || !slices.Equal(rec.Reasons, []string{passes.ReasonSettingsChanged}) {
 		t.Errorf("run = %s %v, want skipped with %s", rec.Result, rec.Reasons, passes.ReasonSettingsChanged)
 	}
 	if b.judged != 1 {

@@ -181,10 +181,10 @@ func replace[K, V comparable](tx *store.Tx, have, want map[K]V, put func(K, V) e
 // copy names, so a copy naming a release SeaDex dropped keeps the last
 // offering.
 func (p *Publication) writeOffers(tx *store.Tx) error {
-	have := map[offerKey]ReleaseOffer{}
+	have := map[offerKey]releaseOffer{}
 	err := store.Each(tx.Read(), func(scan store.Scan) error {
 		var k offerKey
-		var o ReleaseOffer
+		var o releaseOffer
 		err := scan(&k.item, &k.arr, &o.Title, &o.Withheld, &o.Category)
 		have[k] = o
 		return err
@@ -251,16 +251,6 @@ func (p *Publication) writeLedger(tx *store.Tx, gone Pruner) error {
 	}
 	_, err = tx.Exec("delete from feed_ledger where identity in (select value from json_each(?))", store.JSON(known))
 	return err
-}
-
-// Offering is the offering to arr's copies of the release whose feed key is
-// key, as the last feed pass that decided it wrote it; found is false when
-// none did.
-func (*Tables) Offering(r *store.ReadTx, key, arr string) (ReleaseOffer, bool, error) {
-	return store.One(r, func(scan store.Scan) (o ReleaseOffer, err error) {
-		err = scan(&o.Title, &o.Withheld, &o.Category)
-		return o, err
-	}, "select title, withheld, category from feed_offers where item = ? and arr = ?", key, arr)
 }
 
 // Grabbed is what an arr's grabbed history record says of its release.

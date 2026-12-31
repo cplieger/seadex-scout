@@ -40,7 +40,7 @@ func TestTurningAnArrOffAndOnKeepsItsKeyOff(t *testing.T) {
 	}
 	up.rotateSonarrKey("test-key-2")
 	tick(t)
-	if got := p.c.gates.State(gates.Sonarr); got.Code != callgate.StateCredentialDisabled {
+	if got := p.c.fetch.gates.State(gates.Sonarr); got.Code != callgate.StateCredentialDisabled {
 		t.Fatalf("sonarr's gate after an attributed 401 = %+v, want credential_disabled", got)
 	}
 
@@ -65,7 +65,7 @@ func TestTurningAnArrOffAndOnKeepsItsKeyOff(t *testing.T) {
 	p.saveSettings(t, &conn)
 	before := up.fakeCalls(fakeSonarr)
 	tick(t)
-	if got := p.c.gates.State(gates.Sonarr); got.Code != callgate.StateCredentialDisabled {
+	if got := p.c.fetch.gates.State(gates.Sonarr); got.Code != callgate.StateCredentialDisabled {
 		t.Errorf("sonarr's gate after Sonarr was turned off and on = %+v, want credential_disabled", got)
 	}
 	wantKey("with Sonarr on again", true)
@@ -86,13 +86,13 @@ func TestStartLeavesAnUnsetKeysDisableUnbound(t *testing.T) {
 	up.rotateSonarrKey("test-key-2")
 	p.clock.advance(arrwatch.Interval)
 	p.watchRound(t)
-	if got := p.c.gates.State(gates.Sonarr); got.Code != callgate.StateCredentialDisabled {
+	if got := p.c.fetch.gates.State(gates.Sonarr); got.Code != callgate.StateCredentialDisabled {
 		t.Fatalf("sonarr's gate after an attributed 401 = %+v, want credential_disabled", got)
 	}
 	keys := harnessKeys
 	keys.sonarrKey = ""
 	p.reopen(t, harnessOptions{keys: &keys})
-	if got := p.c.gates.State(gates.Sonarr); got.Health != callgate.HealthOK {
+	if got := p.c.fetch.gates.State(gates.Sonarr); got.Health != callgate.HealthOK {
 		t.Errorf("sonarr's gate after a start without the Sonarr key = %+v, want ok", got)
 	}
 }

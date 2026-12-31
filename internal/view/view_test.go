@@ -327,6 +327,11 @@ func TestReadCopies(t *testing.T) {
 	})
 }
 
+// feedItemNamed reports whether a stored copy has a release naming the feed item key.
+func feedItemNamed(r *store.ReadTx, key string) (bool, error) {
+	return store.Value[bool](r, "select exists (select 1 from copy_items where item = ?)", key)
+}
+
 func TestDelete(t *testing.T) {
 	f := openStore(t)
 	c := judged("have_alt", "better", "f1", "k1")
@@ -342,8 +347,8 @@ func TestDelete(t *testing.T) {
 		})
 	}
 	storetest.Read(t, f.st, func(r *store.ReadTx) error {
-		if named, err := f.v.NamesFeedItem(r, "nyaa:1"); err != nil || named {
-			t.Errorf("NamesFeedItem after the delete = %t, %v; want false", named, err)
+		if named, err := feedItemNamed(r, "nyaa:1"); err != nil || named {
+			t.Errorf("feed item named after the delete = %t, %v; want false", named, err)
 		}
 		return nil
 	})
@@ -368,8 +373,8 @@ func TestItemKeysAndFeedItemNames(t *testing.T) {
 			t.Errorf("ItemKeys(radarr, 42) = %v, want none", keys)
 		}
 		for key, want := range map[string]bool{"nyaa:1": true, "nyaa:2": false, "": false} {
-			if got, err := f.v.NamesFeedItem(r, key); err != nil || got != want {
-				t.Errorf("NamesFeedItem(%q) = %t, %v; want %t", key, got, err, want)
+			if got, err := feedItemNamed(r, key); err != nil || got != want {
+				t.Errorf("feedItemNamed(%q) = %t, %v; want %t", key, got, err, want)
 			}
 		}
 		return nil

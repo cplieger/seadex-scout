@@ -32,7 +32,7 @@ func TestNeedGroups(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			rows := []Row{{Arr: "sonarr", ALID: 1, Title: "A", Shape: ShapeJudged, Verdict: c.verdict, Action: c.action}}
+			rows := []Row{{Arr: "sonarr", ALID: 1, Title: "A", Shape: "judged", Verdict: c.verdict, Action: c.action}}
 			var got []string
 			for _, g := range NeedGroups {
 				if len(match(rows, &Query{Need: []string{g}, Alt: c.alt})) == 1 {
@@ -52,7 +52,7 @@ func TestNeedGroups(t *testing.T) {
 
 func TestTextMatch(t *testing.T) {
 	r := Row{
-		Arr: "sonarr", ALID: 154587, Title: "Sousou no Frieren", Shape: ShapeJudged, Verdict: "have_best", Action: "none_at_best",
+		Arr: "sonarr", ALID: 154587, Title: "Sousou no Frieren", Shape: "judged", Verdict: "have_best", Action: "none_at_best",
 		AltTitles: []string{"Frieren: Beyond Journey's End"}, Groups: []string{"SubsPlease"},
 	}
 	cases := []struct {
@@ -95,7 +95,7 @@ func titlesOf(rows []Row) []string {
 // The Library's orders.
 func TestOrders(t *testing.T) {
 	judged := func(title, verdict, action string) Row {
-		return Row{Arr: "sonarr", ALID: len(title), Title: title, Shape: ShapeJudged, Verdict: verdict, Action: action, StateSeq: 1}
+		return Row{Arr: "sonarr", ALID: len(title), Title: title, Shape: "judged", Verdict: verdict, Action: action, StateSeq: 1}
 	}
 	t.Run("default is the verdict order then title", func(t *testing.T) {
 		rows := []Row{
@@ -154,7 +154,7 @@ func TestOrders(t *testing.T) {
 // The state filters, each over the same four copies.
 func TestStateFilters(t *testing.T) {
 	base := func(alid int) Row {
-		return Row{Arr: "radarr", ALID: alid, Title: string(rune('A' + alid)), Shape: ShapeJudged, Verdict: "have_unlisted", Action: "better_release", StateSeq: 4}
+		return Row{Arr: "radarr", ALID: alid, Title: string(rune('A' + alid)), Shape: "judged", Verdict: "have_unlisted", Action: "better_release", StateSeq: 4}
 	}
 	special, dismissed, ignored, saved := base(1), base(2), base(3), base(4)
 	special.Special = true

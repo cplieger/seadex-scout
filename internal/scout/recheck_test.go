@@ -225,7 +225,7 @@ func TestEntryRecheck(t *testing.T) {
 		if out := awaitResult(t, tk); !out.OK {
 			t.Fatalf("re-check = %+v, want OK", out)
 		}
-		rec := f.run(t, tk.ID)
+		rec := lastRun(t, f.st)
 		if rec.Result != passes.ResultOK || !rec.Compared || rec.Counts.Judged != 1 || rec.Counts.States != 1 || rec.Phase != passes.PhasePublishing {
 			t.Errorf("run = %+v, want ok, compared, one copy judged and one state changed, finished in its publish", rec)
 		}
@@ -259,26 +259,20 @@ func awaitResult(t *testing.T, tk *passes.Ticket) trigger.Result {
 	case out := <-tk.Result():
 		return out
 	case <-time.After(30 * time.Second):
-		t.Fatalf("pass %d has no result after 30s", tk.ID)
+		t.Fatal("the pass has no result after 30s")
 		return trigger.Result{}
 	}
 }
 
-// run is the stored run row id.
-func (f *verifyFixture) run(t *testing.T, id uint64) passes.Record {
+// lastRun is the newest stored run row.
+func lastRun(t *testing.T, st *StoreState) (rec passes.Record) {
 	t.Helper()
-	return storedRun(t, f.st, id)
-}
-
-func storedRun(t *testing.T, st *StoreState, id uint64) (rec passes.Record) {
-	t.Helper()
-	found := false
-	storetest.Read(t, st.db, func(r *store.ReadTx) (err error) {
-		rec, found, err = st.t.Runs.Run(r, id)
+	storetest.Read(t, st.db, func(r *store.ReadTx) error {
+		id, err := store.Value[uint64](r, "select max(id) from runs")
+		if err == nil {
+			rec, _, err = st.t.Runs.Run(r, id)
+		}
 		return err
 	})
-	if !found {
-		t.Fatalf("run %d is not stored", id)
-	}
 	return rec
 }

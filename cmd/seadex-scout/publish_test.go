@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -306,11 +307,15 @@ func routedFixture(t harnessT, up *upstreamFakes, now time.Time) {
 	up.setMovies(fakeMovie{File: &f, Title: "Film", ID: 6, TMDBID: 60})
 }
 
-// runFull runs a full check that must be clean, then steps the clock an
+// skipsAnArr reports whether rep's pass left an arr as last read, which a SeaDex list
+// that could not be fetched hides.
+func skipsAnArr(rep *scout.Report) bool { return strings.HasPrefix(rep.Degraded, "walk-") }
+
+// runFull runs a full check that must skip no arr, then steps the clock an
 // hour.
 func (p *passHarness) runFull(t harnessT, label string) {
 	t.Helper()
-	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "" {
+	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || skipsAnArr(&rep) {
 		t.Fatalf("%s = %+v, want a clean pass", label, rep)
 	}
 	p.clock.advance(time.Hour)

@@ -16,12 +16,12 @@ type SkipReason string
 // The skip reasons, as the run row records them.
 const (
 	SkipWalkFailed SkipReason = "walk-failed"
-	SkipWalkEmpty  SkipReason = "walk-empty"
+	skipWalkEmpty  SkipReason = "walk-empty"
 )
 
-// SkippedArr is one arr a pass skipped: its stored library rows and its
+// skippedArr is one arr a pass skipped: its stored library rows and its
 // copies stand. Failure is set for SkipWalkFailed.
-type SkippedArr struct {
+type skippedArr struct {
 	Arr     string
 	Reason  SkipReason
 	Failure arrwalk.ArrFailure

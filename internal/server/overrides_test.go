@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/scout"
@@ -189,7 +190,7 @@ func TestOverrideSave(t *testing.T) {
 			{"a type key", `{"anilist_id":1,"type":"tv","tvdb_id":76885}`, "record.type", wire.CodeOverridesInvalid},
 			{"a record naming another AniList id", `{"anilist_id":2,"tmdb_movies":[1]}`, "record.anilist_id", wire.CodeOverridesInvalid},
 			{"a key in another case", `{"anilist_id":1,"tmdb_movies":[1],"TMDB_MOVIES":[2]}`, "record", wire.CodeOverridesInvalid},
-			{"a repeated key", `{"anilist_id":1,"tmdb_movies":[1],"tmdb_movies":[2]}`, "record", wire.CodeBadBody},
+			{"a repeated key", `{"anilist_id":1,"tmdb_movies":[1],"tmdb_movies":[2]}`, "record", httpwire.CodeBadBody},
 			{"a record that is no object", `[1]`, "record", wire.CodeOverridesInvalid},
 		} {
 			t.Run(c.name, func(t *testing.T) {
@@ -209,7 +210,7 @@ func TestOverrideSave(t *testing.T) {
 		f := newOverridesFixture(t)
 		decodeAs[wire.OverrideSaved](t, f.put(t, 1, 0, bebopRecord))
 		status, code, _ := refusal(t, f.put(t, 1, 0, `{"anilist_id":1,"tvdb_id":76885,"season_kind":"present","season_tvdb":2}`))
-		if status != http.StatusPreconditionFailed || code != wire.CodeStaleVersion {
+		if status != http.StatusPreconditionFailed || code != httpwire.CodeStaleVersion {
 			t.Errorf("concurrent save = %d %s, want 412 stale_version", status, code)
 		}
 		if got := f.list(t); len(got) != 1 || got[0].Override.Mapping.SeasonTvdb != 1 {
@@ -220,7 +221,7 @@ func TestOverrideSave(t *testing.T) {
 	t.Run("a save with no If-Match is refused", func(t *testing.T) {
 		f := newOverridesFixture(t)
 		w := f.send(t, http.MethodPut, "/api/overrides/1", "", `{"record":`+bebopRecord+`}`)
-		if _, code, _ := refusal(t, w); code != wire.CodeIfMatchRequired {
+		if _, code, _ := refusal(t, w); code != httpwire.CodeIfMatchRequired {
 			t.Errorf("save = %s, want if_match_required", code)
 		}
 	})
@@ -238,7 +239,7 @@ func TestOverrideDelete(t *testing.T) {
 	})
 	decodeAs[wire.OverrideSaved](t, f.put(t, 1, 0, bebopRecord))
 	t.Run("a removal loaded at another version answers 412 stale_version", func(t *testing.T) {
-		if status, code, _ := refusal(t, del(1, f.tag(0))); status != http.StatusPreconditionFailed || code != wire.CodeStaleVersion {
+		if status, code, _ := refusal(t, del(1, f.tag(0))); status != http.StatusPreconditionFailed || code != httpwire.CodeStaleVersion {
 			t.Errorf("delete = %d %s, want 412 stale_version", status, code)
 		}
 	})
@@ -296,11 +297,11 @@ func TestOverrideSentAgain(t *testing.T) {
 	if status, code, _ := refusal(t, remove()); status != http.StatusNotFound || code != wire.CodeOverrideNotFound {
 		t.Errorf("the removal sent again = %d %s, want 404 override_not_found", status, code)
 	}
-	if status, code, _ := refusal(t, save(store.Unsaved)); status != http.StatusPreconditionFailed || code != wire.CodeStaleVersion {
+	if status, code, _ := refusal(t, save(store.Unsaved)); status != http.StatusPreconditionFailed || code != httpwire.CodeStaleVersion {
 		t.Errorf("the first save sent again after the removal = %d %s, want 412 stale_version", status, code)
 	}
 	decodeAs[wire.OverrideSaved](t, save(decodeAs[wire.OverridePreview](t, f.previewDraft(t, 1, bebopRecord)).Tag))
-	if status, code, _ := refusal(t, remove()); status != http.StatusPreconditionFailed || code != wire.CodeStaleVersion {
+	if status, code, _ := refusal(t, remove()); status != http.StatusPreconditionFailed || code != httpwire.CodeStaleVersion {
 		t.Errorf("the removal after a new override = %d %s, want 412 stale_version", status, code)
 	}
 	if got := f.list(t); len(got) != 1 {
@@ -553,7 +554,7 @@ func TestOverridePreview(t *testing.T) {
 		}{
 			{"the retired imdb_ids", `{"anilist_id":1,"imdb_ids":["tt1"]}`, "record.imdb_ids unknown", wire.CodeOverridesInvalid},
 			{"a type key", `{"anilist_id":1,"type":"tv","tvdb_id":76885}`, "record.type unknown", wire.CodeOverridesInvalid},
-			{"a repeated key", `{"anilist_id":1,"tmdb_movies":[1],"tmdb_movies":[2]}`, "record malformed", wire.CodeBadBody},
+			{"a repeated key", `{"anilist_id":1,"tmdb_movies":[1],"tmdb_movies":[2]}`, "record malformed", httpwire.CodeBadBody},
 			{"another AniList id", `{"anilist_id":2,"tmdb_movies":[1]}`, "record.anilist_id malformed", wire.CodeOverridesInvalid},
 		}
 		for _, tc := range cases {

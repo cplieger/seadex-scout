@@ -184,12 +184,6 @@ func (*Tables) ItemKeys(r *store.ReadTx, arr string, item uint64) ([]Key, error)
 	return store.All(r, scanKey, "select al_id, arr from copies where arr = ? and item = ? and item > 0 order by al_id", arr, item)
 }
 
-// NamesFeedItem reports whether a stored copy has a release naming the feed
-// item key.
-func (*Tables) NamesFeedItem(r *store.ReadTx, key string) (bool, error) {
-	return store.Value[bool](r, "select exists (select 1 from copy_items where item = ?)", key)
-}
-
 func scanKey(scan store.Scan) (k Key, err error) {
 	err = scan(&k.AniListID, &k.Arr)
 	return k, err

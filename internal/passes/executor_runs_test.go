@@ -163,7 +163,7 @@ func TestExecutor_RunRows(t *testing.T) {
 			submit(t, ex, passes.KindQuick)
 			synctest.Wait()
 			queued := submit(t, ex, passes.KindFull)
-			if _, err := ex.Cancel(ownerCtx(t), queued.ID); err != nil {
+			if _, err := ex.Cancel(ownerCtx(t), passes.RunID(queued)); err != nil {
 				t.Fatalf("Cancel(queued) = %v", err)
 			}
 			close(gate)
@@ -417,7 +417,7 @@ func TestExecutor_PassFinishedLine(t *testing.T) {
 			running := submit(t, ex, passes.KindQuick)
 			synctest.Wait()
 			queued := submit(t, ex, passes.KindFull)
-			if _, err := ex.Cancel(ownerCtx(t), queued.ID); err != nil {
+			if _, err := ex.Cancel(ownerCtx(t), passes.RunID(queued)); err != nil {
 				t.Fatal(err)
 			}
 			time.Sleep(time.Minute)

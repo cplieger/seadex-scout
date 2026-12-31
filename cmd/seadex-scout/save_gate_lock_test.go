@@ -44,7 +44,7 @@ func TestASaveAnswersWhileAGateWaitsForTheStore(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			up := newUpstreamFakes(t)
 			p := newPassHarness(t, up, harnessOptions{feed: true})
-			gate, gone, fresh := p.c.gates.Gate(tc.gate), masked.NewSecret("gone-key"), masked.NewSecret("saved-key")
+			gate, gone, fresh := p.c.fetch.gates.Gate(tc.gate), masked.NewSecret("gone-key"), masked.NewSecret("saved-key")
 			sum := sha256.Sum256([]byte(gone.Reveal()))
 			p.write(t, func(tx *store.Tx) error {
 				_, err := tx.Exec("insert into gate_disables (gate, fingerprint, reason, status, at) values (?, ?, 1, 401, 0)", tc.gate, hex.EncodeToString(sum[:]))
@@ -86,7 +86,7 @@ func TestASaveAnswersWhileAGateWaitsForTheStore(t *testing.T) {
 				t.Error("the save answered before its key was in force")
 			}
 			forgets.Wait()
-			if at, err := p.c.gates.DisabledAt(t.Context(), tc.gate, gone); err != nil || !at.IsZero() {
+			if at, err := p.c.fetch.gates.DisabledAt(t.Context(), tc.gate, gone); err != nil || !at.IsZero() {
 				t.Errorf("the key the gate forgot = %v, %v, want no record left", at, err)
 			}
 		})

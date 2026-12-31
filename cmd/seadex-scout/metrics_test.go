@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
+	"github.com/cplieger/seadex-scout/internal/obs"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -141,10 +142,10 @@ func scrapeHandler(t harnessT, h http.Handler) metricsPage {
 	return parseMetrics(t, w.Body.String())
 }
 
-// scrape is the composed ops listener's /metrics.
+// scrape is the composed daemon's /metrics.
 func (p *passHarness) scrape(t harnessT) metricsPage {
 	t.Helper()
-	return scrapeHandler(t, p.c.server.OpsHandler())
+	return scrapeHandler(t, p.c.metrics.Handler())
 }
 
 const (
@@ -339,17 +340,7 @@ func TestARefusedURLFailsItsConnection(t *testing.T) {
 
 func TestHoldStateMetrics(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	marks := healthmark.New()
-	t.Cleanup(marks.Close)
-	garbageStore(t, dir)
-	d := storeDeps(t, dir, marks)
-	c, oerr, err := compose(t.Context(), &d)
-	if err != nil || oerr == nil {
-		t.Fatalf("compose over a garbage file = %+v, %v; want the hold state", c, err)
-	}
-	srv := heldServer(t, &d, oerr)
-	pg := scrapeHandler(t, srv.OpsHandler())
+	pg := scrapeHandler(t, obs.NewHold("v3.0.0-test").Handler())
 	pg.want(t, "the hold state", seriesStoreOpen, nil, 0)
 	names := map[string]bool{}
 	for _, s := range pg {
@@ -372,8 +363,7 @@ func TestHoldStateAdmitsAnAllowedHost(t *testing.T) {
 	garbageStore(t, dir)
 	d := storeDeps(t, dir, marks)
 	d.listen.hosts = []string{"seadex-scout"}
-	d.listen.addr, d.listen.ops = freeAddrPair(t)
-	d.listen.plain = "127.0.0.1:0"
+	d.listen.addr, d.listen.plain, d.listen.ops = freeAddrs(t)
 	_, oerr, err := compose(t.Context(), &d)
 	if err != nil || oerr == nil {
 		t.Fatalf("compose over a garbage file = %v, %v; want the hold state", oerr, err)
@@ -384,7 +374,7 @@ func TestHoldStateAdmitsAnAllowedHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(startListener(t.Context(), ls))
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+ls.OpsAddr().String()+"/metrics", nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+d.listen.ops+"/metrics", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

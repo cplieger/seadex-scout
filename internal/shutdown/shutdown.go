@@ -9,17 +9,7 @@ package shutdown
 import (
 	"context"
 	"errors"
-	"fmt"
 )
-
-// InterruptedAs is the interruption error under a caller-chosen prefix: the ONE
-// place the interruption vocabulary is assembled, so no boundary re-derives which
-// token carries the classification. ctx.Err() is the classification token the
-// root's single errors.Is(err, context.Canceled) reads; context.Cause(ctx) rides
-// along as prose and must never be the token (see Is).
-func InterruptedAs(ctx context.Context, prefix string) error {
-	return fmt.Errorf("%s: %w (cause: %w)", prefix, ctx.Err(), context.Cause(ctx))
-}
 
 // Is reports whether err is the observable form of THIS context's cancellation,
 // so a terminal boundary can classify it as a routine shutdown (WARN) instead of

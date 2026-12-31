@@ -149,11 +149,9 @@ type Decision struct {
 	SupersededGroups []string
 	SupersededHeld   map[string]release.Revision
 	// Pairs and MissingPairs are set only for ScopeEpisodes: the episodes
-	// judged, sorted, and the entry's placed ones with no file. Episodes are the
-	// numbers of Pairs when each is in Season.
+	// judged, sorted, and the entry's placed ones with no file.
 	Pairs        []Pair
 	MissingPairs []Pair
-	Episodes     []int
 	// Translated is the entry's translation onto a series Sonarr numbers in
 	// another order (Translate), nil for a copy judged in aired order.
 	Translated *Translation
@@ -364,26 +362,12 @@ func (d *Decision) setScope(scoped *scopeResult) {
 	}
 }
 
-// setPairs records the judged pairs, labelled by their season and episode
-// numbers when they share one season.
+// setPairs records the judged pairs, labelled by their season when they share one.
 func (d *Decision) setPairs(pairs, missing []Pair) {
 	d.Pairs, d.MissingPairs = slices.Clone(pairs), slices.Clone(missing)
 	if season := pairs[0].Season; !slices.ContainsFunc(pairs, func(p Pair) bool { return p.Season != season }) {
 		d.Season = season
-		d.Episodes = episodeNumbers(pairs)
 	}
-}
-
-// episodeNumbers is the episode numbers of pairs, nil for none.
-func episodeNumbers(pairs []Pair) []int {
-	if len(pairs) == 0 {
-		return nil
-	}
-	out := make([]int, 0, len(pairs))
-	for _, p := range pairs {
-		out = append(out, p.Episode)
-	}
-	return out
 }
 
 // unitStanding derives the group-ladder standing of a single-unit scope (a

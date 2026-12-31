@@ -119,7 +119,7 @@ func TestOpen(t *testing.T) {
 	t.Run("one process at a time, also in the hold state", func(t *testing.T) {
 		dir := t.TempDir()
 		st := open(t, dir, store.Options{})
-		if _, err := store.Open(t.Context(), dir, store.Options{}); !errors.Is(err, store.ErrLocked) {
+		if _, err := store.Open(t.Context(), dir, store.Options{}); !errors.Is(err, sqlitestore.ErrLocked) {
 			t.Errorf("a second opening = %v, want ErrLocked", err)
 		}
 		if err := st.Close(); err != nil {
@@ -129,7 +129,7 @@ func TestOpen(t *testing.T) {
 			t.Fatal(err)
 		}
 		oerr := held(t, dir, store.Options{}, store.ReasonUnreadable)
-		if _, err := store.Open(t.Context(), dir, store.Options{}); !errors.Is(err, store.ErrLocked) {
+		if _, err := store.Open(t.Context(), dir, store.Options{}); !errors.Is(err, sqlitestore.ErrLocked) {
 			t.Errorf("an opening beside the hold state = %v, want ErrLocked", err)
 		}
 		if err := oerr.Release(); err != nil {
@@ -201,14 +201,14 @@ func TestWrite(t *testing.T) {
 			t.Error("the page heard before the copy in memory was new, so it reads the old one under the new version")
 		}
 	})
-	t.Run("a write knows its op, and its lines come after it, with who it was for", func(t *testing.T) {
+	t.Run("the lines of a write come after it, with who it was for", func(t *testing.T) {
 		rec := capture.Default(t)
 		st := storetest.Open(t)
 		ctx := store.WithActor(store.WithRun(store.WithActor(t.Context(), store.ActorScout), 7), "anna")
 		err := st.Write(ctx, opTest, func(tx *store.Tx) error {
 			tx.Line(slog.LevelInfo, "saved", "k", "v")
-			if tx.Op() != opTest || rec.Count("saved") != 0 {
-				t.Errorf("op %v, lines before the commit %v", tx.Op(), rec.Messages())
+			if rec.Count("saved") != 0 {
+				t.Errorf("lines before the commit: %v", rec.Messages())
 			}
 			return nil
 		})

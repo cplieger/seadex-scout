@@ -300,7 +300,10 @@ func TestMonitoringFacts(t *testing.T) {
 
 	t.Run("each full check's phase durations", func(t *testing.T) {
 		rows := p.passRows(t, owner)
-		order := passes.PipelineFull.Phases()
+		order := []passes.Phase{
+			"started", "walking_sonarr", "walking_radarr", "checking_mapping", "fetching_catalogue",
+			"building_feed", "matching", "publishing",
+		}
 		for _, rec := range fulls {
 			row, ok := runRowOf(rows, rec.ID)
 			if !ok || len(row.PhaseDurations) == 0 || row.PhaseDurations[0].Phase != wire.PhaseStarted {

@@ -293,7 +293,7 @@ func TestAKeySaveOverAWaitingProwlarrKey(t *testing.T) {
 		t.Errorf("Prowlarr answered %+v, want one search with the saved key", seen)
 	}
 	for _, scope := range feedscope.Names() {
-		if at, err := p.c.gates.DisabledAt(t.Context(), gates.Prowlarr(scope), masked.NewSecret(keys.prowlarrKey)); err != nil || !at.IsZero() {
+		if at, err := p.c.fetch.gates.DisabledAt(t.Context(), gates.Prowlarr(scope), masked.NewSecret(keys.prowlarrKey)); err != nil || !at.IsZero() {
 			t.Errorf("%s's record of the replaced key = %v, %v, want none", scope, at, err)
 		}
 	}
@@ -369,7 +369,7 @@ func TestALateRefusalOfARetiredKeyTurnsNothingOff(t *testing.T) {
 	up.failProwlarr(0)
 	up.prowlarrRequests()
 	for _, scope := range feedscope.Names() {
-		if at, err := p.c.gates.DisabledAt(t.Context(), gates.Prowlarr(scope), masked.NewSecret(keys.prowlarrKey)); err != nil || !at.IsZero() {
+		if at, err := p.c.fetch.gates.DisabledAt(t.Context(), gates.Prowlarr(scope), masked.NewSecret(keys.prowlarrKey)); err != nil || !at.IsZero() {
 			t.Errorf("%s's record of the retired key = %v, %v, want none", scope, at, err)
 		}
 	}

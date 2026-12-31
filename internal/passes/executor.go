@@ -49,10 +49,9 @@ func (WallClock) Now() time.Time { return time.Now() }
 // RunFunc runs one pass. It must return once ctx is done.
 type RunFunc func(ctx context.Context, req Request) Outcome
 
-// Ticket is an accepted request: its run id for Cancel, and its one result.
+// Ticket is an accepted request, whose one result it receives.
 type Ticket struct {
 	job *trigger.Job[Request]
-	ID  uint64
 }
 
 // Result receives the request's one outcome.
@@ -212,7 +211,7 @@ func (e *Executor) Submit(req Request) (*Ticket, error) {
 		return nil, err
 	}
 	e.changed()
-	return &Ticket{ID: req.ref.id, job: job}, nil
+	return &Ticket{job: job}, nil
 }
 
 // fresh is req as the executor holds it: a fresh run queued now, its ids
@@ -369,14 +368,6 @@ func (e *Executor) Serve(ctx context.Context, ln net.Listener) error {
 		},
 	}
 	return srv.Serve(ctx, ln)
-}
-
-// LastFinished is when the last pass not cut short finished, whatever its
-// outcome, as runs_latest holds it; zero before the first.
-func (e *Executor) LastFinished() time.Time {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.latest.Finished
 }
 
 // LastFullFinished is when the last full check not cut short finished,
@@ -700,8 +691,8 @@ func (e *Executor) write(run uint64, op store.Op, fn func(tx *store.Tx) error) e
 }
 
 // record is req's run row as it stands, finishing with f unless f is nil.
-// The caller holds e.mu.
-func (e *Executor) record(req Request, f *Finish) Record {
+// The caller holds the executor's mu.
+func (*Executor) record(req Request, f *Finish) Record {
 	ref := req.ref
 	rec := Record{
 		Queued: ref.queued, Started: ref.started, Kind: req.runs(), Trigger: req.Source,

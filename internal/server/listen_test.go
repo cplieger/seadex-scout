@@ -66,10 +66,7 @@ func serveListeners(t *testing.T, cfg *Config) (product, plain, ops string, logs
 			t.Errorf("Serve after cancel = %v, want nil", err)
 		}
 	})
-	if ls.OpsAddr() == nil {
-		t.Fatal("Listen bound no ops listener")
-	}
-	return ls.Addr().String(), ls.PlainAddr().String(), ls.OpsAddr().String(), logs
+	return ls.https.Listener.Addr().String(), ls.plain.Listener.Addr().String(), ls.ops.Addr().String(), logs
 }
 
 // tcpAnswer is one response read whole.
@@ -308,7 +305,7 @@ func TestHeldPortEndsTheStart(t *testing.T) {
 			start := time.Now()
 			ls, err := s.Listen(ctx)
 			if err == nil {
-				t.Fatalf("Listen over a held port bound %v", ls.Addr())
+				t.Fatalf("Listen over a held port bound %v", ls.https.Listener.Addr())
 			}
 			if took := time.Since(start); took > 10*time.Second {
 				t.Errorf("Listen failed after %v, want the 5 s retry window", took)

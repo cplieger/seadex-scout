@@ -7,9 +7,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/degradation"
 )
 
-// WriterArrWatch names the arr watch as the writer of a key use.
-const WriterArrWatch = "arr-watch"
-
 // ArrWatchFacts are an arr watch's facts: Failing is whether its reads have
 // failed for as many ticks in a row as the watch tolerates, FailingSince
 // the first failed tick's start and Failure the last failed read's class.

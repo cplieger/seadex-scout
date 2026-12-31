@@ -57,10 +57,10 @@ func TestScoutRule(t *testing.T) {
 	stale.LastCompletedFull = t0.Add(-healthstate.FullCheckStale - time.Second)
 	atStale := fresh(healthstate.RunOK)
 	atStale.LastCompletedFull = t0.Add(-healthstate.FullCheckStale)
-	neverSinceStart := fresh(healthstate.RunNone)
+	neverSinceStart := fresh("")
 	neverSinceStart.LastCompletedFull, neverSinceStart.Started = time.Time{}, t0.Add(-healthstate.FullCheckStale-time.Second)
 	runRule(t, atT0(healthstate.Scout), map[string]ruleCase[healthstate.ScoutFacts]{
-		"unknown before the first pass":                          {fresh(healthstate.RunNone), v(healthstate.Unknown, "")},
+		"unknown before the first pass":                          {fresh(""), v(healthstate.Unknown, "")},
 		"ok after an ok pass":                                    {fresh(healthstate.RunOK), v(healthstate.OK, "")},
 		"degraded after a degraded pass":                         {fresh(healthstate.RunDegraded), v(healthstate.Degraded, "pass_degraded")},
 		"degraded after an interrupted pass":                     {fresh(healthstate.RunInterrupted), v(healthstate.Degraded, "pass_interrupted")},
@@ -83,7 +83,7 @@ func TestArrRule(t *testing.T) {
 	}
 	runRule(t, healthstate.Arr, map[string]ruleCase[healthstate.ArrFacts]{
 		"not configured":                              {healthstate.ArrFacts{Walk: healthstate.WalkComplete}, v(healthstate.NotConfigured, "")},
-		"unknown before the first full check":         {arr(healthstate.WalkNone, 0, 0), v(healthstate.Unknown, "")},
+		"unknown before the first full check":         {arr("", 0, 0), v(healthstate.Unknown, "")},
 		"ok after a complete walk":                    {arr(healthstate.WalkComplete, 0, 0), v(healthstate.OK, "")},
 		"failing on a failed walk":                    {arr(healthstate.WalkFailed, 0, 0), v(healthstate.Failing, "walk_failed")},
 		"degraded on a first empty list":              {arr(healthstate.WalkEmpty, esc-1, 0), v(healthstate.Degraded, "walk_empty")},

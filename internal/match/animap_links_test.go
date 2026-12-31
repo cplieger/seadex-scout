@@ -147,7 +147,7 @@ func TestAnimapLinksScopeThroughTheMatcher(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		item     library.Item
-		episodes []int
+		episodes []align.Pair
 		kind     align.ScopeKind
 		al       int
 		season   int
@@ -160,7 +160,7 @@ func TestAnimapLinksScopeThroughTheMatcher(t *testing.T) {
 			},
 		},
 		{
-			name: "2593 is one film of season 1", al: 2593, kind: align.ScopeEpisodes, season: 1, episodes: []int{1},
+			name: "2593 is one film of season 1", al: 2593, kind: align.ScopeEpisodes, season: 1, episodes: []align.Pair{{Season: 1, Episode: 1}},
 			item: library.Item{
 				Arr: library.ArrSonarr, ArrID: 2, TvdbID: 82099, SeasonGroups: map[int][]string{1: {"mtbb"}},
 				Listed: map[int]map[int]library.ListedEpisode{1: listedSeason(1, 7, 1)},
@@ -171,7 +171,7 @@ func TestAnimapLinksScopeThroughTheMatcher(t *testing.T) {
 			item: library.Item{Arr: library.ArrSonarr, ArrID: 2, TvdbID: 82099, SeasonGroups: map[int][]string{1: {"mtbb"}}},
 		},
 		{
-			name: "2269 is three specials", al: 2269, kind: align.ScopeEpisodes, season: 0, episodes: []int{2, 3, 4},
+			name: "2269 is three specials", al: 2269, kind: align.ScopeEpisodes, season: 0, episodes: []align.Pair{{Season: 0, Episode: 2}, {Season: 0, Episode: 3}, {Season: 0, Episode: 4}},
 			item: library.Item{
 				Arr: library.ArrSonarr, ArrID: 3, TvdbID: 254931, SeasonGroups: map[int][]string{0: {"mtbb"}},
 				Specials: listedSeason(1, 6, 2),
@@ -186,8 +186,8 @@ func TestAnimapLinksScopeThroughTheMatcher(t *testing.T) {
 			}
 			m := &res.Matches[0]
 			d := align.Decide(m.Item, m.AlignEntry(), &align.Listing{Best: []string{"mtbb"}})
-			if d.Kind != tc.kind || d.Season != tc.season || !slices.Equal(d.Episodes, tc.episodes) {
-				t.Errorf("Decide(%d) = %v season %d episodes %v, want %v season %d episodes %v", tc.al, d.Kind, d.Season, d.Episodes, tc.kind, tc.season, tc.episodes)
+			if d.Kind != tc.kind || d.Season != tc.season || !slices.Equal(d.Pairs, tc.episodes) {
+				t.Errorf("Decide(%d) = %v season %d episodes %v, want %v season %d episodes %v", tc.al, d.Kind, d.Season, d.Pairs, tc.kind, tc.season, tc.episodes)
 			}
 		})
 	}

@@ -176,7 +176,7 @@ type Scout struct {
 	next  atomic.Pointer[Fetch]
 	calls ScopeCallSource
 	// skipped are the arrs the running full check skipped, which Run reports.
-	skipped []SkippedArr
+	skipped []skippedArr
 	// unreadKnown says that the full check before could not read the series either that
 	// the running one could not.
 	unreadKnown bool
@@ -440,17 +440,17 @@ func (s *Scout) skipArrs(ctx context.Context, st *State, snap *library.Snapshot,
 		switch {
 		case i >= 0:
 			class, _ := arrwalk.Classify(failures[i].Err)
-			s.skipped = append(s.skipped, SkippedArr{Arr: arr, Reason: SkipWalkFailed, Failure: class})
+			s.skipped = append(s.skipped, skippedArr{Arr: arr, Reason: SkipWalkFailed, Failure: class})
 			s.log.Warn("library walk failed; that arr's library stays as last read", walkFailureAttrs(arr, failures[i].Err)...)
 		case counts[arr] == 0:
-			s.skipped = append(s.skipped, SkippedArr{Arr: arr, Reason: SkipWalkEmpty})
+			s.skipped = append(s.skipped, skippedArr{Arr: arr, Reason: skipWalkEmpty})
 			s.log.Warn("library walk listed no item; that arr's library stays as last read", "arr", arr)
 		}
 	}
 	s.unreadKnown = knownUnread(snap.FetchFailures, st.Arrs)
 	observeWalks(st, snap, enabled, s.skipped)
 	if len(enabled) > 0 && len(s.skipped) == len(enabled) {
-		reason := SkipWalkEmpty
+		reason := skipWalkEmpty
 		if slices.ContainsFunc(failures, func(f arrwalk.SideFailure) bool { return slices.Contains(enabled, f.Arr) }) {
 			reason = SkipWalkFailed
 		}
@@ -476,7 +476,7 @@ func (s *Scout) skipArrs(ctx context.Context, st *State, snap *library.Snapshot,
 // failed and each failure's class, else complete; an arr that is not
 // enabled is not configured. A streak counts consecutive full checks that
 // ended the same way.
-func observeWalks(st *State, snap *library.Snapshot, enabled []string, skipped []SkippedArr) {
+func observeWalks(st *State, snap *library.Snapshot, enabled []string, skipped []skippedArr) {
 	if st.Arrs == nil {
 		st.Arrs = map[string]healthstate.ArrFacts{}
 	}
@@ -490,7 +490,7 @@ func observeWalks(st *State, snap *library.Snapshot, enabled []string, skipped [
 		prior := st.Arrs[arr]
 		f := healthstate.ArrFacts{Configured: slices.Contains(enabled, arr)}
 		var failure *arrwalk.ArrFailure
-		i := slices.IndexFunc(skipped, func(sk SkippedArr) bool { return sk.Arr == arr })
+		i := slices.IndexFunc(skipped, func(sk skippedArr) bool { return sk.Arr == arr })
 		switch {
 		case !f.Configured:
 		case i >= 0 && skipped[i].Reason == SkipWalkFailed:
@@ -539,7 +539,7 @@ func (s *Scout) saveWalksOnly(ctx context.Context, st *State, reason string) boo
 }
 
 // runSkips is skipped as the run row records it.
-func runSkips(skipped []SkippedArr) []passes.Skip {
+func runSkips(skipped []skippedArr) []passes.Skip {
 	out := make([]passes.Skip, 0, len(skipped))
 	for i := range skipped {
 		out = append(out, passes.Skip{Arr: skipped[i].Arr, Reason: string(skipped[i].Reason), Failure: skipped[i].Failure})
@@ -548,7 +548,7 @@ func runSkips(skipped []SkippedArr) []passes.Skip {
 }
 
 // finishOf is a finish with result and its one reason, "" for none.
-func (s *Scout) finishOf(result passes.Result, reason string) *passes.Finish {
+func (*Scout) finishOf(result passes.Result, reason string) *passes.Finish {
 	f := &passes.Finish{Result: result}
 	if reason != "" {
 		f.Reasons = []string{reason}
@@ -556,7 +556,7 @@ func (s *Scout) finishOf(result passes.Result, reason string) *passes.Finish {
 	return f
 }
 
-func skippedNames(skipped []SkippedArr) []string {
+func skippedNames(skipped []skippedArr) []string {
 	names := make([]string, 0, len(skipped))
 	for i := range skipped {
 		names = append(names, skipped[i].Arr)
@@ -738,7 +738,7 @@ func standSet(arrs []string) map[string]bool {
 // degradation streak and records AniList's facts. It runs on EVERY completed
 // full check, including one whose degraded reason another arm wins, so a
 // sustained AniList outage still turns AniList Failing.
-func (s *Scout) recordAniListDegradation(st *State, result *match.Result) {
+func (*Scout) recordAniListDegradation(st *State, result *match.Result) {
 	degradation.Advance(&st.AniListDegraded, result.Degraded)
 	st.Observed.AniList = &healthstate.AniListFacts{DegradedStreak: st.AniListDegraded, Observed: true, PassDegraded: result.Degraded, Call: callfail.Of(result.LookupErr)}
 }
@@ -756,7 +756,7 @@ const (
 // after it degrades a subset of entries), a partial walk, AniList
 // degradation, and a stale-but-usable map (unusable and cancelled loads
 // returned at the pre-compare gate).
-func completionReason(staleAt time.Time, snap *library.Snapshot, result *match.Result, mapErr error, skipped []SkippedArr) string {
+func completionReason(staleAt time.Time, snap *library.Snapshot, result *match.Result, mapErr error, skipped []skippedArr) string {
 	switch {
 	case !staleAt.IsZero():
 		return reasonSeaDexFetchFailed

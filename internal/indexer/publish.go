@@ -39,7 +39,7 @@ type Publication struct {
 	published map[string]bool
 	// offered is every offering the pass decided, rendered by the pass itself:
 	// no save waits for thousands of names.
-	offered map[offerKey]ReleaseOffer
+	offered map[offerKey]releaseOffer
 	w       *FeedWriter
 	snap    snapshot
 	// entries and info are what the pass was built from, which Redo builds

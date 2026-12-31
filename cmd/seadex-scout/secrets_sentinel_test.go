@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -71,9 +72,9 @@ func TestSecretsNeverLeave(t *testing.T) {
 	}
 	answers = append(answers, streamAnswer(stream))
 	keep("/api/openapi.json", p.serveDaemon(t, httptest.NewRequest(http.MethodGet, secureURL+"/api/openapi.json", nil)))
-	for _, target := range []string{"/healthz", "/metrics"} {
+	for target, h := range map[string]http.Handler{"/healthz": health.CheckHandler(p.deps.marks.Checks()...), "/metrics": p.c.metrics.Handler()} {
 		w := httptest.NewRecorder()
-		p.c.server.OpsHandler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:8119"+target, nil))
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:8119"+target, nil))
 		keep(target, w)
 	}
 

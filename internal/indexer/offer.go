@@ -8,10 +8,10 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-// ReleaseOffer is one release's feed offering to one arr's copies: Withheld
+// releaseOffer is one release's feed offering to one arr's copies: Withheld
 // names the gate that kept it from that arr, else Title and Category are
 // what the feed offers it as.
-type ReleaseOffer struct {
+type releaseOffer struct {
 	Title    string
 	Withheld Withheld
 	Category int
@@ -21,14 +21,14 @@ type ReleaseOffer struct {
 type offerKey struct{ item, arr string }
 
 // offers are the offerings of every release the pass decided.
-func (p *Publication) offers(names *namer) map[offerKey]ReleaseOffer {
+func (p *Publication) offers(names *namer) map[offerKey]releaseOffer {
 	journal := map[string]*journalItem{}
 	for _, feed := range [][]journalItem{p.snap.NyaaFeed, p.snap.ABFeed} {
 		for i := range feed {
 			journal[feed[i].Key] = &feed[i]
 		}
 	}
-	out := map[offerKey]ReleaseOffer{}
+	out := map[offerKey]releaseOffer{}
 	for _, key := range decidedKeys(names.ev) {
 		if sonarr, radarr, ok := p.offer(names, key, journal[key]); ok {
 			out[offerKey{key, library.ArrSonarr}], out[offerKey{key, library.ArrRadarr}] = sonarr, radarr
@@ -40,13 +40,13 @@ func (p *Publication) offers(names *namer) map[offerKey]ReleaseOffer {
 // offer is how the feed offers key to the copies of each arr; ok is false for
 // a tracker that is off and for a release no link can be built for. it is the
 // release's row in the feed, nil when it has none.
-func (p *Publication) offer(names *namer, key string, it *journalItem) (sonarr, radarr ReleaseOffer, ok bool) {
+func (p *Publication) offer(names *namer, key string, it *journalItem) (sonarr, radarr releaseOffer, ok bool) {
 	scope := scopeOfKey(key)
 	if !p.info.Switches.On(scope) {
-		return ReleaseOffer{}, ReleaseOffer{}, false
+		return releaseOffer{}, releaseOffer{}, false
 	}
-	kept := func(why Withheld) (sonarr, radarr ReleaseOffer, ok bool) {
-		w := ReleaseOffer{Withheld: why}
+	kept := func(why Withheld) (sonarr, radarr releaseOffer, ok bool) {
+		w := releaseOffer{Withheld: why}
 		return w, w, true
 	}
 	if _, filtered := names.ev.warned.keys[key]; filtered {
@@ -58,7 +58,7 @@ func (p *Publication) offer(names *namer, key string, it *journalItem) (sonarr, 
 	if it == nil {
 		rendered, outcome := names.row(key)
 		if outcome != renderServed {
-			return ReleaseOffer{}, ReleaseOffer{}, false
+			return releaseOffer{}, releaseOffer{}, false
 		}
 		it = &rendered
 	}
@@ -90,14 +90,14 @@ func decidedKeys(ev *curationEvidence) []string {
 // no row for t.
 func ItemKey(t *seadex.Torrent) string { return journalKey(t) }
 
-func journaledOffer(it *journalItem, sonarr bool) ReleaseOffer {
+func journaledOffer(it *journalItem, sonarr bool) releaseOffer {
 	switch {
 	case sonarr && it.SonarrTitle != "":
-		return ReleaseOffer{Title: it.SonarrTitle, Category: catAnime}
+		return releaseOffer{Title: it.SonarrTitle, Category: catAnime}
 	case sonarr && it.SonarrWithheld != "":
-		return ReleaseOffer{Withheld: it.SonarrWithheld}
+		return releaseOffer{Withheld: it.SonarrWithheld}
 	}
-	out := ReleaseOffer{Title: it.Title}
+	out := releaseOffer{Title: it.Title}
 	if len(it.Categories) > 0 {
 		out.Category = it.Categories[0]
 	}

@@ -51,7 +51,7 @@ func equalKeys(a, b []key) bool {
 }
 
 func TestParsePositionRefusesTruncation(t *testing.T) {
-	r := Row{Arr: "sonarr", Title: "Frieren", Shape: ShapeJudged, Verdict: "have_alt", Action: "better_release", ALID: 154587, StateSeq: 9}
+	r := Row{Arr: "sonarr", Title: "Frieren", Shape: "judged", Verdict: "have_alt", Action: "better_release", ALID: 154587, StateSeq: 9}
 	b := Position(&r)
 	if len(b) == 0 {
 		t.Fatal("Position is empty")

@@ -274,8 +274,7 @@ func daemonClock() passes.Clock {
 
 // composed is the daemon assembled by compose, with nothing started: the
 // caller runs server with the indexer's request sink (startListener, which
-// owns indexer.cleanup) and runs ex, which runs pass at cadence. report is
-// pass with the pass's report.
+// owns indexer.cleanup) and runs ex, which runs pass at cadence.
 type composed struct {
 	// started is when this process was composed, and quietUntil the time before which no
 	// full check begins by itself (passes.HoldOff). It is set before the loops start.
@@ -285,7 +284,6 @@ type composed struct {
 	scout               *scout.Scout
 	server              *server.Server
 	reads               *server.Reads
-	report              func(context.Context, passes.Request) scout.Report
 	pass                passes.RunFunc
 	cleanup             func()
 	// metrics is /metrics' registry, which the store's writes, the
@@ -303,8 +301,6 @@ type composed struct {
 	// keyFile is the key file every sealed value opens under; the caller
 	// closes it with closeKeyFile after db.
 	keyFile *sealed.KeyFile
-	// gates are the upstream gates every client sends through.
-	gates *gates.Gates
 	// secrets are the stored secrets as the app holds them.
 	secrets *heldSecrets
 	// inForce are the settings the app goes by, and taking is held while a save's
@@ -502,7 +498,6 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 		clock:   d.clock,
 		db:      db,
 		scout:   b.scout,
-		report:  report,
 		pass:    runPass(report),
 		cleanup: b.cleanup,
 		metrics: metrics,
@@ -514,7 +509,6 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 		locks:   newLockSets(),
 		keyFile: kf,
 		loops:   loops,
-		gates:   gs,
 		secrets: secrets,
 	}
 	if d.wrapPass != nil {

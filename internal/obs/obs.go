@@ -162,11 +162,6 @@ func (m *Metrics) Register(c *measure.Collector) error {
 	return m.reg.Register(c)
 }
 
-// Gather reads every family as the page serves it.
-func (m *Metrics) Gather(ctx context.Context) ([]measure.Family, error) {
-	return m.reg.Gather(ctx)
-}
-
 // Handler serves the page.
 func (m *Metrics) Handler() http.Handler { return m.reg.Handler() }
 

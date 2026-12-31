@@ -2,12 +2,15 @@ package main
 
 import (
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -78,20 +81,28 @@ func TestShippedAlertsLeaveByARecordedDecision(t *testing.T) {
 	}
 }
 
-// exportedFamilies are the family names of the registry compose builds with
-// the feed set up.
-// Gather lists a declared family with no samples too, so the release
-// family counts with an empty ledger.
+// exportedFamilies are the family names on the page of a composed daemon that told a
+// release finding and whose feed was read: the page leaves out a family with no samples.
 func exportedFamilies(t *testing.T) map[string]bool {
 	t.Helper()
-	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true})
-	fams, err := p.c.metrics.Gather(t.Context())
-	if err != nil {
-		t.Fatal(err)
+	keys := harnessKeys
+	keys.feedKey = "test-key"
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{feed: true, keys: &keys})
+	f := sweepLibrary()
+	firstFullCheck(t, p, &f)
+	f.copies = append(f.copies, fixtureCopy{ID: 3, Group: otherGroup, Size: gib})
+	p.clock.advance(time.Hour)
+	f.serve(t, up, p.clock.now())
+	p.runFull(t, "the full check that finds a better release")
+	w := httptest.NewRecorder()
+	p.c.indexer.indexer.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, sonarrIndexerTest, http.NoBody))
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d %s", sonarrIndexerTest, w.Code, w.Body)
 	}
 	out := map[string]bool{}
-	for i := range fams {
-		out[fams[i].Name] = true
+	for _, s := range p.scrape(t) {
+		out[s.name] = true
 	}
 	return out
 }

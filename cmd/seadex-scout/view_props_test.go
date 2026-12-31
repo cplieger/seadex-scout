@@ -891,7 +891,6 @@ func feedMovedOnly(c, prev *view.Copy) bool {
 // last committed feed pass decided. It also checks that a judged copy lists
 // exactly its entry's one release, unless SeaDex does not list it.
 func (p *passHarness) wantOfferingsOffered(t *rapid.T, what string, copies map[view.Key]view.Copy, m *passModel, decided map[string]bool) {
-	feed := p.deps.schema.feed
 	err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) error {
 		catalogue, err := p.deps.schema.inputs.Catalogue(r)
 		if err != nil {
@@ -904,7 +903,7 @@ func (p *passHarness) wantOfferingsOffered(t *rapid.T, what string, copies map[v
 		for _, k := range slices.SortedFunc(maps.Keys(copies), compareCopyKeys) {
 			c := copies[k]
 			if e := entries[k.AniListID]; e != nil && c.Shape != view.ShapeHidden {
-				if err := wantEntryOffered(t, what, r, feed, decided, k, &c, e); err != nil {
+				if err := wantEntryOffered(t, what, r, decided, k, &c, e); err != nil {
 					return err
 				}
 			}
@@ -932,7 +931,7 @@ func (p *passHarness) wantOfferingsOffered(t *rapid.T, what string, copies map[v
 
 // wantEntryOffered is wantOfferingsOffered for each release of e that c
 // lists.
-func wantEntryOffered(t *rapid.T, what string, r *store.ReadTx, feed *indexer.Tables, decided map[string]bool, k view.Key, c *view.Copy, e *seadex.Entry) error {
+func wantEntryOffered(t *rapid.T, what string, r *store.ReadTx, decided map[string]bool, k view.Key, c *view.Copy, e *seadex.Entry) error {
 	for i := range e.Torrents {
 		tr := &e.Torrents[i]
 		id, key := finding.ReleaseIdentity(tr.InfoHash, tr.URL), indexer.ItemKey(tr)
@@ -944,12 +943,14 @@ func wantEntryOffered(t *rapid.T, what string, r *store.ReadTx, feed *indexer.Ta
 			t.Errorf("%s: %v names row %q for %s, want %q", what, k, got, id, key)
 		}
 		var want []view.FeedOffering
-		row, found, err := feed.Offering(r, key, k.Arr)
+		row, found, err := store.One(r, func(scan store.Scan) (o view.FeedOffering, err error) {
+			return o, scan(&o.Title, &o.Withheld, &o.Category)
+		}, "select title, withheld, category from feed_offers where item = ? and arr = ?", key, k.Arr)
 		switch {
 		case err != nil:
 			return err
 		case found:
-			want = append(want, view.FeedOffering{Release: id, Title: row.Title, Withheld: string(row.Withheld), Item: key, Category: row.Category})
+			want = append(want, view.FeedOffering{Release: id, Title: row.Title, Withheld: row.Withheld, Item: key, Category: row.Category})
 		case decided[key]:
 			t.Errorf("%s: %v names %s, which the last feed pass decided, and no feed_offers row is stored", what, k, key)
 		}
@@ -1455,6 +1456,7 @@ func (p *passHarness) saveDuringModelCheck(t *rapid.T, part any) (full passes.Re
 	case <-time.After(time.Minute):
 		t.Fatal("the full check did not call sonarr within a minute")
 	}
+	run := p.c.ex.Work().Running.ID
 	saved = p.saveSettings(t, part)
 	release()
 	select {
@@ -1463,7 +1465,7 @@ func (p *passHarness) saveDuringModelCheck(t *rapid.T, part any) (full passes.Re
 		t.Fatal("the overtaken full check did not answer within a minute")
 	}
 	calls = p.up.networkCalls()
-	return p.awaitFinished(t, ticket.ID), saved, calls
+	return p.awaitFinished(t, run), saved, calls
 }
 
 // TestARestoreTellsNothingAgain judges a library with standing findings, one of
@@ -1854,7 +1856,7 @@ func TestDismissalInvariant(t *testing.T) {
 	f.copies[1].Group = bestGroup
 	up.setLibrary(slices.Delete(slices.Clone(f.copies), 3, 4))
 	up.failEpisodes(http.StatusInternalServerError, kept.AniListID)
-	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "" {
+	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || skipsAnArr(&rep) {
 		t.Fatalf("the second full check = %+v, want a clean pass", rep)
 	}
 	up.failEpisodes(0, kept.AniListID)

@@ -22,11 +22,14 @@ type feedKeyWrites struct {
 	end   atomic.Pointer[context.CancelFunc]
 }
 
+// endingKey marks the context of the request that is to end.
+type endingKey struct{}
+
 func newFeedKeyWrites(t *testing.T) *feedKeyWrites {
 	t.Helper()
 	w := &feedKeyWrites{}
 	w.p = newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true, beforeLines: func(ctx context.Context) {
-		if op, _ := store.OpOf(ctx); op != feedkeys.OpWrite.Name {
+		if ctx.Value(endingKey{}) == nil {
 			return
 		}
 		if end := w.end.Swap(nil); end != nil {
@@ -44,6 +47,7 @@ func (w *feedKeyWrites) call(t *testing.T, method, target string, body []byte, e
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	if ending {
+		ctx = context.WithValue(ctx, endingKey{}, true)
 		w.end.Store(&cancel)
 	}
 	got := w.p.serveDaemon(t, w.p.request(t, w.owner, method, target, body).WithContext(ctx))

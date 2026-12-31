@@ -44,8 +44,8 @@ func TestDecideEpisodesJudgesOnlyThePlacedFiles(t *testing.T) {
 			if !slices.Equal(d.Groups, []string{"mtbb"}) || d.Approx || d.Season != 0 {
 				t.Errorf("Decide(S00E09-E10) = groups %v approx %v season %d, want [mtbb], exact, season 0", d.Groups, d.Approx, d.Season)
 			}
-			if !slices.Equal(d.Episodes, []int{9, 10}) || len(d.MissingPairs) != 0 {
-				t.Errorf("Decide(S00E09-E10) episodes = %v missing %v, want [9 10] and none", d.Episodes, d.MissingPairs)
+			if !slices.Equal(align.Numbers(&d), []int{9, 10}) || len(d.MissingPairs) != 0 {
+				t.Errorf("Decide(S00E09-E10) episodes = %v missing %v, want [9 10] and none", align.Numbers(&d), d.MissingPairs)
 			}
 		})
 	}
@@ -81,9 +81,9 @@ func TestDecideEpisodesFallsBackToOffered(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := align.Decide(&tc.item, &align.Entry{Record: &mappedZeroOVA, Specials: tc.specials}, &align.Listing{Best: []string{"mtbb"}})
-			if d.Kind != align.ScopeOffered || d.Standing != align.StandingUnverified || !d.Approx || d.Episodes != nil {
+			if d.Kind != align.ScopeOffered || d.Standing != align.StandingUnverified || !d.Approx || align.Numbers(&d) != nil {
 				t.Errorf("Decide(%v) = %v/%v approx %v episodes %v, want the offered bucket, unverified and approximate",
-					tc.specials, d.Kind, d.Standing, d.Approx, d.Episodes)
+					tc.specials, d.Kind, d.Standing, d.Approx, align.Numbers(&d))
 			}
 		})
 	}
@@ -96,8 +96,8 @@ func TestDecideEpisodesNeverOverridesTheArrOrASeason(t *testing.T) {
 	}
 	item := specialsItem()
 	season := mapping.Record{TvdbID: 1, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 1}
-	if d := align.Decide(&item, &align.Entry{Record: &season, Specials: []int{9}}, &align.Listing{Best: []string{"subsplease"}}); d.Kind != align.ScopeSeason || d.Episodes != nil {
-		t.Errorf("Decide(season 1, placed) = %v episodes %v, want season and no episodes", d.Kind, d.Episodes)
+	if d := align.Decide(&item, &align.Entry{Record: &season, Specials: []int{9}}, &align.Listing{Best: []string{"subsplease"}}); d.Kind != align.ScopeSeason || align.Numbers(&d) != nil {
+		t.Errorf("Decide(season 1, placed) = %v episodes %v, want season and no episodes", d.Kind, align.Numbers(&d))
 	}
 }
 
@@ -147,8 +147,8 @@ func TestDecideEpisodesOnAPartOfAPositiveSeason(t *testing.T) {
 	if d.Kind != align.ScopeEpisodes || d.Standing != align.StandingBest || d.Season != 1 || d.Approx {
 		t.Errorf("Decide(S01E01 of seven) = %v/%v season %d approx %v, want exact episodes/best on season 1", d.Kind, d.Standing, d.Season, d.Approx)
 	}
-	if !slices.Equal(d.Groups, []string{"mtbb"}) || !slices.Equal(d.Episodes, []int{1}) {
-		t.Errorf("Decide(S01E01 of seven) groups %v episodes %v, want [mtbb] and [1]: the other film's oz is not this entry's", d.Groups, d.Episodes)
+	if !slices.Equal(d.Groups, []string{"mtbb"}) || !slices.Equal(align.Numbers(&d), []int{1}) {
+		t.Errorf("Decide(S01E01 of seven) groups %v episodes %v, want [mtbb] and [1]: the other film's oz is not this entry's", d.Groups, align.Numbers(&d))
 	}
 	missing := align.Decide(&item, &align.Entry{Record: &seasonOneFilm, Episodes: []int{3}}, &align.Listing{Best: []string{"mtbb"}})
 	if missing.Kind != align.ScopeEpisodes || missing.Standing != align.StandingNoFile || !slices.Equal(missing.MissingPairs, []align.Pair{{Season: 1, Episode: 3}}) {
@@ -178,8 +178,8 @@ func TestDecideEpisodesOnAPositiveSeasonFallsBackToTheSeason(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := align.Decide(&tc.item, &align.Entry{Record: &seasonOneFilm, Episodes: tc.episodes}, &align.Listing{Best: []string{"mtbb"}})
-			if d.Kind != align.ScopeSeason || d.Season != 1 || d.Episodes != nil || !slices.Equal(d.Groups, []string{"mtbb", "oz"}) {
-				t.Errorf("Decide(%v) = %v season %d episodes %v groups %v, want the whole season 1", tc.episodes, d.Kind, d.Season, d.Episodes, d.Groups)
+			if d.Kind != align.ScopeSeason || d.Season != 1 || align.Numbers(&d) != nil || !slices.Equal(d.Groups, []string{"mtbb", "oz"}) {
+				t.Errorf("Decide(%v) = %v season %d episodes %v groups %v, want the whole season 1", tc.episodes, d.Kind, d.Season, align.Numbers(&d), d.Groups)
 			}
 		})
 	}

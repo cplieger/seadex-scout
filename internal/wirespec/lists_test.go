@@ -17,7 +17,11 @@ import (
 // tells of by hand.
 func TestReadsNameListsThatMove(t *testing.T) {
 	moves := map[string]bool{}
-	for _, part := range append(store.Topics(), wirespec.ListStoreHealth, wirespec.ListRunProgress, wirespec.ListGateState) {
+	for _, part := range []string{
+		store.TopicCopy, store.TopicEntry, store.TopicDismissal, store.TopicGrabs, store.TopicGrabBatch, store.TopicRuns, store.TopicHealth, store.TopicLastSeen,
+		store.TopicSettings, store.TopicOverrides, store.TopicFeedKeys, store.TopicFeed, store.TopicUpstream, store.TopicArrTags, store.TopicFinding,
+		wirespec.ListStoreHealth, wirespec.ListRunProgress, wirespec.ListGateState,
+	} {
 		for _, list := range wirespec.ListsOf(part) {
 			moves[list] = true
 		}

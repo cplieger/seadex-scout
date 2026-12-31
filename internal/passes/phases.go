@@ -30,9 +30,6 @@ var allPhases = []Phase{
 	PhaseAdvancingFeed, PhaseMatching, PhasePublishing,
 }
 
-// Phases answers every phase a run row can name, in the order of a pass.
-func Phases() []Phase { return slices.Clone(allPhases) }
-
 // Pipeline is the list of steps a pass follows. A run's step counts in the
 // pipeline the scout follows, which can differ from the request's kind: a
 // quick request runs a full check until one has published.
@@ -57,9 +54,6 @@ var pipelinePhases = map[Pipeline][]Phase{
 	PipelineReevaluate: {PhaseStarted, PhasePublishing},
 	PipelineEntry:      {PhaseStarted, PhaseFetchingEntries, PhaseReadingItems, PhaseMatching, PhasePublishing},
 }
-
-// Phases answers p's steps in order.
-func (p Pipeline) Phases() []Phase { return slices.Clone(pipelinePhases[p]) }
 
 // step is phase's place in p: zero N for a phase outside it, and the zero
 // Step for no pipeline.

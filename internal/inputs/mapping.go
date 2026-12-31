@@ -104,7 +104,7 @@ func (*Tables) MappingTag(r *store.ReadTx) (string, error) {
 // deleted. A release's content never changes under its tag, so one the same
 // build has stored is not written again. Of several records for one AniList id, the
 // last is the one kept, as the loader's index keeps it.
-func (t *Tables) ReplaceMappingCache(tx *store.Tx, c *mapping.Cache) error {
+func (*Tables) ReplaceMappingCache(tx *store.Tx, c *mapping.Cache) error {
 	same, err := store.Value[bool](tx.Read(), "select tag <> '' and tag = ? and build = ? from map_release", c.Tag, c.Build)
 	if err != nil {
 		return err

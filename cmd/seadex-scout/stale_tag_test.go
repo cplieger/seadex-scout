@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // TestStaleTag: a settings save names the tag its read answered. One of before another
@@ -37,9 +37,9 @@ func TestStaleTag(t *testing.T) {
 		status int
 		code   errcode.Code
 	}{
-		"the tag of before both saves": {p.putSection(t, owner, settings.SectionSonarr, before.Tag, v), http.StatusPreconditionFailed, wire.CodeStaleVersion},
-		"a tag it never had":           {p.putSection(t, owner, settings.SectionSonarr, strconv.Itoa(1), v), http.StatusPreconditionFailed, wire.CodeStaleVersion},
-		"no If-Match":                  {p.serveDaemon(t, unnamed), http.StatusPreconditionRequired, wire.CodeIfMatchRequired},
+		"the tag of before both saves": {p.putSection(t, owner, settings.SectionSonarr, before.Tag, v), http.StatusPreconditionFailed, httpwire.CodeStaleVersion},
+		"a tag it never had":           {p.putSection(t, owner, settings.SectionSonarr, strconv.Itoa(1), v), http.StatusPreconditionFailed, httpwire.CodeStaleVersion},
+		"no If-Match":                  {p.serveDaemon(t, unnamed), http.StatusPreconditionRequired, httpwire.CodeIfMatchRequired},
 	} {
 		wantRouteError(t, what, c.answer, c.status, c.code)
 	}

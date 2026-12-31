@@ -156,6 +156,7 @@ func (p *passHarness) faultedFullCheck(t *testing.T, ex *passes.Executor, pf pub
 	// The run's start row is stored by now, so the pass's next write is its
 	// publish.
 	within(t, reached, "the full check did not call SeaDex within a minute")
+	run := ex.Work().Running.ID
 	if pf.unknown {
 		sqltest.LoseTrack(t, p.armed.db, sqltest.Lost)
 	} else {
@@ -173,7 +174,7 @@ func (p *passHarness) faultedFullCheck(t *testing.T, ex *passes.Executor, pf pub
 	if n := p.armed.unknown.Load(); n != exits {
 		t.Errorf("the daemon was asked to exit %d times, want %d", n, exits)
 	}
-	return ticket.ID
+	return run
 }
 
 // TestPublishFaultStoresNothing: a full check whose publish fails stores
@@ -253,7 +254,7 @@ func answer(t *testing.T, ticket *passes.Ticket) trigger.Result {
 	case out := <-ticket.Result():
 		return out
 	case <-time.After(time.Minute):
-		t.Fatalf("pass %d did not answer within a minute", ticket.ID)
+		t.Fatal("the pass did not answer within a minute")
 		return trigger.Result{}
 	}
 }

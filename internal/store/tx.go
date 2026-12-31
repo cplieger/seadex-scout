@@ -143,9 +143,6 @@ type line struct {
 // it has written.
 func (tx *Tx) Read() *ReadTx { return &tx.r }
 
-// Op returns the op this transaction runs.
-func (tx *Tx) Op() Op { return tx.op }
-
 // Exec runs a statement and answers how many rows it changed.
 func (tx *Tx) Exec(query string, args ...any) (int64, error) {
 	res, err := tx.r.tx.ExecContext(tx.r.ctx, query, args...)

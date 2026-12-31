@@ -38,8 +38,8 @@ func TestExecutor_StampsOnItsClock(t *testing.T) {
 					t.Errorf("the row's %s = %v, want the executor's clock %v", name, at, far)
 				}
 			}
-			if got := ex.LastFinished(); !got.Equal(far) {
-				t.Errorf("LastFinished = %v, want %v", got, far)
+			if got := f.latest(t).Finished; !got.Equal(far) {
+				t.Errorf("the last pass finished at %v, want %v", got, far)
 			}
 		})
 	})
@@ -57,13 +57,13 @@ func TestExecutor_StampsOnItsClock(t *testing.T) {
 			first := submit(t, ex, passes.KindFull)
 			synctest.Wait()
 			queued := submit(t, ex, passes.KindQuick)
-			if _, err := ex.Cancel(ownerCtx(t), queued.ID); err != nil {
-				t.Fatalf("Cancel(%d) = %v, want nil", queued.ID, err)
+			if _, err := ex.Cancel(ownerCtx(t), passes.RunID(queued)); err != nil {
+				t.Fatalf("Cancel(%d) = %v, want nil", passes.RunID(queued), err)
 			}
 			close(release)
 			synctest.Wait()
 			result(t, first)
-			rec := f.record(t, queued.ID)
+			rec := f.record(t, passes.RunID(queued))
 			if rec.Result != passes.ResultCancelled || !rec.At.Equal(far) {
 				t.Errorf("record = %+v, want cancelled at %v", rec, far)
 			}

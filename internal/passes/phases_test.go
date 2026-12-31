@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // The phases of each pipeline as the status words name its steps: a full
@@ -70,14 +71,13 @@ func TestPipelines(t *testing.T) {
 		}
 	})
 
-	t.Run("the lists are copies", func(t *testing.T) {
-		passes.PipelineFull.Phases()[0] = "changed"
-		passes.Phases()[0] = "changed"
-		if got := passes.PipelineFull.Phases()[0]; got != "started" {
-			t.Errorf("PipelineFull.Phases()[0] = %q after a caller's write, want started", got)
+	t.Run("the wire names the same phases, so a stored one is sent as it is", func(t *testing.T) {
+		want := []string{}
+		for _, p := range passes.Phases() {
+			want = append(want, string(p))
 		}
-		if got := passes.Phases()[0]; got != passes.PhaseQueued {
-			t.Errorf("Phases()[0] = %q after a caller's write, want queued", got)
+		if got := wire.PassPhase("").Values(); !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))) {
+			t.Errorf("the wire's phases are %v, want %v", got, want)
 		}
 	})
 }
@@ -177,7 +177,7 @@ func TestExecutor_Phases(t *testing.T) {
 			if outside.Phase != "unlisted" || outside.Step != (passes.Step{Of: 6}) {
 				t.Errorf("Work at a phase outside the pipeline = %s %v, want unlisted with no step of 6", outside.Phase, outside.Step)
 			}
-			rec := f.record(t, tk.ID)
+			rec := f.record(t, passes.RunID(tk))
 			want := []passes.PhaseDuration{
 				{Phase: "probing", Duration: 2 * time.Second}, {Phase: "checking_mapping", Duration: 4 * time.Second},
 			}
@@ -200,7 +200,7 @@ func TestExecutor_Phases(t *testing.T) {
 			tk := submit(t, ex, passes.KindQuick)
 			time.Sleep(time.Minute)
 			result(t, tk)
-			rec := f.record(t, tk.ID)
+			rec := f.record(t, passes.RunID(tk))
 			if rec.Phase != passes.PhaseProbing || rec.Step != (passes.Step{}) || len(rec.Durations) != 0 {
 				t.Errorf("run = %s %v %v, want probing with no step and no durations", rec.Phase, rec.Step, rec.Durations)
 			}
@@ -222,11 +222,11 @@ func TestExecutor_Phases(t *testing.T) {
 			})
 			tk := submit(t, ex, passes.KindFull)
 			time.Sleep(10 * time.Second)
-			if stopping, err := ex.Cancel(ownerCtx(t), tk.ID); err != nil || !stopping {
+			if stopping, err := ex.Cancel(ownerCtx(t), passes.RunID(tk)); err != nil || !stopping {
 				t.Fatalf("Cancel = (%t, %v), want stopping", stopping, err)
 			}
 			synctest.Wait()
-			rec := f.record(t, tk.ID)
+			rec := f.record(t, passes.RunID(tk))
 			if rec.Result != passes.ResultCancelled || rec.Phase != passes.PhaseWalkingRadarr || rec.Step != (passes.Step{N: 3, Of: 8}) {
 				t.Errorf("run = %s at %s %v, want cancelled walking_radarr, step 3 of 8", rec.Result, rec.Phase, rec.Step)
 			}

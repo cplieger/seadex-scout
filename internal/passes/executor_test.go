@@ -84,7 +84,7 @@ func result(t *testing.T, tk *passes.Ticket) trigger.Result {
 	case out := <-tk.Result():
 		return out
 	default:
-		t.Fatalf("request %d has no result yet", tk.ID)
+		t.Fatalf("request %d has no result yet", passes.RunID(tk))
 		return trigger.Result{}
 	}
 }
@@ -268,11 +268,12 @@ func TestExecutor_Shutdown(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var log runLog
-				ex := newExecutor(t, func(ctx context.Context, req passes.Request) passes.Outcome {
+				f := openRuns(t)
+				ex := passes.NewExecutor(func(ctx context.Context, req passes.Request) passes.Outcome {
 					log.add(req)
 					<-ctx.Done()
 					return interrupted
-				})
+				}, f.st, f.runs)
 				ctx, cancel := context.WithCancel(t.Context())
 				done := make(chan struct{})
 				go func() {
@@ -296,8 +297,8 @@ func TestExecutor_Shutdown(t *testing.T) {
 				if out := result(t, queued); out.OK || out.Reason != trigger.CancelledReason {
 					t.Errorf("queued request at shutdown = %+v, want not OK with %q", out, trigger.CancelledReason)
 				}
-				if !ex.LastFinished().IsZero() {
-					t.Errorf("LastFinished() = %v after a pass cut short by shutdown, want zero", ex.LastFinished())
+				if last := f.latest(t).Finished; !last.IsZero() {
+					t.Errorf("a pass finished at %v after a shutdown cut it short, want none", last)
 				}
 				if !ex.LastFullFinished().IsZero() {
 					t.Errorf("LastFullFinished() = %v after an interrupted full check, want zero", ex.LastFullFinished())

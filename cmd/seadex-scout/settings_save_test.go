@@ -278,7 +278,7 @@ func TestATurnedOffArrKeepsItsLibraryUntilAFullCheckWalks(t *testing.T) {
 		p.clock.advance(time.Hour)
 		f.serve(t, up, p.clock.now())
 		before := p.rows(t, "catalogue")
-		if rep := p.c.report(t.Context(), pass); rep.Failed || rep.Degraded != "" {
+		if rep := p.c.scout.Run(t.Context(), pass); rep.Failed || rep.Degraded != "" {
 			t.Fatalf("the %s pass = %+v, want a clean pass", pass.Kind, rep)
 		}
 		if p.rows(t, "catalogue") == before {
@@ -395,15 +395,15 @@ func testNewPathKeepsTheHold(t *testing.T) {
 	if _, failures, err := p.c.fetch.arrs.walker.WalkSides(t.Context(), nil); err != nil || len(failures) != 1 {
 		t.Fatalf("a walk over a 429 = %v, %v; want sonarr's side failed", failures, err)
 	}
-	held := p.c.gates.State(gates.Sonarr)
+	held := p.c.fetch.gates.State(gates.Sonarr)
 	if held.Until.IsZero() {
 		t.Fatalf("sonarr's gate after a 429 = %+v, want a hold", held)
 	}
 	p.saveSettings(t, &settings.Connections{Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL + "/sonarr")}})
-	if got := p.c.gates.State(gates.Sonarr); !got.Until.Equal(held.Until) {
+	if got := p.c.fetch.gates.State(gates.Sonarr); !got.Until.Equal(held.Until) {
 		t.Errorf("sonarr's gate after a save to a new path = %+v, want the hold until %v kept", got, held.Until)
 	}
-	rt := p.c.gates.Gate(gates.Sonarr).Wrap(http.DefaultTransport)
+	rt := p.c.fetch.gates.Gate(gates.Sonarr).Wrap(http.DefaultTransport)
 	for path, want := range map[string]error{"/sonarr/api/v3/series": callgate.ErrHeld, "/api/v3/series": callgate.ErrDestinationRefused} {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, up.sonarr.URL+path, http.NoBody)
 		if err != nil {
@@ -519,7 +519,7 @@ func TestACrashAfterACorrectedAddressForgetsTheRefusal(t *testing.T) {
 				t.Fatal(err)
 			}
 			p.reopen(t, harnessOptions{feed: true, noSeed: true})
-			at, err := p.c.gates.DisabledAt(t.Context(), tc.gate, tc.key())
+			at, err := p.c.fetch.gates.DisabledAt(t.Context(), tc.gate, tc.key())
 			if err != nil || at.IsZero() == tc.second {
 				t.Errorf("the key's disable record after the start = %v, %v; want it kept: %t", at, err, tc.second)
 			}

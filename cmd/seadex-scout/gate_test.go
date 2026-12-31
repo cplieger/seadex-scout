@@ -208,15 +208,6 @@ func TestGateMixedCredentials(t *testing.T) {
 			}
 		})
 	}
-	t.Run("the pair on /healthz is served", func(t *testing.T) {
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://192.0.2.10:8119/healthz", http.NoBody)
-		pair(r)
-		w := httptest.NewRecorder()
-		p.c.server.OpsHandler().ServeHTTP(w, r)
-		if w.Code == http.StatusBadRequest {
-			t.Errorf("= %d %s, want it served", w.Code, w.Body)
-		}
-	})
 }
 
 // TestGateAccountExpect: a session's write names the account its view was
@@ -405,16 +396,11 @@ func documentPaths(t *testing.T, body []byte) []string {
 	return out
 }
 
-// TestListenersServeTheirOwnTable: the product listener serves its table
-// and document under /api, and the ops listener only its probes.
-func TestListenersServeTheirOwnTable(t *testing.T) {
+// TestTheProductListenerServesItsOwnTable: its table and document under /api, and
+// none of the ops listener's probes.
+func TestTheProductListenerServesItsOwnTable(t *testing.T) {
 	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
-	ops := func(target string) *httptest.ResponseRecorder {
-		w := httptest.NewRecorder()
-		p.c.server.OpsHandler().ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://192.0.2.10:8119"+target, http.NoBody))
-		return w
-	}
 	product := p.gated(t, credential{}, http.MethodGet, "/api/openapi.json", nil, nil)
 	if product.Code != http.StatusOK {
 		t.Fatalf("GET /api/openapi.json = %d %s", product.Code, product.Body)
@@ -427,11 +413,6 @@ func TestListenersServeTheirOwnTable(t *testing.T) {
 	for _, target := range []string{"/healthz", "/metrics"} {
 		if w := p.gated(t, credential{}, http.MethodGet, target, nil, nil); w.Code != http.StatusNotFound {
 			t.Errorf("the product listener's GET %s = %d, want 404", target, w.Code)
-		}
-	}
-	for _, target := range []string{"/openapi.json", "/api/bootstrap", "/api/openapi.json"} {
-		if w := ops(target); w.Code != http.StatusNotFound {
-			t.Errorf("the ops listener's GET %s = %d, want 404", target, w.Code)
 		}
 	}
 }

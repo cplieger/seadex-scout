@@ -228,11 +228,11 @@ func (c *Comparer) compareOne(m *match.Match) Outcome {
 		switch judged {
 		case align.OutcomeAligned:
 		case d.Outcome:
-			o.Finding = c.finding(m, &d, &listing, recommended)
+			o.Finding = finding(m, &d, &listing, recommended)
 		default:
 			doubt := d
 			doubt.Outcome = judged
-			o.Finding = c.finding(m, &doubt, &listing, recommended)
+			o.Finding = finding(m, &doubt, &listing, recommended)
 		}
 	}
 	if o.Finding == nil {
@@ -243,7 +243,7 @@ func (c *Comparer) compareOne(m *match.Match) Outcome {
 
 // finding returns the judged copy's finding, or nil when there is nothing to
 // report.
-func (c *Comparer) finding(m *match.Match, d *align.Decision, listing *align.Listing, recommended []candidate) *Finding {
+func finding(m *match.Match, d *align.Decision, listing *align.Listing, recommended []candidate) *Finding {
 	entry, recGroups := &m.Entry, groupSet(recommended)
 	base := baseFinding(m, d)
 	switch d.Outcome {

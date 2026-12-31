@@ -145,8 +145,8 @@ func TestMatchJudgesTheSonarrCopyOnThePlacedEpisodes(t *testing.T) {
 	}
 	m := &res.Matches[1]
 	d := align.Decide(m.Item, m.AlignEntry(), &align.Listing{Best: []string{"mtbb"}})
-	if d.Kind != align.ScopeEpisodes || d.Season != 1 || !slices.Equal(d.Episodes, []int{1}) || !slices.Equal(d.Groups, []string{"mtbb"}) {
-		t.Errorf("Decide(Sonarr copy) = %v season %d episodes %v groups %v, want episodes S01E01 holding mtbb", d.Kind, d.Season, d.Episodes, d.Groups)
+	if d.Kind != align.ScopeEpisodes || d.Season != 1 || !slices.Equal(d.Pairs, []align.Pair{{Season: 1, Episode: 1}}) || !slices.Equal(d.Groups, []string{"mtbb"}) {
+		t.Errorf("Decide(Sonarr copy) = %v season %d episodes %v groups %v, want episodes S01E01 holding mtbb", d.Kind, d.Season, d.Pairs, d.Groups)
 	}
 }
 

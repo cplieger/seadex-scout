@@ -223,14 +223,9 @@ func (f *phaseFixture) pass(t *testing.T, kind passes.Kind) (trigger.Result, pas
 	select {
 	case out = <-tk.Result():
 	case <-time.After(time.Hour):
-		t.Fatalf("pass %d has no result after an hour", tk.ID)
+		t.Fatal("the pass has no result after an hour")
 	}
-	return out, f.run(t, tk.ID)
-}
-
-func (f *phaseFixture) run(t *testing.T, id uint64) passes.Record {
-	t.Helper()
-	return storedRun(t, f.st, id)
+	return out, lastRun(t, f.st)
 }
 
 // cancelled submits a pass of kind, cancels it once reached closes and
@@ -243,11 +238,11 @@ func (f *phaseFixture) cancelled(t *testing.T, kind passes.Kind, reached chan st
 	}
 	<-reached
 	time.Sleep(work)
-	if stopping, err := f.ex.Cancel(t.Context(), tk.ID); err != nil || !stopping {
+	if stopping, err := f.ex.Cancel(t.Context(), f.ex.Work().Running.ID); err != nil || !stopping {
 		t.Fatalf("Cancel = (%t, %v), want stopping", stopping, err)
 	}
 	<-tk.Result()
-	return f.run(t, tk.ID)
+	return lastRun(t, f.st)
 }
 
 // wantCancelledAt fails t unless rec ended cancelled at phase and step,
@@ -288,6 +283,17 @@ func wantTimed(t *testing.T, rec *passes.Record) {
 	}
 }
 
+// The phases of a full and of a quick check, in the order they pass them.
+var (
+	fullPhases = []passes.Phase{
+		"started", "walking_sonarr", "walking_radarr", "checking_mapping", "fetching_catalogue",
+		"building_feed", "matching", "publishing",
+	}
+	quickPhases = []passes.Phase{
+		"probing", "checking_mapping", "fetching_window", "advancing_feed", "matching", "publishing",
+	}
+)
+
 func TestPassPhases(t *testing.T) {
 	t.Run("a full check records every phase in order", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
@@ -297,8 +303,8 @@ func TestPassPhases(t *testing.T) {
 			if !out.OK || rec.Result != passes.ResultOK {
 				t.Fatalf("full check = %+v, run %s %v, want ok", out, rec.Result, rec.Reasons)
 			}
-			if got := phasesOf(&rec); !slices.Equal(got, passes.PipelineFull.Phases()) {
-				t.Errorf("phases = %v, want the full check's %v", got, passes.PipelineFull.Phases())
+			if got := phasesOf(&rec); !slices.Equal(got, fullPhases) {
+				t.Errorf("phases = %v, want the full check's %v", got, fullPhases)
 			}
 			wantTimed(t, &rec)
 			if rec.Phase != passes.PhasePublishing || rec.Step != (passes.Step{N: 8, Of: 8}) {
@@ -318,8 +324,8 @@ func TestPassPhases(t *testing.T) {
 			if !out.OK || rec.Result != passes.ResultOK {
 				t.Fatalf("quick check = %+v, run %s %v, want ok", out, rec.Result, rec.Reasons)
 			}
-			if got := phasesOf(&rec); !slices.Equal(got, passes.PipelineQuick.Phases()) {
-				t.Errorf("phases = %v, want the quick check's %v", got, passes.PipelineQuick.Phases())
+			if got := phasesOf(&rec); !slices.Equal(got, quickPhases) {
+				t.Errorf("phases = %v, want the quick check's %v", got, quickPhases)
 			}
 			for _, d := range rec.PhaseDurations() {
 				if d.Duration <= 0 {
@@ -334,8 +340,8 @@ func TestPassPhases(t *testing.T) {
 			capture.Default(t)
 			f := newPhaseFixture(t)
 			_, rec := f.pass(t, passes.KindQuick)
-			if got := phasesOf(&rec); !slices.Equal(got, passes.PipelineFull.Phases()) || rec.Step.Of != 8 {
-				t.Errorf("phases = %v at %v, want the full check's %v of 8", got, rec.Step, passes.PipelineFull.Phases())
+			if got := phasesOf(&rec); !slices.Equal(got, fullPhases) || rec.Step.Of != 8 {
+				t.Errorf("phases = %v at %v, want the full check's %v of 8", got, rec.Step, fullPhases)
 			}
 		})
 	})
@@ -400,7 +406,7 @@ func TestPassPhases(t *testing.T) {
 			if !slices.Equal(rec.Reasons, []string{passes.ReasonStoreCorrupt}) {
 				t.Errorf("reasons = %v, want %s for a damaged file", rec.Reasons, passes.ReasonStoreCorrupt)
 			}
-			if got := phasesOf(&rec); !slices.Equal(got, passes.PipelineFull.Phases()) {
+			if got := phasesOf(&rec); !slices.Equal(got, fullPhases) {
 				t.Errorf("phases = %v, want every full check phase through the failed publish", got)
 			}
 			wantTimed(t, &rec)

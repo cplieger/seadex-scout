@@ -127,15 +127,6 @@ func productServer(h http.Handler) *http.Server {
 	return srv
 }
 
-// Addr is the HTTPS port's bound address.
-func (l *Listeners) Addr() net.Addr { return l.https.Listener.Addr() }
-
-// PlainAddr is the plain port's bound address.
-func (l *Listeners) PlainAddr() net.Addr { return l.plain.Listener.Addr() }
-
-// OpsAddr is the ops listener's bound address.
-func (l *Listeners) OpsAddr() net.Addr { return l.ops.Addr() }
-
 // Serve serves the ports until ctx ends, then drains the product ports
 // within their grace and stops the ops listener last, so /healthz answers
 // through the drain. /readyz answers ready from now to the drain, outside
@@ -179,16 +170,6 @@ func (l *Listeners) counted(h http.Handler) http.Handler {
 		defer l.running.RUnlock()
 		h.ServeHTTP(w, r)
 	})
-}
-
-// OpsHandler answers the ops listener's three routes as ListenOps routes
-// them, without the listener's host check, logging and recoverer.
-func (s *Server) OpsHandler() http.Handler {
-	mux := http.NewServeMux()
-	mux.Handle("GET /healthz", s.healthz)
-	mux.Handle("GET /readyz", s.readyz)
-	mux.Handle("GET /metrics", s.metrics)
-	return mux
 }
 
 // opsError answers the ops listener's own refusals in the error envelope.

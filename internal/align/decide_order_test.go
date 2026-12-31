@@ -140,8 +140,8 @@ func TestDecideTranslatesANonAiredOrder(t *testing.T) {
 			if d.Kind != tt.wantKind || d.Season != tt.wantSeason {
 				t.Errorf("scope = %v season %d, want %v season %d", d.Kind, d.Season, tt.wantKind, tt.wantSeason)
 			}
-			if !slices.Equal(d.Episodes, tt.wantEpisodes) {
-				t.Errorf("Episodes = %v, want %v", d.Episodes, tt.wantEpisodes)
+			if !slices.Equal(align.Numbers(&d), tt.wantEpisodes) {
+				t.Errorf("Episodes = %v, want %v", align.Numbers(&d), tt.wantEpisodes)
 			}
 			if !slices.Equal(d.Pairs, tt.wantPairs) || !slices.Equal(d.MissingPairs, tt.wantMissing) {
 				t.Errorf("Pairs, MissingPairs = %v, %v, want %v, %v", d.Pairs, d.MissingPairs, tt.wantPairs, tt.wantMissing)

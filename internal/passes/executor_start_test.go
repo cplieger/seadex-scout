@@ -262,7 +262,7 @@ func TestExecutor_Start(t *testing.T) {
 				t.Errorf("%d requests queued, want the %d the queue held before the refusal", got, passes.QueueCapacity)
 			}
 			if tk, err := ex.Submit(passes.Request{Kind: passes.KindQuick, Source: passes.SourceUI}); err == nil {
-				t.Errorf("Submit on a full queue = run %d, want ErrFull", tk.ID)
+				t.Errorf("Submit on a full queue = run %d, want ErrFull", passes.RunID(tk))
 			}
 		})
 	})

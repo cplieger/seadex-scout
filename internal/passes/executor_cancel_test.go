@@ -27,13 +27,13 @@ func TestExecutor_Cancel(t *testing.T) {
 			running := submit(t, ex, passes.KindQuick)
 			synctest.Wait()
 			queued := submit(t, ex, passes.KindFull)
-			if stopping, err := ex.Cancel(ownerCtx(t), queued.ID); err != nil || stopping {
+			if stopping, err := ex.Cancel(ownerCtx(t), passes.RunID(queued)); err != nil || stopping {
 				t.Errorf("cancel of a queued request = (%t, %v), want dropped", stopping, err)
 			}
 			if out := result(t, queued); out.OK || out.Reason != "cancelled" {
 				t.Errorf("cancelled request = %+v, want not OK with reason cancelled", out)
 			}
-			if _, err := ex.Cancel(ownerCtx(t), queued.ID); !errors.Is(err, passes.ErrPassNotFound) {
+			if _, err := ex.Cancel(ownerCtx(t), passes.RunID(queued)); !errors.Is(err, passes.ErrPassNotFound) {
 				t.Errorf("a repeat cancel = %v, want ErrPassNotFound", err)
 			}
 			close(gate)
@@ -41,7 +41,7 @@ func TestExecutor_Cancel(t *testing.T) {
 			if got := log.kinds(); !slices.Equal(got, []passes.Kind{passes.KindQuick}) {
 				t.Errorf("ran %v, want only the quick check", got)
 			}
-			if _, err := ex.Cancel(ownerCtx(t), running.ID); !errors.Is(err, passes.ErrPassNotFound) {
+			if _, err := ex.Cancel(ownerCtx(t), passes.RunID(running)); !errors.Is(err, passes.ErrPassNotFound) {
 				t.Errorf("cancel of a finished pass = %v, want ErrPassNotFound", err)
 			}
 		})
@@ -76,7 +76,7 @@ func TestExecutor_Cancel(t *testing.T) {
 			synctest.Wait()
 			next := submit(t, ex, passes.KindQuick)
 			for i := range 2 {
-				if stopping, err := ex.Cancel(ownerCtx(t), running.ID); err != nil || !stopping {
+				if stopping, err := ex.Cancel(ownerCtx(t), passes.RunID(running)); err != nil || !stopping {
 					t.Errorf("cancel %d of a running pass = (%t, %v), want stopping", i+1, stopping, err)
 				}
 			}
@@ -84,7 +84,7 @@ func TestExecutor_Cancel(t *testing.T) {
 			if out := result(t, running); out.OK || out.Reason != "cancelled" {
 				t.Errorf("cancelled pass = %+v, want not OK with reason cancelled", out)
 			}
-			if rec := f.record(t, running.ID); rec.Result != passes.ResultCancelled || rec.Phase != "catalogue_fetched" || rec.At.IsZero() {
+			if rec := f.record(t, passes.RunID(running)); rec.Result != passes.ResultCancelled || rec.Phase != "catalogue_fetched" || rec.At.IsZero() {
 				t.Errorf("run = %+v, want finished cancelled at phase catalogue_fetched", rec)
 			}
 			if !ex.LastFullFinished().IsZero() {
@@ -96,7 +96,7 @@ func TestExecutor_Cancel(t *testing.T) {
 			if got, want := log.kinds(), []passes.Kind{passes.KindFull, passes.KindQuick}; !slices.Equal(got, want) {
 				t.Errorf("ran %v, want %v (a cancelled full check covers nothing)", got, want)
 			}
-			if _, err := ex.Cancel(ownerCtx(t), running.ID); !errors.Is(err, passes.ErrPassNotFound) {
+			if _, err := ex.Cancel(ownerCtx(t), passes.RunID(running)); !errors.Is(err, passes.ErrPassNotFound) {
 				t.Errorf("cancel after the pass finished = %v, want ErrPassNotFound", err)
 			}
 		})
@@ -119,7 +119,7 @@ func TestExecutor_Cancel(t *testing.T) {
 			})
 			tk := submit(t, ex, passes.KindFull)
 			synctest.Wait()
-			if _, err := ex.Cancel(ownerCtx(t), tk.ID); !errors.Is(err, passes.ErrPassPublishing) {
+			if _, err := ex.Cancel(ownerCtx(t), passes.RunID(tk)); !errors.Is(err, passes.ErrPassPublishing) {
 				t.Errorf("cancel while publishing = %v, want ErrPassPublishing", err)
 			}
 			close(gate)
@@ -127,7 +127,7 @@ func TestExecutor_Cancel(t *testing.T) {
 			if out := result(t, tk); !out.OK {
 				t.Errorf("the publishing pass = %+v, want it completed OK", out)
 			}
-			if rec := f.record(t, tk.ID); rec.Result != passes.ResultOK || rec.Phase != passes.PhasePublishing {
+			if rec := f.record(t, passes.RunID(tk)); rec.Result != passes.ResultOK || rec.Phase != passes.PhasePublishing {
 				t.Errorf("run = %+v, want ok at phase %s", rec, passes.PhasePublishing)
 			}
 		})
@@ -146,7 +146,7 @@ func TestExecutor_Cancel(t *testing.T) {
 			})
 			tk := submit(t, ex, passes.KindFull)
 			synctest.Wait()
-			if stopping, err := ex.Cancel(ownerCtx(t), tk.ID); err != nil || !stopping {
+			if stopping, err := ex.Cancel(ownerCtx(t), passes.RunID(tk)); err != nil || !stopping {
 				t.Fatalf("cancel of the running pass = (%t, %v), want stopping", stopping, err)
 			}
 			close(gate)
@@ -154,10 +154,10 @@ func TestExecutor_Cancel(t *testing.T) {
 			if published {
 				t.Error("Publishing() = true after Cancel, want false")
 			}
-			if rec := f.record(t, tk.ID); rec.Result != passes.ResultCancelled || rec.Phase == passes.PhasePublishing {
+			if rec := f.record(t, passes.RunID(tk)); rec.Result != passes.ResultCancelled || rec.Phase == passes.PhasePublishing {
 				t.Errorf("run = %+v, want cancelled short of %s", rec, passes.PhasePublishing)
 			}
-			if stopping, err := ex.Cancel(ownerCtx(t), tk.ID); !errors.Is(err, passes.ErrPassNotFound) {
+			if stopping, err := ex.Cancel(ownerCtx(t), passes.RunID(tk)); !errors.Is(err, passes.ErrPassNotFound) {
 				t.Errorf("cancel after the pass finished = (%t, %v), want ErrPassNotFound", stopping, err)
 			}
 		})
@@ -186,15 +186,15 @@ func TestExecutor_CancelledFinishDoesNotBeat(t *testing.T) {
 		startExecutor(t, ex)
 		running := submit(t, ex, passes.KindFull)
 		synctest.Wait()
-		if stopping, err := ex.Cancel(ownerCtx(t), running.ID); err != nil || !stopping {
+		if stopping, err := ex.Cancel(ownerCtx(t), passes.RunID(running)); err != nil || !stopping {
 			t.Fatalf("cancel of the running pass = (%t, %v), want stopping", stopping, err)
 		}
 		synctest.Wait()
-		if rec := f.record(t, running.ID); rec.Result != passes.ResultCancelled || rec.At.IsZero() {
+		if rec := f.record(t, passes.RunID(running)); rec.Result != passes.ResultCancelled || rec.At.IsZero() {
 			t.Fatalf("run = %+v, want its cancelled finish stored", rec)
 		}
-		if !ex.LastFinished().IsZero() {
-			t.Errorf("LastFinished = %v after a cancelled pass, want zero", ex.LastFinished())
+		if last := f.latest(t).Finished; !last.IsZero() {
+			t.Errorf("a pass finished at %v after a cancelled one, want none", last)
 		}
 		if n := beats.Load(); n != 0 {
 			t.Errorf("%d beats after a cancelled finish, want 0", n)
@@ -290,7 +290,7 @@ func TestExecutor_ShutdownAfterThePublishStoredItsFinish(t *testing.T) {
 		if out := result(t, tk); !out.OK || out.Reason != "" {
 			t.Errorf("pass = %+v, want its own OK outcome", out)
 		}
-		if rec := f.record(t, tk.ID); rec.Result != passes.ResultOK {
+		if rec := f.record(t, passes.RunID(tk)); rec.Result != passes.ResultOK {
 			t.Errorf("run = %+v, want %s", rec, passes.ResultOK)
 		}
 	})
@@ -312,14 +312,14 @@ func TestExecutor_CancelOfARunningPassBeforeAShutdown(t *testing.T) {
 		shutdown := startExecutor(t, ex)
 		tk := submit(t, ex, passes.KindFull)
 		synctest.Wait()
-		if stopping, err := ex.Cancel(ownerCtx(t), tk.ID); err != nil || !stopping {
+		if stopping, err := ex.Cancel(ownerCtx(t), passes.RunID(tk)); err != nil || !stopping {
 			t.Fatalf("cancel of the running pass = (%t, %v), want stopping", stopping, err)
 		}
 		shutdown()
 		synctest.Wait()
 		open()
 		synctest.Wait()
-		if rec := f.record(t, tk.ID); rec.Result != passes.ResultCancelled || rec.Phase != "catalogue_fetched" {
+		if rec := f.record(t, passes.RunID(tk)); rec.Result != passes.ResultCancelled || rec.Phase != "catalogue_fetched" {
 			t.Errorf("run = %+v, want %s at the phase it reached", rec, passes.ResultCancelled)
 		}
 		if out := result(t, tk); out.Reason != "cancelled" {
@@ -339,13 +339,13 @@ func TestExecutor_CancelBeforeAShutdown(t *testing.T) {
 		submit(t, ex, passes.KindQuick)
 		synctest.Wait()
 		queued := submit(t, ex, passes.KindFull)
-		if stopping, err := ex.Cancel(ownerCtx(t), queued.ID); err != nil || stopping {
+		if stopping, err := ex.Cancel(ownerCtx(t), passes.RunID(queued)); err != nil || stopping {
 			t.Errorf("cancel of the queued request = (%t, %v), want dropped", stopping, err)
 		}
 		shutdown()
 		close(gate)
 		synctest.Wait()
-		if rec := f.record(t, queued.ID); rec.Result != passes.ResultCancelled {
+		if rec := f.record(t, passes.RunID(queued)); rec.Result != passes.ResultCancelled {
 			t.Errorf("run = %+v, want %s", rec, passes.ResultCancelled)
 		}
 		if out := result(t, queued); out.Reason != "cancelled" {

@@ -12,12 +12,14 @@ import (
 )
 
 // offering is fs's feed_offers row of the release key for arr.
-func (fs *feedStore) offering(t testing.TB, key, arr string) (ReleaseOffer, bool) {
+func (fs *feedStore) offering(t testing.TB, key, arr string) (releaseOffer, bool) {
 	t.Helper()
-	var got ReleaseOffer
+	var got releaseOffer
 	var found bool
 	storetest.Read(t, fs.st, func(r *store.ReadTx) (err error) {
-		got, found, err = fs.tables.Offering(r, key, arr)
+		got, found, err = store.One(r, func(scan store.Scan) (o releaseOffer, err error) {
+			return o, scan(&o.Title, &o.Withheld, &o.Category)
+		}, "select title, withheld, category from feed_offers where item = ? and arr = ?", key, arr)
 		return err
 	})
 	return got, found
@@ -37,7 +39,7 @@ func TestOffersKeepWhatACopyNames(t *testing.T) {
 	w := fs.writer(nyaaOnly, now)
 	one, two, three := curatedNyaa(1, "https://nyaa.si/view/1", ""), curatedNyaa(2, "https://nyaa.si/view/2", ""), curatedNyaa(3, "https://nyaa.si/view/3", "")
 	fs.publish(t, w, []seadex.Entry{one, two, three}, FeedInfo{}, nil)
-	first := map[string]ReleaseOffer{}
+	first := map[string]releaseOffer{}
 	for _, key := range []string{"nyaa:1", "nyaa:2", "nyaa:3"} {
 		for _, arr := range []string{library.ArrSonarr, library.ArrRadarr} {
 			got, found := fs.offering(t, key, arr)
@@ -80,14 +82,14 @@ func TestJournaledOffer(t *testing.T) {
 	cases := []struct {
 		name   string
 		it     *journalItem
-		want   ReleaseOffer
+		want   releaseOffer
 		sonarr bool
 	}{
-		{name: "a Sonarr copy of an item with a twin", it: twinned, sonarr: true, want: ReleaseOffer{Title: "Show S01E01", Category: catAnime}},
-		{name: "a Radarr copy of an item with a twin", it: twinned, want: ReleaseOffer{Title: "Show 01", Category: catMovies}},
-		{name: "a Sonarr copy of an item with no twin and no code", it: plain, sonarr: true, want: ReleaseOffer{Title: "Film", Category: catMovies}},
-		{name: "a Sonarr copy of an item storing a code", it: coded, sonarr: true, want: ReleaseOffer{Withheld: WithheldNoMapping}},
-		{name: "a Radarr copy of an item storing a Sonarr code", it: coded, want: ReleaseOffer{Title: "Lone film", Category: catMovies}},
+		{name: "a Sonarr copy of an item with a twin", it: twinned, sonarr: true, want: releaseOffer{Title: "Show S01E01", Category: catAnime}},
+		{name: "a Radarr copy of an item with a twin", it: twinned, want: releaseOffer{Title: "Show 01", Category: catMovies}},
+		{name: "a Sonarr copy of an item with no twin and no code", it: plain, sonarr: true, want: releaseOffer{Title: "Film", Category: catMovies}},
+		{name: "a Sonarr copy of an item storing a code", it: coded, sonarr: true, want: releaseOffer{Withheld: WithheldNoMapping}},
+		{name: "a Radarr copy of an item storing a Sonarr code", it: coded, want: releaseOffer{Title: "Lone film", Category: catMovies}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

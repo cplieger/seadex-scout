@@ -178,7 +178,7 @@ func TestEveryLoopExitLogs(t *testing.T) {
 				})
 				tk := submit(t, ex, passes.KindFull)
 				synctest.Wait()
-				if _, err := ex.Cancel(ownerCtx(t), tk.ID); err != nil {
+				if _, err := ex.Cancel(ownerCtx(t), passes.RunID(tk)); err != nil {
 					t.Fatalf("Cancel = %v", err)
 				}
 				synctest.Wait()
@@ -196,7 +196,7 @@ func TestEveryLoopExitLogs(t *testing.T) {
 				submit(t, ex, passes.KindQuick)
 				synctest.Wait()
 				queued := submit(t, ex, passes.KindFull)
-				if _, err := ex.Cancel(ownerCtx(t), queued.ID); err != nil {
+				if _, err := ex.Cancel(ownerCtx(t), passes.RunID(queued)); err != nil {
 					t.Fatalf("Cancel = %v", err)
 				}
 				close(gate)

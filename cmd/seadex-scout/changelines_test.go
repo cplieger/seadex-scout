@@ -98,25 +98,33 @@ type changeLine struct {
 	msg string
 	// stored is the line's stored attribute, "" when it has none.
 	stored string
-	// written is whether the line was logged on a write's context, which
-	// only the write helper does, after the write committed.
+	// written is whether the line was logged on the context of a write that had
+	// committed by then.
 	written bool
 }
 
+// changeLog holds the change lines, and the contexts of the writes that committed.
 type changeLog struct {
-	lines []changeLine
-	mu    sync.Mutex
+	writes map[context.Context]bool
+	lines  []changeLine
+	mu     sync.Mutex
+}
+
+// committed is the store's hook between a write's commit and its lines.
+func (l *changeLog) committed(ctx context.Context) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.writes[ctx] = true
 }
 
 // watchChangeLines records every change line h handles from now on.
 func watchChangeLines(h *lineHook) *changeLog {
-	l := &changeLog{}
+	l := &changeLog{writes: map[context.Context]bool{}}
 	h.on = func(ctx context.Context, r slog.Record) {
 		if !changeMessages[r.Message] {
 			return
 		}
-		_, written := store.OpOf(ctx)
-		line := changeLine{msg: r.Message, written: written}
+		line := changeLine{msg: r.Message}
 		r.Attrs(func(a slog.Attr) bool {
 			if a.Key == "stored" {
 				line.stored = a.Value.String()
@@ -125,6 +133,7 @@ func watchChangeLines(h *lineHook) *changeLog {
 		})
 		l.mu.Lock()
 		defer l.mu.Unlock()
+		line.written = l.writes[ctx]
 		l.lines = append(l.lines, line)
 	}
 	return l
@@ -195,7 +204,7 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 	t.Run("every writer's lines are written after its commit", func(t *testing.T) {
 		lines := watchChangeLines(hookDefault(t))
 		up := newUpstreamFakes(t)
-		p := newPassHarness(t, up, harnessOptions{feed: true})
+		p := newPassHarness(t, up, harnessOptions{feed: true, beforeLines: lines.committed})
 		ex := p.liveExecutor(t)
 		f := sweepLibrary()
 		copies := firstFullCheck(t, p, &f)
@@ -254,7 +263,7 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 
 	t.Run("the start transaction's lines are written after its commit", func(t *testing.T) {
 		lines := watchChangeLines(hookDefault(t))
-		p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+		p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{beforeLines: lines.committed})
 		f := sweepLibrary()
 		firstFullCheck(t, p, &f)
 		k, other := f.copies[0].key(), f.copies[2].key()
@@ -271,14 +280,14 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		p.sendGrab(t, &grablog.Attempt{Copy: other, GUID: "other-guid", BatchID: batch})
 		lines.wantWritten(t, "grab requested")
 
-		p.reopen(t, harnessOptions{noSeed: true})
+		p.reopen(t, harnessOptions{noSeed: true, beforeLines: lines.committed})
 		lines.wantWritten(t, "pass finished", "grab batch finished")
 	})
 
 	t.Run("a write whose end nobody knows writes no change line", func(t *testing.T) {
 		lines := watchChangeLines(hookDefault(t))
 		up := newUpstreamFakes(t)
-		p := newPassHarness(t, up, harnessOptions{feed: true})
+		p := newPassHarness(t, up, harnessOptions{feed: true, beforeLines: lines.committed})
 		f := sweepLibrary()
 		copies := firstFullCheck(t, p, &f)
 		finding := f.copies[0].key()
@@ -309,7 +318,7 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		}
 		lines.wantNone(t)
 
-		p.reopen(t, harnessOptions{feed: true})
+		p.reopen(t, harnessOptions{feed: true, beforeLines: lines.committed})
 		owner = p.ownerSession(t, time.Now())
 		if w := p.dismiss(t, owner, finding, releaseKey); w.Code != http.StatusOK {
 			t.Errorf("PUT after the fault = %d %s, want 200", w.Code, w.Body)

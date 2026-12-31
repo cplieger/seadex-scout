@@ -20,12 +20,8 @@ import (
 	"golang.org/x/text/language"
 )
 
-// Shapes, as the view stores them.
-const (
-	ShapeJudged = "judged"
-	shapeHidden = "hidden"
-	ShapeKept   = "kept"
-)
+// shapeHidden is the shape of a hidden copy, as the view stores it.
+const shapeHidden = "hidden"
 
 // Need groups, in the rail's order.
 const (
@@ -49,7 +45,6 @@ const (
 var (
 	NeedGroups   = []string{needUpgrade, needManual, needMaybe, needWithheld}
 	sinceGroups  = []string{"resolved", "verdict", "cleared", "added", "hidden", "kept"}
-	SortColumns  = []string{"title", "arr", columnVerdict, "action", "size", "change", "special"}
 	arrOrder     = []string{"sonarr", "radarr"}
 	verdictCodes = []string{
 		"have_best", verdictHaveAlt, "have_older_revision", "have_unlisted", "unverified",

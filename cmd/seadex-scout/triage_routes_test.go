@@ -162,8 +162,8 @@ func TestDismissalRoutes(t *testing.T) {
 		"not a string":        {`{"release_key":12}`, codeInvalidBody, "release_key", wire.CodeBadReleaseKey},
 		"another field":       {fmt.Sprintf(`{"release_key":%q,"at":1}`, key), codeInvalidBody, "", ""},
 		"an array of the key": {fmt.Sprintf(`[%q]`, key), codeInvalidBody, "", ""},
-		"an empty body":       {``, wire.CodeBadBody, "", ""},
-		"two values":          {fmt.Sprintf(`{"release_key":%q}{}`, key), wire.CodeBadBody, "", ""},
+		"an empty body":       {``, httpwire.CodeBadBody, "", ""},
+		"two values":          {fmt.Sprintf(`{"release_key":%q}{}`, key), httpwire.CodeBadBody, "", ""},
 	} {
 		t.Run("a body with "+name+" is refused naming the field", func(t *testing.T) {
 			tc.want(t, name, p.call(t, owner, http.MethodPost, dismissalPath(movie)+"/dismiss", []byte(tc.body)))
@@ -389,7 +389,7 @@ func TestLastSeenRoutes(t *testing.T) {
 		"a body carrying at":        {`{"seq":1,"at":"2026-01-01T00:00:00Z"}`, codeInvalidBody, "", ""},
 		"a body of key fields":      {`{"key":"a","audit_key":"b"}`, codeInvalidBody, "seq", errcode.FieldRequired},
 		"a cursor in an array body": {`[1]`, codeInvalidBody, "", ""},
-		"an empty body":             {``, wire.CodeBadBody, "", ""},
+		"an empty body":             {``, httpwire.CodeBadBody, "", ""},
 	} {
 		t.Run(name+" is refused naming the field", func(t *testing.T) {
 			tc.want(t, name, p.call(t, owner, http.MethodPost, "/api/me/last-seen/mark", []byte(tc.body)))
@@ -412,12 +412,12 @@ func TestLastSeenRoutes(t *testing.T) {
 		if b := p.bootstrapMark(t, owner); b.Seq != got.Seq || !equalAt(b.At, got.At) {
 			t.Errorf("bootstrap after undo = %+v, want %+v", b, got)
 		}
-		wantRouteError(t, "second undo", undo(t, uint64(set.Seq)), http.StatusPreconditionFailed, wire.CodeStaleVersion)
+		wantRouteError(t, "second undo", undo(t, uint64(set.Seq)), http.StatusPreconditionFailed, httpwire.CodeStaleVersion)
 	})
 	t.Run("Undo after another tab moved the mark answers stale_version", func(t *testing.T) {
 		mine := decodeAnswer[wire.LastSeen](t, "mark", mark(t, fmt.Sprint(head-1)), http.StatusOK)
 		other := decodeAnswer[wire.LastSeen](t, "other tab", mark(t, fmt.Sprint(head)), http.StatusOK)
-		wantRouteError(t, "undo of a moved mark", undo(t, uint64(mine.Seq)), http.StatusPreconditionFailed, wire.CodeStaleVersion)
+		wantRouteError(t, "undo of a moved mark", undo(t, uint64(mine.Seq)), http.StatusPreconditionFailed, httpwire.CodeStaleVersion)
 		if b := p.bootstrapMark(t, owner); b.Seq != other.Seq {
 			t.Errorf("bootstrap after the refused undo = %+v, want %+v", b, other)
 		}

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/server"
@@ -201,7 +202,7 @@ func TestHoldState(t *testing.T) {
 					serveHold(ctx, &d, held)
 				}()
 				synctest.Wait()
-				code, body := getHealthz(t, srv)
+				code, body := getHealthz(t, marks)
 				var got struct {
 					Status  string   `json:"status"`
 					Reasons []string `json:"reasons"`
@@ -282,7 +283,7 @@ func TestHoldStateNotOnAHeldLock(t *testing.T) {
 	defer marks.Close()
 	d := storeDeps(t, dir, marks)
 	_, held, err := openOrHold(t.Context(), &d)
-	if !errors.Is(err, store.ErrLocked) || held != nil {
+	if !errors.Is(err, sqlitestore.ErrLocked) || held != nil {
 		t.Errorf("openOrHold = hold %v, error %v; want ErrLocked and no hold state", held, err)
 	}
 	if got := failingHealth(marks); !slices.Equal(got, []string{"seadex-scout is starting or stopping"}) {

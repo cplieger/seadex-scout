@@ -68,7 +68,7 @@ func TestExecutor_ProgressInMemory(t *testing.T) {
 			if got := storetest.Rev(t, f.st) - before; got != 2 {
 				t.Errorf("the full check committed %d revisions, want 2", got)
 			}
-			if rec := f.record(t, tk.ID); rec.Result != passes.ResultOK || rec.Phase != passes.PhasePublishing {
+			if rec := f.record(t, passes.RunID(tk)); rec.Result != passes.ResultOK || rec.Phase != passes.PhasePublishing {
 				t.Errorf("row = %s at %s, want ok at publishing", rec.Result, rec.Phase)
 			}
 		})
@@ -101,21 +101,21 @@ func TestExecutor_ProgressInMemory(t *testing.T) {
 				t.Fatal("Work has no running pass")
 			}
 			got := *w.Running
-			if got.ID != full.ID || got.Kind != passes.KindFull || got.Phase != passes.PhaseWalkingRadarr ||
+			if got.ID != passes.RunID(full) || got.Kind != passes.KindFull || got.Phase != passes.PhaseWalkingRadarr ||
 				got.Step != (passes.Step{N: 3, Of: 8}) || got.Started.IsZero() {
-				t.Errorf("Work.Running = %+v, want run %d, full, walking_radarr, step 3 of 8, started", got, full.ID)
+				t.Errorf("Work.Running = %+v, want run %d, full, walking_radarr, step 3 of 8, started", got, passes.RunID(full))
 			}
-			if want := []passes.Queued{{ID: quick.ID, Kind: passes.KindQuick}}; len(w.Queued) != 1 || w.Queued[0] != want[0] {
+			if want := []passes.Queued{{ID: passes.RunID(quick), Kind: passes.KindQuick}}; len(w.Queued) != 1 || w.Queued[0] != want[0] {
 				t.Errorf("Work.Queued = %+v, want %+v", w.Queued, want)
 			}
 			wantPhases := []passes.Phase{passes.PhaseStarted, passes.PhaseWalkingSonarr, passes.PhaseWalkingRadarr}
 			if got := p.phases(); !equalPhases(got, wantPhases) {
 				t.Errorf("the hook saw phases %v, want %v", got, wantPhases)
 			}
-			if rec := f.record(t, full.ID); rec.Phase != passes.PhaseStarted || rec.Step != (passes.Step{}) {
+			if rec := f.record(t, passes.RunID(full)); rec.Phase != passes.PhaseStarted || rec.Step != (passes.Step{}) {
 				t.Errorf("the running pass's row = %s %v, want its start row, started with no step", rec.Phase, rec.Step)
 			}
-			if f.found(t, quick.ID) {
+			if f.found(t, passes.RunID(quick)) {
 				t.Error("the queued request has a row, want none until it starts")
 			}
 			close(release)
@@ -150,7 +150,7 @@ func TestExecutor_CancelInMemory(t *testing.T) {
 			synctest.Wait()
 			queued := submit(t, ex, passes.KindQuick)
 			before := storetest.Rev(t, f.st)
-			stopping, err := ex.Cancel(ownerCtx(t), queued.ID)
+			stopping, err := ex.Cancel(ownerCtx(t), passes.RunID(queued))
 			if err != nil || stopping {
 				t.Fatalf("Cancel = %v, %v, want false, nil", stopping, err)
 			}
@@ -160,7 +160,7 @@ func TestExecutor_CancelInMemory(t *testing.T) {
 			if got := storetest.Rev(t, f.st) - before; got != 1 {
 				t.Errorf("the cancel committed %d revisions, want 1", got)
 			}
-			rec := f.record(t, queued.ID)
+			rec := f.record(t, passes.RunID(queued))
 			if rec.Result != passes.ResultCancelled || rec.CancelledBy != "anna" || !rec.Started.IsZero() {
 				t.Errorf("row = %+v, want cancelled by owner, never started", rec)
 			}
@@ -185,7 +185,7 @@ func TestExecutor_CancelInMemory(t *testing.T) {
 			})
 			tk := submit(t, ex, passes.KindFull)
 			<-marked
-			stopping, err := ex.Cancel(ownerCtx(t), tk.ID)
+			stopping, err := ex.Cancel(ownerCtx(t), passes.RunID(tk))
 			if err != nil || !stopping {
 				t.Fatalf("Cancel = %v, %v, want true, nil", stopping, err)
 			}
@@ -193,7 +193,7 @@ func TestExecutor_CancelInMemory(t *testing.T) {
 			if out := result(t, tk); out.OK || out.Reason != "cancelled" {
 				t.Errorf("result = %+v, want not ok, cancelled", out)
 			}
-			rec := f.record(t, tk.ID)
+			rec := f.record(t, passes.RunID(tk))
 			if rec.Result != passes.ResultCancelled || rec.Phase != passes.PhaseWalkingSonarr ||
 				rec.Step != (passes.Step{N: 2, Of: 8}) || rec.CancelledBy != "anna" {
 				t.Errorf("row = %s at %s %v by %q, want cancelled at walking_sonarr, step 2 of 8, by owner",
@@ -215,15 +215,15 @@ func TestExecutor_CancelInMemory(t *testing.T) {
 			})
 			tk := submit(t, ex, passes.KindQuick)
 			<-publishing
-			if _, err := ex.Cancel(ownerCtx(t), tk.ID); !errors.Is(err, passes.ErrPassPublishing) {
+			if _, err := ex.Cancel(ownerCtx(t), passes.RunID(tk)); !errors.Is(err, passes.ErrPassPublishing) {
 				t.Errorf("Cancel during the publish = %v, want ErrPassPublishing", err)
 			}
 			close(release)
 			synctest.Wait()
-			if _, err := ex.Cancel(ownerCtx(t), tk.ID); !errors.Is(err, passes.ErrPassNotFound) {
+			if _, err := ex.Cancel(ownerCtx(t), passes.RunID(tk)); !errors.Is(err, passes.ErrPassNotFound) {
 				t.Errorf("Cancel of a finished pass = %v, want ErrPassNotFound", err)
 			}
-			if _, err := ex.Cancel(ownerCtx(t), tk.ID+10); !errors.Is(err, passes.ErrPassNotFound) {
+			if _, err := ex.Cancel(ownerCtx(t), passes.RunID(tk)+10); !errors.Is(err, passes.ErrPassNotFound) {
 				t.Errorf("Cancel of an unknown id = %v, want ErrPassNotFound", err)
 			}
 		})
@@ -255,12 +255,12 @@ func TestExecutor_AcrossARestart(t *testing.T) {
 			})
 			tk := submit(t, ex, passes.KindQuick)
 			<-marked
-			rec := f.record(t, tk.ID)
+			rec := f.record(t, passes.RunID(tk))
 			if rec.Result != "" || rec.Started.IsZero() || rec.Phase != passes.PhaseStarted {
 				t.Errorf("the running pass's row = %+v, want open, started, at started", rec)
 			}
 			f.write(t, f.runs.CloseInterrupted)
-			if rec := f.record(t, tk.ID); rec.Result != passes.ResultInterrupted || rec.Phase != passes.PhaseStarted {
+			if rec := f.record(t, passes.RunID(tk)); rec.Result != passes.ResultInterrupted || rec.Phase != passes.PhaseStarted {
 				t.Errorf("the closed row = %s at %s, want interrupted at started", rec.Result, rec.Phase)
 			}
 			close(release)
@@ -290,7 +290,7 @@ func TestExecutor_AcrossARestart(t *testing.T) {
 			submit(t, ex, passes.KindFull)
 			synctest.Wait()
 			queued := submit(t, ex, passes.KindQuick)
-			last := queued.ID
+			last := passes.RunID(queued)
 			cancel()
 			close(held)
 			ex.Close()

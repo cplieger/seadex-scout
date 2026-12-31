@@ -22,9 +22,11 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/indexer"
@@ -487,7 +489,7 @@ func TestPeopleUnreadable(t *testing.T) {
 	if w := serve(secure(t, s), http.MethodGet, "192.0.2.10:9119", "/", nil); w.Header().Get(treeHeader) != "page" {
 		t.Errorf("GET / = %d, want the page", w.Code)
 	}
-	if w := serve(s.OpsHandler(), http.MethodGet, "192.0.2.10:8119", "/healthz", nil); w.Code != http.StatusOK {
+	if w := serve(s.healthz, http.MethodGet, "192.0.2.10:8119", "/healthz", nil); w.Code != http.StatusOK {
 		t.Errorf("GET /healthz on the ops listener = %d", w.Code)
 	}
 }
@@ -584,7 +586,7 @@ func TestGate401PointsAtTheContract(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "https://192.0.2.10:9119"+wirespec.Prefix+"/library", nil)
 	w := httptest.NewRecorder()
 	secure(t, s).ServeHTTP(w, r)
-	if env := decodeEnvelope(t, w.Body); w.Code != http.StatusUnauthorized || env.Code != wire.CodeAuthRequired {
+	if env := decodeEnvelope(t, w.Body); w.Code != http.StatusUnauthorized || env.Code != access.CodeAuthRequired {
 		t.Fatalf("= %d %s, want 401 auth_required", w.Code, env.Code)
 	}
 	if got := w.Header().Values("Link"); !slices.Equal(got, []string{descriptionLinks}) {
@@ -613,10 +615,10 @@ func TestUnsafeRoutesRefuse(t *testing.T) {
 		{name: "a cross-site page", as: session, hdr: http.Header{"Sec-Fetch-Site": {"cross-site"}}, code: codeCrossOriginRefused},
 		{name: "another origin", as: session, hdr: http.Header{"Origin": {"https://evil.example"}}, code: codeCrossOriginRefused},
 		{name: "its own origin", as: session, hdr: http.Header{"Origin": {"https://192.0.2.10:9119"}}},
-		{name: "a session on another wire version", as: session, hdr: http.Header{"Wire-Version": {"2.0"}}, code: wire.CodeWireMismatch},
+		{name: "a session on another wire version", as: session, hdr: http.Header{"Wire-Version": {"2.0"}}, code: httpwire.CodeWireMismatch},
 		{name: "a session on this wire version", as: session, hdr: http.Header{"Wire-Version": {wireVersion}}},
 		{name: "a session naming no wire version", as: session},
-		{name: "a key on another wire version", as: key, hdr: http.Header{"Wire-Version": {"2.0"}}, code: wire.CodeWireMismatch},
+		{name: "a key on another wire version", as: key, hdr: http.Header{"Wire-Version": {"2.0"}}, code: httpwire.CodeWireMismatch},
 		{name: "a key from a cross-site page", as: key, hdr: http.Header{"Sec-Fetch-Site": {"cross-site"}}},
 		{name: "a key naming no wire version", as: key},
 	} {
@@ -702,7 +704,7 @@ func TestMetricsUnset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New with no metrics handler: %v", err)
 	}
-	if w := serve(s.OpsHandler(), http.MethodGet, "192.0.2.10:8119", "/metrics", nil); w.Code != http.StatusNotFound {
+	if w := serve(s.metrics, http.MethodGet, "192.0.2.10:8119", "/metrics", nil); w.Code != http.StatusNotFound {
 		t.Errorf("GET /metrics = %d, want 404", w.Code)
 	}
 }

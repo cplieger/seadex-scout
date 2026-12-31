@@ -251,14 +251,14 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 		{"overrides.export", "/api/overrides/export"},
 	} {
 		get(read.row, "", readKey, read.target)
-		get(read.row, wire.CodeAuthRequired, nil, read.target)
+		get(read.row, access.CodeAuthRequired, nil, read.target)
 	}
 	get("entries.get", "", owner, "/api/entries/"+al)
 	get("entries.get", wire.CodeNotFound, owner, "/api/entries/9")
 	get("entries.grabs", "", readKey, "/api/entries/"+al+"/grabs")
 	get("entries.grabs", wire.CodeNotFound, owner, "/api/entries/9/grabs")
 	get("findings.get", "", readKey, "/api/findings/"+findingOf(t, f))
-	get("findings.get", wire.CodeAuthRequired, nil, "/api/findings/"+findingOf(t, f))
+	get("findings.get", access.CodeAuthRequired, nil, "/api/findings/"+findingOf(t, f))
 	get("findings.get", wire.CodeNotFound, owner, "/api/findings/000000000000")
 	get("findings.get", codeInvalidPath, owner, "/api/findings/00000000000G")
 	get("activity.list", "", owner, "/api/activity")
@@ -280,7 +280,7 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 		get("settings."+whole, access.CodeRightRequired, readKey, "/api/settings/"+whole)
 	}
 	get("lists.now", "", readKey, "/api/lists/now?kind=library")
-	get("lists.now", wire.CodeAuthRequired, nil, "/api/lists/now?kind=library")
+	get("lists.now", access.CodeAuthRequired, nil, "/api/lists/now?kind=library")
 	get("feed_keys.all", "", allKey, "/api/feed/keys/all")
 	get("feed_keys.all", access.CodeRightRequired, readKey, "/api/feed/keys/all")
 
@@ -315,7 +315,7 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 	add("last_seen.mark", "", owner, http.MethodPost, "/api/me/last-seen/mark", "", `{"seq":1}`)
 	add("last_seen.mark", codeInvalidBody, owner, http.MethodPost, "/api/me/last-seen/mark", "", `{"seq":"1"}`)
 	add("last_seen.mark", "", owner, http.MethodPost, "/api/me/last-seen/mark", "", `{"seq":2}`)
-	add("last_seen.undo", wire.CodeStaleVersion, owner, http.MethodPost, "/api/me/last-seen/undo", "", `{"undo_of":999}`)
+	add("last_seen.undo", httpwire.CodeStaleVersion, owner, http.MethodPost, "/api/me/last-seen/undo", "", `{"undo_of":999}`)
 	add("last_seen.undo", "", owner, http.MethodPost, "/api/me/last-seen/undo", "", `{"undo_of":2}`)
 
 	arr := `{"value":{"url":"http://other.test","public_url":"","enabled":false}%s}`
@@ -333,7 +333,7 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 		add(row+".check", "", owner, http.MethodPost, at+"/check", "", bodies[section])
 		add(row+".check", codeInvalidBody, owner, http.MethodPost, at+"/check", "", `{"value":{},"nope":1}`)
 		add(row, "", owner, http.MethodPut, at, f.sectionTag(t, section), bodies[section])
-		add(row, wire.CodeStaleVersion, owner, http.MethodPut, at, `"ANOTHERSTATE"`, bodies[section])
+		add(row, httpwire.CodeStaleVersion, owner, http.MethodPut, at, `"ANOTHERSTATE"`, bodies[section])
 	}
 	add("settings.import", "", owner, http.MethodPost, "/api/settings/import", "", exported(t, f))
 	add("settings.import", "settings_file_foreign", owner, http.MethodPost, "/api/settings/import", "", `{"app":"another"}`)
@@ -359,7 +359,7 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 	add("overrides.preview", "", owner, http.MethodPost, override+"/preview", "", record)
 	add("overrides.preview", wire.CodeOverridesInvalid, owner, http.MethodPost, override+"/preview", "", `{"record":{"anilist_id":1}}`)
 	add("overrides.save", "", owner, http.MethodPut, override, f.tag(1), record)
-	add("overrides.save", wire.CodeStaleVersion, owner, http.MethodPut, override, f.tag(1), `{"record":{"anilist_id":`+al+`}}`)
+	add("overrides.save", httpwire.CodeStaleVersion, owner, http.MethodPut, override, f.tag(1), `{"record":{"anilist_id":`+al+`}}`)
 	add("overrides.delete", wire.CodeOverrideNotFound, owner, http.MethodDelete, "/api/overrides/9", f.tag(0), "")
 	add("overrides.delete", "", owner, http.MethodDelete, "/api/overrides/"+strconv.Itoa(removed), f.tag(1), "")
 	add("overrides.import", "", owner, http.MethodPost, "/api/overrides/import", "", importJSON(`[`+akiraRecord+`]`, false, false))

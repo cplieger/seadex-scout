@@ -307,7 +307,7 @@ func TestPeopleDamagedWhileRunning(t *testing.T) {
 	}
 	rec := capture.Default(t)
 	for range 2 {
-		p.c.report(t.Context(), passes.Request{Kind: passes.KindFull})
+		p.c.pass(t.Context(), passes.Request{Kind: passes.KindFull})
 	}
 	if n := rec.CountLevel(slog.LevelError, "the accounts are damaged"); n != 1 {
 		t.Errorf("ERROR lines = %d, want one: %v", n, rec.Messages())

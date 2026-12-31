@@ -81,10 +81,6 @@ func (e *OpenError) Release() error {
 	return e.set.Close(context.Background())
 }
 
-// ErrLocked matches an Open refused because another process has the store
-// open; the daemon exits 1 on it.
-var ErrLocked = sqlitestore.ErrLocked
-
 // Options configures Open. Every hook is nil in the daemon.
 type Options struct {
 	// BeforeLines runs after a write is on the disk and before its queued
@@ -177,7 +173,7 @@ func appPart() sqlitestore.Part {
 }
 
 // Open opens the store in dir and, when dir holds nothing of a store and no
-// backup and the app never ran here, makes it. Its error matches ErrLocked when
+// backup and the app never ran here, makes it. Its error matches sqlitestore.ErrLocked when
 // another process has the store open, sqlitestore.ErrNotMounted when a new store would
 // be gone with the container, and is an *OpenError for every other failure.
 func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint:gocritic // hugeParam: the store keeps a copy

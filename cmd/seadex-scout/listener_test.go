@@ -26,12 +26,12 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-// freeAddrPair answers two loopback addresses that differ and that no
-// listener holds when it returns: both listeners stay open until both ports
+// freeAddrs answers three loopback addresses that differ and that no
+// listener holds when it returns: all listeners stay open until all ports
 // are chosen, so the kernel cannot hand one port out twice.
-func freeAddrPair(t *testing.T) (product, ops string) {
+func freeAddrs(t *testing.T) (product, plain, ops string) {
 	t.Helper()
-	var addrs [2]string
+	var addrs [3]string
 	for i := range addrs {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -40,7 +40,7 @@ func freeAddrPair(t *testing.T) (product, ops string) {
 		defer func() { _ = ln.Close() }()
 		addrs[i] = ln.Addr().String()
 	}
-	return addrs[0], addrs[1]
+	return addrs[0], addrs[1], addrs[2]
 }
 
 // probeClient bounds each request, so a connection a listener accepts and
@@ -92,8 +92,7 @@ func pollDraining(t *testing.T, url string) (code int, body string) {
 // and the HTTPS and ops addresses. Nobody has an account in it.
 func listen(t *testing.T, cfg *server.Config) (ls *server.Listeners, product, ops string) {
 	t.Helper()
-	cfg.Addr, cfg.OpsAddr = freeAddrPair(t)
-	cfg.PlainAddr = "127.0.0.1:0"
+	cfg.Addr, cfg.PlainAddr, cfg.OpsAddr = freeAddrs(t)
 	st, err := store.Open(t.Context(), t.TempDir(), store.Options{Build: "test"})
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +127,8 @@ func listen(t *testing.T, cfg *server.Config) (ls *server.Listeners, product, op
 func TestStartListener(t *testing.T) {
 	t.Run("serves until stop and stops clean", func(t *testing.T) {
 		rec := capture.Default(t)
-		ls, product, ops := listen(t, &server.Config{})
+		cfg := &server.Config{}
+		ls, product, ops := listen(t, cfg)
 		stop := startListener(t.Context(), ls)
 		resp := waitServing(t, "http://"+ops+"/healthz")
 		_ = resp.Body.Close()
@@ -141,7 +141,7 @@ func TestStartListener(t *testing.T) {
 			t.Errorf("GET /api/openapi.json on the product port = %d, want 200", resp.StatusCode)
 		}
 		stop()
-		for _, addr := range []string{product, ls.PlainAddr().String(), ops} {
+		for _, addr := range []string{product, cfg.PlainAddr, ops} {
 			if _, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
 				t.Errorf("%s still accepts after stop returned", addr)
 			}
@@ -168,12 +168,13 @@ func TestStartListener(t *testing.T) {
 		marks := healthmark.New()
 		ownHealth(ctx, marks)
 		marks.Ready()
-		ls, _, ops := listen(t, &server.Config{Torznab: feed, Deps: server.Deps{Health: marks.Checks()}})
+		cfg := &server.Config{Torznab: feed, Deps: server.Deps{Health: marks.Checks()}}
+		ls, _, ops := listen(t, cfg)
 		stop := startListener(ctx, ls)
 		resp := waitServing(t, "http://"+ops+"/healthz")
 		_ = resp.Body.Close()
 		go func() {
-			if resp, err := http.Get("http://" + ls.PlainAddr().String() + "/nyaa/api?t=caps"); err == nil {
+			if resp, err := http.Get("http://" + cfg.PlainAddr + "/nyaa/api?t=caps"); err == nil {
 				_ = resp.Body.Close()
 			}
 		}()

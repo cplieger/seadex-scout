@@ -94,7 +94,7 @@ func TestPassJudgesTheProwlarrKey(t *testing.T) {
 			answers = append(answers, target+"\n"+p.call(t, owner, http.MethodGet, target, nil).Body.String())
 		}
 		r := httptest.NewRecorder()
-		p.c.server.OpsHandler().ServeHTTP(r, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:8119/metrics", nil))
+		p.c.metrics.Handler().ServeHTTP(r, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:8119/metrics", nil))
 		answers = append(answers, "/metrics\n"+r.Body.String())
 		for _, a := range answers {
 			if strings.Contains(a, keys.prowlarrKey) {

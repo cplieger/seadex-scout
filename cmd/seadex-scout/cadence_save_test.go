@@ -120,7 +120,7 @@ func (p *passHarness) firstFinish(t *testing.T) {
 	t.Helper()
 	for range 600 {
 		synctest.Wait()
-		if !p.c.ex.LastFinished().IsZero() {
+		if !p.latest(t).Finished.IsZero() {
 			return
 		}
 		time.Sleep(time.Second)
@@ -152,7 +152,7 @@ func TestCadenceSaveMovesTimerAndDeadline(t *testing.T) {
 			var quick time.Time
 			minutes(int(quickBound/time.Minute)+1, func(m int) {
 				p.wantUnmarked(t, "after the save")
-				if f := p.c.ex.LastFinished(); quick.IsZero() && f.After(saved) {
+				if f := p.latest(t).Finished; quick.IsZero() && f.After(saved) {
 					quick = f
 				}
 			})

@@ -212,10 +212,9 @@ func TestCancelledPassPublishesNothing(t *testing.T) {
 		_, err := f.st.t.Inputs.PutEntries(tx, f.sd.entries)
 		return err
 	})
-	ids := make(chan uint64, 1)
 	var ex *passes.Executor
 	cancelling := &cancelOnLoad{StoreState: f.st, cancel: func() {
-		if _, err := ex.Cancel(context.Background(), <-ids); err != nil {
+		if _, err := ex.Cancel(context.Background(), ex.Work().Running.ID); err != nil {
 			t.Errorf("Cancel: %v", err)
 		}
 	}}
@@ -230,11 +229,10 @@ func TestCancelledPassPublishesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids <- tk.ID
 	if out := awaitResult(t, tk); out.OK || out.Reason != "cancelled" {
 		t.Errorf("cancelled re-evaluate = %+v, want not OK with reason cancelled", out)
 	}
-	if rec := f.run(t, tk.ID); rec.Result != passes.ResultCancelled {
+	if rec := lastRun(t, f.st); rec.Result != passes.ResultCancelled {
 		t.Errorf("run = %+v, want cancelled", rec)
 	}
 	f.unchanged(t, frierenCopy, before)

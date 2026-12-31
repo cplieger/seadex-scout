@@ -20,7 +20,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
-	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // keySentinel stands for a key a person typed. No answer, log line, history or exported
@@ -185,7 +184,7 @@ func TestSettingsRefusals(t *testing.T) {
 	for name, c := range map[string]struct {
 		tag  string
 		code errcode.Code
-	}{"no If-Match": {"", wire.CodeIfMatchRequired}, "a stale tag": {`"ANOTHERSTATE"`, wire.CodeStaleVersion}} {
+	}{"no If-Match": {"", httpwire.CodeIfMatchRequired}, "a stale tag": {`"ANOTHERSTATE"`, httpwire.CodeStaleVersion}} {
 		if w := f.send(t, http.MethodPut, "/api/settings/checks", c.tag, checksBody(60)); decodeEnvelope(t, w.Body).Code != c.code {
 			t.Errorf("%s = %d %s, want %s", name, w.Code, w.Body, c.code)
 		}
