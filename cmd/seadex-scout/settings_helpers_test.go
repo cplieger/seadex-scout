@@ -40,6 +40,14 @@ func (p *passHarness) saveSettings(t harnessT, v any, secrets ...string) savedSe
 }
 
 func (p *passHarness) trySaveSettings(ctx context.Context, v any, secrets ...string) (saved savedSettings, err error) {
+	if saved, err = p.commitSettings(ctx, v, secrets...); err == nil {
+		err = p.c.TakeOver(ctx)
+	}
+	return saved, err
+}
+
+// commitSettings is trySaveSettings up to the moment the save is on the disk.
+func (p *passHarness) commitSettings(ctx context.Context, v any, secrets ...string) (saved savedSettings, err error) {
 	s := p.c.schema.settings
 	db, err := p.c.db.db.File()
 	if err != nil {
@@ -67,9 +75,6 @@ func (p *passHarness) trySaveSettings(ctx context.Context, v any, secrets ...str
 		}
 		return fmt.Errorf("no section holds a %T", v)
 	})
-	if err == nil {
-		err = p.c.TakeOver(ctx)
-	}
 	return saved, err
 }
 

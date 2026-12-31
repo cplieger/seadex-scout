@@ -306,8 +306,9 @@ type composed struct {
 	// secrets are the stored secrets as the app holds them.
 	secrets *heldSecrets
 	// inForce are the settings the app goes by, and taking is held while a save's
-	// are taken over.
+	// are taken over. owed says that what is stored is not in force yet.
 	inForce stored
+	owed    bool
 	taking  sync.Mutex
 	level   *slog.LevelVar
 	loops   workLoops
@@ -463,7 +464,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 		_ = db.Close()
 		return nil, nil, err
 	}
-	inForce := atStart(ctx, db.db, d.schema.settings)
+	inForce, owed := atStart(ctx, db.db, d.schema.settings)
 	level := cmp.Or(d.level, new(slog.LevelVar))
 	level.Set(inForce.log.Slog())
 	secrets := newHeldSecrets(inForce.secrets)
@@ -491,6 +492,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	report := reportPass(b.scout, func(ctx context.Context) { checkStore(ctx, db.db) })
 	c := &composed{
 		inForce: inForce,
+		owed:    owed,
 		level:   level,
 		started: d.clock.Now(),
 		clock:   d.clock,
@@ -1222,10 +1224,12 @@ var opObserveFeed = store.Op{Name: "feed.observe"}
 
 // runFeedWatch judges the feed at once and then on each tick of c's feed
 // loop until ctx ends, so a state that ends with time alone ends within a
-// minute.
+// minute. Settings that are owed are taken over first.
 func runFeedWatch(ctx context.Context, c *composed) {
 	lp := c.loops.feed
 	for {
+		c.takeOwed(ctx)
+		lp.Beat()
 		c.feedRound(ctx)
 		lp.Beat()
 		select {

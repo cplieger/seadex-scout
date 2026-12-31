@@ -205,15 +205,15 @@ func take[T any](s *stored, name string, dst *T, st libsettings.Stored[T], err e
 }
 
 // atStart are the settings the daemon starts with. A store that cannot be read gives the
-// defaults and no secret: a check reads again, and fails.
-func atStart(ctx context.Context, db *store.Store, t *settings.Sections) stored {
+// defaults and no secret, and the stored ones are owed: a check reads again, and fails.
+func atStart(ctx context.Context, db *store.Store, t *settings.Sections) (s stored, owed bool) {
 	d := stored{log: settings.Log{Level: "info"}}
 	d.checks, d.filters = t.Checks.Default(), t.Filters.Default()
 	s, err := readStored(ctx, db, t, d)
 	if err != nil {
-		slog.Error("the settings could not be read; seadex-scout runs with the defaults and no key until a restart", "error", err)
+		slog.Error("the settings could not be read; seadex-scout runs with the defaults and no key until they can, and tries every minute", "error", err)
 	}
-	return s
+	return s, err != nil
 }
 
 // cadenceOf is the timer's cadence under c.
@@ -698,10 +698,36 @@ func (c *composed) SettingsSaved(ctx context.Context, sq *sqlitestore.Tx, sectio
 	})
 }
 
-// TakeOver puts in force what is stored now, and then tells the open pages.
+// TakeOver puts in force what is stored now, and then tells the open pages. Where that
+// fails the settings are owed, and the feed's loop takes them over (takeOwed).
 func (c *composed) TakeOver(ctx context.Context) error {
 	c.taking.Lock()
 	defer c.taking.Unlock()
+	return c.takeOver(ctx)
+}
+
+// takeOwed takes over the settings that TakeOver, or the start, could not.
+func (c *composed) takeOwed(ctx context.Context) {
+	c.taking.Lock()
+	defer c.taking.Unlock()
+	if c.owed {
+		_ = c.takeOver(ctx) // it says so itself, once
+	}
+}
+
+func (c *composed) takeOver(ctx context.Context) error {
+	err := c.takeStored(ctx)
+	switch {
+	case err != nil && !c.owed:
+		slog.Warn("the settings are saved but not in force; tried again every minute until they are", "error", err)
+	case err == nil && c.owed:
+		slog.Info("the saved settings are in force now")
+	}
+	c.owed = err != nil
+	return err
+}
+
+func (c *composed) takeStored(ctx context.Context) error {
 	defer c.open.moved(store.TopicSettings, nil)
 	if err := c.db.db.Settle(ctx); err != nil {
 		return err

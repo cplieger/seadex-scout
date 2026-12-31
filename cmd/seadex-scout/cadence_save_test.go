@@ -215,3 +215,41 @@ func TestCadenceSaveMovesTimerAndDeadline(t *testing.T) {
 		})
 	})
 }
+
+// TestASaveThatCouldNotBeTakenOverIsWithinAMinute: the read after a committed save fails
+// once, and nobody saves again. The feed's loop puts the new cadence in force, and the log
+// says once that it was not.
+func TestASaveThatCouldNotBeTakenOverIsWithinAMinute(t *testing.T) {
+	const line = "the settings are saved but not in force; tried again every minute until they are"
+	synctest.Test(t, func(t *testing.T) {
+		rec := capture.Default(t)
+		p, _ := newCadenceHarness(t, 360)
+		if _, err := p.commitSettings(t.Context(), &settings.Checks{QuickIntervalMinutes: 15}); err != nil {
+			t.Fatal(err)
+		}
+		gone, cancel := context.WithCancel(t.Context())
+		cancel()
+		for range 2 {
+			if err := p.c.TakeOver(gone); err == nil {
+				t.Fatal("the read of a caller who is gone worked, want it to fail")
+			}
+		}
+		if got := p.c.cadence.Load(); got != passes.Scheduled(6*time.Hour) {
+			t.Fatalf("the cadence before anything was read = %v, want the old one", got)
+		}
+		ctx, stop := context.WithCancel(t.Context())
+		var loop sync.WaitGroup
+		loop.Go(func() { runFeedWatch(ctx, p.c) })
+		t.Cleanup(func() { stop(); loop.Wait() })
+		minutes(1, func(int) {})
+		if got := p.c.cadence.Load(); got != passes.Scheduled(15*time.Minute) {
+			t.Errorf("the cadence a minute later = %v, want the saved 15 minutes", got)
+		}
+		if n := rec.Count(line); n != 1 {
+			t.Errorf("%q logged %d times, want once", line, n)
+		}
+		if n := rec.Count("the saved settings are in force now"); n != 1 {
+			t.Errorf("the end was logged %d times, want once", n)
+		}
+	})
+}
