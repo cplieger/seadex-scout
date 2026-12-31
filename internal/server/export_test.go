@@ -95,6 +95,7 @@ func TestExportFilesTellWhatTheyRestOn(t *testing.T) {
 		Ended   time.Time `json:"ended"`
 		Outcome string    `json:"outcome"`
 		Reasons []string  `json:"reasons"`
+		Missing []string  `json:"missing"`
 	}
 	type about struct {
 		LastCheck      *check    `json:"last_check"`
@@ -127,7 +128,11 @@ func TestExportFilesTellWhatTheyRestOn(t *testing.T) {
 			_, err := f.rd.Runs.Finish(tx, &rec)
 			return err
 		})
-		return &check{Ended: at, Outcome: string(fin.Result), Reasons: fin.Reasons}
+		out := &check{Ended: at, Outcome: string(fin.Result), Reasons: fin.Reasons}
+		for _, m := range fin.Missing {
+			out.Missing = append(out.Missing, string(m))
+		}
+		return out
 	}
 	partial := func(missing ...passes.Missing) passes.Finish {
 		return passes.Finish{Result: passes.ResultDegraded, Compared: true, Reasons: []string{"partial-walk"}, Missing: missing}

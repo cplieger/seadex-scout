@@ -43,7 +43,7 @@ func (p *passHarness) runLoops(t *testing.T, first passes.Kind) (stop func()) {
 		ex.Run(ctx)
 	}()
 	var loops sync.WaitGroup
-	loops.Go(func() { p.c.runTimer(ctx, first) })
+	loops.Go(func() { p.c.runTimer(ctx, passes.Request{Kind: first, Source: passes.SourceTimer}) })
 	loops.Go(func() { _ = marks.Run(ctx) })
 	stop = sync.OnceFunc(func() {
 		cancel()

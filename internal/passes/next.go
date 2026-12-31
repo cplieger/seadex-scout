@@ -105,6 +105,9 @@ type Facts struct {
 	SeaDexAnswered time.Time
 	// Saved is when a save last changed what only a full check reads.
 	Saved time.Time
+	// NoCatalogue says that the store holds no catalogue, as after a restore, which keeps
+	// the full checks: their data is gone.
+	NoCatalogue bool
 	// Fulls are the full checks that began and ended, the newest first.
 	Fulls []Record
 }
@@ -129,14 +132,15 @@ type Next struct {
 //   - At once after a save that asks for it, MinInterval after the last one began at least.
 //   - MinInterval after one began that a save overtook.
 //   - Not for what a check that somebody cancelled was to make good, and not before
-//     MinInterval after that one.
+//     MinInterval after that one; then, where the store holds no catalogue.
 //   - At once when the end of the process cut the last one short, from the third in a row on
-//     after the waits, maxCutWait at most.
+//     after the waits, maxCutWait at most, or after a save as above.
 func NextFull(f *Facts, repeats bool) Next {
 	ended, cut := f.standing()
 	switch {
 	case cut > cutRepeats:
-		return Next{At: f.Fulls[0].Started.Add(min(waitAfter(cut-cutRepeats), maxCutWait))}
+		began := f.Fulls[0].Started
+		return f.owed(Next{At: began.Add(min(waitAfter(cut-cutRepeats), maxCutWait))}, began)
 	case cut > 0 || len(f.Fulls) == 0:
 		return Next{}
 	}
@@ -149,7 +153,11 @@ func NextFull(f *Facts, repeats bool) Next {
 	case ResultSkipped:
 		next.At, next.Repeat = last.Started.Add(MinInterval), last.Repeat
 	case ResultCancelled:
+		if f.NoCatalogue {
+			next.At = time.Time{}
+		}
 		next.At = latest(next.At, last.At.Add(MinInterval))
+		next.Owed = f.Saved.After(last.At) // it was cancelled for what was saved before
 	case ResultOK, ResultDegraded, ResultFailed, ResultInterrupted:
 	}
 	return next
@@ -186,11 +194,18 @@ func (f *Facts) afterEnded(ended []Record, repeats bool) Next {
 			}
 		}
 	}
-	if f.Saved.After(last.Started) { // it can have read what was in force before
-		next.Owed = true
-		if at := latest(f.Saved, last.Started.Add(MinInterval)); at.Before(next.At) {
-			next.At, next.Repeat = at, false
-		}
+	return f.owed(next, last.Started)
+}
+
+// owed is next, or sooner when a save came after the last full check began, which can have
+// read what was in force before.
+func (f *Facts) owed(next Next, began time.Time) Next {
+	if !f.Saved.After(began) {
+		return next
+	}
+	next.Owed = true
+	if at := latest(f.Saved, began.Add(MinInterval)); at.Before(next.At) {
+		next.At, next.Repeat = at, false
 	}
 	return next
 }
@@ -236,19 +251,18 @@ func (f *Facts) again(m Missing, ended []Record) (at time.Time, ok bool) {
 // FirstPass is the first pass after a start at now: a full check, unless one ended less than
 // MinInterval ago or was cut short and NextFull does not ask for one yet, so that a container
 // that restarts in a loop does not fetch all of SeaDex each time. Then it is a quick check,
-// or a re-evaluate when anotherBuild judged the copies. With noCatalogue the store holds no
-// catalogue, as after a restore.
-func FirstPass(f *Facts, now time.Time, noCatalogue, anotherBuild bool) Kind {
+// or a re-evaluate when anotherBuild judged the copies.
+func FirstPass(f *Facts, now time.Time, anotherBuild bool) Request {
 	ended, cut := f.standing()
 	next := NextFull(f, true)
+	first := Request{Kind: KindQuick, Source: SourceTimer}
 	switch {
 	case next.Owed, !now.Before(next.At):
-		return KindFull
-	case cut == 0 && (noCatalogue || len(ended) == 0 || now.Sub(ended[0].At) >= MinInterval):
-		return KindFull
+		first.Kind, first.Repeat = KindFull, next.Repeat && !now.Before(next.At)
+	case cut == 0 && (f.NoCatalogue || len(ended) == 0 || now.Sub(ended[0].At) >= MinInterval):
+		first.Kind = KindFull
 	case anotherBuild:
-		return KindReevaluate
-	default:
-		return KindQuick
+		first.Kind = KindReevaluate
 	}
+	return first
 }

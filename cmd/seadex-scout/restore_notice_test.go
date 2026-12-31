@@ -49,7 +49,7 @@ func TestRestoreNotice(t *testing.T) {
 	wantFullFirstPass(t, p, "a restore no check ran after")
 	p.runExecuted(t, passes.KindFull)
 	p.reopen(t, harnessOptions{noSeed: true})
-	if got := p.c.firstPass(t.Context(), p.deps.open.Build); got != passes.KindQuick {
+	if got := p.c.firstPass(t.Context(), p.deps.open.Build).Kind; got != passes.KindQuick {
 		t.Errorf("first pass on the start after the full check = %q, want quick", got)
 	}
 
@@ -72,7 +72,7 @@ func wantFullFirstPass(t *testing.T, p *passHarness, after string) {
 	if last := p.c.ex.LastCompletedFull(); p.c.clock.Now().Sub(last) >= passes.MinInterval {
 		t.Fatalf("the full check before the restart ended %v, want it recent enough for a quick one", last)
 	}
-	if got := p.c.firstPass(t.Context(), p.deps.open.Build); got != passes.KindFull {
+	if got := p.c.firstPass(t.Context(), p.deps.open.Build).Kind; got != passes.KindFull {
 		t.Errorf("first pass after %s = %q, want full", after, got)
 	}
 }

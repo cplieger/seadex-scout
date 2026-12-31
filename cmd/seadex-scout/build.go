@@ -694,7 +694,11 @@ func (c *composed) fullFacts(r *store.ReadTx) (passes.Facts, error) {
 			f.Heard[arr] = facts.AnswersSince
 		}
 	}
-	var err error
+	fetched, err := c.schema.inputs.CatalogueFetchedAt(r)
+	if err != nil {
+		return f, err
+	}
+	f.NoCatalogue = fetched.IsZero()
 	if f.Fulls, err = c.schema.runs.Fulls(r); err != nil || len(f.Fulls) == 0 {
 		return f, err
 	}
@@ -720,14 +724,10 @@ func (c *composed) fullDue(repeats, asked bool) (due, repeat bool) {
 // firstPass is the first pass after this start, which build makes. The scout goes on with the
 // stored library when a full check compared it in the last day, whatever this pass comes to: a
 // full check can still be overtaken or cancelled, and the quick checks go on after it.
-func (c *composed) firstPass(ctx context.Context, build string) passes.Kind {
-	now, first := c.clock.Now(), passes.KindFull
+func (c *composed) firstPass(ctx context.Context, build string) passes.Request {
+	now, first := c.clock.Now(), passes.Request{Kind: passes.KindFull, Source: passes.SourceTimer}
 	err := c.db.db.View(ctx, func(r *store.ReadTx) error {
 		f, err := c.fullFacts(r)
-		if err != nil {
-			return err
-		}
-		fetched, err := c.schema.inputs.CatalogueFetchedAt(r)
 		if err != nil {
 			return err
 		}
@@ -735,11 +735,10 @@ func (c *composed) firstPass(ctx context.Context, build string) passes.Kind {
 		if err != nil {
 			return err
 		}
-		noCatalogue := fetched.IsZero() // as after a restore, which keeps the runs
-		if i := slices.IndexFunc(f.Fulls, func(r passes.Record) bool { return r.Compared }); !noCatalogue && i >= 0 && now.Sub(f.Fulls[i].At) < passes.FullCheckInterval {
+		if i := slices.IndexFunc(f.Fulls, func(r passes.Record) bool { return r.Compared }); !f.NoCatalogue && i >= 0 && now.Sub(f.Fulls[i].At) < passes.FullCheckInterval {
 			c.scout.Resume()
 		}
-		if first = passes.FirstPass(&f, now, noCatalogue, m.Build != "" && m.Build != build); first == passes.KindFull {
+		if first = passes.FirstPass(&f, now, m.Build != "" && m.Build != build); first.Kind == passes.KindFull {
 			return nil
 		}
 		if next := passes.NextFull(&f, true); f.Fulls[0].Result == passes.ResultInterrupted {
@@ -1519,7 +1518,7 @@ func keyRank(c callgate.StateCode) int {
 }
 
 // runTimer submits the timer's passes until ctx ends, first the start's.
-func (c *composed) runTimer(ctx context.Context, first passes.Kind) {
+func (c *composed) runTimer(ctx context.Context, first passes.Request) {
 	passes.RunTimer(ctx, c.cadence, c.ex, func() (due, repeat bool) {
 		_, scheduled := c.cadence.Load().Interval()
 		return c.fullDue(scheduled, false)

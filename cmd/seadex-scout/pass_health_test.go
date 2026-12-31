@@ -164,7 +164,7 @@ func TestFirstPassAfterAStart(t *testing.T) {
 		t.Helper()
 		o.noSeed = true // a save of the connections since asks for a full check
 		p.reopen(t, o)
-		return p.c.firstPass(t.Context(), p.deps.open.Build)
+		return p.c.firstPass(t.Context(), p.deps.open.Build).Kind
 	}
 	t.Run("same build", func(t *testing.T) {
 		if got := first(t, harnessOptions{}); got != passes.KindQuick {
@@ -353,6 +353,7 @@ func cutShort(t *testing.T) (p *passHarness) {
 	t.Helper()
 	p, o := newCadenceHarness(t, 60)
 	(&libraryFixture{entries: map[int]int64{1: gib}}).serve(t, p.up, time.Now())
+	time.Sleep(10 * time.Minute) // the settings are older than these checks: a save since would ask for one
 	p.write(t, func(tx *store.Tx) error {
 		for i := range 3 {
 			at := time.Now().Add(time.Duration(2*i-5) * time.Minute)
@@ -367,7 +368,7 @@ func cutShort(t *testing.T) (p *passHarness) {
 	})
 	o.noSeed = true
 	p.reopen(t, o)
-	first := p.c.firstPass(t.Context(), p.deps.open.Build)
+	first := p.c.firstPass(t.Context(), p.deps.open.Build).Kind
 	if first != passes.KindQuick {
 		t.Fatalf("the first pass is a %s check, want a quick one", first)
 	}
@@ -490,7 +491,7 @@ func TestASeriesNeverReadAsksForOneRepeat(t *testing.T) {
 			t.Fatalf("%s: the check ended %s, want degraded", what, run.Result)
 		}
 		p.reopen(t, harnessOptions{noSeed: true})
-		if first := p.c.firstPass(t.Context(), p.deps.open.Build); first != passes.KindQuick {
+		if first := p.c.firstPass(t.Context(), p.deps.open.Build).Kind; first != passes.KindQuick {
 			t.Errorf("%s: a start right after it begins with a %s check, want a quick one", what, first)
 		}
 		due(what, wait)
@@ -585,7 +586,7 @@ func TestASecondStartReadsNothingAnew(t *testing.T) {
 
 			p.clock.advance(5 * time.Minute)
 			p.reopen(t, harnessOptions{noSeed: true, build: tc.build})
-			first := p.c.firstPass(t.Context(), p.deps.open.Build)
+			first := p.c.firstPass(t.Context(), p.deps.open.Build).Kind
 			sonarr, seadex := up.fakeCalls(fakeSonarr), up.fakeCalls(fakeSeaDex)
 			run := p.runExecuted(t, first)
 			if first != tc.first || run.Kind != tc.first || run.Result != passes.ResultOK {

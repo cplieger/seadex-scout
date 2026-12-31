@@ -122,16 +122,17 @@ func (f *exportFile) restsOn(runs *passes.Tables, r *store.ReadTx) error {
 
 // exportCheck is a full check as the JSON tells it.
 type exportCheck struct {
-	Ended   time.Time     `json:"ended"`
-	Outcome passes.Result `json:"outcome"`
-	Reasons []string      `json:"reasons,omitempty"`
+	Ended   time.Time        `json:"ended"`
+	Outcome passes.Result    `json:"outcome"`
+	Reasons []string         `json:"reasons,omitempty"`
+	Missing []passes.Missing `json:"missing,omitempty"`
 }
 
 func exportCheckOf(c *passes.Record) *exportCheck {
 	if c == nil {
 		return nil
 	}
-	return &exportCheck{Ended: c.At.UTC(), Outcome: c.Result, Reasons: c.Reasons}
+	return &exportCheck{Ended: c.At.UTC(), Outcome: c.Result, Reasons: c.Reasons, Missing: c.Missing}
 }
 
 // name tells the times too, since a CSV has no other place for them.

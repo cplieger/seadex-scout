@@ -21,7 +21,7 @@ const (
 // asked every fullLook, and on a Scheduled cadence a quick check at each interval. A wake
 // while ex is busy submits nothing, so a long pass is never queued twice. A change in src
 // restarts the wait of the quick checks on the new cadence, with none at the change itself.
-func RunTimer(ctx context.Context, src *CadenceSource, ex *Executor, due func() (due, repeat bool), first Kind) {
+func RunTimer(ctx context.Context, src *CadenceSource, ex *Executor, due func() (due, repeat bool), first Request) {
 	var mu sync.Mutex
 	submit := func(kind Kind, repeat bool) {
 		if _, err := ex.Submit(Request{Kind: kind, Source: SourceTimer, Repeat: repeat}); err != nil {
@@ -37,8 +37,8 @@ func RunTimer(ctx context.Context, src *CadenceSource, ex *Executor, due func() 
 			}
 		}, scheduler.LoopOptions{Cadence: scheduler.Scheduled(every), Last: time.Now(), Jitter: jitter})
 	}
-	if _, scheduled := src.Load().Interval(); scheduled || first != KindQuick {
-		submit(first, false)
+	if _, scheduled := src.Load().Interval(); scheduled || first.Kind != KindQuick {
+		submit(first.Kind, first.Repeat)
 	}
 	var wg sync.WaitGroup
 	wg.Go(func() {
