@@ -67,9 +67,8 @@ var errorLines = map[string]string{
 	"the store has no room to save; nothing was saved": "pass_failed", // the next check fails for the same reason
 }
 
-// TestEveryErrorLineHasAnAlarm: at the home one rule caught every ERROR line. Here each
-// has a condition or an alert that stands with it, or the program ends. A new one goes into
-// errorLines, or is a WARN.
+// TestEveryErrorLineHasAnAlarm: each ERROR line has a condition or an alert that stands with
+// it, or the program ends. A new one goes into errorLines, or is a WARN.
 func TestEveryErrorLineHasAnAlarm(t *testing.T) {
 	rules, err := os.ReadFile(filepath.Join(repoRoot, "alerts", "promql.yaml"))
 	if err != nil {
