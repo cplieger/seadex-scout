@@ -5345,11 +5345,71 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "NoteBroken"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ReleaseNote"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "NoteFiltered"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ReleaseNote"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "NoteIncomplete"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ReleaseNote"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "NoteSingleEpisodeSeason"
       },
       "ts": {
         "file": "types.gen.ts",
         "export": "SearchNote"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "NoteURLError"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ReleaseNote"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "NoteUnknownTracker"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ReleaseNote"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "NoteUnobtainable"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ReleaseNote"
       }
     },
     {
@@ -6700,6 +6760,26 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "ReleaseStatus"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "ReleaseNote"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbReleaseNote"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "ReleaseNote"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ReleaseNote"
       }
     },
     {

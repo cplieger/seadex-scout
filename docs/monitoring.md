@@ -102,6 +102,11 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
   - `unknown_generation`: the server announces an API version seadex-scout cannot read, so update seadex-scout.
   - `unknown`: the API answered in a way seadex-scout does not recognise.
 - `pass finished` closes every check with its `outcome`, at `warn` when it was interrupted and `error` when it failed.
+- `library summary` closes each full pass that compared something: how many copies stand at each judgement, such as `have_best` and `have_unlisted`, then `anime`, the titles SeaDex or the map knows, and `all_best`, those wholly at the best release. `upgrades`, `optional_upgrades` and `manual_review` count what there is to do, without what you dismissed or ignored. `nyaa_feed` and `ab_feed` are the releases each feed offers, and `ab_held` those that wait for the AnimeBytes passkey.
+- `settings in force` at start has every setting, for each secret only whether it is set, and in `own_mappings` the number of your overrides. `unreadable` names the sections that cannot be read, for which the defaults hold.
+- `indexer request` is one line for each search and each read of the RSS feed: the tracker in `scope`, the words of the search in `q`, `season` and `ep`, and in `returned` how many releases it answered.
+- `slow upstream response`, at `warn`, when Prowlarr took more than 10 seconds to answer for a tracker, with the tracker in `upstream` and the time in `duration`.
+- `the stored SeaDex list is older than the quick check's window reaches`, at `warn`, when no check has read SeaDex for about two days. The indexer stays as it is until the next full pass, because changes in between could be missing.
 - `problem started` and `problem ended` frame each problem of a `component`.
 - `release finding exported` and `release finding resolved` carry the series' `class`, `al_id`, `arr`, `season` and `finding`.
 
@@ -163,6 +168,7 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
   - `backup_late`: no backup was made within 2 hours of the nightly hour. Restart the container, because seadex-scout makes a missed backup right after a start.
   - `backup_folder_gone`: a folder chosen for the backups, such as a network share, was not there at the last try. seadex-scout writes them nowhere else and tries again every hour.
   - `backup_old_stay`: a backup that is too old could not be removed, so the folder grows.
+- Settings that are only half made raise no alert. The Indexer component is healthy then, and its `reason` says what is missing. `no_prowlarr_key` means that searches go to Prowlarr without a key, which works only where Prowlarr asks for none. `passkey_unused` means an AnimeBytes passkey without an AnimeBytes Torznab URL. `animebytes_off` means that the feed serves AnimeBytes releases while the filters keep them out of the findings.
 - `SeadexScoutAccessFault` tells you that people or programs cannot reach seadex-scout as they should. It fires once per `code`, and the status page shows the same under Access. The checks and the feed go on.
   - `accounts_unavailable`: nobody can sign in and no API key works, because the file of the accounts cannot be read or is damaged, or because the key file is not the one the accounts were made with. The log says which. For the key file it logs `the key file is not the one the accounts were made with` with its `path`: put the right one back there and restart. For the file, [Security](hardening.md#when-you-cannot-sign-in) shows the way back. seadex-scout checks the file at every start and after every full check.
   - `tls_root_expiring`: the root of seadex-scout's own certificate ends within 90 days. Run `admin stage-root`, let your devices trust the new root, then run `admin activate-root <fingerprint>` ([HTTPS and the certificate](hardening.md#https-and-the-certificate)).
@@ -201,7 +207,7 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
 
 Sonarr, Radarr, SeaDex, AniList or the anime ID map being unreachable never makes seadex-scout unhealthy. It shows on `seadex_scout_condition` and in the web UI instead.
 
-A port another program holds stops the start. seadex-scout retries it for 5 seconds, then logs `seadex-scout failed` at `error` and exits with status `1`. The container's restart policy starts it again, so the clash shows as a restart loop with that line. Two of `LISTEN_ADDR`, `PLAIN_LISTEN_ADDR` and `OPS_LISTEN_ADDR` on one port stop the start the same way. The line names only the error's kind, `syscall.Errno` for a held port, and not the setting or the address, so check that nothing else holds the web UI and Torznab port or the port in `OPS_LISTEN_ADDR`, and that the two differ.
+A port another program holds stops the start. seadex-scout retries it for 5 seconds, then logs `seadex-scout failed` at `error` and exits with status `1`. The container's restart policy starts it again, so the clash shows as a restart loop with that line. Two of `LISTEN_ADDR`, `PLAIN_LISTEN_ADDR` and `OPS_LISTEN_ADDR` on one port stop the start the same way. `fix` in that line names the variable of the port.
 
 **Docker health.** The image checks itself every 30 seconds with `seadex-scout health`, which asks `/healthz` on the port in `OPS_LISTEN_ADDR`, `127.0.0.1:8119` by default, inside the container and needs no shell. It fails on a `503`, on no answer within 4 seconds, or when nothing listens. Docker marks the container unhealthy after 3 failures, and allows 15 seconds after a start. Docker's health status notifies nobody on its own, and Docker does not restart an unhealthy container.
 

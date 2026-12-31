@@ -1269,6 +1269,11 @@
           "grab": {
             "$ref": "#/components/schemas/GrabRecord"
           },
+          "hidden_animebytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "hidden_reason": {
             "$ref": "#/components/schemas/HiddenReason"
           },
@@ -1336,6 +1341,14 @@
               "array",
               "null"
             ]
+          },
+          "series_anilist_ids": {
+            "items": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "type": "array"
           },
           "shape": {
             "$ref": "#/components/schemas/CopyShape"
@@ -1686,6 +1699,12 @@
           },
           "kind": {
             "$ref": "#/components/schemas/Scope"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/EpisodeRef"
+            },
+            "type": "array"
           },
           "of": {
             "maximum": 9007199254740991,
@@ -3254,6 +3273,9 @@
               "null"
             ]
           },
+          "newest_revision": {
+            "type": "string"
+          },
           "revision": {
             "type": "string"
           },
@@ -3725,6 +3747,11 @@
           "grab": {
             "$ref": "#/components/schemas/GrabRecord"
           },
+          "hidden_animebytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "hidden_reason": {
             "$ref": "#/components/schemas/HiddenReason"
           },
@@ -3795,6 +3822,14 @@
               "array",
               "null"
             ]
+          },
+          "series_anilist_ids": {
+            "items": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "type": "array"
           },
           "shape": {
             "$ref": "#/components/schemas/CopyShape"
@@ -4637,6 +4672,14 @@
           },
           "tag": {
             "type": "string"
+          },
+          "unmapped": {
+            "items": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -4688,6 +4731,14 @@
           },
           "tag": {
             "type": "string"
+          },
+          "unmapped": {
+            "items": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": "array"
           },
           "version": {
             "maximum": 9007199254740991,
@@ -4781,6 +4832,14 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "unmapped": {
+            "items": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": "array"
           },
           "updated": {
             "maximum": 9007199254740991,
@@ -5447,6 +5506,17 @@
         ],
         "type": "object"
       },
+      "ReleaseNote": {
+        "enum": [
+          "broken",
+          "incomplete",
+          "url_error",
+          "unknown_tracker",
+          "unobtainable",
+          "filtered"
+        ],
+        "type": "string"
+      },
       "ReleaseStatus": {
         "enum": [
           "not_grabbed",
@@ -5975,6 +6045,12 @@
           },
           "group": {
             "type": "string"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseNote"
+            },
+            "type": "array"
           },
           "tracker": {
             "type": "string"
@@ -35671,9 +35747,9 @@
                   "properties": {
                     "code": {
                       "enum": [
+                        "person_required",
                         "auth_right_required",
                         "auth_https_required",
-                        "auth_forbidden",
                         "host_not_allowed",
                         "loopback_only",
                         "cross_origin_refused"
@@ -35688,9 +35764,9 @@
             },
             "description": "Forbidden",
             "x-error-codes": [
+              "person_required",
               "auth_right_required",
               "auth_https_required",
-              "auth_forbidden",
               "host_not_allowed",
               "loopback_only",
               "cross_origin_refused"
@@ -35813,29 +35889,6 @@
               "unsupported_media_type"
             ]
           },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "rate_limited"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Too Many Requests",
-            "x-error-codes": [
-              "rate_limited"
-            ]
-          },
           "500": {
             "content": {
               "application/json": {
@@ -35940,11 +35993,6 @@
             "session": [
               "view"
             ]
-          },
-          {
-            "key": [
-              "view"
-            ]
           }
         ],
         "summary": "Mark everything seen up to a cursor",
@@ -35952,10 +36000,15 @@
           "last_seen"
         ],
         "x-access": {
-          "class": "scoped",
+          "class": "session",
+          "person_only": true,
           "scope": "view"
         },
         "x-max-body-bytes": 65536,
+        "x-person-only": {
+          "actions": [],
+          "description": "Reachable only by a person's own session, stepped up where the row requires recent authentication, or by the owner's admin principal; never by an API key."
+        },
         "x-resend": {
           "by": "never"
         }
@@ -36093,9 +36146,9 @@
                   "properties": {
                     "code": {
                       "enum": [
+                        "person_required",
                         "auth_right_required",
                         "auth_https_required",
-                        "auth_forbidden",
                         "host_not_allowed",
                         "loopback_only",
                         "cross_origin_refused"
@@ -36110,9 +36163,9 @@
             },
             "description": "Forbidden",
             "x-error-codes": [
+              "person_required",
               "auth_right_required",
               "auth_https_required",
-              "auth_forbidden",
               "host_not_allowed",
               "loopback_only",
               "cross_origin_refused"
@@ -36262,29 +36315,6 @@
               "unsupported_media_type"
             ]
           },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "rate_limited"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Too Many Requests",
-            "x-error-codes": [
-              "rate_limited"
-            ]
-          },
           "500": {
             "content": {
               "application/json": {
@@ -36389,11 +36419,6 @@
             "session": [
               "view"
             ]
-          },
-          {
-            "key": [
-              "view"
-            ]
           }
         ],
         "summary": "Undo a Mark all seen",
@@ -36401,10 +36426,15 @@
           "last_seen"
         ],
         "x-access": {
-          "class": "scoped",
+          "class": "session",
+          "person_only": true,
           "scope": "view"
         },
         "x-max-body-bytes": 65536,
+        "x-person-only": {
+          "actions": [],
+          "description": "Reachable only by a person's own session, stepped up where the row requires recent authentication, or by the owner's admin principal; never by an API key."
+        },
         "x-resend": {
           "by": "never"
         }
@@ -47284,7 +47314,7 @@
     "/api/settings/indexer/test": {
       "post": {
         "description": "Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It asks Prowlarr at each address what the indexer behind it can do, which asks no tracker, and answers for each one whether that worked, else the class of the failure and the HTTP status. The AnimeBytes passkey is not tested. One line in the log names the addresses before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of that address, so a pass turns a refused key back on, and a failure counts nothing against it. 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.",
-        "operationId": "indexer.test",
+        "operationId": "settings.indexer.test",
         "parameters": [
           {
             "in": "header",
@@ -47709,7 +47739,7 @@
         ],
         "summary": "Test the connection to Prowlarr",
         "tags": [
-          "indexer"
+          "settings"
         ],
         "x-access": {
           "class": "scoped",
@@ -50472,7 +50502,7 @@
     "/api/settings/radarr/test": {
       "post": {
         "description": "Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It reads Radarr's version and API generation and then its list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout. One line in the log names the address before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of Radarr, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed carries failure and, when the check named what to fix, reason: key, base_path, url, wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.",
-        "operationId": "radarr.test",
+        "operationId": "settings.radarr.test",
         "parameters": [
           {
             "in": "header",
@@ -50897,7 +50927,7 @@
         ],
         "summary": "Test the connection to Radarr",
         "tags": [
-          "radarr"
+          "settings"
         ],
         "x-access": {
           "class": "scoped",
@@ -52684,7 +52714,7 @@
     "/api/settings/sonarr/test": {
       "post": {
         "description": "Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It reads Sonarr's version and API generation and then its list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout. One line in the log names the address before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of Sonarr, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed carries failure and, when the check named what to fix, reason: key, base_path, url, wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.",
-        "operationId": "sonarr.test",
+        "operationId": "settings.sonarr.test",
         "parameters": [
           {
             "in": "header",
@@ -53109,7 +53139,7 @@
         ],
         "summary": "Test the connection to Sonarr",
         "tags": [
-          "sonarr"
+          "settings"
         ],
         "x-access": {
           "class": "scoped",
@@ -54351,10 +54381,6 @@
       "name": "health"
     },
     {
-      "description": "Testing the connection to Prowlarr, from which the Torznab feed gets its releases.",
-      "name": "indexer"
-    },
-    {
       "description": "The last-visit mark the library's new and changed filters count from, and undoing the last Mark all seen.",
       "name": "last_seen"
     },
@@ -54375,20 +54401,12 @@
       "name": "passes"
     },
     {
-      "description": "Testing the connection to Radarr.",
-      "name": "radarr"
-    },
-    {
       "description": "The releases the feed served, with each one's grab state, newest first, one page at a time.",
       "name": "releases"
     },
     {
       "description": "The settings of the app: each section by itself, their history, and all of them as one file.",
       "name": "settings"
-    },
-    {
-      "description": "Testing the connection to Sonarr.",
-      "name": "sonarr"
     },
     {
       "description": "A read-only check of the store, and a backup download, which needs a recent sign-in.",

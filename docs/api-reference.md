@@ -104,8 +104,6 @@ Version\: `1.0`
 - [Area `health`](#area-health)
   - [`GET /api/health/{component}` health.component.get](#get-apihealthcomponent-healthcomponentget) - One health component
   - [`GET /api/health` health.get](#get-apihealth-healthget) - Every health component
-- [Area `indexer`](#area-indexer)
-  - [`POST /api/settings/indexer/test` indexer.test](#post-apisettingsindexertest-indexertest) - Test the connection to Prowlarr
 - [Area `last_seen`](#area-last_seen)
   - [`POST /api/me/last-seen/mark` last\_seen.mark](#post-apimelast-seenmark-last_seenmark) - Mark everything seen up to a cursor
   - [`POST /api/me/last-seen/undo` last\_seen.undo](#post-apimelast-seenundo-last_seenundo) - Undo a Mark all seen
@@ -126,8 +124,6 @@ Version\: `1.0`
 - [Area `passes`](#area-passes)
   - [`POST /api/passes/{id}/cancel` passes.cancel](#post-apipassesidcancel-passescancel) - Cancel a pass
   - [`POST /api/passes` passes.start](#post-apipasses-passesstart) - Start a pass
-- [Area `radarr`](#area-radarr)
-  - [`POST /api/settings/radarr/test` radarr.test](#post-apisettingsradarrtest-radarrtest) - Test the connection to Radarr
 - [Area `releases`](#area-releases)
   - [`GET /api/releases` releases.list](#get-apireleases-releaseslist) - The releases the feed served
 - [Area `settings`](#area-settings)
@@ -146,18 +142,19 @@ Version\: `1.0`
   - [`GET /api/settings/indexer` settings.indexer.get](#get-apisettingsindexer-settingsindexerget) - Read the settings Indexer
   - [`PUT /api/settings/indexer` settings.indexer.save](#put-apisettingsindexer-settingsindexersave) - Save the settings Indexer
   - [`POST /api/settings/indexer/check` settings.indexer.save.check](#post-apisettingsindexercheck-settingsindexersavecheck) - Check settings.indexer.save
+  - [`POST /api/settings/indexer/test` settings.indexer.test](#post-apisettingsindexertest-settingsindexertest) - Test the connection to Prowlarr
   - [`GET /api/settings/log` settings.log.get](#get-apisettingslog-settingslogget) - Read the settings Log
   - [`PUT /api/settings/log` settings.log.save](#put-apisettingslog-settingslogsave) - Save the settings Log
   - [`POST /api/settings/log/check` settings.log.save.check](#post-apisettingslogcheck-settingslogsavecheck) - Check settings.log.save
   - [`GET /api/settings/radarr` settings.radarr.get](#get-apisettingsradarr-settingsradarrget) - Read the settings Radarr
   - [`PUT /api/settings/radarr` settings.radarr.save](#put-apisettingsradarr-settingsradarrsave) - Save the settings Radarr
   - [`POST /api/settings/radarr/check` settings.radarr.save.check](#post-apisettingsradarrcheck-settingsradarrsavecheck) - Check settings.radarr.save
+  - [`POST /api/settings/radarr/test` settings.radarr.test](#post-apisettingsradarrtest-settingsradarrtest) - Test the connection to Radarr
   - [`GET /api/settings/sections` settings.sections](#get-apisettingssections-settingssections) - List the sections of the settings
   - [`GET /api/settings/sonarr` settings.sonarr.get](#get-apisettingssonarr-settingssonarrget) - Read the settings Sonarr
   - [`PUT /api/settings/sonarr` settings.sonarr.save](#put-apisettingssonarr-settingssonarrsave) - Save the settings Sonarr
   - [`POST /api/settings/sonarr/check` settings.sonarr.save.check](#post-apisettingssonarrcheck-settingssonarrsavecheck) - Check settings.sonarr.save
-- [Area `sonarr`](#area-sonarr)
-  - [`POST /api/settings/sonarr/test` sonarr.test](#post-apisettingssonarrtest-sonarrtest) - Test the connection to Sonarr
+  - [`POST /api/settings/sonarr/test` settings.sonarr.test](#post-apisettingssonarrtest-settingssonarrtest) - Test the connection to Sonarr
 - [Area `store`](#area-store)
   - [`GET /api/store/backup` store.backup](#get-apistorebackup-storebackup) - Download a backup of the store
   - [`POST /api/store/verify` store.verify](#post-apistoreverify-storeverify) - Verify the store
@@ -374,6 +371,7 @@ Version\: `1.0`
   - [Shape `RegistrationResponseJSON`](#shape-registrationresponsejson)
   - [Shape `ReleaseCopy`](#shape-releasecopy)
   - [Shape `ReleaseItem`](#shape-releaseitem)
+  - [Shape `ReleaseNote`](#shape-releasenote)
   - [Shape `ReleaseStatus`](#shape-releasestatus)
   - [Shape `Releases`](#shape-releases)
   - [Shape `RestoreItem`](#shape-restoreitem)
@@ -4341,55 +4339,6 @@ Errors of health.get
 | 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
-## Area `indexer`
-
-Testing the connection to Prowlarr, from which the Torznab feed gets its releases.
-
-### `POST /api/settings/indexer/test` indexer.test
-
-Test the connection to Prowlarr
-
-Takes the section as a save would send it, and saves nothing\: a key that is left out is the stored one, also for another address. It asks Prowlarr at each address what the indexer behind it can do, which asks no tracker, and answers for each one whether that worked, else the class of the failure and the HTTP status. The AnimeBytes passkey is not tested. One line in the log names the addresses before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of that address, so a pass turns a refused key back on, and a failure counts nothing against it. 400 invalid\_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown\_active for a second test within 10 seconds.
-
-Access\: an API key with scope `connections`
-
-Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `connections` or `key` (HTTP bearer) with scope `connections`
-
-After a lost answer\: [`x-resend`](#sending-a-write-again) no client sends it again by itself
-
-Request body\: JSON [`Save_Indexer_IndexerSecrets`](#shape-save_indexer_indexersecrets)
-
-Parameters of indexer.test
-
-| Name | In | Required | Type | Constraints | Description |
-| --- | --- | --- | --- | --- | --- |
-| `Wire-Version` | header | no | string | `3` to `13` characters; pattern `"^[1-9][0-9]{0,5}\\.(?:0\|[1-9][0-9]{0,5})$"` | |
-| `Account-Expect` | header | no | string | at least `2` characters; pattern `"^[\\x20-\\x7E]*$"` | The account the request was built for, as an RFC 9651 String\: the Account-Hint of the answer the screen was built from, "" signed out. Required on a write by a signed-in session; a write with no principal may omit it. A request authenticated by anything but a session must omit it. A malformed value, or one naming another account, is refused account\_mismatch. |
-
-Answers of indexer.test
-
-| Status | Answer |
-| --- | --- |
-| 200 OK | JSON [`IndexerCheck`](#shape-indexercheck) |
-
-Errors of indexer.test
-
-| Status | Codes |
-| --- | --- |
-| 400 Bad Request | [`address_host`](#errors), [`address_malformed`](#errors), [`address_path`](#errors), [`address_port`](#errors), [`address_query`](#errors), [`address_scheme`](#errors), [`address_torznab_query`](#errors), [`address_user_info`](#errors), [`invalid_body`](#errors), [`bad_body`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors), [`non_canonical_path`](#errors), [`forwarded_proto_required`](#errors) |
-| 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
-| 403 Forbidden | [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`auth_forbidden`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
-| 404 Not Found | [`not_found`](#errors) |
-| 405 Method Not Allowed | [`method_not_allowed`](#errors) |
-| 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
-| 413 Request Entity Too Large | [`body_too_large`](#errors) |
-| 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
-| 429 Too Many Requests | [`cooldown_active`](#errors), [`rate_limited`](#errors) |
-| 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
-| 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
-| 507 Insufficient Storage | [`store_full`](#errors) |
-
 ## Area `last_seen`
 
 The last-visit mark the library's new and changed filters count from, and undoing the last Mark all seen.
@@ -4400,9 +4349,11 @@ Mark everything seen up to a cursor
 
 seq is the tab's view cursor, the smallest seq among the full reads it shows. Stores min(seq, head) when that is above the stored mark and answers the stored mark; a cursor at or below it changes nothing. seq must be an integer from 0 to 2^53-1, else 400 invalid\_body.
 
-Access\: an API key with scope `view`
+Access\: a signed-in session with scope `view`, a person's own session and never an API key
 
-Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view` or `key` (HTTP bearer) with scope `view`
+Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view`
+
+Person only\: Reachable only by a person's own session, stepped up where the row requires recent authentication, or by the owner's admin principal; never by an API key.
 
 After a lost answer\: [`x-resend`](#sending-a-write-again) no client sends it again by itself
 
@@ -4427,13 +4378,12 @@ Errors of last\_seen.mark
 | --- | --- |
 | 400 Bad Request | [`bad_body`](#errors), [`invalid_body`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors), [`non_canonical_path`](#errors), [`forwarded_proto_required`](#errors) |
 | 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
-| 403 Forbidden | [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`auth_forbidden`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
+| 403 Forbidden | [`person_required`](#errors), [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
 | 404 Not Found | [`not_found`](#errors) |
 | 405 Method Not Allowed | [`method_not_allowed`](#errors) |
 | 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
-| 429 Too Many Requests | [`rate_limited`](#errors) |
 | 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
 | 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
@@ -4445,9 +4395,11 @@ Undo a Mark all seen
 
 Puts back the mark the last Mark all seen replaced while the stored mark's seq is undo\_of, the seq that mark answered, and answers the restored mark. 412 stale\_version once it ran or another tab marked since.
 
-Access\: an API key with scope `view`
+Access\: a signed-in session with scope `view`, a person's own session and never an API key
 
-Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view` or `key` (HTTP bearer) with scope `view`
+Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view`
+
+Person only\: Reachable only by a person's own session, stepped up where the row requires recent authentication, or by the owner's admin principal; never by an API key.
 
 After a lost answer\: [`x-resend`](#sending-a-write-again) no client sends it again by itself
 
@@ -4472,14 +4424,13 @@ Errors of last\_seen.undo
 | --- | --- |
 | 400 Bad Request | [`bad_body`](#errors), [`invalid_body`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors), [`non_canonical_path`](#errors), [`forwarded_proto_required`](#errors) |
 | 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
-| 403 Forbidden | [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`auth_forbidden`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
+| 403 Forbidden | [`person_required`](#errors), [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
 | 404 Not Found | [`not_found`](#errors) |
 | 405 Method Not Allowed | [`method_not_allowed`](#errors) |
 | 409 Conflict | [`nothing_to_dismiss`](#errors), [`finding_changed`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 412 Precondition Failed | [`stale_version`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
-| 429 Too Many Requests | [`rate_limited`](#errors) |
 | 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
 | 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
@@ -5080,55 +5031,6 @@ Errors of passes.start
 | 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
 | 503 Service Unavailable | [`queue_full`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
-| 507 Insufficient Storage | [`store_full`](#errors) |
-
-## Area `radarr`
-
-Testing the connection to Radarr.
-
-### `POST /api/settings/radarr/test` radarr.test
-
-Test the connection to Radarr
-
-Takes the section as a save would send it, and saves nothing\: a key that is left out is the stored one, also for another address. It reads Radarr's version and API generation and then its list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr\_timeout. One line in the log names the address before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of Radarr, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime\_ids, then items or list\_failure; outcome failed carries failure and, when the check named what to fix, reason\: key, base\_path, url, wrong\_app, unsupported, not\_arr\_api or server (none for a gate refusal or a check the budget cut). 400 invalid\_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown\_active for a second test within 10 seconds.
-
-Access\: an API key with scope `connections`
-
-Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `connections` or `key` (HTTP bearer) with scope `connections`
-
-After a lost answer\: [`x-resend`](#sending-a-write-again) no client sends it again by itself
-
-Request body\: JSON [`Save_ArrConnection_ArrSecrets`](#shape-save_arrconnection_arrsecrets)
-
-Parameters of radarr.test
-
-| Name | In | Required | Type | Constraints | Description |
-| --- | --- | --- | --- | --- | --- |
-| `Wire-Version` | header | no | string | `3` to `13` characters; pattern `"^[1-9][0-9]{0,5}\\.(?:0\|[1-9][0-9]{0,5})$"` | |
-| `Account-Expect` | header | no | string | at least `2` characters; pattern `"^[\\x20-\\x7E]*$"` | The account the request was built for, as an RFC 9651 String\: the Account-Hint of the answer the screen was built from, "" signed out. Required on a write by a signed-in session; a write with no principal may omit it. A request authenticated by anything but a session must omit it. A malformed value, or one naming another account, is refused account\_mismatch. |
-
-Answers of radarr.test
-
-| Status | Answer |
-| --- | --- |
-| 200 OK | JSON [`ConnectionCheck`](#shape-connectioncheck) |
-
-Errors of radarr.test
-
-| Status | Codes |
-| --- | --- |
-| 400 Bad Request | [`address_host`](#errors), [`address_malformed`](#errors), [`address_path`](#errors), [`address_port`](#errors), [`address_query`](#errors), [`address_scheme`](#errors), [`address_torznab_query`](#errors), [`address_user_info`](#errors), [`invalid_body`](#errors), [`bad_body`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors), [`non_canonical_path`](#errors), [`forwarded_proto_required`](#errors) |
-| 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
-| 403 Forbidden | [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`auth_forbidden`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
-| 404 Not Found | [`not_found`](#errors) |
-| 405 Method Not Allowed | [`method_not_allowed`](#errors) |
-| 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
-| 413 Request Entity Too Large | [`body_too_large`](#errors) |
-| 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
-| 429 Too Many Requests | [`cooldown_active`](#errors), [`rate_limited`](#errors) |
-| 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
-| 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Area `releases`
@@ -5867,6 +5769,51 @@ Errors of settings.indexer.save.check
 | 503 Service Unavailable | [`store_damaged`](#errors), [`store_unavailable`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
+### `POST /api/settings/indexer/test` settings.indexer.test
+
+Test the connection to Prowlarr
+
+Takes the section as a save would send it, and saves nothing\: a key that is left out is the stored one, also for another address. It asks Prowlarr at each address what the indexer behind it can do, which asks no tracker, and answers for each one whether that worked, else the class of the failure and the HTTP status. The AnimeBytes passkey is not tested. One line in the log names the addresses before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of that address, so a pass turns a refused key back on, and a failure counts nothing against it. 400 invalid\_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown\_active for a second test within 10 seconds.
+
+Access\: an API key with scope `connections`
+
+Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `connections` or `key` (HTTP bearer) with scope `connections`
+
+After a lost answer\: [`x-resend`](#sending-a-write-again) no client sends it again by itself
+
+Request body\: JSON [`Save_Indexer_IndexerSecrets`](#shape-save_indexer_indexersecrets)
+
+Parameters of settings.indexer.test
+
+| Name | In | Required | Type | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| `Wire-Version` | header | no | string | `3` to `13` characters; pattern `"^[1-9][0-9]{0,5}\\.(?:0\|[1-9][0-9]{0,5})$"` | |
+| `Account-Expect` | header | no | string | at least `2` characters; pattern `"^[\\x20-\\x7E]*$"` | The account the request was built for, as an RFC 9651 String\: the Account-Hint of the answer the screen was built from, "" signed out. Required on a write by a signed-in session; a write with no principal may omit it. A request authenticated by anything but a session must omit it. A malformed value, or one naming another account, is refused account\_mismatch. |
+
+Answers of settings.indexer.test
+
+| Status | Answer |
+| --- | --- |
+| 200 OK | JSON [`IndexerCheck`](#shape-indexercheck) |
+
+Errors of settings.indexer.test
+
+| Status | Codes |
+| --- | --- |
+| 400 Bad Request | [`address_host`](#errors), [`address_malformed`](#errors), [`address_path`](#errors), [`address_port`](#errors), [`address_query`](#errors), [`address_scheme`](#errors), [`address_torznab_query`](#errors), [`address_user_info`](#errors), [`invalid_body`](#errors), [`bad_body`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors), [`non_canonical_path`](#errors), [`forwarded_proto_required`](#errors) |
+| 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
+| 403 Forbidden | [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`auth_forbidden`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
+| 404 Not Found | [`not_found`](#errors) |
+| 405 Method Not Allowed | [`method_not_allowed`](#errors) |
+| 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
+| 413 Request Entity Too Large | [`body_too_large`](#errors) |
+| 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
+| 429 Too Many Requests | [`cooldown_active`](#errors), [`rate_limited`](#errors) |
+| 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
+| 502 Bad Gateway | [`outcome_unknown`](#errors) |
+| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 507 Insufficient Storage | [`store_full`](#errors) |
+
 ### `GET /api/settings/log` settings.log.get
 
 Read the settings Log
@@ -6143,6 +6090,51 @@ Errors of settings.radarr.save.check
 | 503 Service Unavailable | [`store_damaged`](#errors), [`store_unavailable`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
+### `POST /api/settings/radarr/test` settings.radarr.test
+
+Test the connection to Radarr
+
+Takes the section as a save would send it, and saves nothing\: a key that is left out is the stored one, also for another address. It reads Radarr's version and API generation and then its list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr\_timeout. One line in the log names the address before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of Radarr, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime\_ids, then items or list\_failure; outcome failed carries failure and, when the check named what to fix, reason\: key, base\_path, url, wrong\_app, unsupported, not\_arr\_api or server (none for a gate refusal or a check the budget cut). 400 invalid\_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown\_active for a second test within 10 seconds.
+
+Access\: an API key with scope `connections`
+
+Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `connections` or `key` (HTTP bearer) with scope `connections`
+
+After a lost answer\: [`x-resend`](#sending-a-write-again) no client sends it again by itself
+
+Request body\: JSON [`Save_ArrConnection_ArrSecrets`](#shape-save_arrconnection_arrsecrets)
+
+Parameters of settings.radarr.test
+
+| Name | In | Required | Type | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| `Wire-Version` | header | no | string | `3` to `13` characters; pattern `"^[1-9][0-9]{0,5}\\.(?:0\|[1-9][0-9]{0,5})$"` | |
+| `Account-Expect` | header | no | string | at least `2` characters; pattern `"^[\\x20-\\x7E]*$"` | The account the request was built for, as an RFC 9651 String\: the Account-Hint of the answer the screen was built from, "" signed out. Required on a write by a signed-in session; a write with no principal may omit it. A request authenticated by anything but a session must omit it. A malformed value, or one naming another account, is refused account\_mismatch. |
+
+Answers of settings.radarr.test
+
+| Status | Answer |
+| --- | --- |
+| 200 OK | JSON [`ConnectionCheck`](#shape-connectioncheck) |
+
+Errors of settings.radarr.test
+
+| Status | Codes |
+| --- | --- |
+| 400 Bad Request | [`address_host`](#errors), [`address_malformed`](#errors), [`address_path`](#errors), [`address_port`](#errors), [`address_query`](#errors), [`address_scheme`](#errors), [`address_torznab_query`](#errors), [`address_user_info`](#errors), [`invalid_body`](#errors), [`bad_body`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors), [`non_canonical_path`](#errors), [`forwarded_proto_required`](#errors) |
+| 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
+| 403 Forbidden | [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`auth_forbidden`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
+| 404 Not Found | [`not_found`](#errors) |
+| 405 Method Not Allowed | [`method_not_allowed`](#errors) |
+| 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
+| 413 Request Entity Too Large | [`body_too_large`](#errors) |
+| 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
+| 429 Too Many Requests | [`cooldown_active`](#errors), [`rate_limited`](#errors) |
+| 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
+| 502 Bad Gateway | [`outcome_unknown`](#errors) |
+| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 507 Insufficient Storage | [`store_full`](#errors) |
+
 ### `GET /api/settings/sections` settings.sections
 
 List the sections of the settings
@@ -6317,11 +6309,7 @@ Errors of settings.sonarr.save.check
 | 503 Service Unavailable | [`store_damaged`](#errors), [`store_unavailable`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
-## Area `sonarr`
-
-Testing the connection to Sonarr.
-
-### `POST /api/settings/sonarr/test` sonarr.test
+### `POST /api/settings/sonarr/test` settings.sonarr.test
 
 Test the connection to Sonarr
 
@@ -6335,20 +6323,20 @@ After a lost answer\: [`x-resend`](#sending-a-write-again) no client sends it ag
 
 Request body\: JSON [`Save_ArrConnection_ArrSecrets`](#shape-save_arrconnection_arrsecrets)
 
-Parameters of sonarr.test
+Parameters of settings.sonarr.test
 
 | Name | In | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- | --- |
 | `Wire-Version` | header | no | string | `3` to `13` characters; pattern `"^[1-9][0-9]{0,5}\\.(?:0\|[1-9][0-9]{0,5})$"` | |
 | `Account-Expect` | header | no | string | at least `2` characters; pattern `"^[\\x20-\\x7E]*$"` | The account the request was built for, as an RFC 9651 String\: the Account-Hint of the answer the screen was built from, "" signed out. Required on a write by a signed-in session; a write with no principal may omit it. A request authenticated by anything but a session must omit it. A malformed value, or one naming another account, is refused account\_mismatch. |
 
-Answers of sonarr.test
+Answers of settings.sonarr.test
 
 | Status | Answer |
 | --- | --- |
 | 200 OK | JSON [`ConnectionCheck`](#shape-connectioncheck) |
 
-Errors of sonarr.test
+Errors of settings.sonarr.test
 
 | Status | Codes |
 | --- | --- |
@@ -7170,6 +7158,7 @@ Members of Copy
 | `by_size` | boolean | yes | |
 | `filter` | string | no | |
 | `grab` | [`GrabRecord`](#shape-grabrecord) | no | |
+| `hidden_animebytes` | integer | no | `0` to `9007199254740991` |
 | `hidden_reason` | [`HiddenReason`](#shape-hiddenreason) | no | |
 | `holds` | [`Holds`](#shape-holds) | yes | |
 | `id` | string | yes | |
@@ -7187,6 +7176,7 @@ Members of Copy
 | `releases` | array of [`CopyRelease`](#shape-copyrelease) or null | yes | |
 | `scope` | [`CopyScope`](#shape-copyscope) | yes | |
 | `seadex` | array of [`SeaDexRelease`](#shape-seadexrelease) or null | yes | |
+| `series_anilist_ids` | array of integer | no | |
 | `shape` | [`CopyShape`](#shape-copyshape) | yes | |
 | `stale_inputs` | string | no | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
 | `state_seq` | integer | yes | `0` to `9007199254740991` |
@@ -7348,6 +7338,7 @@ Members of CopyScope
 | --- | --- | --- | --- |
 | `episodes` | array of [`EpisodeRef`](#shape-episoderef) | no | |
 | `kind` | [`Scope`](#shape-scope) | no | |
+| `missing` | array of [`EpisodeRef`](#shape-episoderef) | no | |
 | `of` | integer | no | `0` to `9007199254740991` |
 | `placed` | integer | no | `0` to `9007199254740991` |
 | `season` | integer | no | `-9007199254740991` to `9007199254740991` |
@@ -7983,6 +7974,7 @@ Members of Holds
 | `bytes` | integer | no | `0` to `9007199254740991` |
 | `episodes` | integer | no | `0` to `9007199254740991` |
 | `groups` | array of string or null | yes | |
+| `newest_revision` | string | no | |
 | `revision` | string | no | |
 | `specials` | integer | no | `0` to `9007199254740991` |
 
@@ -8177,6 +8169,7 @@ Members of LibraryCopy
 | `dismissal` | [`CopyDismissal`](#shape-copydismissal) | no | |
 | `filter` | string | no | |
 | `grab` | [`GrabRecord`](#shape-grabrecord) | no | |
+| `hidden_animebytes` | integer | no | `0` to `9007199254740991` |
 | `hidden_reason` | [`HiddenReason`](#shape-hiddenreason) | no | |
 | `holds` | [`Holds`](#shape-holds) | yes | |
 | `id` | string | yes | |
@@ -8195,6 +8188,7 @@ Members of LibraryCopy
 | `releases` | array of [`CopyRelease`](#shape-copyrelease) or null | yes | |
 | `scope` | [`CopyScope`](#shape-copyscope) | yes | |
 | `seadex` | array of [`SeaDexRelease`](#shape-seadexrelease) or null | yes | |
+| `series_anilist_ids` | array of integer | no | |
 | `shape` | [`CopyShape`](#shape-copyshape) | yes | |
 | `stale_inputs` | string | no | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
 | `state_seq` | integer | yes | `0` to `9007199254740991` |
@@ -8522,6 +8516,7 @@ Members of OverridePreview
 | --- | --- | --- | --- |
 | `copies` | array of [`CopyPreview`](#shape-copypreview) or null | yes | |
 | `tag` | string | yes | |
+| `unmapped` | array of integer | no | |
 
 ### Shape `OverrideRow`
 
@@ -8547,6 +8542,7 @@ Members of OverrideSaved
 | `saved_at` | string | yes | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
 | `seq` | integer | no | `0` to `9007199254740991` |
 | `tag` | string | yes | |
+| `unmapped` | array of integer | no | |
 | `version` | integer | yes | `0` to `9007199254740991` |
 
 ### Shape `Overrides`
@@ -8587,6 +8583,7 @@ Members of OverridesImported
 | `removed` | integer | yes | `0` to `9007199254740991` |
 | `seq` | integer | yes | `0` to `9007199254740991` |
 | `unchanged` | integer | yes | `0` to `9007199254740991` |
+| `unmapped` | array of integer | no | |
 | `updated` | integer | yes | `0` to `9007199254740991` |
 
 ### Shape `PassCancelled`
@@ -8944,6 +8941,10 @@ Members of ReleaseItem
 | `title` | string | yes | |
 | `tracker` | string | yes | |
 
+### Shape `ReleaseNote`
+
+Type\: one of `"broken"`, `"incomplete"`, `"url_error"`, `"unknown_tracker"`, `"unobtainable"`, `"filtered"`
+
 ### Shape `ReleaseStatus`
 
 Type\: one of `"not_grabbed"`, `"sending"`, `"unconfirmed"`, `"grabbed"`, `"downloading"`, `"downloaded"`, `"import_blocked"`, `"download_failed"`, `"not_in_queue"`, `"imported"`, `"failed"`, `"ignored"`, `"refused"`, `"not_seen"`, `"unknown"`
@@ -9164,6 +9165,7 @@ Members of SeaDexRelease
 | `bytes` | integer | no | `0` to `9007199254740991` |
 | `current_bytes` | integer | no | `0` to `9007199254740991` |
 | `group` | string | yes | |
+| `notes` | array of [`ReleaseNote`](#shape-releasenote) | no | |
 | `tracker` | string | yes | |
 | `url` | string | no | |
 

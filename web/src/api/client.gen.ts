@@ -1360,63 +1360,11 @@ export function healthGet(opts?: ClientOpts): globalThis.Promise<ClientResult<He
   return clientRequest<Health, HealthGetError, 200>(buildSpec(() => healthGetEndpoint.request()), healthGetEndpoint.decode, opts);
 }
 
-export interface IndexerTestArgs {
-  readonly body: Save_Indexer_IndexerSecrets;
-}
-
-const indexerTestCodes = ["address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "invalid_body", "cooldown_active", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
-
-export type IndexerTestError = (typeof indexerTestCodes)[number];
-
-export type IndexerTestFieldCode = IndexerTestError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
-
-/**
- * Test the connection to Prowlarr
- *
- * Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It asks Prowlarr at each address what the indexer behind it can do, which asks no tracker, and answers for each one whether that worked, else the class of the failure and the HTTP status. The AnimeBytes passkey is not tested. One line in the log names the addresses before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of that address, so a pass turns a refused key back on, and a failure counts nothing against it. 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.
- */
-export const indexerTestEndpoint = {
-  name: "indexer.test",
-  method: "POST",
-  path: "/api/settings/indexer/test",
-  codes: indexerTestCodes,
-  statuses: [200],
-  request(args: IndexerTestArgs): EndpointSpec<200, "POST"> {
-    return {
-      method: "POST",
-      path: "/api/settings/indexer/test",
-      operation: "indexer.test",
-      route: "POST /api/settings/indexer/test",
-      wire: WIRE_VERSION,
-      body: { kind: "json", value: args.body },
-      answers: { 200: { body: "json" } },
-      codes: indexerTestCodes,
-      noEffect: ["address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "invalid_body", "cooldown_active", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
-      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
-    };
-  },
-  decode: (v: unknown, status: number): IndexerCheck => {
-    if (status !== 200) {
-      throw new globalThis.TypeError("$: expected status 200");
-    }
-    return decodeIndexerCheck(v);
-  },
-} as const;
-
-/**
- * Test the connection to Prowlarr
- *
- * Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It asks Prowlarr at each address what the indexer behind it can do, which asks no tracker, and answers for each one whether that worked, else the class of the failure and the HTTP status. The AnimeBytes passkey is not tested. One line in the log names the addresses before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of that address, so a pass turns a refused key back on, and a failure counts nothing against it. 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.
- */
-export function indexerTest(args: IndexerTestArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<IndexerCheck, IndexerTestError, 200>> {
-  return clientRequest<IndexerCheck, IndexerTestError, 200>(buildSpec(() => indexerTestEndpoint.request(args)), indexerTestEndpoint.decode, opts);
-}
-
 export interface LastSeenMarkArgs {
   readonly body: LastSeenSet;
 }
 
-const lastSeenMarkCodes = ["outcome_unknown", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+const lastSeenMarkCodes = ["outcome_unknown", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
 export type LastSeenMarkError = (typeof lastSeenMarkCodes)[number];
 
@@ -1443,8 +1391,8 @@ export const lastSeenMarkEndpoint = {
       body: { kind: "json", value: args.body },
       answers: { 200: { body: "json" } },
       codes: lastSeenMarkCodes,
-      noEffect: ["store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
-      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      noEffect: ["store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
     };
   },
   decode: (v: unknown, status: number): LastSeen => {
@@ -1468,7 +1416,7 @@ export interface LastSeenUndoArgs {
   readonly body: LastSeenUndo;
 }
 
-const lastSeenUndoCodes = ["not_found", "nothing_to_dismiss", "finding_changed", "stale_version", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "method_not_allowed", "account_mismatch"] as const;
+const lastSeenUndoCodes = ["not_found", "nothing_to_dismiss", "finding_changed", "stale_version", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "method_not_allowed", "account_mismatch"] as const;
 
 export type LastSeenUndoError = (typeof lastSeenUndoCodes)[number];
 
@@ -1495,8 +1443,8 @@ export const lastSeenUndoEndpoint = {
       body: { kind: "json", value: args.body },
       answers: { 200: { body: "json" } },
       codes: lastSeenUndoCodes,
-      noEffect: ["not_found", "nothing_to_dismiss", "finding_changed", "stale_version", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
-      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      noEffect: ["not_found", "nothing_to_dismiss", "finding_changed", "stale_version", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
     };
   },
   decode: (v: unknown, status: number): LastSeen => {
@@ -2419,58 +2367,6 @@ export function passesStart(args: PassesStartArgs, opts?: ClientOpts): globalThi
   return clientRequest<PassStarted, PassesStartError, 202>(buildSpec(() => passesStartEndpoint.request(args)), passesStartEndpoint.decode, opts);
 }
 
-export interface RadarrTestArgs {
-  readonly body: Save_ArrConnection_ArrSecrets;
-}
-
-const radarrTestCodes = ["address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "invalid_body", "cooldown_active", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
-
-export type RadarrTestError = (typeof radarrTestCodes)[number];
-
-export type RadarrTestFieldCode = RadarrTestError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
-
-/**
- * Test the connection to Radarr
- *
- * Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It reads Radarr's version and API generation and then its list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout. One line in the log names the address before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of Radarr, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed carries failure and, when the check named what to fix, reason: key, base_path, url, wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.
- */
-export const radarrTestEndpoint = {
-  name: "radarr.test",
-  method: "POST",
-  path: "/api/settings/radarr/test",
-  codes: radarrTestCodes,
-  statuses: [200],
-  request(args: RadarrTestArgs): EndpointSpec<200, "POST"> {
-    return {
-      method: "POST",
-      path: "/api/settings/radarr/test",
-      operation: "radarr.test",
-      route: "POST /api/settings/radarr/test",
-      wire: WIRE_VERSION,
-      body: { kind: "json", value: args.body },
-      answers: { 200: { body: "json" } },
-      codes: radarrTestCodes,
-      noEffect: ["address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "invalid_body", "cooldown_active", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
-      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
-    };
-  },
-  decode: (v: unknown, status: number): ConnectionCheck => {
-    if (status !== 200) {
-      throw new globalThis.TypeError("$: expected status 200");
-    }
-    return decodeConnectionCheck(v);
-  },
-} as const;
-
-/**
- * Test the connection to Radarr
- *
- * Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It reads Radarr's version and API generation and then its list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout. One line in the log names the address before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of Radarr, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed carries failure and, when the check named what to fix, reason: key, base_path, url, wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.
- */
-export function radarrTest(args: RadarrTestArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<ConnectionCheck, RadarrTestError, 200>> {
-  return clientRequest<ConnectionCheck, RadarrTestError, 200>(buildSpec(() => radarrTestEndpoint.request(args)), radarrTestEndpoint.decode, opts);
-}
-
 export interface ReleasesListArgs {
   readonly q?: string;
   readonly tracker?: TrackerFilter;
@@ -3336,6 +3232,58 @@ export function settingsIndexerSaveCheck(args: SettingsIndexerSaveCheckArgs, opt
   return clientRequest<Checked, SettingsIndexerSaveCheckError, 200>(buildSpec(() => settingsIndexerSaveCheckEndpoint.request(args)), settingsIndexerSaveCheckEndpoint.decode, opts);
 }
 
+export interface SettingsIndexerTestArgs {
+  readonly body: Save_Indexer_IndexerSecrets;
+}
+
+const settingsIndexerTestCodes = ["address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "invalid_body", "cooldown_active", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsIndexerTestError = (typeof settingsIndexerTestCodes)[number];
+
+export type SettingsIndexerTestFieldCode = SettingsIndexerTestError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Test the connection to Prowlarr
+ *
+ * Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It asks Prowlarr at each address what the indexer behind it can do, which asks no tracker, and answers for each one whether that worked, else the class of the failure and the HTTP status. The AnimeBytes passkey is not tested. One line in the log names the addresses before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of that address, so a pass turns a refused key back on, and a failure counts nothing against it. 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.
+ */
+export const settingsIndexerTestEndpoint = {
+  name: "settings.indexer.test",
+  method: "POST",
+  path: "/api/settings/indexer/test",
+  codes: settingsIndexerTestCodes,
+  statuses: [200],
+  request(args: SettingsIndexerTestArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/settings/indexer/test",
+      operation: "settings.indexer.test",
+      route: "POST /api/settings/indexer/test",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsIndexerTestCodes,
+      noEffect: ["address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "invalid_body", "cooldown_active", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): IndexerCheck => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeIndexerCheck(v);
+  },
+} as const;
+
+/**
+ * Test the connection to Prowlarr
+ *
+ * Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It asks Prowlarr at each address what the indexer behind it can do, which asks no tracker, and answers for each one whether that worked, else the class of the failure and the HTTP status. The AnimeBytes passkey is not tested. One line in the log names the addresses before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of that address, so a pass turns a refused key back on, and a failure counts nothing against it. 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.
+ */
+export function settingsIndexerTest(args: SettingsIndexerTestArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<IndexerCheck, SettingsIndexerTestError, 200>> {
+  return clientRequest<IndexerCheck, SettingsIndexerTestError, 200>(buildSpec(() => settingsIndexerTestEndpoint.request(args)), settingsIndexerTestEndpoint.decode, opts);
+}
+
 const settingsLogGetCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
 export type SettingsLogGetError = (typeof settingsLogGetCodes)[number];
@@ -3658,6 +3606,58 @@ export function settingsRadarrSaveCheck(args: SettingsRadarrSaveCheckArgs, opts?
   return clientRequest<Checked, SettingsRadarrSaveCheckError, 200>(buildSpec(() => settingsRadarrSaveCheckEndpoint.request(args)), settingsRadarrSaveCheckEndpoint.decode, opts);
 }
 
+export interface SettingsRadarrTestArgs {
+  readonly body: Save_ArrConnection_ArrSecrets;
+}
+
+const settingsRadarrTestCodes = ["address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "invalid_body", "cooldown_active", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SettingsRadarrTestError = (typeof settingsRadarrTestCodes)[number];
+
+export type SettingsRadarrTestFieldCode = SettingsRadarrTestError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Test the connection to Radarr
+ *
+ * Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It reads Radarr's version and API generation and then its list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout. One line in the log names the address before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of Radarr, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed carries failure and, when the check named what to fix, reason: key, base_path, url, wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.
+ */
+export const settingsRadarrTestEndpoint = {
+  name: "settings.radarr.test",
+  method: "POST",
+  path: "/api/settings/radarr/test",
+  codes: settingsRadarrTestCodes,
+  statuses: [200],
+  request(args: SettingsRadarrTestArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/settings/radarr/test",
+      operation: "settings.radarr.test",
+      route: "POST /api/settings/radarr/test",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: settingsRadarrTestCodes,
+      noEffect: ["address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "invalid_body", "cooldown_active", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): ConnectionCheck => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeConnectionCheck(v);
+  },
+} as const;
+
+/**
+ * Test the connection to Radarr
+ *
+ * Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It reads Radarr's version and API generation and then its list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout. One line in the log names the address before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of Radarr, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed carries failure and, when the check named what to fix, reason: key, base_path, url, wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.
+ */
+export function settingsRadarrTest(args: SettingsRadarrTestArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<ConnectionCheck, SettingsRadarrTestError, 200>> {
+  return clientRequest<ConnectionCheck, SettingsRadarrTestError, 200>(buildSpec(() => settingsRadarrTestEndpoint.request(args)), settingsRadarrTestEndpoint.decode, opts);
+}
+
 const settingsSectionsCodes = ["stale_version", "settings_file_foreign", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
 export type SettingsSectionsError = (typeof settingsSectionsCodes)[number];
@@ -3866,37 +3866,37 @@ export function settingsSonarrSaveCheck(args: SettingsSonarrSaveCheckArgs, opts?
   return clientRequest<Checked, SettingsSonarrSaveCheckError, 200>(buildSpec(() => settingsSonarrSaveCheckEndpoint.request(args)), settingsSonarrSaveCheckEndpoint.decode, opts);
 }
 
-export interface SonarrTestArgs {
+export interface SettingsSonarrTestArgs {
   readonly body: Save_ArrConnection_ArrSecrets;
 }
 
-const sonarrTestCodes = ["address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "invalid_body", "cooldown_active", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+const settingsSonarrTestCodes = ["address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "invalid_body", "cooldown_active", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
-export type SonarrTestError = (typeof sonarrTestCodes)[number];
+export type SettingsSonarrTestError = (typeof settingsSonarrTestCodes)[number];
 
-export type SonarrTestFieldCode = SonarrTestError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+export type SettingsSonarrTestFieldCode = SettingsSonarrTestError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
 
 /**
  * Test the connection to Sonarr
  *
  * Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It reads Sonarr's version and API generation and then its list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout. One line in the log names the address before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of Sonarr, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed carries failure and, when the check named what to fix, reason: key, base_path, url, wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.
  */
-export const sonarrTestEndpoint = {
-  name: "sonarr.test",
+export const settingsSonarrTestEndpoint = {
+  name: "settings.sonarr.test",
   method: "POST",
   path: "/api/settings/sonarr/test",
-  codes: sonarrTestCodes,
+  codes: settingsSonarrTestCodes,
   statuses: [200],
-  request(args: SonarrTestArgs): EndpointSpec<200, "POST"> {
+  request(args: SettingsSonarrTestArgs): EndpointSpec<200, "POST"> {
     return {
       method: "POST",
       path: "/api/settings/sonarr/test",
-      operation: "sonarr.test",
+      operation: "settings.sonarr.test",
       route: "POST /api/settings/sonarr/test",
       wire: WIRE_VERSION,
       body: { kind: "json", value: args.body },
       answers: { 200: { body: "json" } },
-      codes: sonarrTestCodes,
+      codes: settingsSonarrTestCodes,
       noEffect: ["address_host", "address_malformed", "address_path", "address_port", "address_query", "address_scheme", "address_torznab_query", "address_user_info", "invalid_body", "cooldown_active", "store_full", "store_unavailable", "store_damaged", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
       preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
     };
@@ -3914,8 +3914,8 @@ export const sonarrTestEndpoint = {
  *
  * Takes the section as a save would send it, and saves nothing: a key that is left out is the stored one, also for another address. It reads Sonarr's version and API generation and then its list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout. One line in the log names the address before anything is sent, as scheme, host and port, unless that holds a stored key. A test of exactly what is saved runs through the gate of Sonarr, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed carries failure and, when the check named what to fix, reason: key, base_path, url, wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). 400 invalid_body names each field a save would refuse, and an address or a key that is missing; 429 cooldown_active for a second test within 10 seconds.
  */
-export function sonarrTest(args: SonarrTestArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<ConnectionCheck, SonarrTestError, 200>> {
-  return clientRequest<ConnectionCheck, SonarrTestError, 200>(buildSpec(() => sonarrTestEndpoint.request(args)), sonarrTestEndpoint.decode, opts);
+export function settingsSonarrTest(args: SettingsSonarrTestArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<ConnectionCheck, SettingsSonarrTestError, 200>> {
+  return clientRequest<ConnectionCheck, SettingsSonarrTestError, 200>(buildSpec(() => settingsSonarrTestEndpoint.request(args)), settingsSonarrTestEndpoint.decode, opts);
 }
 
 const storeBackupCodes = ["outcome_unknown", "store_full", "store_unavailable", "store_damaged", "http11_required", "idempotency_key_unsupported", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
@@ -4086,7 +4086,6 @@ export const ENDPOINTS = {
   "findings.get": findingsGetEndpoint,
   "health.component.get": healthComponentGetEndpoint,
   "health.get": healthGetEndpoint,
-  "indexer.test": indexerTestEndpoint,
   "last_seen.mark": lastSeenMarkEndpoint,
   "last_seen.undo": lastSeenUndoEndpoint,
   "library.counts": libraryCountsEndpoint,
@@ -4102,7 +4101,6 @@ export const ENDPOINTS = {
   "overrides.save": overridesSaveEndpoint,
   "passes.cancel": passesCancelEndpoint,
   "passes.start": passesStartEndpoint,
-  "radarr.test": radarrTestEndpoint,
   "releases.list": releasesListEndpoint,
   "settings.changes": settingsChangesEndpoint,
   "settings.checks.get": settingsChecksGetEndpoint,
@@ -4119,17 +4117,19 @@ export const ENDPOINTS = {
   "settings.indexer.get": settingsIndexerGetEndpoint,
   "settings.indexer.save": settingsIndexerSaveEndpoint,
   "settings.indexer.save.check": settingsIndexerSaveCheckEndpoint,
+  "settings.indexer.test": settingsIndexerTestEndpoint,
   "settings.log.get": settingsLogGetEndpoint,
   "settings.log.save": settingsLogSaveEndpoint,
   "settings.log.save.check": settingsLogSaveCheckEndpoint,
   "settings.radarr.get": settingsRadarrGetEndpoint,
   "settings.radarr.save": settingsRadarrSaveEndpoint,
   "settings.radarr.save.check": settingsRadarrSaveCheckEndpoint,
+  "settings.radarr.test": settingsRadarrTestEndpoint,
   "settings.sections": settingsSectionsEndpoint,
   "settings.sonarr.get": settingsSonarrGetEndpoint,
   "settings.sonarr.save": settingsSonarrSaveEndpoint,
   "settings.sonarr.save.check": settingsSonarrSaveCheckEndpoint,
-  "sonarr.test": sonarrTestEndpoint,
+  "settings.sonarr.test": settingsSonarrTestEndpoint,
   "store.backup": storeBackupEndpoint,
   "store.verify": storeVerifyEndpoint,
   "tags.all": tagsAllEndpoint,
@@ -4183,15 +4183,7 @@ export const ERROR_CODES = {
   "pass_publishing": { status: 409, remediation: "The pass is publishing, which a cancel does not stop; read GET /api/activity for its result.", noEffect: true, preLookup: false },
   "feed_key_invalid": { status: 400, remediation: "Name the key with 1 to 64 bytes once trimmed.", noEffect: true, preLookup: false },
   "feed_key_name_taken": { status: 409, remediation: "Pick a name no other usable feed key has, ignoring case.", noEffect: true, preLookup: false },
-  "address_host": { status: 400, remediation: "Write the address differently: its host has to be a name or an IP address.", noEffect: true, preLookup: false },
-  "address_malformed": { status: 400, remediation: "Write the address differently: write it in full, such as https://nas.example:8989/sonarr, with no space before or after it and an IPv6 address in brackets.", noEffect: true, preLookup: false },
-  "address_path": { status: 400, remediation: "Write the address differently: its path must not hold a part that is . or .., a backslash or an encoded slash.", noEffect: true, preLookup: false },
-  "address_port": { status: 400, remediation: "Write the address differently: its port has to be a number from 1 to 65535.", noEffect: true, preLookup: false },
-  "address_query": { status: 400, remediation: "Write the address differently: it must not hold a ? or a #.", noEffect: true, preLookup: false },
-  "address_scheme": { status: 400, remediation: "Write the address differently: it has to begin with https://, or with http:// where the app allows that.", noEffect: true, preLookup: false },
-  "address_torznab_query": { status: 400, remediation: "Behind the ? it must not hold a key, a passkey, a space or a #.", noEffect: true, preLookup: false },
-  "address_user_info": { status: 400, remediation: "Write the address differently: move the user name and password out of the address, to their own setting, and write any other @ as %40.", noEffect: true, preLookup: false },
-  "cooldown_active": { status: 429, remediation: "Wait for retry_after_ms; this action ran on this item recently.", noEffect: true, preLookup: false },
+  "person_required": { status: 403, remediation: "This needs a person's signed-in session.", noEffect: true, preLookup: true },
   "held_limit": { status: 429, remediation: "Wait for an open request or stream to end, then retry.", noEffect: true, preLookup: true },
   "overrides_too_large": { status: 413, remediation: "Send an overrides.json file of at most 4 MiB.", noEffect: true, preLookup: false },
   "overrides_invalid": { status: 400, remediation: "Fix the records listed in fields and resend.", noEffect: true, preLookup: false },
@@ -4202,9 +4194,17 @@ export const ERROR_CODES = {
   "secret_in_the_open": { status: 422, remediation: "Leave this entry out: its name is that of a secret, and it would stand in every backup as plain text.", noEffect: true, preLookup: false },
   "keep_days_needs_person": { status: 400, remediation: "Only a person can keep finished checks for a shorter time, since that deletes the older ones.", noEffect: true, preLookup: false },
   "right_missing": { status: 403, remediation: "Ask an administrator for the right that the message names.", noEffect: true, preLookup: false },
+  "address_host": { status: 400, remediation: "Write the address differently: its host has to be a name or an IP address.", noEffect: true, preLookup: false },
+  "address_malformed": { status: 400, remediation: "Write the address differently: write it in full, such as https://nas.example:8989/sonarr, with no space before or after it and an IPv6 address in brackets.", noEffect: true, preLookup: false },
+  "address_path": { status: 400, remediation: "Write the address differently: its path must not hold a part that is . or .., a backslash or an encoded slash.", noEffect: true, preLookup: false },
+  "address_port": { status: 400, remediation: "Write the address differently: its port has to be a number from 1 to 65535.", noEffect: true, preLookup: false },
+  "address_query": { status: 400, remediation: "Write the address differently: it must not hold a ? or a #.", noEffect: true, preLookup: false },
+  "address_scheme": { status: 400, remediation: "Write the address differently: it has to begin with https://, or with http:// where the app allows that.", noEffect: true, preLookup: false },
+  "address_torznab_query": { status: 400, remediation: "Behind the ? it must not hold a key, a passkey, a space or a #.", noEffect: true, preLookup: false },
+  "address_user_info": { status: 400, remediation: "Write the address differently: move the user name and password out of the address, to their own setting, and write any other @ as %40.", noEffect: true, preLookup: false },
   "upload_over_cap": { status: 413, remediation: "The body went over its cap while the request ran, so part of it may have taken effect. Read the result, then send a smaller body.", noEffect: false, preLookup: false },
+  "cooldown_active": { status: 429, remediation: "Wait for retry_after_ms; this action ran on this item recently.", noEffect: true, preLookup: false },
   "auth_recent_auth_required": { status: 403, remediation: "Confirm it is you to continue.", noEffect: true, preLookup: true },
-  "person_required": { status: 403, remediation: "This needs a person's signed-in session.", noEffect: true, preLookup: true },
 } as const;
 
 /** The version of the API this client was built for, which the transport compares with each answer's Wire-Version. */

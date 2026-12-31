@@ -88,6 +88,8 @@ export type ProwlarrClass = "credentials" | "rate_limited" | "malformed" | "reje
 
 export type RangeUnit = "value" | "characters" | "bytes" | "items";
 
+export type ReleaseNote = "broken" | "incomplete" | "url_error" | "unknown_tracker" | "unobtainable" | "filtered";
+
 export type ReleaseStatus = "not_grabbed" | "sending" | "unconfirmed" | "grabbed" | "downloading" | "downloaded" | "import_blocked" | "download_failed" | "not_in_queue" | "imported" | "failed" | "ignored" | "refused" | "not_seen" | "unknown";
 
 export type RunOutcome = "ok" | "degraded" | "failed" | "cancelled" | "skipped" | "interrupted";
@@ -161,6 +163,7 @@ export const ENUM_VALUES = {
   PlaceCause: ["not_placed", "order_no_mapping_id", "order_no_sonarr_id", "order_not_in_order"],
   ProwlarrClass: ["credentials", "rate_limited", "malformed", "rejected", "unavailable"],
   RangeUnit: ["value", "characters", "bytes", "items"],
+  ReleaseNote: ["broken", "incomplete", "url_error", "unknown_tracker", "unobtainable", "filtered"],
   ReleaseStatus: ["not_grabbed", "sending", "unconfirmed", "grabbed", "downloading", "downloaded", "import_blocked", "download_failed", "not_in_queue", "imported", "failed", "ignored", "refused", "not_seen", "unknown"],
   RunOutcome: ["ok", "degraded", "failed", "cancelled", "skipped", "interrupted"],
   Scope: ["season", "episodes"],
@@ -563,7 +566,9 @@ export interface Condition {
  * copy's current grab. BySize says that the exact sizes of the files told which
  * release the copy holds, so its group can be the one SeaDex recommends.
  * Monitored says that the arr monitors the title and something of what the copy
- * covers, absent when that was not read.
+ * covers, absent when that was not read. HiddenAnimeBytes counts the best releases
+ * left out of SeaDex because AnimeBytes is off. SeriesAniListIDs are the entries Sonarr
+ * links the series to, on a copy withheld because this one is not among them.
  */
 export interface Copy {
   state_since: string;
@@ -593,12 +598,14 @@ export interface Copy {
   alt_titles: string[];
   seadex: SeaDexRelease[];
   releases: CopyRelease[];
+  series_anilist_ids?: number[];
   scope: CopyScope;
   state_seq: number;
   al_id: number;
   version: number;
   item: number;
   year?: number;
+  hidden_animebytes?: number;
   offers: CopyOffers;
   baseline: boolean;
   by_size: boolean;
@@ -677,12 +684,13 @@ export interface CopyRelease {
 
 /**
  * CopyScope is the part of the series a copy was judged for: a season with
- * its number, or a set of episodes. Placed of Of episodes were placed when
- * the copy could not be placed whole.
+ * its number, or a set of episodes, Missing those of them without a file. Placed of
+ * Of episodes were placed when the copy could not be placed whole.
  */
 export interface CopyScope {
   kind?: Scope;
   episodes?: EpisodeRef[];
+  missing?: EpisodeRef[];
   season?: number;
   of?: number;
   placed?: number;
@@ -1143,13 +1151,15 @@ export interface HealthDetail {
 
 /**
  * Holds is what a copy holds in its scope. A size or count is absent when it
- * is unknown.
+ * is unknown. NewestRevision is the newest SeaDex lists of a best group the copy holds
+ * at the older Revision, absent on any other copy.
  */
 export interface Holds {
   bytes?: number;
   episodes?: number;
   specials?: number;
   revision?: string;
+  newest_revision?: string;
   groups: string[];
 }
 
@@ -1282,12 +1292,14 @@ export interface LibraryCopy {
   alt_titles: string[];
   seadex: SeaDexRelease[];
   releases: CopyRelease[];
+  series_anilist_ids?: number[];
   scope: CopyScope;
   state_seq: number;
   al_id: number;
   version: number;
   item: number;
   year?: number;
+  hidden_animebytes?: number;
   offers: CopyOffers;
   baseline: boolean;
   by_size: boolean;
@@ -1464,10 +1476,12 @@ export interface OverrideBody {
  * OverridePreview is POST /api/overrides/{al_id}/preview's answer: each of
  * the entry's copies whose judgement the draft changes, by arr; none when
  * the draft changes nothing. Tag is the If-Match a save of the draft sends,
- * which for an entry that is in no library no other read says.
+ * which for an entry that is in no library no other read says. Unmapped is as in
+ * OverrideSaved.
  */
 export interface OverridePreview {
   tag: string;
+  unmapped?: number[];
   copies: CopyPreview[];
 }
 
@@ -1485,10 +1499,12 @@ export interface OverrideRow {
  * OverrideSaved is PUT /api/overrides/{al_id}'s answer: the override's new
  * version, tag and saved-at time, the copies its re-judge changed, and seq,
  * the state_seq they carry (0 when it judged nothing). Both are absent in the
- * answer to a save that was on the disk already.
+ * answer to a save that was on the disk already. Unmapped is the entry when the
+ * saved record names no series and no film, so that nothing in an arr is its copy.
  */
 export interface OverrideSaved {
   saved_at: string;
+  unmapped?: number[];
   changed?: number;
   seq?: number;
   tag: string;
@@ -1518,8 +1534,10 @@ export interface OverridesImport {
  * OverridesImported is an import's counts of records added, updated,
  * unchanged and removed, with the copies its re-judge changed and the
  * state_seq they carry (0 for a dry run or an import that changed nothing).
+ * Unmapped are the entries whose record in the file names no series and no film.
  */
 export interface OverridesImported {
+  unmapped?: number[];
   added: number;
   updated: number;
   unchanged: number;
@@ -1792,12 +1810,13 @@ export interface SeaDexRecord {
 /**
  * SeaDexRelease is one best or alt SeaDex lists for the copy's entry, in
  * SeaDex's order. URL is its tracker link, absent when the link failed the
- * display rule.
+ * display rule. Notes are in the enum's order, absent when there is none.
  */
 export interface SeaDexRelease {
   group: string;
   tracker: string;
   url?: string;
+  notes?: ReleaseNote[];
   bytes?: number;
   current_bytes?: number;
   best: boolean;
