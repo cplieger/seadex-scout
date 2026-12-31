@@ -477,8 +477,7 @@ func (e *Executor) dispatch(ctx context.Context, job *trigger.Job[Request], cove
 		cover.remaining--
 	} else if req.Kind == KindQuick {
 		if due, repeat := e.fullDue(); due {
-			req.Kind, req.Repeat = KindFull, repeat
-			job.Payload = req
+			req.Kind, req.Repeat = KindFull, repeat // not in job, which its submitter may still read
 		}
 	}
 	pass, stop := context.WithCancel(ctx)
@@ -500,7 +499,7 @@ func (e *Executor) dispatch(ctx context.Context, job *trigger.Job[Request], cove
 		// started, so its result answers them too, unless a save overtook
 		// it and it published nothing.
 		waiting := len(e.queue.Jobs())
-		out := e.runOne(ctx, job)
+		out := e.runOne(ctx, job, req)
 		cover = coverage{}
 		if !out.reevaluate {
 			cover = coverage{remaining: waiting, out: trigger.Result{
@@ -510,7 +509,7 @@ func (e *Executor) dispatch(ctx context.Context, job *trigger.Job[Request], cove
 		}
 		job.Finish(out.Result)
 	default:
-		job.Finish(e.runOne(ctx, job).Result)
+		job.Finish(e.runOne(ctx, job, req).Result)
 	}
 	return cover
 }
@@ -553,15 +552,14 @@ type ranOutcome struct {
 	reevaluate bool
 }
 
-// runOne runs the running pass, writing its start row first, and finishes
-// its run row. A pass shutdown or Cancel cut short did not finish, whatever it returned: it
-// answers trigger.CancelledReason or cancelledReason, its row ends
+// runOne runs req, the running pass of job, writing its start row first, and
+// finishes its run row. A pass shutdown or Cancel cut short did not finish,
+// whatever it returned: it answers trigger.CancelledReason or cancelledReason, its row ends
 // interrupted or cancelled and it moves no deadline. A pass whose publish
 // stored its finish answers its own outcome.
-func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request]) ranOutcome {
+func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request], req Request) ranOutcome {
 	e.active.Store(true)
 	defer e.active.Store(false)
-	req := job.Payload
 	ref := req.ref
 	job.Start()
 	ran := time.Now()
