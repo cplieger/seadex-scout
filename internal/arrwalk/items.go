@@ -77,8 +77,8 @@ type ItemRead struct {
 }
 
 // ReadItem reads one arr item by id, for the entry open check, as one
-// callgate.ReadSource on the arr's binding, the read bounded by deadline, and
-// sent again when it failed sooner and can pass: a series with its episode files and its episode list, the full walk's reads
+// callgate.ReadSource on the arr's binding, sent again when it failed and can
+// pass, all its tries within deadline of the first: a series with its episode files and its episode list, the full walk's reads
 // for it, or a movie with its file. A failed read of any of them is the
 // error, never an item with unknown episode facts. found is false, with a nil
 // error, when the arr has no such item. arr_tags does not apply. Every request
@@ -102,11 +102,19 @@ func (w *Walker) ReadItem(ctx context.Context, ref ItemRef, deadline time.Durati
 	}
 }
 
-// readItem is read as ReadSource calls it on b, sent again but after a time-out: a person
-// waits for it.
+// readItem is read as ReadSource calls it on b, sent again but for a time-out. A person waits
+// for it, so a later try has what the first left of deadline.
 func readItem(ctx context.Context, log *slog.Logger, deadline time.Duration, b *callgate.Binding, read func(context.Context) (library.Item, bool, error)) (it library.Item, found bool, err error) {
+	var end time.Time
 	it, err = again.Read(ctx, log, "an arr's title", func(ctx context.Context) (it library.Item, err error) {
-		it, found, err = callgate.ReadSource(ctx, deadline, b, read)
+		it, found, err = callgate.ReadSource(ctx, deadline, b, func(ctx context.Context) (library.Item, bool, error) {
+			if end.IsZero() {
+				end, _ = ctx.Deadline() // ReadSource's, from when it has a slot
+			}
+			ctx, cancel := context.WithDeadline(ctx, end)
+			defer cancel()
+			return read(ctx)
+		})
 		if httpclient.CauseOf(err) == httpclient.CauseTimeout {
 			err = httpclient.Permanent(err)
 		}

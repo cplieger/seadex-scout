@@ -9,12 +9,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/arrapi/v4/radarr"
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/seadex-scout/internal/library"
 )
 
@@ -257,4 +259,41 @@ func TestFaultsAmongManyReads(t *testing.T) {
 			}
 		})
 	}
+}
+
+// slowPass answers each read of a series after wait with a fault that can pass.
+type slowPass struct {
+	*fakeSonarr
+	wait  time.Duration
+	asked int
+}
+
+func (p *slowPass) PinItems(context.Context) (SonarrItemPass, error) { return p, nil }
+
+func (p *slowPass) SeriesByID(ctx context.Context, _ int) (s sonarr.Series, found bool, err error) {
+	p.asked++
+	select {
+	case <-ctx.Done():
+		return s, false, ctx.Err()
+	case <-time.After(p.wait):
+		return s, false, httpclient.NewStatusError(http.StatusBadGateway, 0)
+	}
+}
+
+// TestAPersonsReadEndsInTime: all tries together have the time a person waits.
+func TestAPersonsReadEndsInTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := &slowPass{fakeSonarr: &fakeSonarr{}, wait: 4 * time.Second}
+		w := NewWalker(&Config{Sonarr: slowClient{onePass{p}, p}, Logger: discardLogger()})
+		began := time.Now()
+		_, _, err := w.ReadItem(t.Context(), ItemRef{Arr: library.ArrSonarr, ID: 7}, 10*time.Second)
+		if took := time.Since(began).Round(100 * time.Millisecond); took != 10*time.Second || p.asked != 3 || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("the read ended after %v and %d tries with %v, want 10 seconds, three and the time-out", took, p.asked, err)
+		}
+	})
+}
+
+type slowClient struct {
+	onePass
+	SonarrItemClient
 }
