@@ -14,7 +14,7 @@ func TestNotesAreTheWires(t *testing.T) {
 	tagged := []string{"Incomplete", "broken "}
 	got := Notes(&seadex.Torrent{Tracker: "Nyaa", URL: "nyaa.si:view/1", Tags: tagged}, true, true)
 	other := Notes(&seadex.Torrent{Tracker: "Made up", URL: "https://made-up.example/1", Tags: tagged}, true, true)
-	want := (wire.ReleaseNote)("").Values()
+	want := wire.ReleaseNote("").Values()
 	drop := func(n Note) []string {
 		return slices.DeleteFunc(slices.Clone(want), func(s string) bool { return s == string(n) })
 	}

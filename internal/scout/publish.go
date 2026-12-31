@@ -364,9 +364,12 @@ func offers(options []compare.Option) []view.Offer {
 
 // notesOf are notes in the wire's words, which are the same (TestNotesAreTheWires).
 func notesOf(notes []classify.Note) []wire.ReleaseNote {
-	var out []wire.ReleaseNote
-	for _, n := range notes {
-		out = append(out, wire.ReleaseNote(n))
+	if len(notes) == 0 {
+		return nil
+	}
+	out := make([]wire.ReleaseNote, len(notes))
+	for i, n := range notes {
+		out[i] = wire.ReleaseNote(n)
 	}
 	return out
 }

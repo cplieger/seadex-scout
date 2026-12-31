@@ -42,6 +42,7 @@ import {
 import openapi from "../../internal/wirespec/openapi.gen.json";
 import type { ArrFailure } from "./api/types.gen.js";
 import { ERROR_CODES } from "./api/client.gen.js";
+import { RELEASE_NOTE_LABELS } from "./labels.gen.js";
 import { AUTH_REASONS } from "./reasons.gen.js";
 
 interface Schema {
@@ -76,6 +77,7 @@ const LABELLED: Record<string, (v: never) => string> = {
   PassPhase: passPhaseLabel,
   PlaceCause: placeCauseLabel,
   ProwlarrClass: prowlarrClassLabel,
+  ReleaseNote: (v) => RELEASE_NOTE_LABELS[v],
   RunOutcome: runOutcomeLabel,
   Scope: scopeLabel,
   SearchNote: searchNoteLabel,

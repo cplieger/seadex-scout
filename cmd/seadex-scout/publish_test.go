@@ -509,7 +509,9 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 		// window, which reaches the last full check, and its release now carries a
 		// tag the feed excludes.
 		p.clock.advance(36 * time.Hour)
-		p.runFull(t, "the third full check")
+		if rep := p.run(t.Context(), passes.KindQuick); rep.Failed { // it keeps the stored list whole for the next one
+			t.Fatalf("the first quick check = %+v, want a clean pass", rep)
+		}
 		p.clock.advance(36 * time.Hour)
 		up.editEntry(5, p.clock.now(), func(e *seadex.Entry) { e.Torrents[0].Tags = []string{"Broken"} })
 		if rep := p.run(t.Context(), passes.KindQuick); rep.Failed {
