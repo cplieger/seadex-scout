@@ -109,6 +109,19 @@ func TestHowOftenSeaDexIsAsked(t *testing.T) {
 			},
 			fulls: []time.Duration{0, at(1, 0)},
 		},
+		"Sonarr answers all along, and its library fails for the first 20 minutes": {
+			live: func(l *life) {
+				l.up.failLists(0, http.StatusInternalServerError, 0)
+				l.start()
+				l.minutes(24*hour, func(m int) bool {
+					if m == 20 {
+						l.up.failLists(0, 0, 0)
+					}
+					return m == 20
+				})
+			},
+			fulls: []time.Duration{0, at(0, 1), at(0, 16), at(1, 16)},
+		},
 		"SeaDex is away for a day": {
 			live: func(l *life) {
 				l.start()

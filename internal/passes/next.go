@@ -76,9 +76,8 @@ func (r *Record) missing() []Missing {
 }
 
 const (
-	// maxRepeats is how many full checks an arr or SeaDex that answers again gets until it
-	// was read: each fetches all of SeaDex, and one that answers and still cannot be read
-	// would get them all day.
+	// maxRepeats is how many full checks an arr that comes and goes gets until it was read:
+	// each fetches all of SeaDex, and it would get them all day.
 	maxRepeats = 4
 	// cutRepeats is how many full checks in a row that the end of the process cut short
 	// the next start makes good at once.
@@ -120,8 +119,9 @@ type Next struct {
 //
 //   - A day after the last one, or MinInterval after one somebody cancelled or a save overtook.
 //   - Sooner when the last could not read something, unless repeats is false. An arr or SeaDex
-//     is read as soon as it answers again, maxRepeats times and MinInterval apart at least.
-//     What nothing tells of is tried after the waits of waitAfter, and a title once.
+//     is read once it answers, and while it answers and still cannot be read after the waits
+//     of waitAfter. An arr that was away again is read at once, MinInterval apart at least
+//     and maxRepeats times. What nothing tells of is tried after those waits, a title once.
 //   - At once after a save that asks for it, MinInterval after the last one began at least.
 //   - At once when the end of the process cut the last one short, from the third in a row on
 //     after the waits.
@@ -190,11 +190,14 @@ func (f *Facts) again(m Missing, ended []Record) (at time.Time, ok bool) {
 	arr, whole := strings.CutPrefix(string(m), libraryPrefix)
 	switch {
 	case whole:
-		at, ok = f.Heard[arr]
-		// An arr that answered all along is read once more.
-		if !at.After(last.Started) {
-			at, ok = f.Round, ok && in == 1 && f.Round.After(last.At)
+		since, hears := f.Heard[arr]
+		if hears && since.After(last.Started) { // it was away
+			if repeats > 0 {
+				since = latest(since, last.Started.Add(MinInterval))
+			}
+			return since, repeats < maxRepeats
 		}
+		at, ok = f.Round, hears && f.Round.After(last.At)
 	case m == MissingSeaDex:
 		at, ok = f.SeaDexAnswered, f.SeaDexAnswered.After(last.At)
 	case strings.HasPrefix(string(m), titlePrefix):
@@ -202,10 +205,10 @@ func (f *Facts) again(m Missing, ended []Record) (at time.Time, ok bool) {
 	default:
 		return last.At.Add(waitAfter(in)), true
 	}
-	if repeats > 0 {
-		at = latest(at, last.Started.Add(MinInterval))
+	if repeats > 0 { // it answers and cannot be read, and nothing tells when that ends
+		at = latest(at, last.At.Add(waitAfter(repeats)))
 	}
-	return at, ok && repeats < maxRepeats
+	return at, ok
 }
 
 // FirstPass is the first pass after a start at now: a full check, unless one ended less than
