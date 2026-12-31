@@ -32,7 +32,7 @@ var wantEnums = map[string][]string{
 		"better_release", "newer_revision", "mixed_group_manual", "unverifiable", "incomplete",
 		"theoretical_best", "none_at_best", "none_filtered", "none_unobtainable", "none_not_judged",
 	},
-	"Scope":      {"season", "episodes"},
+	"Scope":      {"season", "episodes", "series", "movie", "offered"},
 	"CopyShape":  {"judged", "hidden", "kept"},
 	"Arr":        {"sonarr", "radarr"},
 	"Numbering":  {"same", "differs"},

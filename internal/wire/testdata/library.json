@@ -87,6 +87,7 @@
       },
       "baseline": false,
       "by_size": false,
+      "approx": false,
       "new": true
     },
     {
@@ -114,6 +115,7 @@
       },
       "baseline": false,
       "by_size": false,
+      "approx": false,
       "new": false
     }
   ],

@@ -36,6 +36,7 @@ import {
   ARR_LABELS,
   HIDDEN_REASON_LABELS,
   LAST_CHANGE_LABELS,
+  SCOPE_LABELS,
   VERDICT_LABELS,
 } from "./labels.gen.js";
 
@@ -299,8 +300,7 @@ const RUN_OUTCOME: Labels<RunOutcome> = {
 };
 export const runOutcomeLabel = (v: RunOutcome): string => RUN_OUTCOME[v];
 
-const SCOPE: Labels<Scope> = { season: "Season", episodes: "Episodes" };
-export const scopeLabel = (v: Scope): string => SCOPE[v];
+export const scopeLabel = (v: Scope): string => SCOPE_LABELS[v];
 
 const SEARCH_NOTE: Labels<SearchNote> = {
   anime_season_query: "Sonarr searches an Anime series by season",

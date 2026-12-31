@@ -38,7 +38,7 @@ const PROWLARR_CLASSS = ["credentials", "rate_limited", "malformed", "rejected",
 const RANGE_UNITS = ["value", "characters", "bytes", "items"] as const;
 const RELEASE_NOTES = ["broken", "incomplete", "url_error", "unknown_tracker", "unobtainable", "filtered"] as const;
 const RUN_OUTCOMES = ["ok", "degraded", "failed", "cancelled", "skipped", "interrupted"] as const;
-const SCOPES = ["season", "episodes"] as const;
+const SCOPES = ["season", "episodes", "series", "movie", "offered"] as const;
 const SECRET_STATES = ["not_set", "usable", "again"] as const;
 const SURFACES = ["findings", "report", "feed"] as const;
 const TAG_STATES = ["in_use", "not_in_seadex"] as const;
@@ -354,6 +354,7 @@ export const decodeCopy: Decoder<Copy> = (v) => {
     offers: decodeCopyOffers(reqRaw(o, "offers", "$.copy")),
     baseline: reqBool(o, "baseline", "$.copy"),
     by_size: reqBool(o, "by_size", "$.copy"),
+    approx: reqBool(o, "approx", "$.copy"),
   };
   {
     const $v = own(o, "kept_from");
@@ -1210,6 +1211,7 @@ export const decodeLibraryCopy: Decoder<LibraryCopy> = (v) => {
     offers: decodeCopyOffers(reqRaw(o, "offers", "$.library_copy")),
     baseline: reqBool(o, "baseline", "$.library_copy"),
     by_size: reqBool(o, "by_size", "$.library_copy"),
+    approx: reqBool(o, "approx", "$.library_copy"),
     new: reqBool(o, "new", "$.library_copy"),
   };
   {

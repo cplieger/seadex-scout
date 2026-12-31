@@ -21,7 +21,8 @@ type title struct {
 	item int
 }
 
-type titleStanding struct{ best, less bool }
+// titleStanding says which of its copies' judgements a title has.
+type titleStanding struct{ best, alt, less bool }
 
 // count adds c, the copy k. A title without a file, and one that is not compared, is
 // neither at the best nor below it.
@@ -33,7 +34,9 @@ func (s *standing) count(k view.Key, c *view.Copy) {
 	switch verdict {
 	case wire.VerdictHaveBest:
 		is.best = true
-	case wire.VerdictHaveAlt, wire.VerdictHaveOlderRevision, wire.VerdictHaveUnlisted, wire.VerdictUnverified:
+	case wire.VerdictHaveAlt:
+		is.alt = true
+	case wire.VerdictHaveOlderRevision, wire.VerdictHaveUnlisted, wire.VerdictUnverified:
 		is.less = true
 	default:
 	}
@@ -57,13 +60,19 @@ func (s *standing) todo(c *view.Copy) {
 	}
 }
 
-func (s *standing) allBest() (n int) {
+// all counts the titles of which nothing is worse than the best release, and those of which
+// nothing is worse than an alt.
+func (s *standing) all() (best, bestOrAlt int) {
 	for _, is := range s.titles {
-		if is.best && !is.less {
-			n++
+		if is.less || !is.best && !is.alt {
+			continue
+		}
+		bestOrAlt++
+		if !is.alt {
+			best++
 		}
 	}
-	return n
+	return best, bestOrAlt
 }
 
 // summarize queues the line with how the library stands once tx, a full check that
@@ -94,8 +103,9 @@ func (s *StoreState) summarize(tx *store.Tx, att *State) error {
 		args = append(args, v, now.verdicts[wire.Verdict(v)])
 	}
 	feed := &att.Finish.Feed
+	best, bestOrAlt := now.all()
 	tx.Line(slog.LevelInfo, "library summary", append(args,
-		"anime", len(now.titles), "all_best", now.allBest(),
+		"anime", len(now.titles), "all_best", best, "all_best_or_alt", bestOrAlt,
 		"upgrades", now.upgrades, "optional_upgrades", now.optional, "manual_review", now.manual,
 		"nyaa_feed", feed.PerTracker["nyaa"], "ab_feed", feed.PerTracker["ab"], "ab_held", feed.HeldAB)...)
 	return nil

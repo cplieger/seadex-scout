@@ -230,7 +230,7 @@ func judgedCopy(cv *audit.CopyVerdict, o *compare.Outcome) view.Copy {
 	bests := bestIdentities(&m.Entry)
 	if o != nil {
 		j.Action, j.ActionReason, j.Filter = o.Code(), string(o.NotJudged), string(o.Filter)
-		j.Offers, j.HiddenAnimeBytes = offers(o.Options), o.HiddenBests
+		j.Offers, j.HiddenAnimeBytes, j.Approx = offers(o.Options), o.HiddenBests, o.Approx
 		if f := o.Finding; f != nil {
 			j.Finding, j.Tier, j.Headline = finding.Identity(f), string(f.Tier), headline(f)
 		}

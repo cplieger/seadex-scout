@@ -1254,6 +1254,9 @@
               "null"
             ]
           },
+          "approx": {
+            "type": "boolean"
+          },
           "arr": {
             "$ref": "#/components/schemas/Arr"
           },
@@ -1411,7 +1414,8 @@
           "item",
           "offers",
           "baseline",
-          "by_size"
+          "by_size",
+          "approx"
         ],
         "type": "object"
       },
@@ -3729,6 +3733,9 @@
               "null"
             ]
           },
+          "approx": {
+            "type": "boolean"
+          },
           "arr": {
             "$ref": "#/components/schemas/Arr"
           },
@@ -3893,6 +3900,7 @@
           "offers",
           "baseline",
           "by_size",
+          "approx",
           "new"
         ],
         "type": "object"
@@ -5993,7 +6001,10 @@
       "Scope": {
         "enum": [
           "season",
-          "episodes"
+          "episodes",
+          "series",
+          "movie",
+          "offered"
         ],
         "type": "string"
       },

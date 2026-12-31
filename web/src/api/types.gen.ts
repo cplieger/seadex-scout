@@ -94,7 +94,7 @@ export type ReleaseStatus = "not_grabbed" | "sending" | "unconfirmed" | "grabbed
 
 export type RunOutcome = "ok" | "degraded" | "failed" | "cancelled" | "skipped" | "interrupted";
 
-export type Scope = "season" | "episodes";
+export type Scope = "season" | "episodes" | "series" | "movie" | "offered";
 
 export type SeaDexFilter = "best" | "alt";
 
@@ -166,7 +166,7 @@ export const ENUM_VALUES = {
   ReleaseNote: ["broken", "incomplete", "url_error", "unknown_tracker", "unobtainable", "filtered"],
   ReleaseStatus: ["not_grabbed", "sending", "unconfirmed", "grabbed", "downloading", "downloaded", "import_blocked", "download_failed", "not_in_queue", "imported", "failed", "ignored", "refused", "not_seen", "unknown"],
   RunOutcome: ["ok", "degraded", "failed", "cancelled", "skipped", "interrupted"],
-  Scope: ["season", "episodes"],
+  Scope: ["season", "episodes", "series", "movie", "offered"],
   SeaDexFilter: ["best", "alt"],
   SearchNote: ["anime_season_query", "single_episode_season", "absolute_special"],
   SecretState: ["not_set", "usable", "again"],
@@ -609,6 +609,7 @@ export interface Copy {
   offers: CopyOffers;
   baseline: boolean;
   by_size: boolean;
+  approx: boolean;
 }
 
 /** CopyDismissal is a dismissal in force on the copy it rides on. */
@@ -1303,6 +1304,7 @@ export interface LibraryCopy {
   offers: CopyOffers;
   baseline: boolean;
   by_size: boolean;
+  approx: boolean;
   new: boolean;
 }
 

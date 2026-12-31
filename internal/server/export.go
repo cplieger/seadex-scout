@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/go/httpwire"
@@ -44,7 +46,7 @@ type exportRow struct {
 // of the transaction before the first byte goes out.
 func (rd *Reads) libraryExport(w http.ResponseWriter, req *http.Request, c httpwire.Call[none, wire.LibraryExportQuery, none, none]) error {
 	q := &c.Query
-	var rows []exportRow
+	file := exportFile{at: rd.now()}
 	err := rd.Store.View(req.Context(), func(r *store.ReadTx) error {
 		lib, rerr := rd.readLibrary(req.Context(), r, &q.LibraryFilters, q.Sort)
 		if rerr != nil {
@@ -54,8 +56,14 @@ func (rd *Reads) libraryExport(w http.ResponseWriter, req *http.Request, c httpw
 		if rerr != nil {
 			return rerr
 		}
+		runs, rerr := rd.Runs.Latest(r)
+		if rerr != nil {
+			return rerr
+		}
+		file.fullCheck = runs.CompletedFull
 		match := copyquery.Export(lib.rows, &lib.q, q.WithHidden != nil)
-		rows = make([]exportRow, len(match))
+		rows := make([]exportRow, len(match))
+		file.rows = rows
 		for i := range match {
 			k := rowKey(&match[i])
 			cp := lib.copies[k]
@@ -73,30 +81,49 @@ func (rd *Reads) libraryExport(w http.ResponseWriter, req *http.Request, c httpw
 	if err != nil {
 		return err
 	}
-	body, ctype, err := encodeExport(q.Format, rows)
+	body, ctype, err := file.encode(q.Format)
 	if err != nil {
 		return err
 	}
 	h := w.Header()
 	h.Set("Content-Type", ctype)
-	h.Set("Content-Disposition", `attachment; filename="seadex-scout-library.`+string(q.Format)+`"`)
+	h.Set("Content-Disposition", `attachment; filename="`+file.name(q.Format)+`"`)
 	_, err = w.Write(body)
 	return err
 }
 
-func encodeExport(format wire.ExportFormat, rows []exportRow) (body []byte, ctype string, err error) {
+// exportFile is what an export file says: the copies, when it was made, and when the last
+// full check before that ended, zero for none.
+type exportFile struct {
+	at, fullCheck time.Time
+	rows          []exportRow
+}
+
+// name tells the times too, since a CSV has no other place for them.
+func (f *exportFile) name(format wire.ExportFormat) string {
+	const layout = "2006-01-02T1504Z"
+	name := "seadex-scout-library-" + f.at.UTC().Format(layout)
+	if !f.fullCheck.IsZero() {
+		name += "-full-check-" + f.fullCheck.UTC().Format(layout)
+	}
+	return name + "." + string(format)
+}
+
+func (f *exportFile) encode(format wire.ExportFormat) (body []byte, ctype string, err error) {
 	switch format {
 	case wire.ExportJSON:
 		body, err = json.MarshalIndent(struct {
+			GeneratedAt   time.Time   `json:"generated_at"`
+			LastFullCheck time.Time   `json:"last_full_check,omitzero"`
 			Copies        []exportRow `json:"copies"`
 			SchemaVersion int         `json:"schema_version"`
-		}{rows, exportSchemaVersion}, "", "  ")
+		}{f.at.UTC(), f.fullCheck.UTC(), f.rows, exportSchemaVersion}, "", "  ")
 		return body, "application/json", err
 	case wire.ExportCSV:
-		body, err = exportCSV(rows)
+		body, err = exportCSV(f.rows)
 		return body, "text/csv; charset=utf-8", err
 	case wire.ExportMarkdown:
-		return exportMarkdown(rows), "text/markdown; charset=utf-8", nil
+		return f.markdown(), "text/markdown; charset=utf-8", nil
 	}
 	return nil, "", &httpwire.Error{Code: wire.CodeBadQuery, Message: "unknown export format"}
 }
@@ -151,7 +178,8 @@ func episodeLabel(eps []wire.EpisodeRef) string {
 	return strings.Join(runs, ", ")
 }
 
-func scopeLabel(s *wire.CopyScope) string {
+// scopeCode is s by its number or its episodes, else by its kind.
+func scopeCode(s *wire.CopyScope) string {
 	switch {
 	case s.Kind == wire.ScopeSeason:
 		return "S" + strconv.FormatInt(int64(s.Season), 10)
@@ -175,7 +203,7 @@ func joined[T any](in []T, sep string, of func(T) string) string {
 var csvHeader = []string{
 	"al_id", "arr", "title", "verdict", "action", "hidden_reason", "monitored", "special", "change",
 	"scope", "missing", "groups", "revision", "newest_revision", "seadex_best", "notes", "hidden_animebytes",
-	"matched_by", "by_size", "reason", "arr_url", "seadex_url", "release_urls",
+	"matched_by", "by_size", "approx", "reason", "arr_url", "seadex_url", "release_urls",
 }
 
 func csvCells(r *exportRow) []string {
@@ -191,12 +219,12 @@ func csvCells(r *exportRow) []string {
 		})
 	}
 	return []string{
-		strconv.FormatInt(int64(r.ALID), 10), string(r.Arr), r.Title, string(r.Verdict), string(r.Action),
+		strconv.FormatInt(int64(r.ALID), 10), string(r.Arr), plain(r.Title), string(r.Verdict), string(r.Action),
 		string(r.HiddenReason), yesNoOf(r.Monitored), yesNo(r.Special), string(r.LastChange),
-		scopeLabel(&r.Scope), episodeLabel(r.Scope.Missing), joined(r.Holds.Groups, "; ", plain),
+		scopeCode(&r.Scope), episodeLabel(r.Scope.Missing), joined(r.Holds.Groups, "; ", plain),
 		r.Holds.Revision, r.Holds.NewestRevision,
 		joined(bests, "; ", func(b *wire.SeaDexRelease) string { return plain(b.Group) }), notes, hidden,
-		string(r.MatchedBy), yesNo(r.BySize),
+		string(r.MatchedBy), yesNo(r.BySize), yesNo(r.Approx),
 		cmp.Or(r.Withheld, string(r.PlaceCause), r.KeptReason, r.Filter, r.ActionReason),
 		r.ArrURL, r.SeaDexURL, joined(linkedBests(&r.Copy), " ", func(b *wire.SeaDexRelease) string { return b.URL }),
 	}
@@ -220,7 +248,7 @@ func yesNoOf(b *bool) string {
 // harmless keeps a spreadsheet from running s as a formula: a title or a group is a
 // stranger's text (https://owasp.org/www-community/attacks/CSV_Injection).
 func harmless(s string) string {
-	if s != "" && strings.ContainsRune("=+-@\t\r\n", rune(s[0])) {
+	if first, _ := utf8.DecodeRuneInString(s); s != "" && strings.ContainsRune("=+-@\t\r\n＝＋－＠", first) {
 		return "'" + s
 	}
 	return s
@@ -251,7 +279,9 @@ var markdownOrder = []wire.Verdict{
 }
 
 const markdownKey = "## Words\n\n" +
-	"Scope: `S2` is a season, `S01E01-E13` are these episodes alone, and `series` is all of it. In brackets: " +
+	"Scope: `S2` is a season, `S01E01-E13` are these episodes alone, `Whole series` is every season you have, `Film` is a film in Radarr, " +
+	"and `Among the specials` is a film or special that Sonarr keeps among the specials of a series, where nothing says which one it is. In brackets: " +
+	"`approx` means that the judgement is over several seasons or groups together, or over all specials, so it can be another one for a single part. " +
 	"`missing` names the episodes without a file. `revision v1, SeaDex v2` is the newest you hold of the group and the newest SeaDex lists. " +
 	"`by file size` means that the exact sizes tell the release, which can be by the same group as the best one. " +
 	"`mixed` means files of several groups, none of them a best one. `theoretical` means that SeaDex names only a release nobody made yet, " +
@@ -261,25 +291,56 @@ const markdownKey = "## Words\n\n" +
 	"`unobtainable` a release without a usable link or on a tracker you do not use, and `filtered` one with a tag that you keep out. " +
 	"A release with a note has no link here. `(2 best hidden: animebytes)` counts the best releases left out because AnimeBytes is off.\n"
 
-func exportMarkdown(rows []exportRow) []byte {
+// markdownSays is what each judgement means, under its heading.
+var markdownSays = map[wire.Verdict]string{
+	wire.VerdictHaveUnlisted: "SeaDex lists your release neither as a best one nor as an alternative.",
+	wire.VerdictHaveAlt:      "SeaDex lists your release as an alternative and recommends another one.",
+	wire.VerdictHaveOlderRevision: "You have a release of a recommended group, and SeaDex lists a newer one of the same group: " +
+		"a higher version, a PROPER or a REPACK.",
+	wire.VerdictUnverified: "It is not known whether your release is a best one: the group of a file or of the SeaDex release is unknown, " +
+		"or the files could not be read.",
+	wire.VerdictUnattributed: "Nothing says which episode in Sonarr this film or special is, so it is not compared. " +
+		"The groups are those of everything among the specials of the series.",
+	wire.VerdictWithheld: "Not compared, because it is not certain that this entry belongs to the series. The notes say why.",
+	wire.VerdictNoFile: "You have no file for this. Either it is missing, or Sonarr keeps the files under another season " +
+		"than SeaDex's entry is mapped to.",
+	wire.VerdictHaveBest:    "You have a release that SeaDex recommends.",
+	wire.VerdictNotOnSeaDex: "Anime in your library that SeaDex has no entry for, or none for the files you have.",
+	"":                      "Left out of the comparison. The notes say why.",
+}
+
+func (f *exportFile) markdown() []byte {
 	var b bytes.Buffer
-	b.WriteString("# The library against SeaDex\n\n")
+	const layout = "2006-01-02 15:04 UTC"
+	b.WriteString("# The library against SeaDex\n\nMade " + f.at.UTC().Format(layout) + ". ")
+	if f.fullCheck.IsZero() {
+		b.WriteString("No full check has ended yet.\n\n")
+	} else {
+		b.WriteString("The last full check ended " + f.fullCheck.UTC().Format(layout) + ".\n\n")
+	}
+	tables := map[wire.Verdict][]string{}
+	for i := range f.rows {
+		v := f.rows[i].Verdict
+		tables[v] = append(tables[v], markdownLine(&f.rows[i]))
+	}
+	b.WriteString("| Judgement | Copies |\n| --- | --- |\n")
 	for _, v := range markdownOrder {
-		var table []string
-		for i := range rows {
-			if rows[i].Verdict == v {
-				table = append(table, markdownLine(&rows[i]))
-			}
+		if v != "" || len(tables[v]) > 0 {
+			fmt.Fprintf(&b, "| %s | %d |\n", markdownHeading(v), len(tables[v]))
 		}
-		if len(table) == 0 {
-			continue
+	}
+	b.WriteString("\n")
+	for _, v := range markdownOrder {
+		if len(tables[v]) > 0 {
+			fmt.Fprintf(&b, "## %s (%d)\n\n%s\n\n| Title | Scope | Your group | SeaDex best | Notes | Links |\n| --- | --- | --- | --- | --- | --- |\n%s\n",
+				markdownHeading(v), len(tables[v]), markdownSays[v], strings.Join(tables[v], ""))
 		}
-		fmt.Fprintf(&b, "## %s (%d)\n\n| Title | Scope | Your group | SeaDex best | Notes | Links |\n| --- | --- | --- | --- | --- | --- |\n%s\n",
-			cmp.Or(v.Label(), "Hidden"), len(table), strings.Join(table, ""))
 	}
 	b.WriteString(markdownKey)
 	return b.Bytes()
 }
+
+func markdownHeading(v wire.Verdict) string { return cmp.Or(v.Label(), "Hidden") }
 
 func markdownLine(r *exportRow) string {
 	groups := strings.Join(r.Holds.Groups, ", ")
@@ -305,6 +366,9 @@ func scopeCell(r *exportRow) string {
 	if len(r.Scope.Missing) > 0 {
 		notes = append(notes, "missing "+episodeLabel(r.Scope.Missing))
 	}
+	if r.Approx {
+		notes = append(notes, "approx")
+	}
 	if r.BySize && r.Verdict == wire.VerdictHaveAlt {
 		notes = append(notes, "by file size")
 	}
@@ -320,7 +384,11 @@ func scopeCell(r *exportRow) string {
 	if r.Shape == wire.ShapeKept {
 		notes = append(notes, "kept")
 	}
-	label := cmp.Or(scopeLabel(&r.Scope), "-")
+	label := scopeCode(&r.Scope)
+	if word := r.Scope.Kind.Label(); label == string(r.Scope.Kind) && word != "" {
+		label = word
+	}
+	label = cmp.Or(label, "-")
 	if len(notes) == 0 {
 		return label
 	}

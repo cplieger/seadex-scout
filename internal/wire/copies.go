@@ -74,6 +74,7 @@ type Copy struct {
 	Offers           CopyOffers      `json:"offers"`
 	Baseline         bool            `json:"baseline"`
 	BySize           bool            `json:"by_size"`
+	Approx           bool            `json:"approx"`
 }
 
 // CopyOffers says which arr actions a copy offers now.

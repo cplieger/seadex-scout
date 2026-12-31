@@ -87,7 +87,7 @@ export const arbRangeUnit: fc.Arbitrary<RangeUnit> = fc.constantFrom("value", "c
 export const arbReleaseNote: fc.Arbitrary<ReleaseNote> = fc.constantFrom("broken", "incomplete", "url_error", "unknown_tracker", "unobtainable", "filtered");
 export const arbReleaseStatus: fc.Arbitrary<ReleaseStatus> = fc.constantFrom("not_grabbed", "sending", "unconfirmed", "grabbed", "downloading", "downloaded", "import_blocked", "download_failed", "not_in_queue", "imported", "failed", "ignored", "refused", "not_seen", "unknown");
 export const arbRunOutcome: fc.Arbitrary<RunOutcome> = fc.constantFrom("ok", "degraded", "failed", "cancelled", "skipped", "interrupted");
-export const arbScope: fc.Arbitrary<Scope> = fc.constantFrom("season", "episodes");
+export const arbScope: fc.Arbitrary<Scope> = fc.constantFrom("season", "episodes", "series", "movie", "offered");
 export const arbSeaDexFilter: fc.Arbitrary<SeaDexFilter> = fc.constantFrom("best", "alt");
 export const arbSearchNote: fc.Arbitrary<SearchNote> = fc.constantFrom("anime_season_query", "single_episode_season", "absolute_special");
 export const arbSecretState: fc.Arbitrary<SecretState> = fc.constantFrom("not_set", "usable", "again");
@@ -592,8 +592,9 @@ const arbModel = fc.letrec<{
       offers: tie("CopyOffers"),
       baseline: fc.boolean(),
       by_size: fc.boolean(),
+      approx: fc.boolean(),
     },
-    { requiredKeys: ["state_since", "title", "shape", "last_change", "id", "arr", "holds", "alt_titles", "seadex", "releases", "scope", "state_seq", "al_id", "version", "item", "offers", "baseline", "by_size"] },
+    { requiredKeys: ["state_since", "title", "shape", "last_change", "id", "arr", "holds", "alt_titles", "seadex", "releases", "scope", "state_seq", "al_id", "version", "item", "offers", "baseline", "by_size", "approx"] },
   ),
   CopyChecked: fc.oneof(
     fc.record(
@@ -1200,9 +1201,10 @@ const arbModel = fc.letrec<{
       offers: tie("CopyOffers"),
       baseline: fc.boolean(),
       by_size: fc.boolean(),
+      approx: fc.boolean(),
       new: fc.boolean(),
     },
-    { requiredKeys: ["state_since", "title", "shape", "last_change", "id", "arr", "holds", "alt_titles", "seadex", "releases", "scope", "state_seq", "al_id", "version", "item", "offers", "baseline", "by_size", "new"] },
+    { requiredKeys: ["state_since", "title", "shape", "last_change", "id", "arr", "holds", "alt_titles", "seadex", "releases", "scope", "state_seq", "al_id", "version", "item", "offers", "baseline", "by_size", "approx", "new"] },
   ),
   LibraryCounts: fc.record(
     {

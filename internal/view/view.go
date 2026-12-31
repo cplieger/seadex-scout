@@ -170,6 +170,9 @@ type Judged struct {
 	StaleInputs      store.Millis `json:"stale_inputs,omitempty"`
 	// BySize marks a verdict the exact file sizes gave, not the groups' names.
 	BySize bool `json:"by_size,omitempty"`
+	// Approx marks a verdict over more than one season or group, or over specials nobody
+	// can tie to the entry.
+	Approx bool `json:"approx,omitempty"`
 }
 
 // Copy is one copy as the view holds it. Put sets StateSince, StateSeq,

@@ -72,18 +72,24 @@ func (Action) Values() []string {
 // Bytes bounds an Action for the generated decoder and the binder.
 func (Action) Bytes() (lo, hi int) { return 10, 18 }
 
-// Scope is the part of a series a copy covers: a season with its number, or
-// a set of episodes.
+// Scope is the part of a title a copy covers: a season with its number, a set of episodes,
+// the whole series, a film, or, for a special nobody can tie to an episode, all of the
+// series' specials.
 type Scope string
 
 // Scope values.
 const (
 	ScopeSeason   Scope = "season"
 	ScopeEpisodes Scope = "episodes"
+	ScopeSeries   Scope = "series"
+	ScopeMovie    Scope = "movie"
+	ScopeOffered  Scope = "offered"
 )
 
 // Values lists the Scope members in wire order.
-func (Scope) Values() []string { return []string{string(ScopeSeason), string(ScopeEpisodes)} }
+func (Scope) Values() []string {
+	return []string{string(ScopeSeason), string(ScopeEpisodes), string(ScopeSeries), string(ScopeMovie), string(ScopeOffered)}
+}
 
 // CopyShape says whether a copy is judged, hidden or kept as the owner set it.
 type CopyShape string

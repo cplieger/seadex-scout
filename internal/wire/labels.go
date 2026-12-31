@@ -44,6 +44,9 @@ var (
 		LastChangeHidden:   "Hidden",
 		LastChangeKept:     "Kept",
 	}
+	scopeLabels = map[Scope]string{
+		ScopeSeason: "Season", ScopeEpisodes: "Episodes", ScopeSeries: "Whole series", ScopeMovie: "Film", ScopeOffered: "Among the specials",
+	}
 	releaseNoteLabels = map[ReleaseNote]string{
 		NoteBroken: "broken", NoteIncomplete: "incomplete", NoteURLError: "url error",
 		NoteUnknownTracker: "unknown tracker", NoteUnobtainable: "unobtainable", NoteFiltered: "filtered",
@@ -66,6 +69,9 @@ func (v HiddenReason) Label() string { return hiddenReasonLabels[v] }
 func (v LastChange) Label() string { return lastChangeLabels[v] }
 
 // Label is v's on-screen word, "" for a code outside the enum.
+func (v Scope) Label() string { return scopeLabels[v] }
+
+// Label is v's on-screen word, "" for a code outside the enum.
 func (v ReleaseNote) Label() string { return releaseNoteLabels[v] }
 
 // LabelTable is one enum's words, Words[i] naming Codes[i], in the enum's
@@ -80,7 +86,7 @@ type LabelTable struct {
 func LabelTables() []LabelTable {
 	return []LabelTable{
 		labelTable(verdictLabels), labelTable(actionLabels), labelTable(arrLabels),
-		labelTable(hiddenReasonLabels), labelTable(lastChangeLabels), labelTable(releaseNoteLabels),
+		labelTable(hiddenReasonLabels), labelTable(lastChangeLabels), labelTable(releaseNoteLabels), labelTable(scopeLabels),
 	}
 }
 

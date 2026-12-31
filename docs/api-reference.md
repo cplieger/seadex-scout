@@ -7153,6 +7153,7 @@ Members of Copy
 | `action_reason` | string | no | |
 | `al_id` | integer | yes | `1` to `2147483647` |
 | `alt_titles` | array of string or null | yes | |
+| `approx` | boolean | yes | |
 | `arr` | [`Arr`](#shape-arr) | yes | |
 | `baseline` | boolean | yes | |
 | `by_size` | boolean | yes | |
@@ -8163,6 +8164,7 @@ Members of LibraryCopy
 | `action_reason` | string | no | |
 | `al_id` | integer | yes | `1` to `2147483647` |
 | `alt_titles` | array of string or null | yes | |
+| `approx` | boolean | yes | |
 | `arr` | [`Arr`](#shape-arr) | yes | |
 | `baseline` | boolean | yes | |
 | `by_size` | boolean | yes | |
@@ -9134,7 +9136,7 @@ Members of Saved
 
 ### Shape `Scope`
 
-Type\: one of `"season"`, `"episodes"`
+Type\: one of `"season"`, `"episodes"`, `"series"`, `"movie"`, `"offered"`
 
 ### Shape `SeaDexFilter`
 

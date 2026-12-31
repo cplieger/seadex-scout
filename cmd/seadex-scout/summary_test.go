@@ -45,7 +45,7 @@ func TestAFullCheckSumsUpTheLibrary(t *testing.T) {
 	}
 	want := map[string]string{
 		"have_best": "1", "have_unlisted": "2", "withheld": "1", "not_on_seadex": "1",
-		"anime": "5", "all_best": "1", "upgrades": "1", "manual_review": "1",
+		"anime": "5", "all_best": "1", "all_best_or_alt": "1", "upgrades": "1", "manual_review": "1",
 	}
 
 	p.runExecuted(t, passes.KindFull)

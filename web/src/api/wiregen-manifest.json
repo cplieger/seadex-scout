@@ -7085,7 +7085,37 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "ScopeMovie"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Scope"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "ScopeOffered"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Scope"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "ScopeSeason"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Scope"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "ScopeSeries"
       },
       "ts": {
         "file": "types.gen.ts",

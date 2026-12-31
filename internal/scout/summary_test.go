@@ -26,3 +26,22 @@ func TestAnAltsUpgradeIsOptional(t *testing.T) {
 		t.Errorf("%d upgrades, %d optional and %d to look at, want 2, 1 and 1", s.upgrades, s.optional, s.manual)
 	}
 }
+
+// TestATitleIsAsGoodAsItsWorstCopy: one copy below an alt keeps a title out of both counts.
+func TestATitleIsAsGoodAsItsWorstCopy(t *testing.T) {
+	s := standing{verdicts: map[wire.Verdict]int{}, titles: map[title]titleStanding{}}
+	for item, verdicts := range [][]wire.Verdict{
+		{wire.VerdictHaveBest, wire.VerdictNoFile},
+		{wire.VerdictHaveBest, wire.VerdictHaveAlt},
+		{wire.VerdictHaveAlt},
+		{wire.VerdictHaveBest, wire.VerdictHaveAlt, wire.VerdictHaveUnlisted},
+		{wire.VerdictNoFile},
+	} {
+		for i, v := range verdicts {
+			s.count(view.Key{Arr: "sonarr", AniListID: 10*item + i}, &view.Copy{Item: item, Judged: view.Judged{Verdict: string(v)}})
+		}
+	}
+	if best, bestOrAlt := s.all(); best != 1 || bestOrAlt != 3 {
+		t.Errorf("%d titles at the best and %d at the best or an alt, want 1 and 3", best, bestOrAlt)
+	}
+}

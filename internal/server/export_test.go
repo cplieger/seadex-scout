@@ -6,8 +6,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/seadex-scout/internal/library"
+	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -42,7 +44,7 @@ func exportedCopies(t *testing.T) *readsFixture {
 				Kind: "episodes", Episodes: []view.Episode{{Season: 1, Episode: 1}, {Season: 1, Episode: 2}, {Season: 2, Episode: 1}},
 				Missing: []view.Episode{{Season: 1, Episode: 2}},
 			}
-			j.BySize, j.HiddenAnimeBytes = true, 2
+			j.BySize, j.Approx, j.HiddenAnimeBytes = true, true, 2
 			j.Holds.Groups = []string{"-A|B", "C;D"}
 			j.Offers = []view.Offer{
 				{Pos: 0, Group: "Cut", Tracker: "Nyaa", URL: "https://nyaa.si/view/1", Best: true, Notes: []wire.ReleaseNote{wire.NoteBroken, wire.NoteFiltered}},
@@ -59,10 +61,48 @@ func exportedCopies(t *testing.T) *readsFixture {
 			j.Withheld, j.SeriesAniListIDs = "anilist", []int{8, 9}
 		}))
 		put(judged(4, "Not there", "not_on_seadex", "none_not_judged", func(j *view.Judged) { j.Scope = view.Scope{Kind: "series"} }))
+		put(judged(6, "＝1+1;2", "unattributed", "none_not_judged", func(j *view.Judged) {
+			j.Scope, j.Approx, j.Holds.Groups = view.Scope{Kind: "offered"}, true, []string{"A"}
+		}))
 		put(view.Key{Arr: "sonarr", AniListID: 5}, &view.Copy{Shape: view.ShapeHidden, Title: "Gone", Item: 5, HiddenReason: "specials_off"})
 		return nil
 	})
 	return f
+}
+
+// fullCheckEnded stores a full check that ended an hour and a half before the fixture's now.
+func fullCheckEnded(t *testing.T, f *readsFixture) {
+	t.Helper()
+	f.write(t, func(tx *store.Tx) error {
+		rec := passes.Record{ID: 1, Kind: passes.KindFull, Started: readsT0.Add(-2 * time.Hour)}
+		rec.At, rec.Result = readsT0.Add(-90*time.Minute), passes.ResultOK
+		_, err := f.rd.Runs.Finish(tx, &rec)
+		return err
+	})
+}
+
+// TestExportFilesTellTheirTime: the name of each file, and what is inside but for a CSV,
+// tells when it was made and when the last full check ended.
+func TestExportFilesTellTheirTime(t *testing.T) {
+	f := exportedCopies(t)
+	name := func() string {
+		return f.get(t, "/api/library/export?format=csv", nil).Header().Get("Content-Disposition")
+	}
+	if got, want := name(), `attachment; filename="seadex-scout-library-2026-11-09T1200Z.csv"`; got != want {
+		t.Errorf("before a full check the file is %s, want %s", got, want)
+	}
+	fullCheckEnded(t, f)
+	if got, want := name(), `attachment; filename="seadex-scout-library-2026-11-09T1200Z-full-check-2026-11-09T1030Z.csv"`; got != want {
+		t.Errorf("the file is %s, want %s", got, want)
+	}
+	var file struct {
+		GeneratedAt   time.Time `json:"generated_at"`
+		LastFullCheck time.Time `json:"last_full_check"`
+	}
+	body, _ := f.export(t, "format=json")
+	if err := json.Unmarshal(body, &file); err != nil || !file.GeneratedAt.Equal(readsT0) || !file.LastFullCheck.Equal(readsT0.Add(-90*time.Minute)) {
+		t.Errorf("the JSON says %+v, %v; want %v and 90 minutes before", file, err, readsT0)
+	}
 }
 
 func TestExportCSV(t *testing.T) {
@@ -83,15 +123,15 @@ func TestExportCSV(t *testing.T) {
 			"al_id": "1", "arr": "sonarr", "title": "'=HYPERLINK(1)", "verdict": "have_alt", "action": "better_release", "monitored": "yes",
 			"special": "no", "change": "added", "scope": "S01E01-E02, S02E01", "missing": "S01E02", "groups": "'-A|B; C,D",
 			"seadex_best": "SEV, PMR (broken); Cut", "notes": "none; broken, filtered", "hidden_animebytes": "2", "matched_by": "mapping",
-			"by_size": "yes", "arr_url": "https://sonarr.example/series/a_(b)|c", "seadex_url": "https://seadex.moe/1/",
+			"by_size": "yes", "approx": "yes", "arr_url": "https://sonarr.example/series/a_(b)|c", "seadex_url": "https://seadex.moe/1/",
 			"release_urls": "https://nyaa.si/view/2 https://nyaa.si/view/3",
 		},
 		"3": {
 			"al_id": "3", "arr": "sonarr", "title": "Linked", "verdict": "withheld", "action": "none_not_judged", "monitored": "yes", "special": "no",
-			"change": "added", "scope": "S2", "matched_by": "mapping", "by_size": "no", "reason": "anilist", "seadex_url": "https://seadex.moe/3/",
+			"change": "added", "scope": "S2", "matched_by": "mapping", "by_size": "no", "approx": "no", "reason": "anilist", "seadex_url": "https://seadex.moe/3/",
 		},
 		"5": {
-			"al_id": "5", "arr": "sonarr", "title": "Gone", "hidden_reason": "specials_off", "special": "yes", "change": "added", "by_size": "no",
+			"al_id": "5", "arr": "sonarr", "title": "Gone", "hidden_reason": "specials_off", "special": "yes", "change": "added", "by_size": "no", "approx": "no",
 			"seadex_url": "https://seadex.moe/5/",
 		},
 	} {
@@ -99,28 +139,46 @@ func TestExportCSV(t *testing.T) {
 			t.Errorf("row %s =\n%v\nwant\n%v", id, byID[id], want)
 		}
 	}
+	if six := byID["6"]; six["title"] != "'＝1+1,2" || six["scope"] != "offered" || six["approx"] != "yes" {
+		t.Errorf("row 6 = %v, want a title no spreadsheet runs or splits, the scope's code and approx", six)
+	}
 	if two := byID["2"]; two["revision"] != "v1" || two["newest_revision"] != "v2" || two["seadex_best"] != "Best" || two["notes"] != "" {
 		t.Errorf("row 2 = %v, want v1, v2 and a best one without a note", two)
 	}
 }
 
 func TestExportMarkdown(t *testing.T) {
-	body, _ := exportedCopies(t).export(t, "format=md&with_hidden=1&sort=title")
+	f := exportedCopies(t)
+	body, _ := f.export(t, "format=md&with_hidden=1&sort=title")
+	if !strings.HasPrefix(string(body), "# The library against SeaDex\n\nMade 2026-11-09 12:00 UTC. No full check has ended yet.\n") {
+		t.Errorf("md before a full check =\n%.200s", body)
+	}
+	fullCheckEnded(t, f)
+	body, _ = f.export(t, "format=md&with_hidden=1&sort=title")
 	const head = "| Title | Scope | Your group | SeaDex best | Notes | Links |\n| --- | --- | --- | --- | --- | --- |\n"
-	want := "# The library against SeaDex\n\n" +
-		"## On a SeaDex alt (1)\n\n" + head +
-		"| =HYPERLINK(1) | S01E01-E02, S02E01 (missing S01E02, by file size) | -A&#124;B, C;D | " +
+	want := "# The library against SeaDex\n\nMade 2026-11-09 12:00 UTC. The last full check ended 2026-11-09 10:30 UTC.\n\n" +
+		"| Judgement | Copies |\n| --- | --- |\n| Not a SeaDex release | 0 |\n| On a SeaDex alt | 1 |\n| Older revision of the best | 1 |\n" +
+		"| Cannot verify | 0 |\n| Not placed on episodes | 1 |\n| Withheld | 1 |\n| Not downloaded | 0 |\n| On the SeaDex best | 0 |\n| Not on SeaDex | 1 |\n| Hidden | 1 |\n\n" +
+		"## On a SeaDex alt (1)\n\nSeaDex lists your release as an alternative and recommends another one.\n\n" + head +
+		"| =HYPERLINK(1) | S01E01-E02, S02E01 (missing S01E02, approx, by file size) | -A&#124;B, C;D | " +
 		"SEV&#44; PMR &#40;broken&#41;, Cut (2 best hidden: animebytes) | -; broken, filtered | " +
 		"[sonarr](https://sonarr.example/series/a_%28b%29%7Cc) · [seadex](https://seadex.moe/1/) · [Nyaa](https://nyaa.si/view/2) · " +
 		"[&#93;(https://evil.example)](https://nyaa.si/view/3) |\n\n" +
-		"## Older revision of the best (1)\n\n" + head +
+		"## Older revision of the best (1)\n\n" + markdownSays[wire.VerdictHaveOlderRevision] + "\n\n" + head +
 		"| Older | S2 (revision v1, SeaDex v2) | Best | Best | - | [seadex](https://seadex.moe/2/) · [Nyaa](https://nyaa.si/view/5) |\n\n" +
-		"## Withheld (1)\n\n" + head +
+		"## Not placed on episodes (1)\n\n" + markdownSays[wire.VerdictUnattributed] + "\n\n" + head +
+		"| ＝1+1;2 | Among the specials (approx) | A | - | - | [seadex](https://seadex.moe/6/) |\n\n" +
+		"## Withheld (1)\n\n" + markdownSays[wire.VerdictWithheld] + "\n\n" + head +
 		"| Linked | S2 | - | - | Sonarr links this series to AniList 8, 9, not to this entry's 3, so it is not compared. | [seadex](https://seadex.moe/3/) |\n\n" +
-		"## Not on SeaDex (1)\n\n" + head + "| Not there | series | - | - | - | - |\n\n" +
-		"## Hidden (1)\n\n" + head + "| Gone | - | - | - | hidden: specials off | [seadex](https://seadex.moe/5/) |\n\n" + markdownKey
+		"## Not on SeaDex (1)\n\n" + markdownSays[wire.VerdictNotOnSeaDex] + "\n\n" + head + "| Not there | Whole series | - | - | - | - |\n\n" +
+		"## Hidden (1)\n\nLeft out of the comparison. The notes say why.\n\n" + head + "| Gone | - | - | - | hidden: specials off | [seadex](https://seadex.moe/5/) |\n\n" + markdownKey
 	if got := string(body); got != want {
 		t.Errorf("md =\n%s\nwant\n%s", got, want)
+	}
+	for _, v := range wire.Verdict("").Values() {
+		if markdownSays[wire.Verdict(v)] == "" {
+			t.Errorf("nothing says what %s means", v)
+		}
 	}
 	for _, note := range wire.ReleaseNote("").Values() {
 		if word := "`" + wire.ReleaseNote(note).Label() + "`"; !strings.Contains(markdownKey, word) {
@@ -141,8 +199,8 @@ func TestExportJSONIsTheLibrarysAnswer(t *testing.T) {
 	var page struct {
 		Items []map[string]any `json:"items"`
 	}
-	if err := json.Unmarshal(body, &file); err != nil || file.Schema != 2 || len(file.Copies) != 4 {
-		t.Fatalf("the file: %v, schema %d, %d copies; want schema 2 and 4 copies", err, file.Schema, len(file.Copies))
+	if err := json.Unmarshal(body, &file); err != nil || file.Schema != 2 || len(file.Copies) != 5 {
+		t.Fatalf("the file: %v, schema %d, %d copies; want schema 2 and 5 copies", err, file.Schema, len(file.Copies))
 	}
 	if err := json.Unmarshal(f.get(t, "/api/library?sort=title", nil).Body.Bytes(), &page); err != nil {
 		t.Fatal(err)
@@ -162,8 +220,8 @@ func TestExportJSONIsTheLibrarysAnswer(t *testing.T) {
 		if a, b := asText(t, got), asText(t, want); a != b {
 			t.Errorf("copy %d in the file =\n%s\nin the list\n%s", i, a, b)
 		}
-		if i == 0 && !slices.Equal(added, []any{"https://sonarr.example/series/a_(b)|c", "https://seadex.moe/1/", false}) {
-			t.Errorf("the first copy's pages and special = %v", added)
+		if got["al_id"] == 1.0 && !slices.Equal(added, []any{"https://sonarr.example/series/a_(b)|c", "https://seadex.moe/1/", false}) {
+			t.Errorf("copy 1's pages and special = %v", added)
 		}
 	}
 }

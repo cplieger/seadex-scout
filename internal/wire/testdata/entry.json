@@ -98,7 +98,8 @@
         "search": false
       },
       "baseline": false,
-      "by_size": false
+      "by_size": false,
+      "approx": false
     }
   ],
   "dismissals": [],
