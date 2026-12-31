@@ -413,17 +413,7 @@ func TestAFullCheckThatWasNotWholeIsTriedAgain(t *testing.T) {
 	firstFullCheck(t, p, &f)
 	p.clock.advance(24 * time.Hour)
 	up.failLists(http.StatusForbidden, 0, 0)
-	due := func(what string, wait time.Duration) {
-		t.Helper()
-		p.clock.advance(wait - time.Minute)
-		if p.c.fullDue(p.clock.now()) {
-			t.Errorf("%s: the next full check is due before %v", what, wait)
-		}
-		p.clock.advance(time.Minute)
-		if !p.c.fullDue(p.clock.now()) {
-			t.Errorf("%s: no full check is due after %v", what, wait)
-		}
-	}
+	due := p.dueAfter(t)
 	const quarter = 15 * time.Minute
 	for n, wait := range []time.Duration{quarter, quarter, quarter, quarter, time.Hour, 4 * time.Hour, 24 * time.Hour, 24 * time.Hour} {
 		if run := p.runExecuted(t, passes.KindFull); run.Result != passes.ResultDegraded {
@@ -442,6 +432,55 @@ func TestAFullCheckThatWasNotWholeIsTriedAgain(t *testing.T) {
 	p.runExecuted(t, passes.KindFull)
 	p.reopen(t, harnessOptions{noSeed: true})
 	due("the first failed one after it", quarter)
+}
+
+// dueAfter checks that the next full check is due after a wait and not before.
+func (h *passHarness) dueAfter(t *testing.T) func(what string, wait time.Duration) {
+	t.Helper()
+	return func(what string, wait time.Duration) {
+		t.Helper()
+		h.clock.advance(wait - time.Minute)
+		if h.c.fullDue(h.clock.now()) {
+			t.Errorf("%s: the next full check is due before %v", what, wait)
+		}
+		h.clock.advance(time.Minute)
+		if !h.c.fullDue(h.clock.now()) {
+			t.Errorf("%s: no full check is due after %v", what, wait)
+		}
+	}
+}
+
+// TestASeriesNeverReadAsksForOneRepeat: a series that Sonarr never gives is tried once more
+// soon and then daily, and an outage of SeaDex beside it is tried again as any other. A
+// start right after such a check still reads everything.
+func TestASeriesNeverReadAsksForOneRepeat(t *testing.T) {
+	t.Parallel()
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{})
+	f := skipFixture()
+	firstFullCheck(t, p, &f)
+	up.failEpisodes(http.StatusInternalServerError, 2)
+	due := p.dueAfter(t)
+	check := func(what string, wait time.Duration) {
+		t.Helper()
+		if run := p.runExecuted(t, passes.KindFull); run.Result != passes.ResultDegraded {
+			t.Fatalf("%s: the check ended %s, want degraded", what, run.Result)
+		}
+		p.reopen(t, harnessOptions{noSeed: true})
+		if first := p.c.firstPass(t.Context(), p.deps.open.Build); first != passes.KindFull {
+			t.Errorf("%s: a start right after it begins with a %s check, want a full one", what, first)
+		}
+		due(what, wait)
+	}
+	const quarter, day = 15 * time.Minute, 24 * time.Hour
+	check("the series fails", quarter)
+	check("the same series fails", day)
+	check("it fails again", day)
+	up.failLists(http.StatusForbidden, 0, 0)
+	check("SeaDex is away beside it", quarter)
+	check("SeaDex is still away", quarter)
+	up.failLists(0, 0, 0)
+	check("SeaDex is back", day)
 }
 
 // TestASecondStartReadsNothingAnew starts the daemon twice within 15 minutes and counts what

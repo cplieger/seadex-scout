@@ -97,6 +97,9 @@ type Finish struct {
 	Counts      Counts                  `json:"counts,omitzero"`
 	Compared    bool                    `json:"compared,omitempty"`
 	Baseline    bool                    `json:"baseline,omitempty"`
+	// Known says that a degraded full check lacks nothing but series that the one before
+	// could not read either, so another soon would find no more.
+	Known bool `json:"known,omitempty"`
 }
 
 // Record is one stored run. Finish.At is zero while the run is open;
@@ -114,7 +117,7 @@ type Record struct {
 
 // Latest is the last pass of any kind that ended, the last full check that
 // ended, the last completed (ok or degraded) full check, and how many ended failed or
-// degraded since the last one that was whole. A cancelled or
+// degraded since the last one that was whole or Known. A cancelled or
 // interrupted pass did not finish its work and one that never started did
 // none, so none of those counts: a deadline goes on from the pass before.
 type Latest struct {
@@ -235,7 +238,7 @@ func (*Tables) Latest(r *store.ReadTx) (Latest, error) {
 	}
 	l.CompletedFull = at.TimeOrZero()
 	l.FailedFulls, err = store.Value[int](r, "select count(*) from runs "+lastOfKind+
-		"and result in ('failed', 'degraded') and id > coalesce((select max(id) from runs where kind = ? and result = 'ok'), 0)",
+		"and result in ('failed', 'degraded') and id > coalesce((select max(id) from runs where kind = ? and (result = 'ok' or body ->> '$.finish.known')), 0)",
 		string(KindFull), string(KindFull))
 	return l, err
 }

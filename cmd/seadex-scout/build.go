@@ -708,8 +708,8 @@ func closeKeyFile(kf *sealed.KeyFile) {
 }
 
 // startFacts are the facts of the first pass after this start: whether the
-// store holds no catalogue, as after a restore, and whether another build
-// judged the copies. Unreadable, they say neither.
+// store holds no catalogue, as after a restore, whether another build judged
+// the copies and whether the last full check was whole. Unreadable, they say none of it.
 func startFacts(ctx context.Context, db *store.Store, s *storeSchema, now, completedFull time.Time, build string) passes.StartFacts {
 	f := passes.StartFacts{Now: now, CompletedFull: completedFull}
 	err := db.View(ctx, func(r *store.ReadTx) error {
@@ -722,6 +722,11 @@ func startFacts(ctx context.Context, db *store.Store, s *storeSchema, now, compl
 			return err
 		}
 		f.NoCatalogue, f.BuildChanged = fetched.IsZero() && !completedFull.IsZero(), m.Build != "" && m.Build != build
+		fulls, err := s.runs.LastFulls(r)
+		if err != nil {
+			return err
+		}
+		f.Whole = len(fulls) > 0 && fulls[0].Result == passes.ResultOK
 		f.CutShort, err = s.runs.CutShort(r)
 		return err
 	})
@@ -736,7 +741,7 @@ func startFacts(ctx context.Context, db *store.Store, s *storeSchema, now, compl
 // begins by itself for a while (quietUntil).
 func (c *composed) firstPass(ctx context.Context, build string) passes.Kind {
 	facts := startFacts(ctx, c.db.db, &c.schema, c.clock.Now(), c.ex.LastCompletedFull(), build)
-	facts.Whole = c.ex.FailedFulls() == 0 && !c.fetch.fullCheckOwed(facts.CompletedFull)
+	facts.Whole = facts.Whole && !c.fetch.fullCheckOwed(facts.CompletedFull)
 	c.quietUntil = facts.Now.Add(passes.HoldOff(facts))
 	first := passes.FirstPass(facts)
 	if first == passes.KindQuick {

@@ -286,6 +286,21 @@ func TestLatest(t *testing.T) {
 		}
 	})
 
+	t.Run("a known fault asks for no repeat, and one after it counts from there", func(t *testing.T) {
+		f := openRuns(t)
+		for n, tc := range []struct {
+			known bool
+			want  int
+		}{{false, 1}, {false, 2}, {true, 0}, {true, 0}, {false, 1}, {false, 2}} {
+			at := t0.Add(time.Duration(n) * time.Hour)
+			id := f.open(t, passes.KindFull, at, at)
+			f.finish(t, id, &passes.Finish{At: at.Add(time.Minute), Result: passes.ResultDegraded, Known: tc.known})
+			if l := f.latest(t); l.FailedFulls != tc.want {
+				t.Errorf("after check %d FailedFulls = %d, want %d", n+1, l.FailedFulls, tc.want)
+			}
+		}
+	})
+
 	// A skipped pass that started did finish: a settings save overtook it.
 	for name, res := range map[string]passes.Result{
 		"a quick check moves the finished time and not the full check's": passes.ResultFailed,

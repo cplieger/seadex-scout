@@ -93,7 +93,7 @@ func deadline(c Cadence, lastFinished, lastFullFinished time.Time) time.Time {
 var retryWaits = []time.Duration{MinInterval, MinInterval, MinInterval, MinInterval, time.Hour, 4 * time.Hour}
 
 // FullCheckDue reports whether a full check is due at now, given when the last
-// one ended and how many ended failed or degraded since the last whole one; a zero lastFull
+// one ended and how many ended failed or degraded since the last whole or Known one; a zero lastFull
 // (none yet) is due.
 func FullCheckDue(lastFull, now time.Time, failed int) bool {
 	wait := FullCheckInterval

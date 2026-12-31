@@ -177,6 +177,9 @@ type Scout struct {
 	calls ScopeCallSource
 	// skipped are the arrs the running full check skipped, which Run reports.
 	skipped []SkippedArr
+	// unreadKnown says that the full check before could not read the series either that
+	// the running one could not.
+	unreadKnown bool
 	// pollInterval is the running pass's quick-check interval.
 	pollInterval time.Duration
 	// connections and filters are the running pass's Fetch tags.
@@ -444,6 +447,7 @@ func (s *Scout) skipArrs(ctx context.Context, st *State, snap *library.Snapshot,
 			s.log.Warn("library walk listed no item; that arr's library stays as last read", "arr", arr)
 		}
 	}
+	s.unreadKnown = knownUnread(snap.FetchFailures, st.Arrs)
 	observeWalks(st, snap, enabled, s.skipped)
 	if len(enabled) > 0 && len(s.skipped) == len(enabled) {
 		reason := SkipWalkEmpty
@@ -502,6 +506,13 @@ func observeWalks(st *State, snap *library.Snapshot, enabled []string, skipped [
 		st.Arrs[arr] = f
 		st.Observed.Arrs = append(st.Observed.Arrs, ArrObserved{Arr: arr, Facts: f, Failure: failure})
 	}
+}
+
+// knownUnread reports whether each of failures is among the unread series of before.
+func knownUnread(failures []library.FetchFailure, before map[string]healthstate.ArrFacts) bool {
+	return !slices.ContainsFunc(failures, func(f library.FetchFailure) bool {
+		return !slices.ContainsFunc(before[f.Arr].Unread, func(u healthstate.SeriesFailure) bool { return u.ArrID == f.ArrID })
+	})
 }
 
 func unreadSeries(failures []library.FetchFailure, arr string) []healthstate.SeriesFailure {
@@ -770,6 +781,7 @@ func (s *Scout) fullFinish(reason string, p *completedPass, partial map[string]i
 		f.Result = passes.ResultDegraded
 	}
 	f.Skipped, f.Partial, f.Compared = runSkips(s.skipped), partial, true
+	f.Known = reason == reasonPartialWalk && s.unreadKnown && !p.result.Degraded && p.mapErr == nil
 	f.Counts = passes.Counts{Items: len(p.snap.Items), Specials: specialsUnread(p.snap.Items)}
 	return f
 }
