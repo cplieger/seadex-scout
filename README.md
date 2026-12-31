@@ -41,7 +41,7 @@ services:
     user: "${PUID:-1000}:${PGID:-1000}"
     environment:
       - "ALLOWED_HOSTS=seadex-scout"  # the names it answers to beside its IP address, separated by commas. Add yours, such as nas.lan
-      - TRUSTED_PROXIES  # optional, from .env, the address of your reverse proxy, or their shared Docker network when it runs on this server
+      - TRUSTED_PROXIES  # optional, from .env, the IP address of your reverse proxy
     ports:
       - "9119:9119"  # the web UI, over HTTPS
       - "9118:9118"  # the indexer for Sonarr and Radarr, over plain HTTP
@@ -87,7 +87,7 @@ Settings live in seadex-scout's store, the folder `/data/sqlite-live`, and each 
 | Variable | Description | Default |
 | --- | --- | --- |
 | `ALLOWED_HOSTS` | Optional. The names seadex-scout answers to beside its IP address and `localhost`, separated by commas, such as `seadex-scout,nas.lan`. It needs the name of the web UI behind a reverse proxy, the container's name when Sonarr, Radarr or Prowlarr calls the feed by it, such as `http://seadex-scout:9118/nyaa`, and the name a scraper or an uptime probe uses. | _(unset)_ |
-| `TRUSTED_PROXIES` | Optional. The IP addresses or networks of your reverse proxies, separated by commas, such as `192.0.2.10,172.18.0.0/16`. Only what a listed proxy says about its caller counts. `0.0.0.0/0` and the like are refused. | _(unset)_ |
+| `TRUSTED_PROXIES` | Optional. The IP address of your reverse proxy, such as `192.0.2.10`, or several separated by commas. Only what a listed proxy says about its caller counts. For a proxy in the same Docker network, see [Security](docs/hardening.md#behind-a-reverse-proxy). `0.0.0.0/0` and the like are refused. | _(unset)_ |
 | `LISTEN_ADDR` | The address of the web UI and the API over HTTPS, as `host:port`. | `:9119` |
 | `PLAIN_LISTEN_ADDR` | The address of the feed over plain HTTP. Everything else there leads to HTTPS. | `:9118` |
 | `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, such as `127.0.0.1:9200`. `seadex-scout health`, the image's healthcheck, asks the same address. | `:8119` |
