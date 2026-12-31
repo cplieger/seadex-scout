@@ -410,18 +410,25 @@ func (tr *flakyStatusTransport) RoundTrip(req *http.Request) (*http.Response, er
 	}, nil
 }
 
-// TestFetchEntriesOneAttempt pins one request per page: a 503 with no
-// Retry-After fails the fetch at once, and the next pass asks again.
-func TestFetchEntriesOneAttempt(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		tr := &flakyStatusTransport{status: http.StatusServiceUnavailable, failures: 1}
-		if _, err := NewClient(&http.Client{Transport: tr}, "https://example.test").FetchEntries(t.Context(), Options{}); err == nil {
-			t.Fatal("FetchEntries on a 503 = nil error, want the failed page")
+// TestFetchEntriesAsksAgain: one or two lost answers of a page cost the fetch nothing, and
+// three fail it. The window's count is asked for again in the same way.
+func TestFetchEntriesAsksAgain(t *testing.T) {
+	for _, tc := range []struct {
+		failures int
+		sent     int
+		ok       bool
+	}{{1, 2, true}, {2, 3, true}, {3, 3, false}} {
+		tr := &flakyStatusTransport{status: http.StatusServiceUnavailable, failures: tc.failures}
+		_, err := NewClient(&http.Client{Transport: tr}, "https://example.test").FetchEntries(t.Context(), Options{})
+		if (err == nil) != tc.ok || tr.requests != tc.sent {
+			t.Errorf("after %d lost answers: %v and %d requests, want an answer %t and %d", tc.failures, err, tr.requests, tc.ok, tc.sent)
 		}
-		if tr.requests != 1 {
-			t.Errorf("requests = %d, want 1", tr.requests)
+		tr = &flakyStatusTransport{status: http.StatusServiceUnavailable, failures: tc.failures}
+		_, err = NewClient(&http.Client{Transport: tr}, "https://example.test").CountWindow(t.Context(), time.Now())
+		if (err == nil) != tc.ok || tr.requests != tc.sent {
+			t.Errorf("the count after %d lost answers: %v and %d requests, want an answer %t and %d", tc.failures, err, tr.requests, tc.ok, tc.sent)
 		}
-	})
+	}
 }
 
 // TestFetchEntriesEmptyCatalogueErrors pins the empty-catalogue guard: a first

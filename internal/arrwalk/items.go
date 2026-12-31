@@ -1,8 +1,10 @@
 package arrwalk
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -10,6 +12,8 @@ import (
 	"github.com/cplieger/arrapi/v4/radarr"
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/seadex-scout/internal/again"
 	"github.com/cplieger/seadex-scout/internal/library"
 )
 
@@ -73,8 +77,8 @@ type ItemRead struct {
 }
 
 // ReadItem reads one arr item by id, for the entry open check, as one
-// callgate.ReadSource on the arr's binding, the read bounded by deadline: a
-// series with its episode files and its episode list, the full walk's reads
+// callgate.ReadSource on the arr's binding, the read bounded by deadline, and
+// sent again when it failed sooner and can pass: a series with its episode files and its episode list, the full walk's reads
 // for it, or a movie with its file. A failed read of any of them is the
 // error, never an item with unknown episode facts. found is false, with a nil
 // error, when the arr has no such item. arr_tags does not apply. Every request
@@ -82,11 +86,11 @@ type ItemRead struct {
 func (w *Walker) ReadItem(ctx context.Context, ref ItemRef, deadline time.Duration) (library.Item, bool, error) {
 	switch {
 	case ref.Arr == library.ArrSonarr && w.sonarrItems != nil:
-		return callgate.ReadSource(ctx, deadline, w.sonarr.Binding(), func(ctx context.Context) (library.Item, bool, error) {
+		return readItem(ctx, w.log, deadline, w.sonarr.Binding(), func(ctx context.Context) (library.Item, bool, error) {
 			return w.readSeries(ctx, ref.ID)
 		})
 	case ref.Arr == library.ArrRadarr && w.radarrItems != nil:
-		return callgate.ReadSource(ctx, deadline, w.radarr.Binding(), func(ctx context.Context) (library.Item, bool, error) {
+		return readItem(ctx, w.log, deadline, w.radarr.Binding(), func(ctx context.Context) (library.Item, bool, error) {
 			m, found, err := w.radarrItems.MovieByID(ctx, ref.ID)
 			if err != nil || !found {
 				return library.Item{}, false, err
@@ -96,6 +100,19 @@ func (w *Walker) ReadItem(ctx context.Context, ref ItemRef, deadline time.Durati
 	default:
 		return library.Item{}, false, w.noReader(ref.Arr)
 	}
+}
+
+// readItem is read as ReadSource calls it on b, sent again but after a time-out: a person
+// waits for it.
+func readItem(ctx context.Context, log *slog.Logger, deadline time.Duration, b *callgate.Binding, read func(context.Context) (library.Item, bool, error)) (it library.Item, found bool, err error) {
+	it, err = again.Read(ctx, log, "an arr's title", func(ctx context.Context) (it library.Item, err error) {
+		it, found, err = callgate.ReadSource(ctx, deadline, b, read)
+		if httpclient.CauseOf(err) == httpclient.CauseTimeout {
+			err = httpclient.Permanent(err)
+		}
+		return it, err
+	})
+	return it, found, err
 }
 
 func (w *Walker) readSeries(ctx context.Context, id int) (library.Item, bool, error) {
@@ -130,10 +147,10 @@ func (w *Walker) wholeSeries(ctx context.Context, pass SonarrPass, s *sonarr.Ser
 // WalkItems is the single-item walk of the entry re-check: it reads each ref by
 // id and builds its item as the full walk does, arr_tags applied, and returns
 // one ItemRead per ref in ref order. Each arr's refs are read in one background
-// call on its binding, and its pass and tag list once for the call; a failure in
-// either, or the gate's refusal of the call, fails every ref of that arr, and
-// any other failure, a failed episode list included, only its own ref. Nothing
-// is sent twice, and every request is a GET.
+// call on its binding, and its pass and tag list once; a failure in either, or
+// the gate's refusal of the call, fails every ref of that arr, and any other
+// failure, a failed episode list included, only its own ref. What failed and can
+// pass is read again in a further call. Every request is a GET.
 func (w *Walker) WalkItems(ctx context.Context, refs []ItemRef) []ItemRead {
 	out := make([]ItemRead, len(refs))
 	var son, rad []int
@@ -150,39 +167,75 @@ func (w *Walker) WalkItems(ctx context.Context, refs []ItemRef) []ItemRead {
 	}
 	if len(son) > 0 {
 		var b seriesBatch
-		walkBatch(ctx, w.sonarr.Binding(), out, son, func(ctx context.Context, r *ItemRead) { w.walkSeries(ctx, &b, r) })
+		walkBatch(ctx, w.log, w.sonarr.Binding(), &itemBatch{out: out, left: son, open: func(ctx context.Context) (err error) {
+			if b.pass, err = w.sonarrItems.PinItems(ctx); err != nil {
+				return err
+			}
+			b.include, b.exclude, err = w.resolveTags(ctx, b.pass.Tags)
+			return err
+		}, read: func(ctx context.Context, r *ItemRead) { w.walkSeries(ctx, &b, r) }})
 	}
 	if len(rad) > 0 {
-		var b movieBatch
-		walkBatch(ctx, w.radarr.Binding(), out, rad, func(ctx context.Context, r *ItemRead) { w.walkMovie(ctx, &b, r) })
+		var tags tagSets
+		walkBatch(ctx, w.log, w.radarr.Binding(), &itemBatch{out: out, left: rad, open: func(ctx context.Context) (err error) {
+			tags.include, tags.exclude, err = w.resolveTags(ctx, w.radarrItems.Tags)
+			return err
+		}, read: func(ctx context.Context, r *ItemRead) { w.walkMovie(ctx, &tags, r) }})
 	}
 	return out
 }
 
-// walkBatch reads out's refs at idx through read, in one background call on
-// b whose error is the first failed read's. A call the gate refused, or one
-// whose ctx ended, is each unread ref's error.
-func walkBatch(ctx context.Context, b *callgate.Binding, out []ItemRead, idx []int, read func(context.Context, *ItemRead)) {
-	done := 0
-	err := b.Call(ctx, callgate.Background, func(ctx context.Context) error {
-		var first error
-		for _, i := range idx {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			read(ctx, &out[i])
-			done++
-			if first == nil {
-				first = out[i].Err
-			}
-		}
-		return first
+// itemBatch is one arr's part of a WalkItems: left are the places in out that open and then
+// read have not read yet, or failed to and can again.
+type itemBatch struct {
+	open   func(context.Context) error
+	read   func(context.Context, *ItemRead)
+	out    []ItemRead
+	left   []int
+	opened bool
+}
+
+// walkBatch reads b in one background call on bind, and what is left of it in a further
+// one. A failure that endsWalk, or one of the call itself, is each unread ref's error.
+func walkBatch(ctx context.Context, log *slog.Logger, bind *callgate.Binding, b *itemBatch) {
+	_, err := again.Read(ctx, log, "titles of an arr", func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, bind.Call(ctx, callgate.Background, b.readLeft)
 	})
-	if err != nil {
-		for _, i := range idx[done:] {
-			out[i].Err = err
+	if err == nil {
+		return
+	}
+	for _, i := range b.left {
+		if b.out[i].Err == nil {
+			b.out[i].Err = err
 		}
 	}
+}
+
+// readLeft reads each of b.left. Its error is one that can pass, else the first other.
+func (b *itemBatch) readLeft(ctx context.Context) error {
+	if !b.opened {
+		if err := b.open(ctx); err != nil {
+			return err
+		}
+		b.opened = true
+	}
+	var failed error
+	var lost []int
+	for n, i := range b.left {
+		b.out[i] = ItemRead{Ref: b.out[i].Ref}
+		b.read(ctx, &b.out[i])
+		switch err := b.out[i].Err; {
+		case ctx.Err() != nil || endsWalk(err):
+			b.left = append(lost, b.left[n+1:]...)
+			return cmp.Or(err, ctx.Err())
+		case httpclient.IsTransient(err):
+			lost, failed = append(lost, i), err
+		case failed == nil:
+			failed = err
+		}
+	}
+	b.left = lost
+	return failed
 }
 
 // tagSets is one arr's resolved arr_tags for one WalkItems call.
@@ -191,36 +244,17 @@ type tagSets struct {
 }
 
 type seriesBatch struct {
-	err    error
-	pass   SonarrItemPass
-	tags   tagSets
-	opened bool
-}
-
-type movieBatch struct {
-	err    error
-	tags   tagSets
-	opened bool
+	pass SonarrItemPass
+	tagSets
 }
 
 func (w *Walker) walkSeries(ctx context.Context, b *seriesBatch, r *ItemRead) {
-	if !b.opened {
-		b.opened = true
-		b.pass, b.err = w.sonarrItems.PinItems(ctx)
-		if b.err == nil {
-			b.tags.include, b.tags.exclude, b.err = w.resolveTags(ctx, b.pass.Tags)
-		}
-	}
-	if b.err != nil {
-		r.Err = b.err
-		return
-	}
 	s, found, err := b.pass.SeriesByID(ctx, r.Ref.ID)
 	if err != nil || !found {
 		r.Err = err
 		return
 	}
-	if !keepByTags(s.Tags, b.tags.include, b.tags.exclude) {
+	if !keepByTags(s.Tags, b.include, b.exclude) {
 		r.Found = true
 		return
 	}
@@ -232,22 +266,14 @@ func (w *Walker) walkSeries(ctx context.Context, b *seriesBatch, r *ItemRead) {
 	r.Item, r.Found, r.Kept = item, true, true
 }
 
-func (w *Walker) walkMovie(ctx context.Context, b *movieBatch, r *ItemRead) {
-	if !b.opened {
-		b.opened = true
-		b.tags.include, b.tags.exclude, b.err = w.resolveTags(ctx, w.radarrItems.Tags)
-	}
-	if b.err != nil {
-		r.Err = b.err
-		return
-	}
+func (w *Walker) walkMovie(ctx context.Context, tags *tagSets, r *ItemRead) {
 	m, found, err := w.radarrItems.MovieByID(ctx, r.Ref.ID)
 	if err != nil || !found {
 		r.Err = err
 		return
 	}
 	r.Found = true
-	if keepByTags(m.Tags, b.tags.include, b.tags.exclude) {
+	if keepByTags(m.Tags, tags.include, tags.exclude) {
 		r.Item, r.Kept = w.movieItem(&m), true
 	}
 }

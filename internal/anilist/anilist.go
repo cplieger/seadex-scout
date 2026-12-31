@@ -30,6 +30,7 @@ import (
 	"github.com/cplieger/go/core/jsonx"
 	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/seadex-scout/internal/again"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 	"github.com/cplieger/seadex-scout/internal/mediatype"
 	"github.com/cplieger/seadex-scout/internal/titlekey"
@@ -301,23 +302,16 @@ func (c *Client) request(ctx context.Context, gql string, variables any) ([]byte
 	if err != nil {
 		return nil, fmt.Errorf("anilist: marshal request: %w", err)
 	}
-	var raw []byte
-	err = c.call(ctx, func(ctx context.Context) (err error) {
-		raw, err = httpclient.Do(ctx,
-			func(ctx context.Context) ([]byte, error) {
-				if waitErr := c.throttle.wait(ctx); waitErr != nil {
-					return nil, waitErr
-				}
-				return c.do(ctx, body)
-			},
-			httpclient.WithMaxAttempts(1),
-			httpclient.WithLabel("anilist"),
-			httpclient.WithLogger(c.log),
-			// The matcher logs every failed lookup with more context.
-			httpclient.WithExhaustedLevel(slog.LevelDebug))
-		return err
+	return again.Read(ctx, c.log, "anilist", func(ctx context.Context) (raw []byte, err error) {
+		err = c.call(ctx, func(ctx context.Context) error {
+			if werr := c.throttle.wait(ctx); werr != nil {
+				return werr
+			}
+			raw, err = c.do(ctx, body)
+			return err
+		})
+		return raw, err
 	})
-	return raw, err
 }
 
 // call runs fn once, as a background call on the client's binding when it
@@ -330,7 +324,7 @@ func (c *Client) call(ctx context.Context, fn func(context.Context) error) error
 }
 
 // Fetch returns the AniList media for the given ID, or ErrNotFound when AniList has no
-// such anime. It throttles before its one request. A non-positive id is rejected
+// such anime. It throttles before each request. A non-positive id is rejected
 // without a request.
 func (c *Client) Fetch(ctx context.Context, aniListID int) (Media, error) {
 	if aniListID <= 0 {

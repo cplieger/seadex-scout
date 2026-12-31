@@ -32,6 +32,7 @@ import (
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/seadex-scout/internal/again"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
 	"github.com/cplieger/seadex-scout/internal/gates"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
@@ -950,6 +951,7 @@ func TestMain(m *testing.M) {
 		main()
 		os.Exit(0)
 	}
+	again.Pause = time.Millisecond
 	os.Exit(m.Run())
 }
 

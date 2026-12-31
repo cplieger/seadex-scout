@@ -651,8 +651,8 @@ func TestFetchNotFound404ReturnsErrNotFound(t *testing.T) {
 
 // TestFetchErrorStatusClassification pins the non-429 error-status path: a
 // 4xx or 5xx (other than the AniList 404 not-found form) surfaces as a
-// *httpclient.StatusError and is never ErrNotFound, after one request: the
-// gate is the retry policy, so even a self-healing 500 or 408 is sent once.
+// *httpclient.StatusError and is never ErrNotFound. A 500 or a 408 can pass, so
+// it is asked for three times, and any other once.
 func TestFetchErrorStatusClassification(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -661,8 +661,8 @@ func TestFetchErrorStatusClassification(t *testing.T) {
 		wantGeneric bool
 		wantCalls   int
 	}{
-		{name: "500 internal error", status: http.StatusInternalServerError, wantCalls: 1},
-		{name: "408 request timeout", status: http.StatusRequestTimeout, wantCalls: 1},
+		{name: "500 internal error", status: http.StatusInternalServerError, wantCalls: 3},
+		{name: "408 request timeout", status: http.StatusRequestTimeout, wantCalls: 3},
 		{name: "501 not implemented", status: http.StatusNotImplemented, wantCalls: 1},
 		{name: "511 network authentication required", status: http.StatusNetworkAuthenticationRequired, wantCalls: 1},
 		{name: "400 bad request", status: http.StatusBadRequest, wantCalls: 1},

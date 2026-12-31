@@ -209,6 +209,8 @@ func (h *importHarness) watchAsks(t *testing.T) func() int {
 }
 
 // radarrGoes is a tick of the watch that finds Radarr away.
+// The tests below fail its list with a 500: five answers of 503 pause its gate, which goes
+// by the time of the machine and not by the test's.
 func (h *importHarness) radarrGoes(t *testing.T) {
 	t.Helper()
 	h.write(t, func(tx *store.Tx) error {
@@ -234,7 +236,7 @@ func TestAnArrThatAnswersAgainGetsAFullCheckAtOnce(t *testing.T) {
 	h.clock.advance(time.Minute)
 	want("after a full check that read Radarr", 0)
 
-	h.up.failLists(0, 0, http.StatusServiceUnavailable)
+	h.up.failLists(0, 0, http.StatusInternalServerError)
 	h.clock.advance(time.Minute)
 	submit(t, h.c.ex, passes.KindFull)
 	h.clock.advance(time.Minute)
@@ -277,7 +279,7 @@ func TestAnArrThatComesAndGoesAsksFourTimes(t *testing.T) {
 		}
 		return n
 	}
-	h.up.failLists(0, 0, http.StatusServiceUnavailable)
+	h.up.failLists(0, 0, http.StatusInternalServerError)
 	h.clock.advance(time.Minute)
 	submit(t, h.c.ex, passes.KindFull)
 	if n := asks(7); n != maxBackAsks {
@@ -304,7 +306,7 @@ func TestAnArrThatCameBackDuringTheCheckIsRead(t *testing.T) {
 	t.Parallel()
 	h := newImportHarness(t)
 	round := h.watchAsks(t)
-	h.up.failLists(0, 0, http.StatusServiceUnavailable)
+	h.up.failLists(0, 0, http.StatusInternalServerError)
 	for range 2 {
 		h.clock.advance(time.Hour)
 		submit(t, h.c.ex, passes.KindFull)
@@ -334,7 +336,7 @@ func TestAQuickCheckThatRanAFullOneCountsAsOne(t *testing.T) {
 	h.reopen(t, harnessOptions{})
 	h.runComposedExecutor(t)
 	h.clock.advance(time.Hour)
-	h.up.failLists(0, 0, http.StatusServiceUnavailable)
+	h.up.failLists(0, 0, http.StatusInternalServerError)
 	submit(t, h.c.ex, passes.KindQuick)
 	runs := h.runRows(t)
 	if last := runs[len(runs)-1]; last.Kind != passes.KindFull || !slices.Equal(unreadArrs(&last), []string{"radarr"}) {

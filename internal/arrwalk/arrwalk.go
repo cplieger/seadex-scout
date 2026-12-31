@@ -21,6 +21,8 @@ import (
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/core/textsafe"
+	"github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/seadex-scout/internal/again"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/release"
@@ -52,8 +54,7 @@ var _ SonarrPass = (*sonarr.Pinned)(nil)
 // SonarrClient opens the pass of one walk. A pass joins each series' order and
 // AniList ids with its episodes, so all of its reads must come from one Sonarr
 // version; FromSonarr's passes are arrapi pins. Binding is the arr gate's
-// binding of the client's key: each walk of a side, each WalkItems batch and
-// each ReadItem runs as one call on it.
+// binding of the client's key, which every read goes through.
 type SonarrClient interface {
 	Pin(ctx context.Context) (SonarrPass, error)
 	Binding() *callgate.Binding
@@ -69,6 +70,17 @@ type sonarrPins struct {
 }
 
 func (s sonarrPins) Binding() *callgate.Binding { return s.b }
+
+// read is fn as a background call on b, sent again when its failure can pass.
+func read[T any](ctx context.Context, log *slog.Logger, b *callgate.Binding, fn func(context.Context) (T, error)) (T, error) {
+	return again.Read(ctx, log, "an arr's library", func(ctx context.Context) (v T, err error) {
+		err = b.Call(ctx, callgate.Background, func(ctx context.Context) (err error) {
+			v, err = fn(ctx)
+			return err
+		})
+		return v, err
+	})
+}
 
 func (s sonarrPins) Pin(ctx context.Context) (SonarrPass, error) {
 	p, err := s.c.Pin(ctx)
@@ -234,15 +246,7 @@ func (w *Walker) WalkSides(ctx context.Context, starting func(arr string)) (snap
 	}
 	if w.sonarr != nil {
 		starting(library.ArrSonarr)
-		var side sideResult
-		err := w.sonarr.Binding().Call(ctx, callgate.Background, func(ctx context.Context) error {
-			pass, series, err := w.listSonarr(ctx)
-			if err != nil {
-				return err
-			}
-			side, err = w.walkSonarr(ctx, pass, series)
-			return err
-		})
+		side, err := w.walkSonarr(ctx)
 		if err == nil {
 			totals.add(library.ArrSonarr, &side)
 		} else {
@@ -251,11 +255,7 @@ func (w *Walker) WalkSides(ctx context.Context, starting func(arr string)) (snap
 	}
 	if w.radarr != nil {
 		starting(library.ArrRadarr)
-		var side sideResult
-		err := w.radarr.Binding().Call(ctx, callgate.Background, func(ctx context.Context) (err error) {
-			side, err = w.walkRadarr(ctx)
-			return err
-		})
+		side, err := w.walkRadarr(ctx)
 		if err != nil {
 			failures = append(failures, SideFailure{Arr: library.ArrRadarr, Err: err})
 		} else {
@@ -306,26 +306,21 @@ func filterSeriesByTags(series []sonarr.Series, includeIDs, excludeIDs map[int]s
 	return kept
 }
 
-// listSonarr opens the walk's pass and reads its series list.
-func (w *Walker) listSonarr(ctx context.Context) (SonarrPass, []sonarr.Series, error) {
-	pass, err := w.sonarr.Pin(ctx)
+// walkSonarr lists Sonarr's series through one pass, applies the tag filters and builds an
+// item per kept series.
+func (w *Walker) walkSonarr(ctx context.Context) (sideResult, error) {
+	b := w.sonarr.Binding()
+	pass, err := read(ctx, w.log, b, w.sonarr.Pin)
 	if err != nil {
-		return nil, nil, err
+		return sideResult{}, err
 	}
-	series, err := pass.Series(ctx)
+	series, err := read(ctx, w.log, b, pass.Series)
 	if err != nil {
-		return nil, nil, err
+		return sideResult{}, err
 	}
-	return pass, series, nil
-}
-
-// walkSonarr applies tag filters to the listed series and builds an item per
-// kept series with its episode files fetched concurrently (bounded), every
-// read through pass.
-func (w *Walker) walkSonarr(ctx context.Context, pass SonarrPass, series []sonarr.Series) (sideResult, error) {
 	w.warnEmptyArrList(library.ArrSonarr, len(series))
 	series = keyable(w, library.ArrSonarr, series, func(s *sonarr.Series) int { return s.ID })
-	tags, err := w.walkTags(ctx, library.ArrSonarr, pass.Tags)
+	tags, err := w.walkTags(ctx, library.ArrSonarr, func(ctx context.Context) ([]arrapi.Tag, error) { return read(ctx, w.log, b, pass.Tags) })
 	if err != nil {
 		return sideResult{}, err
 	}
@@ -334,19 +329,19 @@ func (w *Walker) walkSonarr(ctx context.Context, pass SonarrPass, series []sonar
 	kept := filterSeriesByTags(series, includeIDs, excludeIDs)
 	w.warnFilteredEmpty(library.ArrSonarr, len(series), len(kept), includeIDs != nil || excludeIDs != nil)
 
-	fan := w.fetchEpisodeItems(ctx, pass, kept)
-	failed := fan.failed
-	if err := episodeFetchError(ctx, len(kept), failed); err != nil {
-		return sideResult{fetchFailures: fan.failures}, err
-	}
-	if fan.changed != nil {
-		return sideResult{fetchFailures: fan.failures}, changedError(fan.changed)
-	}
-	items := make([]library.Item, 0, len(fan.results))
-	for _, item := range fan.results {
-		if item != nil {
-			items = append(items, *item)
-		}
+	reads := make([]seriesRead, len(kept))
+	err = w.readEpisodes(ctx, b, pass, kept, reads)
+	items, failures := w.episodeItems(kept, reads)
+	failed := len(failures)
+	switch {
+	case ctx.Err() != nil:
+		return sideResult{fetchFailures: failures}, ctx.Err()
+	case versionChanged(err):
+		return sideResult{fetchFailures: failures}, changedError(err)
+	case endsWalk(err):
+		return sideResult{fetchFailures: failures}, err
+	case failed >= episodeFailureBudget || failed > 0 && failed == len(kept):
+		return sideResult{fetchFailures: failures}, &EpisodeBudgetError{Failed: failed, Kept: len(kept)}
 	}
 	if failed > 0 {
 		// The attr keys ("skipped", "kept") and the "snapshot is partial"
@@ -354,101 +349,139 @@ func (w *Walker) walkSonarr(ctx context.Context, pass SonarrPass, series []sonar
 		w.log.Warn("sonarr episode fetches failed; failed series kept as placeholders; snapshot is partial",
 			"skipped", failed, "kept", len(kept))
 	}
-	return sideResult{items: items, fetchFailures: fan.failures, failedEpisodeFetches: failed, tags: tags.labels}, nil
+	return sideResult{items: items, fetchFailures: failures, failedEpisodeFetches: failed, tags: tags.labels}, nil
 }
 
-// episodeFetchError applies the episode-fetch failure policy over one walk's
-// fan-out result: a cancelled caller context, the absolute failure budget, and
-// the sub-budget total failure. It returns nil when the walk may publish a
-// (possibly partial) snapshot.
-func episodeFetchError(ctx context.Context, kept, failed int) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if failed >= episodeFailureBudget || kept > 0 && failed == kept {
-		return &EpisodeBudgetError{Failed: failed, Kept: kept}
-	}
-	return nil
+// seriesRead is what a walk read of one kept series: err is the last failure of its file
+// list, or of its episode list once files are read. With neither item nor err it is unread.
+type seriesRead struct {
+	err       error
+	item      *library.Item
+	files     []sonarr.EpisodeFile
+	filesRead bool
 }
 
-// episodeFanOut is the result of one walk's episode-fetch fan-out.
-type episodeFanOut struct {
-	// changed is the read error that stopped the fan-out because Sonarr
-	// answered as another version.
-	changed error
-	// results holds each kept series' item, nil where its fetch was cancelled
-	// or skipped.
-	results []*library.Item
-	// failures are the kept series whose episode fetch failed, in kept order.
-	failures []library.FetchFailure
-	failed   int
+// readEpisodes reads the files and the episodes of kept into reads, all in one background
+// call on b, and once more in a further call what failed and can pass. Its error is
+// endsWalk's, ctx's or that of a read which failed each time.
+func (w *Walker) readEpisodes(ctx context.Context, b *callgate.Binding, pass SonarrPass, kept []sonarr.Series, reads []seriesRead) error {
+	_, err := again.Read(ctx, w.log, "the episodes of an arr's library", func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, b.Call(ctx, callgate.Background, func(ctx context.Context) error {
+			return w.readMissing(ctx, pass, kept, reads)
+		})
+	})
+	return err
 }
 
-// fetchEpisodeItems runs the bounded episode-fetch fan-out over the kept
-// series.
-func (w *Walker) fetchEpisodeItems(ctx context.Context, pass SonarrPass, kept []sonarr.Series) episodeFanOut {
-	fanCtx, cancelFan := context.WithCancelCause(ctx)
-	defer cancelFan(nil)
-	pass = &watchedPass{SonarrPass: pass, stop: cancelFan}
-	var failures atomic.Int64
-	results := make([]*library.Item, len(kept))
-	errs := make([]error, len(kept))
+// readMissing reads what reads lacks, episodeConcurrency series at once, until a failure
+// that endsWalk or episodeFailureBudget file lists in a row that failed. Its error is the
+// first that ends the walk, else one that can pass, for the gate to learn from.
+func (w *Walker) readMissing(ctx context.Context, pass SonarrPass, kept []sonarr.Series, reads []seriesRead) error {
+	fanCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	var inARow atomic.Int64
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, episodeConcurrency)
 	for i := range kept {
-		if fanCtx.Err() != nil {
-			break // budget tripped (or shutdown): stop feeding; remaining results stay nil (skipped)
+		r := &reads[i]
+		if r.item != nil || r.err != nil && !httpclient.IsTransient(r.err) {
+			continue
 		}
 		sem <- struct{}{}
+		if fanCtx.Err() != nil {
+			break
+		}
 		wg.Go(func() {
 			defer func() { <-sem }()
-			if fanCtx.Err() != nil {
-				return // budget tripped (or shutdown): skip without fetching
-			}
-			item, err := w.fetchSeriesItem(fanCtx, pass, &kept[i])
-			results[i], errs[i] = item, err
-			if err != nil && failures.Add(1) >= episodeFailureBudget {
-				cancelFan(nil)
+			w.readSeriesInto(fanCtx, pass, &kept[i], r)
+			switch {
+			case r.err != nil && fanCtx.Err() != nil:
+				r.err = nil // cut off, so unread
+			case endsWalk(r.err):
+				stop(r.err)
+			case r.filesRead:
+				inARow.Store(0)
+			case r.err != nil && inARow.Add(1) >= episodeFailureBudget:
+				stop(nil)
 			}
 		})
 	}
 	wg.Wait()
-	fan := episodeFanOut{results: results, failed: int(failures.Load())}
-	for i, err := range errs {
-		if err != nil {
-			fan.failures = append(fan.failures, library.FetchFailure{Arr: library.ArrSonarr, ArrID: kept[i].ID, Err: err})
+	if cause := context.Cause(fanCtx); endsWalk(cause) {
+		return cause
+	}
+	if i := slices.IndexFunc(reads, func(r seriesRead) bool { return httpclient.IsTransient(r.err) }); i >= 0 {
+		return reads[i].err
+	}
+	return nil
+}
+
+// readSeriesInto reads what r lacks of s and, once it has both lists, builds its item.
+func (w *Walker) readSeriesInto(ctx context.Context, pass SonarrPass, s *sonarr.Series, r *seriesRead) {
+	if !r.filesRead {
+		if r.files, r.err = pass.EpisodeFiles(ctx, s.ID); r.err != nil {
+			return
+		}
+		r.filesRead = true
+		// A declared-but-empty episode list makes the item compare as genuinely
+		// fileless (seriesItem's HasFile is len(files) > 0), so record the
+		// degradation rather than let it look like a real no-file series. Stays a
+		// WARN, not a Failed placeholder: unlike walkRadarr's sibling, the two
+		// facts come from separate responses, so a legitimate mid-walk deletion
+		// can also produce this shape and a placeholder would suppress it.
+		if s.FileCount > 0 && len(r.files) == 0 {
+			w.log.Warn("sonarr series declares episode files but its episode-file list came back empty; it compares as fileless",
+				"series", logattr.Text(s.Title), "id", s.ID, "declared_files", s.FileCount)
 		}
 	}
-	if cause := context.Cause(fanCtx); versionChanged(cause) {
-		fan.changed = cause
+	var episodes []sonarr.Episode
+	if episodes, r.err = pass.Episodes(ctx, s.ID); r.err != nil {
+		return
 	}
-	return fan
+	item := w.seriesItem(s, r.files)
+	w.joinEpisodes(s, r.files, episodes, &item)
+	r.item, r.files = &item, nil
 }
 
-// watchedPass cancels the fan-out with a read's error when it names another
-// Sonarr version, so a pass that met another version stops reading and does
-// not publish.
-type watchedPass struct {
-	SonarrPass
-	stop context.CancelCauseFunc
-}
-
-func (p *watchedPass) EpisodeFiles(ctx context.Context, seriesID int) ([]sonarr.EpisodeFile, error) {
-	files, err := p.SonarrPass.EpisodeFiles(ctx, seriesID)
-	p.check(err)
-	return files, err
-}
-
-func (p *watchedPass) Episodes(ctx context.Context, seriesID int) ([]sonarr.Episode, error) {
-	episodes, err := p.SonarrPass.Episodes(ctx, seriesID)
-	p.check(err)
-	return episodes, err
-}
-
-func (p *watchedPass) check(err error) {
-	if versionChanged(err) {
-		p.stop(err)
+// episodeItems are the items of the series read, in kept order, and those whose file list
+// failed each time, which are Failed placeholders. A failed episode list alone leaves what
+// comes from it unknown rather than the series failed, because its groups and revisions
+// come from the file list.
+func (w *Walker) episodeItems(kept []sonarr.Series, reads []seriesRead) (items []library.Item, failures []library.FetchFailure) {
+	items = make([]library.Item, 0, len(kept))
+	for i := range reads {
+		s, r := &kept[i], &reads[i]
+		switch {
+		case r.item != nil:
+			items = append(items, *r.item)
+			continue
+		case r.err == nil:
+			continue
+		case !r.filesRead:
+			w.log.Warn("sonarr episode fetch failed; series kept as failed placeholder", seriesFailureAttrs(s, r.err)...)
+			failures = append(failures, library.FetchFailure{Arr: library.ArrSonarr, ArrID: s.ID, Err: r.err})
+		case hasSpecialsFile(r.files):
+			w.log.Warn("sonarr episode list read failed; this series' upgrade sizes and episode listing are unknown and its films and specials stay uncompared",
+				seriesFailureAttrs(s, r.err)...)
+		default:
+			w.log.Warn("sonarr episode list read failed; this series' upgrade sizes and episode listing are unknown", seriesFailureAttrs(s, r.err)...)
+		}
+		item := w.seriesItem(s, r.files)
+		item.Failed = !r.filesRead
+		items = append(items, item)
 	}
+	return items, failures
+}
+
+// endsWalk reports a failure that every further read of the arr would meet: a refused key, a
+// limit, a gate that holds the calls, or another version than the pass's.
+func endsWalk(err error) bool {
+	if err == nil {
+		return false
+	}
+	_, held := errors.AsType[*callgate.RefusedError](err)
+	kind := GateAnswer(err).Kind
+	return held || kind == callgate.Refused || kind == callgate.Limited || versionChanged(err)
 }
 
 // versionChanged reports an arrapi error naming another server version. One
@@ -459,73 +492,9 @@ func versionChanged(err error) bool {
 	return ok && e.To != ""
 }
 
-// fetchSeriesItem fetches one series' episode files and builds its Item;
-// the error is the failed fetch's, with the item a Failed placeholder.
-func (w *Walker) fetchSeriesItem(ctx context.Context, pass SonarrPass, s *sonarr.Series) (*library.Item, error) {
-	files, err := pass.EpisodeFiles(ctx, s.ID)
-	if err != nil {
-		// Stay quiet only when the fan-out context itself is done (a shutdown, or
-		// the failure budget already tripped): that error is expected and WalkSides
-		// reports it.
-		if ctx.Err() != nil {
-			return nil, nil
-		}
-		w.log.Warn("sonarr episode fetch failed; series kept as failed placeholder",
-			seriesFailureAttrs(s, err)...)
-		// seriesItem with no files yields the identity fields and no file
-		// data - exactly the Failed placeholder shape.
-		item := w.seriesItem(s, nil)
-		item.Failed = true
-		return &item, err
-	}
-	item := w.buildSeries(ctx, pass, s, files)
-	return &item, nil
-}
-
-// buildSeries builds the item of s from its file list and, read through pass,
-// its episode list, as the full walk does for each kept series.
-func (w *Walker) buildSeries(ctx context.Context, pass SonarrPass, s *sonarr.Series, files []sonarr.EpisodeFile) library.Item {
-	item := w.seriesItem(s, files)
-	w.addEpisodes(ctx, pass, s, files, &item)
-	// A declared-but-empty episode list makes the item compare as genuinely
-	// fileless (seriesItem's HasFile is len(files) > 0), so record the
-	// degradation rather than let it look like a real no-file series. Stays a
-	// WARN, not a Failed placeholder: unlike walkRadarr's sibling, the two
-	// facts come from separate responses, so a legitimate mid-walk deletion
-	// can also produce this shape and a placeholder would suppress it.
-	if s.FileCount > 0 && len(files) == 0 {
-		w.log.Warn("sonarr series declares episode files but its episode-file list came back empty; it compares as fileless",
-			"series", logattr.Text(s.Title), "id", s.ID, "declared_files", s.FileCount)
-	}
-	return item
-}
-
 // seriesFailureAttrs is a failed read's line attributes for series s.
 func seriesFailureAttrs(s *sonarr.Series, err error) []any {
 	return append([]any{"series", logattr.Text(s.Title), "id", s.ID}, LogAttrs(Classify(err))...)
-}
-
-// addEpisodes reads the episode list of s and joins each episode to files, the
-// series' file list: the input of its upgrade sizes, its positive seasons'
-// listing and, for a series holding a season-0 file or naming one files lacks,
-// its Specials. A failed read leaves them unknown rather than the series
-// failed, because its groups and revisions come from the file list.
-func (w *Walker) addEpisodes(ctx context.Context, pass SonarrPass, s *sonarr.Series, files []sonarr.EpisodeFile, item *library.Item) {
-	holdsSpecials := hasSpecialsFile(files)
-	episodes, err := pass.Episodes(ctx, s.ID)
-	switch {
-	case err != nil && ctx.Err() != nil:
-		return
-	case err != nil && holdsSpecials:
-		w.log.Warn("sonarr episode list read failed; this series' upgrade sizes and episode listing are unknown and its films and specials stay uncompared",
-			seriesFailureAttrs(s, err)...)
-		return
-	case err != nil:
-		w.log.Warn("sonarr episode list read failed; this series' upgrade sizes and episode listing are unknown",
-			seriesFailureAttrs(s, err)...)
-		return
-	}
-	w.joinEpisodes(s, files, episodes, item)
 }
 
 func hasSpecialsFile(files []sonarr.EpisodeFile) bool {
@@ -732,13 +701,14 @@ func episodeFiles(episodes []sonarr.Episode, files map[int]*sonarr.EpisodeFile) 
 // not empty, so the compare and the diff must scope it out exactly as they
 // scope out a series whose episode fetch failed.
 func (w *Walker) walkRadarr(ctx context.Context) (sideResult, error) {
-	movies, err := w.radarr.Movies(ctx)
+	b := w.radarr.Binding()
+	movies, err := read(ctx, w.log, b, w.radarr.Movies)
 	if err != nil {
 		return sideResult{}, err
 	}
 	w.warnEmptyArrList(library.ArrRadarr, len(movies))
 	movies = keyable(w, library.ArrRadarr, movies, func(m *radarr.Movie) int { return m.ID })
-	tags, err := w.walkTags(ctx, library.ArrRadarr, w.radarr.Tags)
+	tags, err := w.walkTags(ctx, library.ArrRadarr, func(ctx context.Context) ([]arrapi.Tag, error) { return read(ctx, w.log, b, w.radarr.Tags) })
 	if err != nil {
 		return sideResult{}, err
 	}

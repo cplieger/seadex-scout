@@ -24,6 +24,7 @@ import (
 	"github.com/cplieger/go/core/jsonx"
 	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/seadex-scout/internal/again"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/seadex"
@@ -198,9 +199,14 @@ func NewClient(httpClient *http.Client, baseURL string, opts ...Option) *Client 
 	}
 }
 
-// call runs fn once, as a background call on the client's binding when it
-// has one.
+// call runs fn as a background call on the client's binding when it has one, and again when
+// its failure can pass by itself.
 func (c *Client) call(ctx context.Context, fn func(context.Context) error) error {
+	_, err := again.Read(ctx, c.log, "seadex", func(ctx context.Context) (struct{}, error) { return struct{}{}, c.once(ctx, fn) })
+	return err
+}
+
+func (c *Client) once(ctx context.Context, fn func(context.Context) error) error {
 	if c.bind == nil {
 		return fn(ctx)
 	}
