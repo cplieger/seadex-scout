@@ -89,7 +89,7 @@ curl --cacert bundle.pem -H "Authorization: Bearer $KEY" -X POST https://192.0.2
 
 A restore replaces what was saved since the backup, as the README's [Backups](../README.md#backups) lists. Send the `run` of the list and a random `wish` of 16 to 64 characters. The answer is `202` with the time in `asked`. seadex-scout then ends, and its next start brings the backup back before it opens the store, so the container needs a restart policy. After that `change` in the state has your `wish` and an `ended`. With `refused` nothing has changed, and the word says why. `today_unreadable` asks whether what only the damaged store of today holds may go: send the call again with a new `wish` and `today_unreadable:seadex-scout` in `agreed`.
 
-The calls work while the store of the findings cannot be opened, too, so you can bring a backup back then without the command on the server. `GET /api/health` answers then as well, with what is wrong in the component `store`.
+The calls work while the store of the findings cannot be opened, too, so you can bring a backup back then without the command on the server. Type the API keys of Sonarr, Radarr and Prowlarr again after that, because no backup holds a key. `GET /api/health` answers then as well, with what is wrong in the component `store`.
 
 ## Refusals
 

@@ -215,7 +215,7 @@ A restore replaces what was saved since the backup, with these exceptions:
 
 After a restore seadex-scout deletes no finished check and no old backup before you have looked at the settings and confirmed them, because the numbers in them can be older than what you chose since.
 
-If the current store is damaged, `restore` says so and changes nothing. Add `--without-today=seadex-scout` to go on without it, as the command says itself. Then enter every API key and other secret again. Revoke again each feed key you revoked after the backup, because the backup brings it back. The same holds for a restore after a reset.
+If the current store is damaged, `restore` says so and changes nothing. Add `--without-today=seadex-scout` to go on without it, as the command says itself. Then type the API keys of Sonarr, Radarr and Prowlarr and every other secret again, because no backup holds a key, and a damaged or lost store cannot give them back. Revoke again each feed key you revoked after the backup, because the backup brings it back. The same holds for a restore after a reset.
 
 On a new server, put your saved backups into `/data/backups`, or mount their folder below `/backups`, before the first start. If you copied them as another user, run `sudo chown -R 1000:1000 data`, or seadex-scout cannot read them. It then waits for you, asks everybody for the setup code and makes no backup of its own. Stop it and give `restore` both files of a night. If you have only one, give that one, and `restore` makes the other new and empty. Your account comes back without a password, because a backup holds no secret. After the start, set it up again with the setup code, under your old address if you like, and enter every API key and other secret.
 
