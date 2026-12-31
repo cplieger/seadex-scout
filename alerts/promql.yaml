@@ -198,7 +198,7 @@ groups:
         annotations:
           summary: >-
             {{ if eq $labels.code "library-walk-partial" -}}
-            {{ $labels.id }} could not return the episodes of some series
+            {{ $labels.id }} could not return the files of some titles
             {{- else if eq $labels.code "library-walk-empty" -}}
             {{ $labels.id }} listed no item on the last 2 full checks
             {{- else -}}

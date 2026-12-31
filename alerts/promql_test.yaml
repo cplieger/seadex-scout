@@ -642,5 +642,5 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, instance: "a:8119", code: library-walk-partial, id: sonarr}
             exp_annotations:
-              summary: "sonarr could not return the episodes of some series"
+              summary: "sonarr could not return the files of some titles"
               description: "On the last 2 full checks, sonarr did not return some series' episodes or films' files. Those titles are not compared and keep their findings. The sonarr status block in the web UI's Connections settings lists them."
