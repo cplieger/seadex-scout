@@ -316,6 +316,8 @@ type composed struct {
 	entryLocks *keylock.Set[int]
 	// reach is how people and programs reach the app.
 	reach *reach
+	// checks are /healthz's.
+	checks []health.Check
 	// keyFile is the key file every sealed value opens under; the caller
 	// closes it with closeKeyFile after db.
 	keyFile *sealed.KeyFile
@@ -556,6 +558,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	c.copies.begin(ctx, db.db, re, inForce.general.TimeZone)
 	db.db.Retain("runs", passes.Prune(oldChecks(d.schema.settings, re.accountsLost)))
 	c.reach, reads.Access, tables.Access = re, re.conditions, re.conditions
+	c.checks = c.checksOver(d)
 	c.cleanup = func() {
 		if cerr := c.reach.close(); cerr != nil {
 			slog.Error("the sign-in did not stop cleanly", "error", cerr)
@@ -569,10 +572,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 		preview:    overridePreviewer{scout: b.scout, state: db.state},
 		dismissals: d.schema.triage.Commands(db.db, d.clock.Now),
 		conn:       fetch,
-		health: []health.Check{
-			{Signal: health.SignalFunc(func() bool { return !db.db.Lost() }), Reason: "the data is gone, and a backup or the key file of it is still here; bring the backup back, or set seadex-scout up anew"},
-			{Signal: health.SignalFunc(func() bool { return !ex.Overdue(cadence, d.clock.Now()) }), Reason: "no check has finished by its deadline"},
-		},
+		health:     c.checks,
 	})
 	if err != nil {
 		c.cleanup()
@@ -1163,7 +1163,7 @@ func buildServer(d *composeDeps, bi *builtIndexer, p *listenerParts) (*server.Se
 	cfg.Deps.Settings, cfg.Deps.FeedKeys, cfg.File, cfg.Backups = p.settings, p.keyRW, p.file, p.backups
 	cfg.Deps.Overrides, cfg.Deps.Previewer = p.overrides, p.preview
 	cfg.Deps.Metrics, cfg.Deps.RecordHTTP = p.metrics.Handler(), p.metrics.RecordHTTP
-	cfg.Deps.Health = append(cfg.Deps.Health, p.health...)
+	cfg.Deps.Health = p.health
 	cfg.Torznab = bi.indexer.Handler()
 	return server.New(&cfg)
 }
@@ -1174,10 +1174,25 @@ func listenerConfig(d *composeDeps, re *reach, keys *sealed.Sealer) server.Confi
 		Addr: d.listen.addr, PlainAddr: d.listen.plain, OpsAddr: d.listen.ops, Hosts: d.listen.hosts,
 		People: re.people, Keys: keys, Sections: d.schema.settings, Certs: re.certs, Trusted: re.trusted, Version: d.open.Build,
 		TorznabWriteTimeout: indexer.WriteTimeout(),
-		Deps: server.Deps{Health: append(d.marks.Checks(), health.Check{
-			Signal: health.SignalFunc(func() bool { return !re.accountsLost() }), Reason: "the accounts cannot be read, so nobody can sign in; the log says what helps",
-		})},
+		Deps:                server.Deps{Health: checksOf(d, re)},
 	}
+}
+
+// checksOf are /healthz's checks in both modes.
+func checksOf(d *composeDeps, re *reach) []health.Check {
+	return append(d.marks.Checks(), health.Check{
+		Signal: health.SignalFunc(func() bool { return !re.accountsLost() }), Reason: "the accounts cannot be read, so nobody can sign in; the log says what helps",
+	})
+}
+
+// checksOver are those over the open store of c.
+func (c *composed) checksOver(d *composeDeps) []health.Check {
+	return append(checksOf(d, c.reach), health.Check{
+		Signal: health.SignalFunc(func() bool { return !c.db.db.Lost() }),
+		Reason: "the data is gone, and a backup or the key file of it is still here; bring the backup back, or set seadex-scout up anew",
+	}, health.Check{
+		Signal: health.SignalFunc(func() bool { return !c.ex.Overdue(c.cadence, c.clock.Now()) }), Reason: "no check has finished by its deadline",
+	})
 }
 
 // reportArrs detects each enabled arr at startup and logs its version, API and
@@ -1266,7 +1281,8 @@ const writeAllowance = 30 * time.Second
 var careLease = health.Lease{Interval: time.Hour, Cycles: 1, Timeout: writeAllowance, Attempts: 1}
 
 // runCare deletes what is kept long enough on each tick of c's care loop
-// until ctx ends, beating that loop after the wake and after each write.
+// until ctx ends, beating that loop after the wake and after each write. It also looks whether
+// the accounts were lost meanwhile, for the backups.
 func runCare(ctx context.Context, c *composed) {
 	lp := c.loops.care
 	for {
@@ -1276,6 +1292,9 @@ func runCare(ctx context.Context, c *composed) {
 		case now := <-lp.C():
 			lp.Beat()
 			c.db.db.RunCare(ctx, now, lp.Beat)
+			if err := c.copies.keep(ctx, c.reach.accountsLost()); err != nil && ctx.Err() == nil {
+				slog.Warn("the settings of the backups could not be read; as many stay as before", "error", err)
+			}
 		}
 	}
 }
@@ -1315,7 +1334,7 @@ type feedNews struct {
 // feedRound judges the feed and tells the open pages what of feedNews is not as
 // it was at the round before.
 func (c *composed) feedRound(ctx context.Context) {
-	if err := observeFeed(ctx, &c.schema, c.db.db, c.indexer.facts, c.clock.Now()); err != nil && ctx.Err() == nil {
+	if err := observeFeed(ctx, &c.schema, c.db.db, c.indexer.facts, c.clock.Now()); err != nil && ctx.Err() == nil && !store.NoSaves(err) {
 		slog.Warn("the feed's health could not be stored; the next minute tries again", "error", err)
 	}
 	shown, err := c.reads.HealthShown(ctx)

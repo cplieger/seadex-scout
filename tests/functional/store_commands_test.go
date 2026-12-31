@@ -13,7 +13,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 )
 
-// waitBackup is the first backup of the daemon over dir, made at its start.
+// waitBackup is the first backup of the daemon over dir, made once somebody has set it up.
 func waitBackup(t *testing.T, dir string) string {
 	t.Helper()
 	for deadline := time.Now().Add(waitTimeout); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
@@ -26,13 +26,14 @@ func waitBackup(t *testing.T, dir string) string {
 }
 
 // TestStoreCommands runs the command `store` as a person does: beside the
-// daemon it changes nothing, and on a stopped one's store it lists the backup
-// of the start and takes it back, which the next start says once, and a reset
-// leaves a store the next start treats as new.
+// daemon it changes nothing, and on a stopped one's store it lists the first backup and takes
+// it back, which the next start says once, and a reset leaves a store the next start treats
+// as new.
 func TestStoreCommands(t *testing.T) {
 	u := startUpstream(t)
 	dir := t.TempDir()
 	d := startDaemon(t, u.env(dir, u.sonarrEnv()...))
+	(&authSite{d: d, public: "https://" + d.addr, dir: dir}).setUp(t)
 	backup := filepath.Base(waitBackup(t, dir))
 	if code, out := run(t, binary, cliEnv(dir), nil, "poll"); code != 0 {
 		t.Fatalf("poll: exit %d; output:\n%s", code, out)

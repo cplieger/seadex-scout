@@ -46,6 +46,8 @@ stops 'no mount' '/data/sqlite-live is a part of the container'
 stops 'the folder of version 2 as the user of the example' '/data/sqlite-live is a part of the container' \
   --user 1000:1000 --tmpfs /config:uid=1000,gid=1000
 stops 'a volume without a name' '/data/sqlite-live is in a volume without a name' -v /data
+stops 'a key file elsewhere and no mount for the data' '/data/sqlite-live is a part of the container' \
+  --tmpfs /keys:mode=1777 -e KEY_PATH=/keys/seadex-scout.key
 
 # starts WHAT DOCKER_ARG... -- the container gets healthy.
 starts() {

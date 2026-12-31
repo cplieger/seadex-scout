@@ -585,6 +585,9 @@ func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request], req Re
 		e.finish(req, &Finish{At: e.clock.Now(), Result: ResultInterrupted})
 		return ranOutcome{started: rec.Started, Reason: trigger.CancelledReason}
 	}
+	if store.NoSaves(err) {
+		return e.notRun(ctx, req, rec.Started)
+	}
 	if err != nil {
 		slog.Warn("run row not written", "run", rec.ID, "phase", PhaseStarted, "error", err)
 	}
@@ -606,6 +609,20 @@ func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request], req Re
 		}
 	}
 	return ranOutcome{started: rec.Started, OK: out.OK, Reason: out.Reason, Duration: took, reevaluate: end == endFinished && out.Reevaluate}
+}
+
+// notSaving is why a pass that was asked for did not run while the store takes no saves.
+const notSaving = "store-not-saving"
+
+// notRun ends req, whose pass would fetch everything and could save none of it. The store says
+// why, so no line does.
+func (e *Executor) notRun(ctx context.Context, req Request, started time.Time) ranOutcome {
+	e.ended(ctx, req)
+	e.mu.Lock()
+	req.ref.closed = true
+	e.mu.Unlock()
+	e.changed()
+	return ranOutcome{started: started, Reason: notSaving}
 }
 
 // QueueReevaluate queues a re-evaluate from source unless one is queued.

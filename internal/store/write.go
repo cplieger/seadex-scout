@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"time"
 
+	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/sqlitestore"
 )
 
@@ -70,6 +72,15 @@ var ErrDamaged = sqlitestore.ErrDamaged
 
 // ErrFull is a write there was no room for; nothing was saved.
 var ErrFull = sqlitestore.ErrFull
+
+// NoSaves reports that err is of a store that takes no save now and says so by itself: its
+// folder is gone, or no room is left. Work that would fetch something to save does not begin.
+func NoSaves(err error) bool {
+	return errors.Is(err, sqlitestore.ErrGone) || errors.Is(err, sqlitestore.ErrFull)
+}
+
+// full is the line of a store without room, told once an hour: each save would write it.
+var full = slogx.NewLimited(time.Hour, 1)
 
 // ErrStopping is every Write's and View's answer after an ErrUnknown.
 var ErrStopping = errors.New("store: stopping after a write whose end nobody knows")
@@ -220,7 +231,7 @@ func (st *Store) classify(ctx context.Context, op Op, err error) {
 			st.opts.OnUnknown()
 		}
 	case errors.Is(err, sqlitestore.ErrFull):
-		slog.Error("the store has no room to save; nothing was saved", append(LineAttrs(ctx), "op", op.Name)...)
+		full.Log(ctx, slog.Default(), slog.LevelError, "", "the store has no room to save; nothing was saved", append(LineAttrs(ctx), "op", op.Name)...)
 	default:
 		st.noteDamage(op.Name, err)
 	}

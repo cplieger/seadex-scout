@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"os"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -471,6 +472,56 @@ func TestExecutor_AFinishThatCannotCommit(t *testing.T) {
 			t.Errorf("run 2 = %+v, want it still open for the next start to close", row)
 		}
 	})
+}
+
+// TestExecutor_NoPassWhileNothingCanBeSaved: the folder of the store goes away. No pass
+// begins, however often the timer asks for one, and no line says so beside the store's own.
+// Once the folder is back, the next one runs.
+func TestExecutor_NoPassWhileNothingCanBeSaved(t *testing.T) {
+	rec := capture.Default(t)
+	dir := t.TempDir()
+	st, err := store.Open(t.Context(), dir, store.Options{Build: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	ran := 0
+	ex := passes.NewExecutor(func(context.Context, passes.Request) passes.Outcome { ran++; return passes.Outcome{OK: true} },
+		st, passes.New(time.Now, func(s string) string { return s }))
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); ex.Run(ctx) }()
+	defer func() { cancel(); ex.Close(); <-done }()
+	ask := func() (ok bool, reason string) {
+		t.Helper()
+		ticket, err := ex.Submit(passes.Request{Kind: passes.KindFull, Source: passes.SourceTimer})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := <-ticket.Result()
+		return r.OK, r.Reason
+	}
+	away := store.LiveDir(dir) + ".away"
+	if err := os.Rename(store.LiveDir(dir), away); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if ok, reason := ask(); ok || reason != "store-not-saving" {
+			t.Errorf("a pass while nothing can be saved = %t %q, want it refused", ok, reason)
+		}
+	}
+	if ran != 0 {
+		t.Errorf("%d passes ran while nothing could be saved, want none", ran)
+	}
+	if n := rec.CountLevel(slog.LevelWarn, "") + rec.CountLevel(slog.LevelError, ""); n != 1 {
+		t.Errorf("%d WARN and ERROR lines for three passes that did not run, want the store's one: %v", n, rec.Messages())
+	}
+	if err := os.Rename(away, store.LiveDir(dir)); err != nil {
+		t.Fatal(err)
+	}
+	if ok, reason := ask(); !ok || ran != 1 {
+		t.Errorf("after the folder is back a pass = %t %q, and %d ran; want it to run", ok, reason, ran)
+	}
 }
 
 // A restart counts from the last finish runs_latest holds, not from the start.

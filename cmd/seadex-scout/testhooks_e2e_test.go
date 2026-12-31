@@ -42,7 +42,11 @@ func TestE2EDaemonOneClock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(t.Context(), t.TempDir(), store.Options{Build: "test"})
+	c, err := openCopies(&d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := c.files.Open(t.Context(), c.calls.Found)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +63,7 @@ func TestE2EDaemonOneClock(t *testing.T) {
 	if err := d.seed(t.Context(), db, d.schema.settings); err != nil {
 		t.Fatal(err)
 	}
-	if err := startTransaction(t.Context(), db, &d.schema); err != nil {
+	if err := startTransaction(t.Context(), db, &d.schema, c); err != nil {
 		t.Fatal(err)
 	}
 

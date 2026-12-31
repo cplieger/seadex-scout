@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/seadex-scout/internal/library"
+	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // callBudget is the longest one arr call may take: the arr clients send it
@@ -71,7 +72,7 @@ func (w *Watch) round(ctx context.Context, l *Loop) {
 	var wg sync.WaitGroup
 	for _, tg := range targets {
 		wg.Go(func() {
-			if err := w.Tick(ctx, w.now(), tg, l.Beat); err != nil && ctx.Err() == nil {
+			if err := w.Tick(ctx, w.now(), tg, l.Beat); err != nil && ctx.Err() == nil && !store.NoSaves(err) {
 				slog.Warn("the arr watch could not use its store", "arr", tg.Name, "error", err)
 			}
 		})
