@@ -495,7 +495,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	}
 	prowlarr := newProwlarrClient(d.upstream.prowlarr)
 	calls := indexer.NewScopeCalls()
-	fetch := newFetchConfig(ctx, &parts, keysOf(inForce.secrets), d.clock.Now, gs, prowlarr, calls)
+	fetch := newFetchConfig(ctx, &parts, inForce.secrets, d.clock.Now, gs, prowlarr, calls)
 	ups := indexer.Upstreams{Live: fetch.upstream, Calls: calls, Redact: secrets.text}
 	var re *reach // opened below, before a port serves
 	bi := buildIndexer(&db, &d.schema, &ups, prowlarr, d.clock.Now, func() []netip.Prefix { return re.trusted.Live() })

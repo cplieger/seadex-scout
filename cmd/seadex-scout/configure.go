@@ -322,7 +322,7 @@ func arrTagsOf(f *settings.Filters) arrTags {
 // its binding.
 type arrSet struct {
 	// keys are the API keys the clients were built with.
-	keys       outboundKeys
+	keys       heldKeys
 	walker     *arrwalk.Walker
 	sonarr     *sonarr.Client
 	radarr     *radarr.Client
@@ -332,40 +332,16 @@ type arrSet struct {
 	tags       arrTags
 }
 
-// outboundKeys are the keys the fetch configuration sends.
-type outboundKeys struct {
-	sonarr, radarr, prowlarr, passkey masked.Secret
-}
-
-// keysOf are the outbound keys among secrets.
-func keysOf(secrets map[settings.SecretName]settings.Secret) (k outboundKeys) {
-	for name, secret := range secrets {
-		*k.of(name) = secret.Value
-	}
-	return k
-}
-
-// of is name's key in k.
-func (k *outboundKeys) of(name settings.SecretName) *masked.Secret {
-	switch name {
-	case settings.SecretSonarrAPIKey:
-		return &k.sonarr
-	case settings.SecretRadarrAPIKey:
-		return &k.radarr
-	case settings.SecretProwlarrKey:
-		return &k.prowlarr
-	default:
-		return &k.passkey
-	}
-}
+// heldKeys are the keys the fetch configuration sends. Nobody writes to one.
+type heldKeys map[settings.SecretName]settings.Secret
 
 // newArrSet builds the clients of every arr conn enables, each sending once
 // through its gate in gs, its key bound there under ctx. An enabled arr with
 // no API key, or one its client refuses, is logged and gets no client, so a bad
 // connection never fails boot; its walks fail (arrwalk.Config.Keyless).
-func newArrSet(ctx context.Context, conn *settings.Connections, tags arrTags, keys outboundKeys, gs *gates.Gates, now func() time.Time) arrSet {
+func newArrSet(ctx context.Context, conn *settings.Connections, tags arrTags, keys heldKeys, gs *gates.Gates, now func() time.Time) arrSet {
 	a := arrSet{conn: *conn, tags: tags, keys: keys}
-	if key, ok := arrKey(library.ArrSonarr, &conn.Sonarr, keys.sonarr); ok {
+	if key, ok := arrKey(library.ArrSonarr, &conn.Sonarr, keys[settings.SecretSonarrAPIKey]); ok {
 		g := gs.Gate(gates.Sonarr)
 		c, err := sonarr.New(string(conn.Sonarr.URL), key,
 			sonarr.WithMaxAttempts(1), sonarr.WithHTTPClient(arrHTTP(g)))
@@ -375,7 +351,7 @@ func newArrSet(ctx context.Context, conn *settings.Connections, tags arrTags, ke
 			a.sonarr, a.sonarrBind = c, g.Bind(ctx, key)
 		}
 	}
-	if key, ok := arrKey(library.ArrRadarr, &conn.Radarr, keys.radarr); ok {
+	if key, ok := arrKey(library.ArrRadarr, &conn.Radarr, keys[settings.SecretRadarrAPIKey]); ok {
 		g := gs.Gate(gates.Radarr)
 		c, err := radarr.New(string(conn.Radarr.URL), key,
 			radarr.WithMaxAttempts(1), radarr.WithHTTPClient(arrHTTP(g)))
@@ -421,23 +397,30 @@ func arrHTTP(g *callgate.Gate) *http.Client {
 
 // arrKey is arr's API key when the arr is enabled with a URL and its key is
 // set.
-func arrKey(arr string, a *settings.ArrConnection, key masked.Secret) (masked.Secret, bool) {
-	if !a.Enabled || a.URL == "" {
-		return masked.Secret{}, false
-	}
-	if key.IsZero() {
+func arrKey(arr string, a *settings.ArrConnection, key settings.Secret) (masked.Secret, bool) {
+	switch {
+	case !a.Enabled || a.URL == "":
+	case key.State == libsettings.Again:
+		slog.Error(arr+" is enabled, but its API key of before does not open; "+arr+" is not walked until that key opens again or a new one is saved in Settings", "secret", arr+".api_key")
+	case key.Value.IsZero():
 		slog.Error(arr+" is enabled but its API key is not set; "+arr+" is not walked until one is saved in Settings", "secret", arr+".api_key")
-		return masked.Secret{}, false
+	default:
+		return key.Value, true
 	}
-	return key, true
+	return masked.Secret{}, false
 }
 
 // webBase is the arr's browser URL for deep links.
 func webBase(a *settings.ArrConnection) string { return string(cmp.Or(a.PublicURL, a.URL)) }
 
 // same reports whether conn, tags and keys configure the arrs as a does.
-func (a *arrSet) same(conn *settings.Connections, tags arrTags, keys *outboundKeys) bool {
-	return a.conn == *conn && reflect.DeepEqual(a.tags, tags) && a.keys.sonarr.Equal(keys.sonarr) && a.keys.radarr.Equal(keys.radarr)
+func (a *arrSet) same(conn *settings.Connections, tags arrTags, keys heldKeys) bool {
+	for _, name := range []settings.SecretName{settings.SecretSonarrAPIKey, settings.SecretRadarrAPIKey} {
+		if !a.keys[name].Value.Equal(keys[name].Value) {
+			return false
+		}
+	}
+	return a.conn == *conn && reflect.DeepEqual(a.tags, tags)
 }
 
 // close releases the clients' idle connections; a pass still using them
@@ -454,7 +437,7 @@ func (a *arrSet) close() {
 // configured is what a fetch configuration is built from: the settings as saved
 // and the keys they send.
 type configured struct {
-	keys outboundKeys
+	keys heldKeys
 	fetchParts
 }
 
@@ -498,7 +481,7 @@ type fetchConfig struct {
 // at start, whose arr walks stamp their snapshots with now, whose
 // keys are bound under ctx and whose Prowlarr calls dial through prowlarr and
 // are recorded in calls; bind hands it to the scout.
-func newFetchConfig(ctx context.Context, p *fetchParts, keys outboundKeys, now func() time.Time, gs *gates.Gates, prowlarr *http.Client, calls *indexer.ScopeCalls) *fetchConfig {
+func newFetchConfig(ctx context.Context, p *fetchParts, keys heldKeys, now func() time.Time, gs *gates.Gates, prowlarr *http.Client, calls *indexer.ScopeCalls) *fetchConfig {
 	c := configured{fetchParts: *p, keys: keys}
 	f := &fetchConfig{
 		cadence: passes.NewCadenceSource(cadenceOf(&p.checks), p.cadenceAt),
@@ -544,7 +527,7 @@ func (f *fetchConfig) apply(next configured) (offers, cadence bool) { //nolint:g
 		}
 	}
 	oldArrs := arrs
-	if tags := arrTagsOf(&next.filters); !arrs.same(&next.connections, tags, &next.keys) {
+	if tags := arrTagsOf(&next.filters); !arrs.same(&next.connections, tags, next.keys) {
 		arrs = newArrSet(f.root, &next.connections, tags, next.keys, f.gates, f.now)
 		// Its bindings stay unreleased: a walk or a watch still on them would
 		// read the refusal as the arr's.
@@ -601,7 +584,7 @@ func (f *fetchConfig) bindProwlarr(next, live *indexer.UpstreamConfig) (replaced
 func (c *configured) upstream() *indexer.UpstreamConfig {
 	return &indexer.UpstreamConfig{
 		NyaaTorznabURL: string(c.indexer.NyaaTorznabURL), ABTorznabURL: string(c.indexer.ABTorznabURL),
-		ProwlarrAPIKey: c.keys.prowlarr.Reveal(), ABPasskey: c.keys.passkey.Reveal(),
+		ProwlarrAPIKey: c.keys[settings.SecretProwlarrKey].Value.Reveal(), ABPasskey: c.keys[settings.SecretABPasskey].Value.Reveal(),
 	}
 }
 
@@ -624,15 +607,15 @@ func (f *fetchConfig) retireProwlarr(replaced []*callgate.Binding) {
 // call clears.
 func (f *fetchConfig) forget(old, now *configured) {
 	for name, on := range keyGates {
-		key := old.keys.of(name)
+		key := old.keys[name].Value
 		if key.IsZero() {
 			continue
 		}
 		for _, kg := range on {
-			if key.Equal(*now.keys.of(name)) && old.address(kg.gate) == now.address(kg.gate) {
+			if key.Equal(now.keys[name].Value) && old.address(kg.gate) == now.address(kg.gate) {
 				continue
 			}
-			if err := f.gates.Gate(kg.gate).Forget(f.root, *key); err != nil {
+			if err := f.gates.Gate(kg.gate).Forget(f.root, key); err != nil {
 				slog.Warn("a replaced key's disable record was not forgotten; it names a key no longer sent", "gate", kg.gate, "error", err)
 			}
 		}
@@ -657,7 +640,7 @@ func (f *fetchConfig) fullAskedAt() time.Time {
 func (f *fetchConfig) key(name settings.SecretName) masked.Secret {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return *f.applied.keys.of(name)
+	return f.applied.keys[name].Value
 }
 
 // idle reports whether name is the key of an arr that is turned off, so nothing
@@ -686,7 +669,7 @@ func (f *fetchConfig) TestArr(ctx context.Context, t server.ArrTarget, budget ti
 		name, check, secret = gates.Radarr, arrwalk.CheckRadarr, settings.SecretRadarrAPIKey
 	}
 	f.mu.Lock()
-	inForce := t.URL == f.applied.address(name) && t.Key.Equal(*f.applied.keys.of(secret))
+	inForce := t.URL == f.applied.address(name) && t.Key.Equal(f.applied.keys[secret].Value)
 	f.mu.Unlock()
 	g, err := f.gateFor(name, t.URL, inForce)
 	if err != nil {
@@ -865,7 +848,7 @@ func (c *composed) put(s *stored) {
 	c.secrets.take(s.secrets)
 	c.level.Set(s.log.Slog())
 	c.copies.setZone(s.general.TimeZone)
-	offers, cadence := c.fetch.apply(configured{fetchParts: s.fetchParts, keys: keysOf(s.secrets)})
+	offers, cadence := c.fetch.apply(configured{fetchParts: s.fetchParts, keys: s.secrets})
 	if offers {
 		// A pass writes what the feed offers each copy. Where the queue has no room,
 		// the next full check brings it.

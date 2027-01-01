@@ -502,7 +502,7 @@ func (p *passHarness) storeOff(t *testing.T, gate string, key masked.Secret) {
 // startWithSonarrsKeyOff starts p again after Sonarr refused its key three times in a row.
 func (p *passHarness) startWithSonarrsKeyOff(t *testing.T) {
 	t.Helper()
-	p.storeOff(t, gates.Sonarr, harnessKeys.outbound().sonarr)
+	p.storeOff(t, gates.Sonarr, harnessKeys.outbound()[settings.SecretSonarrAPIKey].Value)
 	p.reopen(t, harnessOptions{noSeed: true})
 	if got := p.c.fetch.gates.State(gates.Sonarr); got.Code != callgate.StateCredentialDisabled {
 		t.Fatalf("Sonarr's gate after the start = %+v, want the key off", got)
@@ -519,16 +519,16 @@ func TestACrashAfterACorrectedAddressForgetsTheRefusal(t *testing.T) {
 		moved  func(up *upstreamFakes) any
 		second bool
 	}{
-		"an arr": {gates.Sonarr, func() masked.Secret { return harnessKeys.outbound().sonarr }, func(up *upstreamFakes) any {
+		"an arr": {gates.Sonarr, func() masked.Secret { return harnessKeys.outbound()[settings.SecretSonarrAPIKey].Value }, func(up *upstreamFakes) any {
 			return &settings.Connections{
 				Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL + "/sonarr")},
 				Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.radarr.URL)},
 			}
 		}, false},
-		"a tracker": {gates.ProwlarrNyaa, func() masked.Secret { return harnessKeys.outbound().prowlarr }, func(up *upstreamFakes) any {
+		"a tracker": {gates.ProwlarrNyaa, func() masked.Secret { return harnessKeys.outbound()[settings.SecretProwlarrKey].Value }, func(up *upstreamFakes) any {
 			return &settings.Indexer{NyaaTorznabURL: settings.TorznabAddress(up.prowlarr.URL + "/7/api")}
 		}, false},
-		"an arr that stays": {gates.Sonarr, func() masked.Secret { return harnessKeys.outbound().sonarr }, func(up *upstreamFakes) any {
+		"an arr that stays": {gates.Sonarr, func() masked.Secret { return harnessKeys.outbound()[settings.SecretSonarrAPIKey].Value }, func(up *upstreamFakes) any {
 			return &settings.Connections{Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL)}}
 		}, true},
 	} {

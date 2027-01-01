@@ -280,6 +280,8 @@ type browser struct {
 	hint  string
 	// name is who setUp makes, the harness's owner when empty.
 	name string
+	// recovery is the recovery code that enrol was given.
+	recovery string
 }
 
 func (b *browser) person() string { return cmp.Or(b.name, harnessOwner) }
@@ -337,7 +339,9 @@ type step struct {
 		Ticket string `json:"ticket"`
 		Next   string `json:"next"`
 	} `json:"pending"`
-	SignedIn json.RawMessage `json:"signed_in"`
+	SignedIn *struct {
+		RecoveryCode string `json:"recovery_code"`
+	} `json:"signed_in"`
 }
 
 func stepOf(t testing.TB, w *httptest.ResponseRecorder) (s step) {
@@ -374,9 +378,11 @@ func (b *browser) setUp(t testing.TB, code string) (authenticator string) {
 func (b *browser) enrol(t testing.TB, ticket string) (authenticator string) {
 	t.Helper()
 	authenticator, w := b.addFactor(t, ticket)
-	if s := stepOf(t, w); s.SignedIn == nil {
-		t.Fatalf("after the second factor: %+v, want to be signed in", s)
+	s := stepOf(t, w)
+	if s.SignedIn == nil || s.SignedIn.RecoveryCode == "" {
+		t.Fatalf("after the second factor: %+v, want to be signed in with a recovery code", s)
 	}
+	b.recovery = s.SignedIn.RecoveryCode
 	user, found := access.User{}, false
 	err := b.p.peopleRows(t).View(t.Context(), func(r account.Tx) (err error) {
 		var u *access.User

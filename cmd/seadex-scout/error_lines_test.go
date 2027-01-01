@@ -50,6 +50,7 @@ var errorLines = map[string]string{
 	"sonarr client refused its URL or API key":                  "walk_failed",
 	"radarr client refused its URL or API key":                  "walk_failed",
 	"… is enabled but its API key is not set":                   "walk_failed",
+	"… is enabled, but its API key of before does not open":     "walk_failed",
 	"the upstream gates kept their destinations":                "walk_failed",
 	"the health status owner stopped; /healthz reads unhealthy": unhealthy,
 	"listener stopped":                                          "SeadexScoutDown",

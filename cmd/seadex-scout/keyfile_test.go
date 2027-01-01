@@ -88,7 +88,9 @@ func TestAStartWithoutItsKeyFile(t *testing.T) {
 			keys.feedKey = "test-key"
 			o := harnessOptions{feed: true, keys: &keys}
 			p := newPassHarness(t, newUpstreamFakes(t), o)
-			authenticator := p.atHomeBrowser().setUp(t, "")
+			owner := p.atHomeBrowser()
+			authenticator := owner.setUp(t, "")
+			recovery := owner.recovery
 			session, key := p.ownerSession(t, time.Now()), p.ownerKey(t, allOfThe...)
 			right, err := os.ReadFile(p.deps.keyPath)
 			if err != nil {
@@ -109,6 +111,9 @@ func TestAStartWithoutItsKeyFile(t *testing.T) {
 
 			if n := rec.CountLevel(slog.LevelError, string(tc.line)); n != 1 || !rec.HasAttr(tc.line, "path", p.deps.keyPath) {
 				t.Errorf("%d ERROR lines say %q with the path, want one: %v", n, tc.line, rec.Messages())
+			}
+			if rec.Contains("its API key is not set") || !rec.HasAttr("sonarr is enabled, but its API key of before does not open", "secret", "sonarr.api_key") {
+				t.Errorf("the lines = %v, want the one about Sonarr to say that its key does not open", rec.Messages())
 			}
 			if got := p.c.reach.conditions(t.Context()); len(got) != 1 || got[0].Code != tc.code {
 				t.Errorf("the conditions = %+v, want %s alone", got, tc.code)
@@ -134,6 +139,9 @@ func TestAStartWithoutItsKeyFile(t *testing.T) {
 			code := `{"ticket":"` + s.Pending.Ticket + `","code":"` + totpCode(t, authenticator, 1) + `"}`
 			if w := b.ask(t, http.MethodPost, "/api/auth/login/code", code); w.Code != http.StatusServiceUnavailable || envelopeOf(w).Code != "auth_second_factor_unavailable" {
 				t.Errorf("the code = %d %s, want 503 auth_second_factor_unavailable", w.Code, w.Body)
+			}
+			if w := b.ask(t, http.MethodPost, "/api/auth/login/recovery-code", `{"ticket":"`+s.Pending.Ticket+`","code":"`+recovery+`"}`); w.Code < 400 {
+				t.Errorf("the recovery code = %d %s, want it refused until the key file is back", w.Code, w.Body)
 			}
 			p.rssRead(t, keys.feedKey)
 			if s := p.c.secrets.held().Secrets[settings.SecretSonarrAPIKey]; s.State != libsettings.Again || !s.Value.IsZero() {
@@ -200,12 +208,15 @@ func TestAPasswordLetsNobodyInWhoHasAPasskey(t *testing.T) {
 }
 
 // TestNewKey: the key file is lost for good. The command makes another one for the next start,
-// says how much no longer opens, and never replaces a file. The owner comes back by a temporary
-// password that takes their second factor along.
+// says how much no longer opens, and never replaces a file. The owner comes back by their
+// recovery code, or by a temporary password that takes their second factor along and leaves the
+// API keys.
 func TestNewKey(t *testing.T) {
 	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
-	p.atHomeBrowser().setUp(t, "")
+	owner := p.atHomeBrowser()
+	owner.setUp(t, "")
+	key := p.ownerKey(t, reading...)
 	right, err := os.ReadFile(p.deps.keyPath)
 	if err != nil {
 		t.Fatal(err)
@@ -234,12 +245,20 @@ func TestNewKey(t *testing.T) {
 	if got := p.c.reach.conditions(t.Context()); len(got) != 0 {
 		t.Errorf("after the start with the new key the conditions = %+v, want none", got)
 	}
-	code, out, errs := adminRun(t, p.adminSocket(t), "temporary-password", harnessOwner, "--reset-second-factor")
+	b := p.atHomeBrowser()
+	s := stepOf(t, b.ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, madeUpPassword, "")))
+	s = stepOf(t, b.ask(t, http.MethodPost, "/api/auth/login/recovery-code", `{"ticket":"`+s.Pending.Ticket+`","code":"`+owner.recovery+`"}`))
+	if s.Pending == nil || s.Pending.Next != "enrol" {
+		t.Fatalf("after the recovery code = %+v, want a new authenticator app", s)
+	}
+	code, out, errs := adminRun(t, p.adminSocket(t), "temporary-password", harnessOwner, "--reset-second-factor", "--keep-keys")
 	if code != 0 {
 		t.Fatalf("temporary-password: exit %d, %s", code, errs)
 	}
-	b := p.atHomeBrowser()
-	s := stepOf(t, b.ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, strings.TrimSpace(out), "")))
+	if w := p.call(t, key, http.MethodGet, "/api/activity?limit=1", nil); w.Code != http.StatusOK {
+		t.Errorf("an API key after a temporary password with --keep-keys = %d %s, want 200", w.Code, w.Body)
+	}
+	s = stepOf(t, b.ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, strings.TrimSpace(out), "")))
 	if s.Pending == nil {
 		t.Fatalf("the temporary password = %+v, want the next step", s)
 	}

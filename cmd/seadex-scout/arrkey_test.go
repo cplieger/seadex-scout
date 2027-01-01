@@ -23,7 +23,7 @@ type keyHolder struct {
 func TestArrKeyPrintsNoKey(t *testing.T) {
 	t.Parallel()
 	arr := settings.ArrConnection{Enabled: true, URL: "http://sonarr.example:8989"}
-	key, ok := arrKey("sonarr", &arr, sentinelKeys.outbound().sonarr)
+	key, ok := arrKey("sonarr", &arr, sentinelKeys.outbound()[settings.SecretSonarrAPIKey])
 	if !ok {
 		t.Fatal("arrKey refused an enabled arr with a URL and a key")
 	}

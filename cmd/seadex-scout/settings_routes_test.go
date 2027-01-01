@@ -183,7 +183,7 @@ func TestASavedKeyIsUsedAtOnce(t *testing.T) {
 	if v := p.keyVerdict(t, owner, settings.SecretSonarrAPIKey); v.Verdict != wire.KeyAccepted || v.DisabledAt != nil {
 		t.Errorf("the saved key = %+v, want accepted", v)
 	}
-	at, err := p.c.fetch.gates.DisabledAt(t.Context(), gates.Sonarr, harnessKeys.outbound().sonarr)
+	at, err := p.c.fetch.gates.DisabledAt(t.Context(), gates.Sonarr, harnessKeys.outbound()[settings.SecretSonarrAPIKey].Value)
 	if err != nil || !at.IsZero() {
 		t.Errorf("the replaced key's disable record = %v, %v, want none", at, err)
 	}
@@ -200,7 +200,7 @@ func TestAKeySavedAgainKeepsItsRecord(t *testing.T) {
 	p.startWithSonarrsKeyOff(t)
 	is := section[settings.ArrConnection](t, p, owner, settings.SectionSonarr)
 	saveThrough(t, p, owner, settings.SectionSonarr, is.Value, "api_key", harnessKeys.sonarrKey)
-	at, err := p.c.fetch.gates.DisabledAt(t.Context(), gates.Sonarr, harnessKeys.outbound().sonarr)
+	at, err := p.c.fetch.gates.DisabledAt(t.Context(), gates.Sonarr, harnessKeys.outbound()[settings.SecretSonarrAPIKey].Value)
 	if err != nil || at.IsZero() {
 		t.Errorf("the key saved again has disable record %v, %v; want it kept", at, err)
 	}

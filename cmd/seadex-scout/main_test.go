@@ -426,7 +426,7 @@ func TestBuildScout(t *testing.T) {
 	build := func(t *testing.T, parts *fetchParts) built {
 		t.Helper()
 		client := newProwlarrClient(nil)
-		fetch := newFetchConfig(t.Context(), parts, outboundKeys{}, time.Now, gs, client, nil)
+		fetch := newFetchConfig(t.Context(), parts, nil, time.Now, gs, client, nil)
 		return buildScout(t.Context(), &d, db, &indexer.Feed{}, parts, gs, &aniListBudget{}, fetch, &indexer.Upstreams{Live: fetch.upstream}, client)
 	}
 	for name, parts := range map[string]*fetchParts{

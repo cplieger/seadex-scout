@@ -211,7 +211,7 @@ func (s *testSecrets) held() *heldSecrets {
 }
 
 // outbound are s's keys as a fetch configuration sends them.
-func (s *testSecrets) outbound() outboundKeys { return keysOf(s.held().held().Secrets) }
+func (s *testSecrets) outbound() heldKeys { return s.held().held().Secrets }
 
 // isSecret reports whether s is name's line in a credentials detail.
 func isSecret(s *wire.CredentialSecret, name settings.SecretName) bool {
