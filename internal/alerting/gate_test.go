@@ -450,6 +450,8 @@ func TestReleaseFindingLines(t *testing.T) {
 	c.Release.HeldGroups, c.Release.SeadexURL = []string{"Other", "Third"}, "https://releases.moe/21"
 	c.Release.ArrURL, c.Release.NyaaURL = "http://sonarr:8989/series/a-show", "https://nyaa.si/view/(1)"
 	c.Release.ABURL, c.Release.ABTracker = "https://animebytes.tv/torrents.php?id=1&torrentid=2", "AnimeBytes"
+	mixed := firing("f2", "r2")
+	mixed.Release.AniListID, mixed.Release.Action = 40, string(wire.ActionMixedGroupManual)
 	c.details = func(r *Release) error {
 		r.Tags, r.InfoHash = []string{"1080p", "dual-audio"}, "0123456789abcdef0123456789abcdef01234567"
 		return nil
@@ -460,6 +462,7 @@ func TestReleaseFindingLines(t *testing.T) {
 	f.gate(t, judgement{Now: t0, Copies: []judged{b1, b2}})
 	f.gate(t, judgement{Now: t0, Copies: []judged{c}})
 	f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{quiet(c)}})
+	f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{mixed}})
 
 	var lines []map[string]any
 	for l := range strings.SplitSeq(strings.TrimSpace(buf.String()), "\n") {
@@ -470,11 +473,11 @@ func TestReleaseFindingLines(t *testing.T) {
 		lines = append(lines, m)
 	}
 	want := []struct {
-		msg   string
-		attrs map[string]any
+		msg, level string
+		attrs      map[string]any
 	}{
-		{"finding.release.baselined", map[string]any{"forfeited": float64(2)}},
-		{"finding.release.exported", map[string]any{
+		{"finding.release.baselined", "INFO", map[string]any{"forfeited": float64(2)}},
+		{"finding.release.exported", "WARN", map[string]any{
 			"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": keyOf(21, "sonarr", "f1"),
 			"title": "A *show* forged", "recommended_group": "[Group]", "held_groups": "Other, Third",
 			"seadex_tags": "best · 1080p · dual-audio", "info_hash": "0123456789abcdef0123456789abcdef01234567",
@@ -482,14 +485,15 @@ func TestReleaseFindingLines(t *testing.T) {
 			"arr_url": "http://sonarr:8989/series/a-show", "nyaa_url": "https://nyaa.si/view/%281%29", "public_url": "https://animetosho.org/view/1",
 			"ab_url": "https://animebytes.tv/torrents.php?id=1&torrentid=2", "entry_url": "https://scout.example/entries/21",
 		}},
-		{"finding.release.resolved", map[string]any{"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": keyOf(21, "sonarr", "f1")}},
+		{"finding.release.resolved", "INFO", map[string]any{"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": keyOf(21, "sonarr", "f1")}},
+		{"finding.release.exported", "INFO", map[string]any{"class": "mixed_group", "al_id": "40"}},
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("logged %d lines %v, want %d", len(lines), lines, len(want))
 	}
 	for i, w := range want {
-		if lines[i]["msg"] != w.msg || lines[i]["level"] != "INFO" {
-			t.Errorf("line %d: %v %v, want INFO %q", i, lines[i]["level"], lines[i]["msg"], w.msg)
+		if lines[i]["msg"] != w.msg || lines[i]["level"] != w.level {
+			t.Errorf("line %d: %v %v, want %s %q", i, lines[i]["level"], lines[i]["msg"], w.level, w.msg)
 		}
 		for k, v := range w.attrs {
 			if lines[i][k] != v {

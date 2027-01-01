@@ -1,6 +1,8 @@
 package alerting
 
 import (
+	"context"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -124,7 +126,11 @@ func (*Tables) announce(tx *store.Tx, finding string, rel *Release, c *judged, n
 		finding, rel.AniListID, rel.Arr, store.JSON(releases), store.JSON(rel), now); err != nil {
 		return false, err
 	}
-	tx.Log().Info("finding.release.exported", rel.toldArgs(finding)...)
+	level := slog.LevelInfo
+	if rel.Class == betterRelease { // somebody can get it, and the others are to be looked at
+		level = slog.LevelWarn
+	}
+	tx.Log().Log(context.Background(), level, "finding.release.exported", rel.toldArgs(finding)...)
 	return true, nil
 }
 

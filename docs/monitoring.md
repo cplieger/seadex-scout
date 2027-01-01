@@ -126,7 +126,7 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 - `auth.sign_in.succeeded` and `auth.sign_in.refused` are one line for each sign-in, with the address in `client_ip` and, for a refused one, why in `reason`. `auth.credential.refused` tells of a session or an API key that is no good any more, and `auth.method.locked`, at `warn`, that too many wrong tries locked a way to sign in. Every change of the account has a line too, such as `auth.password.changed`. [access's page about its log](https://github.com/cplieger/access/blob/dev/docs/log-lines.md) lists them all. None has a password, a key or a name that somebody typed.
 - `memlimit.limit.near`, at `warn`, once after a start, when seadex-scout comes close to the memory limit of its container. Give the container more memory.
 - `backup.made`, `backup.removed` and `backup.failed` name each file of the [backups](../README.md#backups). `backup.act.asked` says who brings one back, deletes one or chooses their folder, with the act in `act`. After a restore was asked for, `app.restart.wanted` follows, and the next start says `store.restore.done`.
-- `finding.release.exported` tells a finding once, when it is found, and `finding.release.resolved` that it is over. Both have the `class`, `al_id`, `arr`, `season` and `finding` of its series. The first also has what you need to get the release: `title`, `recommended_group`, `held_groups` for the groups you have, `seadex_tags`, `info_hash`, the trackers in `public_tracker` and `ab_tracker`, and the links in `seadex_url`, `arr_url`, `nyaa_url`, `public_url`, `ab_url` and `entry_url`. One that does not apply is empty.
+- `finding.release.exported`, at `warn` for a better release, tells a finding once, when it is found, and `finding.release.resolved` that it is over. Both have the `class`, `al_id`, `arr`, `season` and `finding` of its series. The first also has what you need to get the release: `title`, `recommended_group`, `held_groups` for the groups you have, `seadex_tags`, `info_hash`, the trackers in `public_tracker` and `ab_tracker`, and the links in `seadex_url`, `arr_url`, `nyaa_url`, `public_url`, `ab_url` and `entry_url`. One that does not apply is empty.
 
 ### Every line
 
@@ -309,7 +309,7 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 | `scan.schedule.unsaved` | warn | The time of the next check could not be stored |
 | `scan.start_facts.unread` | warn | The store could not say how the last check ended, so a full one begins |
 | `scan.runs.unread` | warn | The finished checks could not be read, so the deadlines count from this start |
-| `finding.release.exported` | info | A finding has an alert from now on |
+| `finding.release.exported` | warn, info | A finding has an alert from now on. At `warn` for a release that is better than yours, and at `info` for one that you look at by hand |
 | `finding.release.resolved` | info | A finding is over |
 | `finding.release.baselined` | info | What was there at the first check has no alert |
 | `finding.copy.dismissed` | info | Somebody dismissed a finding |
