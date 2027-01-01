@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/cplieger/go/keyenc"
@@ -52,6 +53,23 @@ type Key struct {
 type Episode struct {
 	Season  int `json:"season"`
 	Episode int `json:"episode"`
+}
+
+// EpisodeLabel is n episodes as S01E01-E13, S02E01: a run for each stretch of one season.
+func EpisodeLabel(n int, at func(i int) Episode) string {
+	var runs []string
+	for i := 0; i < n; {
+		first, last := at(i), at(i)
+		for i++; i < n && at(i) == (Episode{Season: first.Season, Episode: last.Episode + 1}); i++ {
+			last = at(i)
+		}
+		run := fmt.Sprintf("S%02dE%02d", first.Season, first.Episode)
+		if last != first {
+			run += fmt.Sprintf("-E%02d", last.Episode)
+		}
+		runs = append(runs, run)
+	}
+	return strings.Join(runs, ", ")
 }
 
 // Scope is the scope a judgement used: a season with its number, or a set

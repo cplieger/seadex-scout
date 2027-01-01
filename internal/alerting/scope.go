@@ -128,7 +128,31 @@ func releaseOf(k view.Key, c *view.Copy, arrURL, publicURL string) Release {
 		r.ReleaseKey = finding.ReleaseKey(r.Releases)
 	}
 	setLinks(&r, &jd.Headline, offers)
+	r.Match = matchOf(jd)
 	return r
+}
+
+func matchOf(jd *view.Judged) Match {
+	h, eps := &jd.Headline, jd.Scope.Episodes
+	m := Match{
+		Scope: jd.Scope.Kind, Episodes: view.EpisodeLabel(len(eps), func(i int) view.Episode { return eps[i] }),
+		MatchedBy: jd.MatchedBy, Approx: jd.Approx, Tier: jd.Tier, Revision: jd.Holds.Revision, RecommendedRevision: h.Revision,
+		Tracker: h.Tracker, URL: h.Link, Resolution: h.Resolution, Kind: h.Kind, Bytes: h.Bytes, CurrentBytes: h.CurrentBytes,
+	}
+	add := func(to *[]string, s string) {
+		if s != "" && !slices.Contains(*to, s) {
+			*to = append(*to, s)
+		}
+	}
+	for i := range jd.Offers {
+		if o := &jd.Offers[i]; o.Best {
+			add(&m.Groups, o.Group)
+			add(&m.URLs, o.URL)
+		} else {
+			add(&m.AltGroups, o.Group)
+		}
+	}
+	return m
 }
 
 // recommended digests the release that jd's finding recommends, with each link where a best
@@ -260,7 +284,7 @@ func (t *Tables) details(r *store.ReadTx, k view.Key, jd *view.Judged, to *Relea
 	if rel.DualAudio {
 		tags = append(tags, "dual-audio")
 	}
-	to.Tags = tags
+	to.Tags, to.Match.Codec, to.Match.Reason = tags, rel.Codec, rel.Reason
 	return nil
 }
 

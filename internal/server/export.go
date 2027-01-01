@@ -21,6 +21,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -237,21 +238,10 @@ func linkedBests(c *wire.Copy) []*wire.SeaDexRelease {
 	return out
 }
 
-// episodeLabel is eps as S01E01-E13, S02E01: a run for each stretch of one season.
 func episodeLabel(eps []wire.EpisodeRef) string {
-	var runs []string
-	for i := 0; i < len(eps); {
-		end := i
-		for end+1 < len(eps) && eps[end+1].Season == eps[i].Season && eps[end+1].Episode == eps[end].Episode+1 {
-			end++
-		}
-		run := fmt.Sprintf("S%02dE%02d", eps[i].Season, eps[i].Episode)
-		if end > i {
-			run += fmt.Sprintf("-E%02d", eps[end].Episode)
-		}
-		runs, i = append(runs, run), end+1
-	}
-	return strings.Join(runs, ", ")
+	return view.EpisodeLabel(len(eps), func(i int) view.Episode {
+		return view.Episode{Season: int(eps[i].Season), Episode: int(eps[i].Episode)}
+	})
 }
 
 // scopeCode is s by its number or its episodes, else by its kind.

@@ -1,6 +1,7 @@
 package alerting
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -89,6 +90,32 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 		}
 		if len(r.Releases) != 2 || r.Releases[0] != "r1" || r.Releases[1] != "r2" {
 			t.Errorf("releases %v, want the best releases [r1 r2]", r.Releases)
+		}
+	})
+
+	t.Run("the line says how the copy was matched and judged", func(t *testing.T) {
+		f := newLedger(t)
+		c := storedCopy(wire.ActionNewerRevision)
+		c.Judged.MatchedBy, c.Judged.Tier, c.Judged.Approx = "anilist", "alt", true
+		c.Judged.Scope = view.Scope{Kind: "episodes", Episodes: []view.Episode{{Season: 1, Episode: 11}, {Season: 1, Episode: 12}, {Season: 2, Episode: 1}}}
+		c.Judged.Holds.Revision = "v1"
+		c.Judged.Headline = view.Headline{
+			Release: "r1", URL: "https://nyaa.si/view/1", Link: "https://nyaa.si/view/1", Tracker: "Nyaa", Group: "Group", Revision: "v2",
+			Kind: "remux", Resolution: "1080p", Bytes: 30, CurrentBytes: 10,
+		}
+		f.putCopy(t, sonarr21, &c, false)
+		f.gateKeys(t, t0, sonarr21)
+		_, r := one(t, f)
+		want := Match{
+			Scope: "episodes", Episodes: "S01E11-E12, S02E01", MatchedBy: "anilist", Tier: "alt", Approx: true, Revision: "v1", RecommendedRevision: "v2",
+			Tracker: "Nyaa", URL: "https://nyaa.si/view/1", Resolution: "1080p", Kind: "remux", Groups: []string{"Group"}, AltGroups: []string{"Alt"},
+			URLs: []string{"https://nyaa.si/view/1", "https://animebytes.tv/torrent/2/group"}, Bytes: 30, CurrentBytes: 10,
+		}
+		if !reflect.DeepEqual(r.Facts.Match, want) {
+			t.Errorf("the match\n%+v\nwant\n%+v", r.Facts.Match, want)
+		}
+		if args := want.lineArgs("newer_revision"); !slices.Contains(args, any("size_change_bytes")) || !slices.Contains(args, any(int64(20))) {
+			t.Errorf("the line has %v, want a change of size of 20 bytes", args)
 		}
 	})
 

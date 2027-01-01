@@ -89,6 +89,8 @@ type Release struct {
 	Tags       []string `json:"tags,omitempty"`
 	// HeldGroups are the groups of the files the copy held.
 	HeldGroups []string `json:"held_groups,omitempty"`
+	// Match is how the copy was matched and judged, for the finding's lines alone.
+	Match Match `json:"match,omitzero"`
 	// InfoHash is the recommended torrent's, "" where SeaDex has none.
 	InfoHash string `json:"info_hash,omitempty"`
 	// Releases are the release identities the finding names, in the form
@@ -96,6 +98,47 @@ type Release struct {
 	Releases  []string `json:"-"`
 	AniListID int      `json:"al_id,omitempty"`
 	Season    int      `json:"season,omitempty"`
+}
+
+// Match is what tells a person why a finding is one: what the copy covers and who said so, what
+// it holds, and every release SeaDex lists for it. Codec and Reason are of the recommended one.
+type Match struct {
+	Scope               string   `json:"scope,omitempty"`
+	Episodes            string   `json:"episodes,omitempty"`
+	MatchedBy           string   `json:"matched_by,omitempty"`
+	Tier                string   `json:"tier,omitempty"`
+	Revision            string   `json:"revision,omitempty"`
+	RecommendedRevision string   `json:"recommended_revision,omitempty"`
+	Tracker             string   `json:"tracker,omitempty"`
+	URL                 string   `json:"url,omitempty"`
+	Resolution          string   `json:"resolution,omitempty"`
+	Kind                string   `json:"kind,omitempty"`
+	Codec               string   `json:"codec,omitempty"`
+	Reason              string   `json:"reason,omitempty"`
+	Groups              []string `json:"groups,omitempty"`
+	AltGroups           []string `json:"alt_groups,omitempty"`
+	URLs                []string `json:"urls,omitempty"`
+	Bytes               int64    `json:"bytes,omitempty"`
+	CurrentBytes        int64    `json:"current_bytes,omitempty"`
+	Approx              bool     `json:"approx,omitempty"`
+}
+
+// lineArgs are m's attributes of a line of its finding.
+func (m *Match) lineArgs(action string) []any {
+	out := []any{
+		"status", action, "scope", m.Scope, "episodes", m.Episodes, "approx", m.Approx, "matched_by", m.MatchedBy, "current_tier", m.Tier,
+		"current_revision", m.Revision, "recommended_revision", m.RecommendedRevision,
+		"recommended_groups", logattr.Texts(m.Groups), "alt_groups", logattr.Texts(m.AltGroups), "tracker", logattr.Text(m.Tracker),
+		"resolution", m.Resolution, "kind", m.Kind, "codec", m.Codec, "classification_reason", logattr.Text(m.Reason),
+		"release_url", alertURL(m.URL), "release_urls", logattr.Texts(m.URLs),
+	}
+	if m.Bytes > 0 {
+		out = append(out, "recommended_bytes", m.Bytes)
+		if m.CurrentBytes > 0 {
+			out = append(out, "size_change_bytes", m.Bytes-m.CurrentBytes)
+		}
+	}
+	return out
 }
 
 // Finding is the finding's id, which its series carries as finding: 12 hex

@@ -3,6 +3,7 @@ package alerting
 import (
 	"context"
 	"log/slog"
+	"reflect"
 	"slices"
 	"time"
 
@@ -123,17 +124,19 @@ func (t *Tables) gateCopy(tx *store.Tx, c *judged, now store.Millis) (forfeit bo
 
 // announce writes rel, whose id is finding, when it is news: the ledger does not
 // have it, or its copy was judged otherwise since. It reports whether it wrote.
-// Of any other one only what the copy holds is written anew, which is no label.
+// Of any other one only what the copy holds and how it was judged is written anew,
+// which are no labels.
 func (*Tables) announce(tx *store.Tx, finding string, rel *Release, c *judged, now store.Millis) (bool, error) {
 	was, known, err := store.One(tx.Read(), scanTold, "select finding, facts, announced_at, resolved_at from alerts where finding = ? and not again", finding)
 	if err != nil {
 		return false, err
 	}
 	if known {
-		if was.AnnouncedAt.IsZero() || slices.Equal(was.HeldGroups, rel.HeldGroups) {
+		rel.Match.Codec, rel.Match.Reason = was.Match.Codec, was.Match.Reason // what it recommends is the same
+		if was.AnnouncedAt.IsZero() || slices.Equal(was.HeldGroups, rel.HeldGroups) && reflect.DeepEqual(was.Match, rel.Match) {
 			return false, nil
 		}
-		was.HeldGroups = rel.HeldGroups
+		was.HeldGroups, was.Match = rel.HeldGroups, rel.Match
 		_, err = tx.Exec("update alerts set facts = ? where finding = ?", store.JSON(&was.Release), finding)
 		return false, err
 	}
@@ -236,5 +239,5 @@ func (t *Told) tell(log *slog.Logger, line string, open bool, more ...any) {
 		"seadex_tags", l.SeadexTags, "info_hash", seadex.ValidInfoHash(t.InfoHash), "cause", l.Cause, "order", l.Order,
 		"public_tracker", logattr.Text(t.PublicTracker), "ab_tracker", logattr.Text(t.ABTracker),
 		"seadex_url", l.SeadexURL, "arr_url", l.ArrURL, "nyaa_url", l.NyaaURL, "public_url", l.PublicURL, "ab_url", l.ABURL, "entry_url", l.EntryURL,
-	}, more...)...)
+	}, append(t.Match.lineArgs(t.Action), more...)...)...)
 }

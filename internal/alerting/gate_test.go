@@ -504,6 +504,16 @@ func TestReleaseFindingLines(t *testing.T) {
 	if _, ok := lines[0]["class"]; ok {
 		t.Errorf("baseline line carries finding attributes: %v", lines[0])
 	}
+	// What the line has had since before there was a store, for whoever filters by it.
+	for _, name := range []string{
+		"title", "al_id", "arr", "arr_url", "season", "episodes", "scope", "approx", "matched_by", "current_tier", "recommended_group",
+		"recommended_groups", "alt_groups", "tracker", "resolution", "codec", "kind", "classification_reason", "release_url", "release_urls",
+		"nyaa_url", "public_url", "public_tracker", "ab_url", "ab_tracker", "info_hash", "current_revision", "recommended_revision", "seadex_tags", "status",
+	} {
+		if _, ok := lines[1][name]; !ok {
+			t.Errorf("the line of a finding lacks %s", name)
+		}
+	}
 	// A rule over the log takes another set of labels for another finding, which would never end.
 	same := func(line map[string]any) map[string]any {
 		out := maps.Clone(line)
