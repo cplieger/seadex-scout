@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -151,8 +152,11 @@ func (c *copies) setZone(zone settingsapi.TimeZone) {
 }
 
 // sayLost tells the start's log what somebody does whose store is gone, with st in its place.
-func sayLost(ctx context.Context, st *store.Store) {
+func sayLost(ctx context.Context, st *store.Store, key string) {
 	at, err := st.Files().Left(ctx)
+	if len(at) > 1 { // then this key file can be one that the app has made since
+		at = slices.DeleteFunc(at, func(p string) bool { return p == key })
+	}
 	if err != nil {
 		slog.Warn("store.signs.unread", "detail", "could not look everywhere for what the store that is gone has left", "error", err)
 	}

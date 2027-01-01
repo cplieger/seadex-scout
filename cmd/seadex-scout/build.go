@@ -208,8 +208,6 @@ type upstreams struct {
 // for the daemon.
 type composeDeps struct {
 	marks *healthmark.Status
-	// hold is the hold state's loop, nil while the store is open.
-	hold *health.Loop
 	// wrapFeed, when set, wraps a configured feed writer before the scout
 	// drives it.
 	wrapFeed func(scout.FeedWriter) scout.FeedWriter
@@ -1593,18 +1591,16 @@ const (
 // holdLease is that loop's health lease. A look can wait for a share with the backups.
 var holdLease = health.Lease{Interval: holdLook, Cycles: 1, Timeout: time.Minute, Attempts: 3}
 
-// openOrHold opens d's store. An *OpenError is answered with the hold state:
-// its loop is registered on d.marks and the error, which keeps the file's lock, is
-// returned with a nil error. Any other error is the daemon's exit: another process
-// has the store, or nobody mounted the data folder, which would hold for nothing.
+// openOrHold opens d's store. An *OpenError, which keeps the file's lock, is the hold
+// state and no failure. Any other error is the daemon's exit: another process has the
+// store, or nobody mounted the data folder, which would hold for nothing.
 func openOrHold(ctx context.Context, d *composeDeps) (openedStore, *store.OpenError, error) {
 	db, err := openStore(ctx, d)
 	if err == nil {
 		return db, nil, nil
 	}
 	if oerr, ok := errors.AsType[*store.OpenError](err); ok {
-		d.hold, err = d.marks.Loop(healthmark.LoopHold, holdLease)
-		return openedStore{}, oerr, err
+		return openedStore{}, oerr, nil
 	}
 	return openedStore{}, nil, err
 }
@@ -1655,7 +1651,7 @@ func lookAtBackups(ctx context.Context, files *store.Files) {
 // writes, the health reason standing, and one ERROR line at start and every 10
 // minutes naming the newest backup this build can take back. What is wrong goes into the log
 // as it does over an open store.
-func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError, said *health.ConditionLog, wrong func(context.Context) (stored, access []health.Condition)) {
+func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError, said *health.ConditionLog, loop *health.Loop, wrong func(context.Context) (stored, access []health.Condition)) {
 	logHold := func() {
 		lookAtBackups(ctx, oerr.Files)
 		slog.Error("store.file.open_failed", "detail", "the store cannot be opened; stop the container, then run `docker compose run --rm seadex-scout store restore <backup>` "+
@@ -1670,7 +1666,7 @@ func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError, said 
 		}
 		said.Record(slices.Concat(wrong(ctx)))
 		d.marks.Ready() // not before the first look, since the checks go by it
-		d.hold.Beat()
+		loop.Beat()
 		select {
 		case <-ctx.Done():
 			return

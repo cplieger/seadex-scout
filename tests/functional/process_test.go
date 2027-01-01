@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"maps"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/cplieger/seadex-scout/internal/fakeup"
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -107,6 +109,33 @@ func startFailure(t *testing.T, out string) logRecord {
 	}
 	t.Fatalf("no start-failure ERROR line; output:\n%s", out)
 	return nil
+}
+
+// TestADamagedStoreHoldsTheProgram: with a store that does not open the program stays, says on its
+// health port why it can do no work, and ends when it is asked to.
+func TestADamagedStoreHoldsTheProgram(t *testing.T) {
+	u := startUpstream(t)
+	dir := t.TempDir()
+	startDaemon(t, u.env(dir)).stop(t)
+	if err := os.WriteFile(storeFile(dir), []byte("no database, only a text"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := startProgram(t, u.env(dir), freeAddr(t))
+	d.logs.wait(t, "line of the closed store", 1, withMsg("store.file.open_failed"))
+	d.logs.wait(t, "listening line", 3, withMsg("app.listener.opened"))
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		code, body := d.getOps(t, "/healthz")
+		if code == http.StatusServiceUnavailable && strings.Contains(string(body), `["store_unreadable: `) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("GET /healthz = %d %s 15 seconds after the start, want 503 for store_unreadable alone; output:\n%s", code, body, d.logs.output())
+		}
+	}
+	if !d.running() {
+		t.Fatalf("the program has ended; output:\n%s", d.logs.output())
+	}
+	d.stop(t)
 }
 
 // TestHeldPortEndsTheStart: a listener whose port another process holds

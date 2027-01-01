@@ -323,6 +323,15 @@ func startDaemon(t *testing.T, env []string) *daemon {
 // startDaemonAt is startDaemon with its HTTPS port on addr.
 func startDaemonAt(t *testing.T, env []string, addr string) *daemon {
 	t.Helper()
+	d := startProgram(t, env, addr)
+	d.logs.wait(t, "started line", 1, withMsg("app.server.started"))
+	d.logs.wait(t, "listening line", 3, withMsg("app.listener.opened"))
+	return d
+}
+
+// startProgram starts the daemon as startDaemonAt does and waits for nothing.
+func startProgram(t *testing.T, env []string, addr string) *daemon {
+	t.Helper()
 	d := &daemon{logs: newLogLines(), exited: make(chan struct{}), addr: addr, plain: freeAddr(t), ops: freeAddr(t)}
 	// freeAddr closes its listener, so the kernel may hand back a port of these.
 	for d.plain == addr || d.ops == addr || d.ops == d.plain {
@@ -349,8 +358,6 @@ func startDaemonAt(t *testing.T, env []string, addr string) *daemon {
 			<-d.exited
 		}
 	})
-	d.logs.wait(t, "started line", 1, withMsg("app.server.started"))
-	d.logs.wait(t, "listening line", 3, withMsg("app.listener.opened"))
 	return d
 }
 

@@ -141,7 +141,7 @@ func TestALostStoreIsNoFirstStart(t *testing.T) {
 					p.close(t)
 				}
 				p.compose(t, o)
-				sayLost(t.Context(), p.c.db.db)
+				sayLost(t.Context(), p.c.db.db, p.deps.keyPath)
 				wantAPIStore(t, p.c.reads, "in the place of the one that is gone, "+when, wire.HealthFailing, sqlitestore.CondLost)
 				ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 				p.c.runNights(ctx)
@@ -151,7 +151,7 @@ func TestALostStoreIsNoFirstStart(t *testing.T) {
 				}
 			}
 			at := rec.AttrValuesExact("store.data.missing", "found_at")
-			if n := rec.CountLevel(slog.LevelError, "store.data.missing"); n != 2 || len(at) != 2 || !strings.Contains(at[1], tc.left(p)) {
+			if n := rec.CountLevel(slog.LevelError, "store.data.missing"); n != 2 || len(at) != 2 || !strings.Contains(at[1], tc.left(p)) || strings.Count(at[1], " ") > 0 {
 				t.Errorf("%d ERROR lines of two starts say that the store is gone, and something at %q; want two, and %s", n, at, tc.left(p))
 			}
 			people := p.c.reach.people
@@ -270,8 +270,9 @@ func TestHoldState(t *testing.T) {
 				t.Fatalf("open = hold %v, error %v; want the hold state with %s", held, err, tc.class)
 			}
 			t.Cleanup(func() { _ = held.Release() })
-			if got := failingHealth(marks); !slices.Equal(got, []string{"seadex-scout is starting or stopping", "the loop that looks after the closed store has stopped"}) {
-				t.Errorf("failing health checks before anything runs = %v, want the status's sentence and the loop's", got)
+			loop, err := marks.Loop(healthmark.LoopHold, holdLease)
+			if err != nil {
+				t.Fatal(err)
 			}
 
 			srv := heldServer(t, &d, held)
@@ -299,7 +300,7 @@ func TestHoldState(t *testing.T) {
 				ownHealth(ctx, marks)
 				go func() {
 					defer close(done)
-					serveHold(ctx, &d, held, said, func(context.Context) (stored, access []health.Condition) { return held.Conditions(), nil })
+					serveHold(ctx, &d, held, said, loop, func(context.Context) (stored, access []health.Condition) { return held.Conditions(), nil })
 				}()
 				synctest.Wait()
 				time.Sleep(10 * time.Second) // the verdict is set each 5 seconds

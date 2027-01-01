@@ -28,6 +28,7 @@ import (
 
 	"github.com/cplieger/go/core/memlimit"
 	"github.com/cplieger/go/core/slogx"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/health/v2/probe"
 	"github.com/cplieger/go/ownersock"
 	"github.com/cplieger/go/scheduler/v3/trigger"
@@ -304,12 +305,18 @@ func run(dir string) (err error) {
 		sockets.close()
 		return err
 	}
-	ownHealth(ctx, marks)
 	if held != nil {
-		err = runHold(ctx, &deps, held, sockets)
+		loop, lerr := marks.Loop(healthmark.LoopHold, holdLease)
+		if lerr != nil {
+			sockets.close()
+			return errors.Join(lerr, held.Release())
+		}
+		ownHealth(ctx, marks)
+		err = runHold(ctx, &deps, held, sockets, loop)
 		normalShutdown = err == nil
 		return err
 	}
+	ownHealth(ctx, marks)
 	sockets.tell()
 	triggerLn, adminLn := sockets.trigger, sockets.admin
 	defer closeKeyFile(c.keyFile)
@@ -360,7 +367,7 @@ func run(dir string) (err error) {
 	slog.Info("app.server.started", "cadence", cadenceLabel(cadence.Load()), "indexer", c.fetch.upstream().Configured())
 	c.sayInForce(ctx)
 	if c.db.db.Lost() {
-		sayLost(ctx, c.db.db)
+		sayLost(ctx, c.db.db, c.reach.key.path)
 	} else {
 		c.reach.sayHowToSetUp(ctx)
 	}
@@ -466,7 +473,7 @@ func (s daemonSockets) close() {
 // admin commands work, and what needs the store answers that it cannot be
 // opened. No pass runs, so the trigger socket closes at once. It releases
 // held's lock when it returns.
-func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sockets daemonSockets) error {
+func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sockets daemonSockets, loop *health.Loop) error {
 	defer func() { _ = held.Release() }()
 	re, kf, err := holdReach(ctx, deps, held)
 	defer closeKeyFile(kf)
@@ -497,7 +504,7 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 	adminDone := serveAdmin(ctx, sockets.admin, re)
 	stopListener := startListener(ctx, listeners)
 	re.sayHowToSetUp(ctx)
-	serveHold(ctx, deps, held, said, heldConditions(held, re))
+	serveHold(ctx, deps, held, said, loop, heldConditions(held, re))
 	stopListener()
 	<-adminDone
 	return nil
