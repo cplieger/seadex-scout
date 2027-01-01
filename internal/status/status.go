@@ -74,7 +74,7 @@ func OfComponents() health.Codes {
 		lasting(degradation.SeaDexCatalogueFetchFailing, "", "The list of SeaDex could not be read at two full checks in a row."),
 		lasting(degradation.SeaDexWindowOversize, "", "SeaDex has had more changes than a quick check reads for about two hours, or at two quick checks in a row where these are rarer."),
 		lasting(degradation.AniListLookupsFailing, "", "AniList did not answer all questions at two full checks in a row."),
-		lasting(degradation.MappingStale, "", "The ID map could not be refreshed for the time of eight checks, or none could be read since the first start. One that is there goes on being used."),
+		lasting(degradation.MappingStale, "", "No release of the ID map could be read for the time of eight checks. One that is there goes on being used."),
 	}
 }
 

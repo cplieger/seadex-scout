@@ -211,7 +211,7 @@ func AniList(f *AniListFacts) Verdict {
 // or was refused, so the kept map serves; the time of the last good refresh
 // check (a release loaded, or the check confirmed the tag in use), zero when
 // none is known; and RunStart, when the current run of failed loads began.
-// The map is stale once the later of the two is older than
+// The map is stale, or there is none yet, once the later of the two is older than
 // degradation.TickEscalationThreshold pass intervals, so a quiet stretch
 // with no load never counts.
 type MappingFacts struct {
@@ -231,8 +231,6 @@ func Mapping(f *MappingFacts, now time.Time) (Verdict, time.Time) {
 		return Verdict{State: Unknown}, time.Time{}
 	case !f.Refused:
 		return Verdict{State: OK}, time.Time{}
-	case f.LastGood.IsZero():
-		return escalated(true, reasonMappingStale, degradation.MappingStale), f.RunStart
 	}
 	from := f.RunStart
 	if f.LastGood.After(from) {

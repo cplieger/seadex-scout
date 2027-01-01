@@ -162,7 +162,8 @@ func TestMappingRule(t *testing.T) {
 		"failing past eight intervals into the run":     {run(3*time.Hour, limit+time.Second), stale},
 		"a later good check restarts the count":         {run(pass, limit+time.Second), v(healthstate.Degraded, "mapping_stale")},
 		"trigger-only one failure is degraded":          {healthstate.MappingFacts{Observed: true, Refused: true, RunStart: t0, LastGood: t0.Add(-3 * time.Hour)}, v(healthstate.Degraded, "mapping_stale")},
-		"failing with no good check known":              {healthstate.MappingFacts{Observed: true, Refused: true, RunStart: t0, PassInterval: pass}, stale},
+		"a first map that does not come is degraded":    {healthstate.MappingFacts{Observed: true, Refused: true, RunStart: t0, PassInterval: pass}, v(healthstate.Degraded, "mapping_stale")},
+		"and failing past eight intervals":              {healthstate.MappingFacts{Observed: true, Refused: true, RunStart: t0.Add(-limit - time.Second), PassInterval: pass}, stale},
 	})
 }
 
