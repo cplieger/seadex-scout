@@ -326,7 +326,7 @@ groups:
             {{- else if eq $labels.code "anilist_lookups_failing" -}}
             AniList is not answering title lookups
             {{- else if eq $labels.code "mapping_stale" -}}
-            The animap map has not updated for over 8 checks
+            seadex-scout cannot update its animap map
             {{- else -}}
             seadex-scout reports a lasting upstream problem: {{ $labels.code }}
             {{- end }}
@@ -352,11 +352,10 @@ groups:
             AniList is usually down or rate limiting. If other websites fail
             too, check this host's network.
             {{- else if eq $labels.code "mapping_stale" -}}
-            seadex-scout could not load a new animap release for over 8
-            checks, because the download failed or animap's checks refused it.
-            It keeps using the map it has. The mapping status block in the web
-            UI's Sources settings shows since when, the release it could not
-            load and why.
+            No animap release could be loaded for over 8 checks, or since the
+            first start, because the download failed or a check refused it. A
+            map that is there goes on being used. The mapping status block in
+            the web UI's Sources settings shows since when and why.
             {{- else -}}
             seadex-scout reports the lasting condition {{ $labels.code }}.
             The status indicator in the web UI names the component.

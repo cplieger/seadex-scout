@@ -282,8 +282,8 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: mapping_stale}
             exp_annotations:
-              summary: "The animap map has not updated for over 8 checks"
-              description: "seadex-scout could not load a new animap release for over 8 checks, because the download failed or animap's checks refused it. It keeps using the map it has. The mapping status block in the web UI's Sources settings shows since when, the release it could not load and why."
+              summary: "seadex-scout cannot update its animap map"
+              description: "No animap release could be loaded for over 8 checks, or since the first start, because the download failed or a check refused it. A map that is there goes on being used. The mapping status block in the web UI's Sources settings shows since when and why."
 
   - name: SeadexScoutLibraryDegraded fires per arr only after its for
     interval: 1m
