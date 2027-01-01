@@ -209,7 +209,8 @@ create index runs_by_kind on runs (kind, finished_at);
 -- alerts: each finding once told as a metric, by the id its finding label
 -- carries, a hash of its class, copy and identity; facts is it as first told.
 -- resolved_at is 0 while it is open. A forfeited one was there at the first
--- check and is never told. gone_at is when SeaDex stopped listing it.
+-- check and is not told. again says that its copy was judged otherwise since, so that
+-- it is news when it comes back. gone_at is when SeaDex stopped listing it.
 create table alerts (
   finding text not null primary key,
   al_id integer not null check (al_id > 0),
@@ -219,7 +220,8 @@ create table alerts (
   announced_at integer not null default 0,
   resolved_at integer not null default 0,
   gone_at integer not null default 0,
-  forfeited integer not null default 0
+  forfeited integer not null default 0,
+  again integer not null default 0
 ) strict, without rowid;
 create index alerts_copy on alerts (al_id, arr);
 

@@ -53,7 +53,7 @@ func classOf(r *Release) (Class, bool) {
 // apply writes j's firing set to the ledger: a newly firing finding is
 // written with its facts (forfeited for a baseline copy), an open one
 // that left the firing set is resolved, and one already resolved or forfeited
-// is never written again. With j.FullCheck it also deletes each finding
+// is written again only when its copy was judged otherwise in between. With j.FullCheck it also deletes each finding
 // MarkGone marked gone once it is forfeited or resolved for 12 hours.
 func (t *Tables) apply(tx *store.Tx, s judgement) error {
 	now := store.MillisOf(s.Now)
@@ -79,6 +79,18 @@ func (t *Tables) apply(tx *store.Tx, s judgement) error {
 	return nil
 }
 
+// otherwise reports that r was really judged, or is ignored, and not merely away from its app or
+// from SeaDex: what it was told of before is over then.
+func (c *judged) otherwise() bool {
+	switch wire.Action(c.Release.Action) {
+	case "", wire.ActionNoneNotJudged, wire.ActionUnverifiable, wire.ActionIncomplete:
+		return c.Ignored && c.Release.Action != ""
+	case wire.ActionBetterRelease, wire.ActionNewerRevision, wire.ActionMixedGroupManual,
+		wire.ActionTheoreticalBest, wire.ActionNoneAtBest, wire.ActionNoneFiltered, wire.ActionNoneUnobtainable:
+	}
+	return true
+}
+
 // gateCopy tells c's finding when it fires and resolves every other open
 // one of c. It reports whether it forfeited a new one.
 func (t *Tables) gateCopy(tx *store.Tx, c *judged, now store.Millis) (forfeit bool, err error) {
@@ -100,17 +112,20 @@ func (t *Tables) gateCopy(tx *store.Tx, c *judged, now store.Millis) (forfeit bo
 	if len(resolved) > 0 {
 		tx.Changed(store.TopicFinding)
 	}
+	if err == nil && c.otherwise() {
+		_, err = tx.Exec("update alerts set again = 1 where al_id = ? and arr = ? and finding <> ? and not again", c.Release.AniListID, c.Release.Arr, firing)
+	}
 	for i := range resolved {
 		resolved[i].tell(tx.Log(), "finding.release.resolved", false)
 	}
 	return forfeit, err
 }
 
-// announce writes rel, whose id is finding, when the ledger does not have it,
-// and reports whether it wrote. Of one that it has only what the copy holds is
-// written anew, which is no label.
+// announce writes rel, whose id is finding, when it is news: the ledger does not
+// have it, or its copy was judged otherwise since. It reports whether it wrote.
+// Of any other one only what the copy holds is written anew, which is no label.
 func (*Tables) announce(tx *store.Tx, finding string, rel *Release, c *judged, now store.Millis) (bool, error) {
-	was, known, err := store.One(tx.Read(), scanTold, "select finding, facts, announced_at, resolved_at from alerts where finding = ?", finding)
+	was, known, err := store.One(tx.Read(), scanTold, "select finding, facts, announced_at, resolved_at from alerts where finding = ? and not again", finding)
 	if err != nil {
 		return false, err
 	}
@@ -122,6 +137,11 @@ func (*Tables) announce(tx *store.Tx, finding string, rel *Release, c *judged, n
 		_, err = tx.Exec("update alerts set facts = ? where finding = ?", store.JSON(&was.Release), finding)
 		return false, err
 	}
+	if c.Baseline { // what the first check after a new start finds is no news either
+		if known, err = store.Value[bool](tx.Read(), "select exists (select 1 from alerts where finding = ?)", finding); err != nil || known {
+			return false, err
+		}
+	}
 	releases := slices.Compact(slices.Sorted(slices.Values(rel.Releases)))
 	if c.Baseline {
 		_, err = tx.Exec("insert into alerts (finding, al_id, arr, releases, forfeited) values (?, ?, ?, ?, 1)",
@@ -131,7 +151,9 @@ func (*Tables) announce(tx *store.Tx, finding string, rel *Release, c *judged, n
 	if err := c.details(rel); err != nil {
 		return false, err
 	}
-	if _, err := tx.ExecFor([]string{store.TopicFinding}, "insert into alerts (finding, al_id, arr, releases, facts, announced_at) values (?, ?, ?, ?, ?, ?)",
+	if _, err := tx.ExecFor([]string{store.TopicFinding}, `insert into alerts (finding, al_id, arr, releases, facts, announced_at) values (?, ?, ?, ?, ?, ?)
+		on conflict do update set releases = excluded.releases, facts = excluded.facts, announced_at = excluded.announced_at,
+			resolved_at = 0, gone_at = 0, forfeited = 0, again = 0`,
 		finding, rel.AniListID, rel.Arr, store.JSON(releases), store.JSON(rel), now); err != nil {
 		return false, err
 	}

@@ -232,50 +232,42 @@ func TestAlertLedger(t *testing.T) {
 		})
 	}
 
-	t.Run("a resolved finding that returns exports nothing", func(t *testing.T) {
-		f := newLedger(t)
-		c := firing("f1", "r1")
-		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
-		f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{quiet(c)}})
-		before := f.dump(t)
-		f.gate(t, judgement{Now: t0.Add(2 * time.Hour), Copies: []judged{c}})
-		if after := f.dump(t); after != before {
-			t.Errorf("ledger changed:\n%s\nwant\n%s", after, before)
-		}
-		if got := f.exported(t, t0.Add(14*time.Hour)); len(got) != 0 {
-			t.Errorf("exported %v, want nothing", got)
-		}
-	})
-
-	t.Run("a forfeited finding that returns after the baseline exports nothing", func(t *testing.T) {
-		f := newLedger(t)
-		c := firing("f1", "r1")
-		f.gate(t, judgement{Now: t0, Copies: []judged{baseline(c)}})
-		before := f.dump(t)
-		f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{c}})
-		f.gate(t, judgement{Now: t0.Add(2 * time.Hour), Copies: []judged{quiet(c)}})
-		f.gate(t, judgement{Now: t0.Add(3 * time.Hour), Copies: []judged{c}})
-		if after := f.dump(t); after != before {
-			t.Errorf("ledger changed:\n%s\nwant\n%s", after, before)
-		}
-		if got := f.exported(t, t0.Add(3*time.Hour)); len(got) != 0 {
-			t.Errorf("exported %v, want nothing", got)
-		}
-	})
-
-	t.Run("an ignore resolves and an unignore exports nothing", func(t *testing.T) {
-		f := newLedger(t)
-		c := firing("f1", "r1")
-		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
-		f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{ignored(c)}})
-		f.gate(t, judgement{Now: t0.Add(2 * time.Hour), Copies: []judged{c}})
-		if _, r := one(t, f); r.ResolvedAt != store.MillisOf(t0.Add(time.Hour)) {
-			t.Errorf("resolved_at %v, want the ignore's time", r.ResolvedAt.Time())
-		}
-		if got := f.exported(t, t0.Add(13*time.Hour)); len(got) != 0 {
-			t.Errorf("exported %v, want nothing", got)
-		}
-	})
+	for name, tc := range map[string]struct {
+		first, between func(judged) judged
+		told           bool
+	}{
+		"its copy was good in between":                         {between: quiet, told: true},
+		"its show was on the ignore list":                      {between: ignored, told: true},
+		"it was merely away":                                   {between: deleted},
+		"it was there at the first check and good since":       {first: baseline, between: quiet, told: true},
+		"it was there at the first check and then merely away": {first: baseline, between: deleted},
+	} {
+		t.Run("a finding that returns after "+name, func(t *testing.T) {
+			f := newLedger(t)
+			c := firing("f1", "r1")
+			first := c
+			if tc.first != nil {
+				first = tc.first(c)
+			}
+			f.gate(t, judgement{Now: t0, Copies: []judged{first}})
+			f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{tc.between(c)}})
+			before := f.dump(t)
+			c.Release.Title = "Renamed"
+			back := t0.Add(2 * time.Hour)
+			f.gate(t, judgement{Now: back, Copies: []judged{c}})
+			_, r := one(t, f)
+			if tc.told && (r.AnnouncedAt != store.MillisOf(back) || r.ResolvedAt != 0 || r.Forfeited || r.Facts.Title != "Renamed" || !slices.Equal(f.exported(t, back), []float64{1})) {
+				t.Errorf("row %+v, want it told anew at %v with the facts of then", r, back)
+			}
+			if after := f.dump(t); !tc.told && after != before {
+				t.Errorf("ledger changed:\n%s\nwant\n%s", after, before)
+			}
+			f.gate(t, judgement{Now: back.Add(time.Hour), Copies: []judged{c}})
+			if _, again := one(t, f); again.AnnouncedAt != r.AnnouncedAt {
+				t.Errorf("told once more at %v, want it once", again.AnnouncedAt.Time())
+			}
+		})
+	}
 
 	t.Run("a title, arr URL or public URL change keeps the frozen labels", func(t *testing.T) {
 		f := newLedger(t)
@@ -427,7 +419,7 @@ func testAlertPrune(t *testing.T) {
 		f := newLedger(t)
 		c := firing("f1", "r1")
 		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
-		f.fullCheck(t, t0.Add(time.Hour), nil, quiet(c))
+		f.fullCheck(t, t0.Add(time.Hour), nil, deleted(c))
 		f.fullCheck(t, t0.Add(14*time.Hour), []string{"r1"}, c)
 		_, r := one(t, f)
 		if r.GoneAt != 0 || r.ResolvedAt != store.MillisOf(t0.Add(time.Hour)) {

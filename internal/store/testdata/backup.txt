@@ -1,4 +1,4 @@
-alerts: finding, al_id, arr, facts, releases, announced_at, resolved_at, gone_at, forfeited
+alerts: finding, al_id, arr, facts, releases, announced_at, resolved_at, gone_at, forfeited, again
 anilist_memo: no rows
 catalogue: no rows
 catalogue_fetch: no rows

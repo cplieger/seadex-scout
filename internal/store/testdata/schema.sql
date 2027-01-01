@@ -7,7 +7,8 @@ CREATE TABLE alerts (
   announced_at integer not null default 0,
   resolved_at integer not null default 0,
   gone_at integer not null default 0,
-  forfeited integer not null default 0
+  forfeited integer not null default 0,
+  again integer not null default 0
 ) strict, without rowid;
 CREATE TABLE anilist_memo (
   al_id integer primary key check (al_id > 0),

@@ -161,41 +161,28 @@ func TestAlertGating(t *testing.T) {
 		}
 	})
 
-	t.Run("a resolved finding that returns exports nothing", func(t *testing.T) {
-		before := p.rows(t, "alerts")
-		hold(s1, bestGroup)
-		full(t)
-		if a := p.copies(t)[s1].Judged.Action; !alerted(a) {
-			t.Fatalf("series 1 back on its old release is judged %q, want its finding again", a)
-		}
-		if s, ok := series(t, s1); ok {
-			t.Errorf("the returned finding exports %+v, want nothing", s)
-		}
-		if after := p.rows(t, "alerts"); after != before {
-			t.Errorf("the alert ledger after the finding returned:\n%s\nwant it unchanged:\n%s", after, before)
-		}
-	})
-
-	t.Run("a forfeited finding that returns exports nothing", func(t *testing.T) {
-		before := p.rows(t, "alerts")
-		hold(s2, bestGroup)
-		full(t)
-		hold(s2, otherGroup)
-		full(t)
-		if a := p.copies(t)[s2].Judged.Action; !alerted(a) {
-			t.Fatalf("series 2 back on its old release is judged %q, want its finding again", a)
-		}
-		if s, ok := series(t, s2); ok {
-			t.Errorf("the returned forfeited finding exports %+v, want nothing", s)
-		}
-		if after := p.rows(t, "alerts"); after != before {
-			t.Errorf("the alert ledger after the forfeited finding left and returned:\n%s\nwant it unchanged:\n%s", after, before)
-		}
-	})
+	for what, k := range map[string]view.Key{"resolved": s1, "forfeited": s2} {
+		t.Run("a "+what+" finding that returns after its copy was good is exported again", func(t *testing.T) {
+			was := otherGroup
+			if k == s1 { // which holds the best of today
+				was = bestGroup
+			} else {
+				hold(k, bestGroup)
+				full(t)
+			}
+			hold(k, was)
+			full(t)
+			if s, ok := series(t, k); !ok || s.value != 1 {
+				t.Errorf("the finding that is back = %+v (present %t), want 1", s, ok)
+			}
+			if r := p.alertRows(t)[k]; len(r) != 1 || r[0].Forfeited || r[0].ResolvedAt != 0 || r[0].AnnouncedAt != p.clock.now().UnixMilli() {
+				t.Errorf("its rows = %+v, want it told now", r)
+			}
+		})
+	}
 
 	ignore := fmt.Sprintf("/api/entries/%d", m1.AniListID)
-	var ignoredAt time.Time
-	t.Run("an ignore resolves the entry's finding and an unignore exports none", func(t *testing.T) {
+	t.Run("an ignore resolves the entry's finding and an unignore exports it again", func(t *testing.T) {
 		curate(m1.AniListID, "Newer", 9101)
 		full(t)
 		s, ok := series(t, m1)
@@ -203,33 +190,33 @@ func TestAlertGating(t *testing.T) {
 			t.Fatalf("movie 1001's new finding = %+v (present %t), want 1", s, ok)
 		}
 		decodeAnswer[wire.IgnoreSaved](t, "PUT ignore", p.call(t, owner, http.MethodPost, ignore+"/ignore", nil), http.StatusOK)
-		ignoredAt = p.clock.now()
 		if s, ok := series(t, m1); !ok || s.value != 0 {
 			t.Errorf("after the ignore: %+v (present %t), want 0", s, ok)
 		}
-		before := p.rows(t, "alerts")
+		p.clock.advance(time.Minute)
 		decodeAnswer[wire.IgnoreSaved](t, "DELETE ignore", p.call(t, owner, http.MethodPost, ignore+"/unignore", nil), http.StatusOK)
-		if after := p.rows(t, "alerts"); after != before {
-			t.Errorf("the alert ledger after the unignore:\n%s\nwant it unchanged:\n%s", after, before)
+		if s, ok := series(t, m1); !ok || s.value != 1 {
+			t.Errorf("after the unignore: %+v (present %t), want 1", s, ok)
 		}
+		before := p.rows(t, "alerts")
 		full(t)
-		if a := p.copies(t)[m1].Judged.Action; !alerted(a) {
-			t.Fatalf("movie 1001 is judged %q after the unignore, want its finding", a)
-		}
-		if s, ok := series(t, m1); !ok || s.value != 0 {
-			t.Errorf("after the unignore and a full check: %+v (present %t), want 0", s, ok)
+		if after := p.rows(t, "alerts"); after != before {
+			t.Errorf("the alert ledger after the next full check:\n%s\nwant it unchanged, since it is told once:\n%s", after, before)
 		}
 	})
 
 	t.Run("a dismissal and a Show again write nothing", func(t *testing.T) {
 		curate(s2.AniListID, "Newer", 9002)
 		full(t)
+		told := p.clock.now()
+		p.clock.advance(12 * time.Hour)
+		check(t) // which prunes the one of before, whose release is gone
 		if s, ok := series(t, s2); !ok || s.value != 1 {
 			t.Fatalf("series 2's new finding = %+v (present %t), want 1", s, ok)
 		}
 		rows := p.alertRows(t)[s2]
-		if len(rows) != 1 || rows[0].Forfeited || rows[0].AnnouncedAt != p.clock.now().UnixMilli() {
-			t.Errorf("series 2's rows = %+v, want only its new finding, announced now: the full check that found the forfeited release gone pruned its key", rows)
+		if len(rows) != 1 || rows[0].Forfeited || rows[0].AnnouncedAt != told.UnixMilli() {
+			t.Errorf("series 2's rows = %+v, want only its new finding, told by the check that found it", rows)
 		}
 		before := p.rows(t, "alerts")
 		c2 := p.copies(t)[s2]
@@ -250,10 +237,10 @@ func TestAlertGating(t *testing.T) {
 		full(t)
 		goneAt := p.clock.now()
 		rows := p.alertRows(t)
-		if r := rows[m1]; len(r) != 1 || r[0].ResolvedAt != ignoredAt.UnixMilli() || r[0].GoneAt != goneAt.UnixMilli() {
-			t.Errorf("movie 1001's rows = %+v, want its key resolved at the ignore (%d) and marked gone now (%d), kept", r, ignoredAt.UnixMilli(), goneAt.UnixMilli())
+		if r := rows[m1]; len(r) != 1 || r[0].ResolvedAt != goneAt.UnixMilli() || r[0].GoneAt != goneAt.UnixMilli() {
+			t.Errorf("movie 1001's rows = %+v, want its key resolved and marked gone now (%d), kept", r, goneAt.UnixMilli())
 		}
-		p.clock.advance(ignoredAt.Add(12*time.Hour - time.Minute).Sub(p.clock.now()))
+		p.clock.advance(12*time.Hour - time.Minute)
 		check(t)
 		if s, ok := series(t, m1); !ok || s.value != 0 {
 			t.Errorf("a full check a minute before 12 hours: %+v (present %t), want its 0 kept", s, ok)
@@ -264,8 +251,8 @@ func TestAlertGating(t *testing.T) {
 		if r, ok := rows[m1]; ok {
 			t.Errorf("movie 1001's rows = %+v, want none: a full check 12 hours after the resolve found its release gone", r)
 		}
-		if r := rows[s1]; len(r) != 1 || r[0].ResolvedAt == 0 || r[0].GoneAt != 0 {
-			t.Errorf("series 1's rows = %+v, want its resolved key kept: SeaDex still lists its release", r)
+		if r := rows[s1]; len(r) != 1 || r[0].ResolvedAt != 0 || r[0].GoneAt != 0 {
+			t.Errorf("series 1's rows = %+v, want its open key kept: SeaDex still lists its release", r)
 		}
 		if r := rows[m2]; len(r) != 1 || !r[0].Forfeited {
 			t.Errorf("movie 1002's rows = %+v, want its baseline forfeit kept: SeaDex still lists its release", r)

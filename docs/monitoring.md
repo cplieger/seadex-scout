@@ -88,7 +88,7 @@ seadex-scout keeps a record of each finding it exported in its store, so each fi
 
 - A check exports a finding the first time it finds it. The series stays at `1` while the finding holds.
 - The finding resolves when you get the recommended release, when SeaDex recommends something else or drops the entry, or when you add the show to the ignore list in Settings, Filters. The series then reads `0` for 12 hours.
-- A finding that resolved is not exported again when it comes back, for example after you take the show off the ignore list.
+- A finding that comes back is exported again when the copy was good in between, such as after Sonarr replaced the recommended release with another one, and when you take the show off the ignore list. When the show was merely away from your arr or from SeaDex for a while, it is not.
 - A new recommendation for the same show is a new finding, with its own `finding` value. So is another place to get the release. Another file of yours that is no better is none: the alert stays as it is, and the next line in the log names the groups you have then.
 - The first check on a new store, or after seadex-scout rebuilt its stored results, exports nothing for what it finds. A first start therefore sends no burst of old findings, which show in the web UI only.
 - Dismissing a finding in the web UI changes nothing on this page.
