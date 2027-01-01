@@ -1,8 +1,11 @@
 package main
 
 import (
+	"io/fs"
+	"maps"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -31,6 +34,51 @@ func TestTheImageTestReadsLinesThatAreWritten(t *testing.T) {
 			t.Errorf("the image's test reads %q, which is the name of no line", name)
 		} else if serves != "" && !strings.Contains(source, strconv.Quote(serves)) {
 			t.Errorf("the image's test waits for a port that serves %q, which none does", serves)
+		}
+	}
+}
+
+// TestThePageHasTheLevelOfEachLine: whoever sets the level of the log reads on the page which
+// lines are left. A line whose level is worked out while the program runs has all of them there.
+func TestThePageHasTheLevelOfEachLine(t *testing.T) {
+	t.Parallel()
+	constant := regexp.MustCompile(`\.(Debug|Info|Warn|Error)(?:Context)?\((?:ctx, |context\.Background\(\), )?"([a-z0-9_]+(?:\.[a-z0-9_]+)+)"`)
+	workedOut := regexp.MustCompile(`\.Log(?:Attrs)?\([^"\n]*[lL]evel[^"\n]*"([a-z0-9_]+(?:\.[a-z0-9_]+)+)"`)
+	levels, varies := map[string]map[string]bool{}, map[string]bool{}
+	for _, dir := range []string{"cmd", "internal"} {
+		err := filepath.WalkDir(filepath.Join(repoRoot, dir), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			src := string(readFiles(t, path)[0])
+			for _, m := range constant.FindAllStringSubmatch(src, -1) {
+				if levels[m[2]] == nil {
+					levels[m[2]] = map[string]bool{}
+				}
+				levels[m[2]][strings.ToLower(m[1])] = true
+			}
+			for _, m := range workedOut.FindAllStringSubmatch(src, -1) {
+				varies[m[1]] = true
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := string(readFiles(t, filepath.Join(repoRoot, "docs", "monitoring.md"))[0])
+	rows := regexp.MustCompile("(?m)^\\| `([a-z0-9_]+(?:\\.[a-z0-9_]+)+)` \\| ([a-z, ]+) \\|").FindAllStringSubmatch(page, -1)
+	if len(rows) < 200 {
+		t.Errorf("%d lines found on the page, want all of them", len(rows))
+	}
+	for _, row := range rows {
+		said := strings.Split(row[2], ", ")
+		want := slices.Sorted(maps.Keys(levels[row[1]]))
+		switch other := slices.ContainsFunc(said, func(l string) bool { return !slices.Contains([]string{"debug", "info", "warn", "error"}, l) }); {
+		case other:
+			t.Errorf("the page says %q for %s, want its levels", row[2], row[1])
+		case !varies[row[1]] && len(want) > 0 && !slices.Equal(slices.Sorted(slices.Values(said)), want):
+			t.Errorf("the page says %q for %s, and the code writes it at %v", row[2], row[1], want)
 		}
 	}
 }

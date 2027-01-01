@@ -203,8 +203,8 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 | Line | Level | What it says |
 | --- | --- | --- |
 | `settings.values.in_force` | info | Every setting at the start |
-| `settings.section.saved` | varies | Somebody saved a section: `section`, and the fields in `changed` |
-| `settings.section.unread` | varies, warn | A section cannot be read. `detail` says what counts meanwhile. At `error` when every check fails for it |
+| `settings.section.saved` | info | Somebody saved a section: `section`, and the fields in `changed` |
+| `settings.section.unread` | error, warn | A section cannot be read. `detail` says what counts meanwhile. At `error` when every check fails for it |
 | `settings.section.readable` | info | The section can be read again |
 | `settings.store.unread` | error | No setting can be read, so the defaults count, without a key, until they can |
 | `settings.start_line.cut` | warn | A part of `settings.values.in_force` could not be read |
@@ -227,7 +227,7 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 | `store.write.failed` | error | Nobody knows whether a save is on the disk, so seadex-scout ends and starts again. `op` names the save |
 | `store.write.no_room` | error | The store has no room, and nothing was saved |
 | `store.start.failed` | warn | The first save of the start failed |
-| `store.restore.done` | varies | This start goes on with a backup, made at `backup_at` |
+| `store.restore.done` | warn | This start goes on with a backup, made at `backup_at` |
 | `store.restore.failed` | warn | The backup that somebody asked for was not brought back |
 | `store.retention.failed` | warn | Old rows could not be deleted. `rows` says which |
 | `store.conditions.unread` | warn | Not everything that can be wrong with the store could be looked at |
@@ -254,8 +254,8 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 | `arr.key.missing` | error | It is turned on, and its API key is not set. `secret` names the setting |
 | `arr.key.unopened` | error | It is turned on, and its stored API key does not open |
 | `arr.client.refused` | error | Its address or its API key cannot be used |
-| `arr.status.failed` | varies | The look at its queue each minute fails |
-| `arr.status.recovered` | varies | It answers again |
+| `arr.status.failed` | warn | The look at its queue each minute fails |
+| `arr.status.recovered` | info | It answers again |
 | `arr.queue.unknown` | warn | Its queue has a state that seadex-scout does not know |
 | `arr.watch.store_failed` | warn | The look each minute could not use the store |
 | `arr.history.unread` | warn | Its history of one title could not be read |
@@ -279,18 +279,18 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 | `library.specials.file_missing` | warn | The same for a special, which is not compared then |
 | `library.specials.episode_missing` | warn | A special has a file and no episode, so it is not compared |
 | `library.movies.files_missing` | warn | Radarr says that films have a file and does not name it. Let Radarr scan them again |
-| `library.summary.counted` | varies | What a full check counted |
-| `library.copies.baselined` | varies | The first check judged everything |
-| `library.copy.changed` | varies | A series or a film has another judgement now: `change`, `title` and `action` |
-| `library.copy.removed` | varies | A series or a film is gone |
-| `library.copy.unplaced` | varies | An episode order could not be placed |
+| `library.summary.counted` | info | What a full check counted |
+| `library.copies.baselined` | info | The first check judged everything |
+| `library.copy.changed` | info, debug | A series or a film has another judgement now: `change`, `title` and `action`. At `debug` where nothing changes for you, as for one that is new |
+| `library.copy.removed` | info | A series or a film is gone |
+| `library.copy.unplaced` | info | Sonarr has the series in `title` in another episode order, `order`, and seadex-scout cannot tell which episodes a release of SeaDex has there. `place_cause` says why |
 
 #### Checks and findings
 
 | Line | Level | What it says |
 | --- | --- | --- |
 | `scan.pass.started` | info | A full check began |
-| `scan.pass.finished` | varies | A check ended, with its `outcome` |
+| `scan.pass.finished` | info, warn, error | A check ended, with its `outcome` |
 | `scan.pass.interrupted` | warn | The container was stopped during a check |
 | `scan.pass.not_begun` | warn | No check begins while its start cannot be saved |
 | `scan.pass.unqueued` | warn | A check could not be put into the queue |
@@ -309,16 +309,16 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 | `scan.schedule.unsaved` | warn | The time of the next check could not be stored |
 | `scan.start_facts.unread` | warn | The store could not say how the last check ended, so a full one begins |
 | `scan.runs.unread` | warn | The finished checks could not be read, so the deadlines count from this start |
-| `finding.release.exported` | varies | A finding has an alert from now on |
-| `finding.release.resolved` | varies | A finding is over |
-| `finding.release.baselined` | varies | What was there at the first check has no alert |
-| `finding.copy.dismissed` | varies | Somebody dismissed a finding |
-| `finding.copy.shown_again` | varies | Somebody took that back |
-| `finding.dismissals.swept` | varies | Dismissals ended, because what they were about has changed |
-| `override.entry.saved` | varies | Somebody saved an override |
-| `override.entry.removed` | varies | Somebody removed one |
-| `override.entry.unmapped` | varies | Overrides name no series and no film: `al_ids` |
-| `override.file.imported` | varies | Somebody imported overrides |
+| `finding.release.exported` | info | A finding has an alert from now on |
+| `finding.release.resolved` | info | A finding is over |
+| `finding.release.baselined` | info | What was there at the first check has no alert |
+| `finding.copy.dismissed` | info | Somebody dismissed a finding |
+| `finding.copy.shown_again` | info | Somebody took that back |
+| `finding.dismissals.swept` | debug | Dismissals ended, because what they were about has changed |
+| `override.entry.saved` | info | Somebody saved an override |
+| `override.entry.removed` | info | Somebody removed one |
+| `override.entry.unmapped` | warn | Overrides name no series and no film: `al_ids` |
+| `override.file.imported` | info | Somebody imported overrides |
 | `compare.entry.withheld` | debug | Sonarr's own AniList ids speak against a match |
 | `match.run.interrupted` | debug | The container was stopped while titles were matched |
 | `match.title.ambiguous` | debug | A title fits several series |
@@ -373,16 +373,16 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 | `feed.offset.unusable` | debug | A request had an `offset` that cannot be used |
 | `feed.limit.unusable` | debug | A request had a `limit` that cannot be used |
 | `feed.search.failed` | warn | A search through Prowlarr failed |
-| `feed.search.unconfigured` | varies | A search came for a tracker without an address in Settings |
+| `feed.search.unconfigured` | warn, debug | A search came for a tracker without an address in Settings. At `warn` the first time, then at `debug` |
 | `feed.search.abandoned` | debug | Whoever searched did not wait for the answer |
 | `feed.broad_search.failed` | warn | The second search, without the season, failed |
 | `feed.broad_search.skipped` | debug | The second search was left out, because the first took too long |
-| `feed.download_urls.foreign` | varies | Prowlarr sent download links to another address, and they were dropped |
+| `feed.download_urls.foreign` | warn, debug | Prowlarr sent download links to another address, and they were dropped. At `warn` the first time, then at `debug` until they are right |
 | `feed.download_urls.recovered` | info | The download links are right again |
-| `feed.display_urls.foreign` | varies | Prowlarr sent page links to another address, and they were left out |
+| `feed.display_urls.foreign` | warn, debug | Prowlarr sent page links to another address, and they were left out. At `warn` the first time, then at `debug` until they are right |
 | `feed.display_urls.recovered` | info | The page links are right again |
-| `feed.key.created` | varies | Somebody made a feed key |
-| `feed.key.revoked` | varies | Somebody revoked one |
+| `feed.key.created` | info | Somebody made a feed key |
+| `feed.key.revoked` | info | Somebody revoked one |
 | `feed.journal.published` | info | New releases are in the feed |
 | `feed.journal.counted` | debug | What the feed was made of |
 | `feed.animebytes.without_passkey` | warn | The AnimeBytes feed is empty until the passkey is set |

@@ -403,7 +403,7 @@ func TestAnUnreadOrderKeepsTheLastAnswer(t *testing.T) {
 }
 
 // TestPublishLogsACopyNotPlacedInSeriesOrder pins the order diagnostic: each
-// publish write of a copy its order does not place logs one DEBUG line after
+// publish write of a copy its order does not place logs one INFO line after
 // the commit, and a placed copy logs none.
 func TestPublishLogsACopyNotPlacedInSeriesOrder(t *testing.T) {
 	const msg = "library.copy.unplaced"
@@ -432,10 +432,10 @@ func TestPublishLogsACopyNotPlacedInSeriesOrder(t *testing.T) {
 	})
 	publish(unplaced)
 	publish(unplaced)
-	if n := rec.CountLevel(slog.LevelDebug, msg); n != 2 {
-		t.Errorf("%q at DEBUG %d times over two publishes, want 2", msg, n)
+	if n := rec.CountLevel(slog.LevelInfo, msg); n != 2 {
+		t.Errorf("%q at INFO %d times over two publishes, want 2", msg, n)
 	}
-	for key, want := range map[capture.AttrName]string{"anilist_id": "1", "arr": "sonarr", "place_cause": "order_no_sonarr_id", "order_type": "dvd"} {
+	for key, want := range map[capture.AttrName]string{"anilist_id": "1", "arr": "sonarr", "place_cause": "order_no_sonarr_id", "order": "DVD Order", "order_type": "dvd"} {
 		if got := rec.AttrValuesExact(msg, key); !slices.Equal(got, []string{want, want}) {
 			t.Errorf("%q %s = %q, want %q on each line", msg, key, got, want)
 		}
