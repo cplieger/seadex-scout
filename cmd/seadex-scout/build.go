@@ -1615,8 +1615,11 @@ func watchLoop(c *composed, ticks <-chan time.Time) arrwatch.Loop {
 	}
 }
 
-// holdLogInterval is how often the hold state repeats its ERROR line.
-const holdLogInterval = 10 * time.Minute
+// The hold state looks each minute at what is wrong, and repeats its ERROR line at each tenth look.
+const (
+	holdLook     = time.Minute
+	holdLogLooks = 10
+)
 
 // openOrHold opens d's store. An *OpenError is answered with the hold state:
 // its class is set on d.marks and the error, which keeps the file's lock, is
@@ -1648,6 +1651,14 @@ func holdReach(ctx context.Context, d *composeDeps, oerr *store.OpenError) (*rea
 	return re, kf, err
 }
 
+// heldConditions are what is wrong in the hold state for oerr: with the store, and with how
+// people reach the app.
+func heldConditions(oerr *store.OpenError, re *reach) func(context.Context) (stored, access []health.Condition) {
+	return func(ctx context.Context) (stored, access []health.Condition) {
+		return oerr.Conditions(), re.conditions(ctx)
+	}
+}
+
 // holdServer is the listeners in the hold state for oerr.
 func holdServer(d *composeDeps, oerr *store.OpenError, re *reach) (*server.Server, error) {
 	c, err := newCopies(d, oerr.Files)
@@ -1657,9 +1668,7 @@ func holdServer(d *composeDeps, oerr *store.OpenError, re *reach) (*server.Serve
 	c.people.Store(re.people)
 	cfg := listenerConfig(d, re)
 	cfg.Hold, cfg.Backups = oerr.Reason, c.calls
-	cfg.Held = func(ctx context.Context) (stored, access []health.Condition) {
-		return oerr.Conditions(), re.conditions(ctx)
-	}
+	cfg.Held = heldConditions(oerr, re)
 	cfg.Deps.Metrics = obs.NewHold(d.open.Build, func() []health.Condition { return slices.Concat(cfg.Held(context.Background())) }).Handler()
 	return server.New(&cfg)
 }
@@ -1671,9 +1680,10 @@ func lookAtBackups(ctx context.Context, files *store.Files) {
 }
 
 // serveHold holds the daemon until ctx ends: no passes and no store
-// writes, the health reason standing, and one ERROR line at start and every
-// holdLogInterval naming the newest backup this build can take back.
-func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError) {
+// writes, the health reason standing, and one ERROR line at start and every 10
+// minutes naming the newest backup this build can take back. What is wrong goes into the log
+// as it does over an open store.
+func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError, wrong func(context.Context) (stored, access []health.Condition)) {
 	d.marks.Ready()
 	logHold := func() {
 		lookAtBackups(ctx, oerr.Files)
@@ -1681,15 +1691,18 @@ func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError) {
 			"or `docker compose run --rm seadex-scout store reset seadex-scout` and start it again",
 			"reason", string(oerr.Reason), "error", oerr.Err, "newest_backup", newestBackup(ctx, oerr.Files))
 	}
-	logHold()
-	t := time.NewTicker(holdLogInterval)
+	said := newConditionLog()
+	t := time.NewTicker(holdLook)
 	defer t.Stop()
-	for {
+	for look := 0; ; look++ {
+		if look%holdLogLooks == 0 {
+			logHold()
+		}
+		said.Record(slices.Concat(wrong(ctx)))
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			logHold()
 		}
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/server"
@@ -249,7 +250,7 @@ func TestHoldState(t *testing.T) {
 				ownHealth(ctx, marks)
 				go func() {
 					defer close(done)
-					serveHold(ctx, &d, held)
+					serveHold(ctx, &d, held, func(context.Context) (stored, access []health.Condition) { return held.Conditions(), nil })
 				}()
 				synctest.Wait()
 				code, body := getHealthz(t, marks)
@@ -279,9 +280,12 @@ func TestHoldState(t *testing.T) {
 					}
 				}
 				errorLine("at start", 1)
-				time.Sleep(holdLogInterval)
+				time.Sleep(holdLook * holdLogLooks)
 				synctest.Wait()
 				errorLine("after 10 minutes", 2)
+				if n := rec.CountLevel(slog.LevelError, "condition.state.began"); n != 1 || !rec.HasAttr("condition.state.began", "code", string(tc.class)) {
+					t.Errorf("%d lines say that %s began, want one, as over an open store: %v", n, tc.class, rec.Messages())
+				}
 				cancel()
 				<-done
 			})

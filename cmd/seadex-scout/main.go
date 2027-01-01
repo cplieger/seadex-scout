@@ -494,7 +494,7 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 	adminDone := serveAdmin(ctx, sockets.admin, re)
 	stopListener := startListener(ctx, listeners)
 	re.sayHowToSetUp(ctx, false)
-	serveHold(ctx, deps, held)
+	serveHold(ctx, deps, held, heldConditions(held, re))
 	stopListener()
 	<-adminDone
 	return nil

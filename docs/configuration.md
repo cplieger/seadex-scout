@@ -115,7 +115,7 @@ The feed is served while either Torznab URL is set. A request needs a feed key, 
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `level` | `info` | How much the log says: `debug`, `info`, `warn` or `error`. Until the store is open at a start, it is `info`. No alert rule reads the log. |
+| `level` | `info` | How much the log says: `debug`, `info`, `warn` or `error`. Until the store is open at a start, it is `info`. Above `info`, some of the [alerts from the log](monitoring.md#alerts-from-the-log) no longer work. |
 
 It belongs to this installation, so an imported file does not change it.
 
@@ -168,12 +168,16 @@ The folder `/data/admin` holds the sockets of `poll` and of the admin commands. 
 
 `docker exec seadex-scout /seadex-scout help` lists every command, and with the name of one after it, such as `help poll`, it says what that one does. `docker exec seadex-scout /seadex-scout version` prints the version.
 
-In this mode each check still runs in the container, so its log lines go to the container's log as usual, and only `poll`'s own exit line goes to the scheduler. The alert rules need no change for an outside scheduler. With `trigger_only` set, the check deadline they read is 27 hours after the last full check, as [Monitoring and alerts](monitoring.md#notes-on-each-alert) explains.
+In this mode each check still runs in the container, so its log lines go to the container's log as usual, and only `poll`'s own exit line goes to the scheduler. The rules in `alerts/promql.yaml` need no change for an outside scheduler. In `alerts/logql.yaml`, `SeadexScoutScanStalled` needs a [wider window](monitoring.md#alerts-from-the-log) when the checks come less often than once an hour. With `trigger_only` set, the check deadline they read is 27 hours after the last full check, as [Monitoring and alerts](monitoring.md#notes-on-each-alert) explains.
 
 ## Upgrading from v2
 
 v3 keeps everything in a new folder, `/data`. Mount one there, and leave the old folder, `/config`, where it is: v3 does not read it, and you need it to go back to v2.
 
 v3 starts empty. Enter your addresses, keys and choices once in Settings. A match correction from v2's `overrides.json` can be brought over with [Import](fixing-a-mapping.md#importing-and-exporting-overridesjson), which reads the same form. Once you no longer plan to go back to v2, delete the old folder. Its `config.yaml` and `feed.json` can hold keys.
+
+The first check of v3 raises no alert for what it finds, so the release alerts that stand today end with the change. The web UI lists everything that is open. If Loki has v2's `alerts/logql.yaml`, put v3's file in its place, because the old one reads lines that are gone.
+
+The container of v2 turned unhealthy when Sonarr or Radarr could not be read. That of v3 does not, because its health is about the program itself. If Docker's health was all that told you, load the [alert rules](monitoring.md#alerting), where `SeadexScoutFault` tells it.
 
 v3 also writes a key file that v2 did not have. The first start makes it at `/data/keys/seadex-scout.key`, unless [`KEY_PATH`](#environment-variables) moves it ([Security](hardening.md#the-key-file)).

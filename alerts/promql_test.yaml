@@ -36,7 +36,7 @@ tests:
               summary: "seadex-scout is down or no longer scraped"
               description: "No successful scrape of seadex-scout for 5m, so the Torznab feed may be down and every other rule here is blind. Check the container, port 8119 and the scrape config."
 
-  - name: SeadexScoutFault fires per failing condition only after its for
+  - name: SeadexScoutFault fires per failing condition at once
     interval: 1m
     input_series:
       - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="walk_failed",id="sonarr"}'
@@ -48,17 +48,14 @@ tests:
       - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="prowlarr_key_missing"}'
         values: "0 1x10"
     alert_rule_test:
-      - eval_time: 4m
-        alertname: SeadexScoutFault
-        exp_alerts: []
-      - eval_time: 5m
+      - eval_time: 0m
         alertname: SeadexScoutFault
         exp_alerts:
           - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: walk_failed, id: sonarr}
             exp_annotations:
               summary: "seadex-scout could not read the sonarr library"
               description: "The last full check could not read the sonarr list, so it kept that library as last read. The sonarr status block in the web UI's Connections settings names the failure."
-      - eval_time: 6m
+      - eval_time: 1m
         alertname: SeadexScoutFault
         exp_alerts:
           - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: walk_failed, id: sonarr}
@@ -91,10 +88,6 @@ tests:
         values: "1x5"
       - series: 'seadex_scout_condition{instance="f:8119",code="store_log_long"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="g:8119",code="settings_unconfirmed"}'
-        values: "1x5"
-      - series: 'seadex_scout_condition{instance="l:8119",code="settings_invalid"}'
-        values: "1x5"
       - series: 'seadex_scout_condition{instance="h:8119",code="backup_late"}'
         values: "1x5"
       - series: 'seadex_scout_condition{instance="i:8119",code="backup_folder_gone"}'
@@ -104,10 +97,7 @@ tests:
       - series: 'seadex_scout_condition{instance="k:8119",code="store_end_unknown"}'
         values: "1x5"
     alert_rule_test:
-      - eval_time: 4m
-        alertname: SeadexScoutStoreFault
-        exp_alerts: []
-      - eval_time: 5m
+      - eval_time: 0m
         alertname: SeadexScoutStoreFault
         exp_alerts:
           - exp_labels: {severity: warning, instance: "0:8119", code: store_lost}
@@ -138,14 +128,6 @@ tests:
             exp_annotations:
               summary: "The log of seadex-scout's store does not get shorter"
               description: "It is longer than 64 MB, because the disk is slow or a read does not end. Restart the container."
-          - exp_labels: {severity: warning, instance: "g:8119", code: settings_unconfirmed}
-            exp_annotations:
-              summary: "seadex-scout asks whether its settings are right"
-              description: "The settings came with a backup, or an update brought new ones. seadex-scout deletes nothing by its age until somebody has looked at them and confirmed them in Settings."
-          - exp_labels: {severity: warning, instance: "l:8119", code: settings_invalid}
-            exp_annotations:
-              summary: "seadex-scout cannot use a stored setting"
-              description: "A stored setting is not valid any more, such as after an update. What rests on it waits. The Store status block in the web UI names the section. Save that section again in Settings."
           - exp_labels: {severity: warning, instance: "h:8119", code: backup_late}
             exp_annotations:
               summary: "seadex-scout's nightly backup is over 2 hours late"
@@ -186,17 +168,49 @@ tests:
         alertname: SeadexScoutBackupFailed
         exp_alerts: []
 
-  - name: SeadexScoutAccessFault says what is wrong with how people reach it
+  - name: SeadexScoutNeedsYou gives an hour to whoever is at it
+    interval: 1m
+    input_series:
+      - series: 'seadex_scout_condition{instance="g:8119",code="settings_unconfirmed"}'
+        values: "1x60"
+      - series: 'seadex_scout_condition{instance="l:8119",code="settings_invalid"}'
+        values: "1x60"
+      - series: 'seadex_scout_condition{instance="b:8119",code="tls_root_expiring"}'
+        values: "1x60"
+      - series: 'seadex_scout_condition{instance="c:8119",code="tls_reissue_failed"}'
+        values: "1x60"
+      # Somebody puts it right after half an hour.
+      - series: 'seadex_scout_condition{instance="d:8119",code="trusted_proxies_refused"}'
+        values: "1x30 0x30"
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: SeadexScoutNeedsYou
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: SeadexScoutNeedsYou
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: "g:8119", code: settings_unconfirmed}
+            exp_annotations:
+              summary: "seadex-scout asks whether its settings are right"
+              description: "The settings came with a backup, or an update brought new ones. seadex-scout deletes nothing by its age until somebody has looked at them and confirmed them in Settings."
+          - exp_labels: {severity: warning, instance: "l:8119", code: settings_invalid}
+            exp_annotations:
+              summary: "seadex-scout cannot use a stored setting"
+              description: "A stored setting is not valid any more, such as after an update. What rests on it waits. The Store status block in the web UI names the section. Save that section again in Settings."
+          - exp_labels: {severity: warning, instance: "b:8119", code: tls_root_expiring}
+            exp_annotations:
+              summary: "seadex-scout's own certificate ends within 90 days"
+              description: "Every device that trusts it needs the next one before then. Make one with `docker exec seadex-scout /seadex-scout admin stage-root`, trust it, then run `admin activate-root <fingerprint>`."
+          - exp_labels: {severity: warning, instance: "c:8119", code: tls_reissue_failed}
+            exp_annotations:
+              summary: "seadex-scout waits for you: tls_reissue_failed"
+              description: "A setting of seadex-scout does not count, or its certificate could not be renewed: tls_reissue_failed. The status page in the web UI says what to do."
+
+  - name: SeadexScoutAccessFault says what is wrong with how people get in
     interval: 1m
     input_series:
       - series: 'seadex_scout_condition{instance="a:8119",code="accounts_unavailable"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="b:8119",code="tls_root_expiring"}'
-        values: "1x5"
-      - series: 'seadex_scout_condition{instance="c:8119",code="tls_reissue_failed"}'
-        values: "1x5"
-      - series: 'seadex_scout_condition{instance="d:8119",code="trusted_proxies_refused"}'
-        values: "0x5"
       - series: 'seadex_scout_condition{instance="e:8119",code="key_file_missing"}'
         values: "1x5"
       - series: 'seadex_scout_condition{instance="f:8119",code="key_file_foreign"}'
@@ -207,6 +221,9 @@ tests:
       - eval_time: 5m
         alertname: SeadexScoutFault
         exp_alerts: []
+      - eval_time: 4m
+        alertname: SeadexScoutAccessFault
+        exp_alerts: []
       - eval_time: 5m
         alertname: SeadexScoutAccessFault
         exp_alerts:
@@ -214,14 +231,6 @@ tests:
             exp_annotations:
               summary: "Nobody can sign in to seadex-scout"
               description: "accounts.db cannot be read or is damaged, or no key file could be made. Checks and the feed go on. The log says which. With the container stopped, `docker compose run --rm seadex-scout store check` says what helps."
-          - exp_labels: {severity: warning, instance: "b:8119", code: tls_root_expiring}
-            exp_annotations:
-              summary: "seadex-scout's own certificate ends within 90 days"
-              description: "Every device that trusts it needs the next one before then. Make one with `docker exec seadex-scout /seadex-scout admin stage-root`, trust it, then run `admin activate-root <fingerprint>`."
-          - exp_labels: {severity: warning, instance: "c:8119", code: tls_reissue_failed}
-            exp_annotations:
-              summary: "seadex-scout reports a fault of its address: tls_reissue_failed"
-              description: "seadex-scout reports the fault tls_reissue_failed. GET /api/status says since when, and the log says why."
           - exp_labels: {severity: warning, instance: "e:8119", code: key_file_missing}
             exp_annotations:
               summary: "seadex-scout's key file is missing"
@@ -252,7 +261,7 @@ tests:
         alertname: SeadexScoutFault
         exp_alerts: []
 
-  - name: SeadexScoutUpstreamUnavailable fires on an upstream condition only after its for
+  - name: SeadexScoutUpstreamUnavailable fires on an upstream condition at once
     interval: 1m
     input_series:
       - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="seadex_unreachable"}'
@@ -260,10 +269,7 @@ tests:
       - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="anilist_lookups_failing"}'
         values: "0x10"
     alert_rule_test:
-      - eval_time: 4m
-        alertname: SeadexScoutUpstreamUnavailable
-        exp_alerts: []
-      - eval_time: 5m
+      - eval_time: 0m
         alertname: SeadexScoutUpstreamUnavailable
         exp_alerts:
           - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: seadex_unreachable}
@@ -285,7 +291,7 @@ tests:
               summary: "seadex-scout cannot update its animap map"
               description: "No animap release could be loaded for over 8 checks, because the download failed or a check refused it. A map that is there goes on being used. The mapping status block in the web UI's Sources settings shows since when and why."
 
-  - name: SeadexScoutLibraryDegraded fires per arr only after its for
+  - name: SeadexScoutLibraryDegraded fires per arr at once
     interval: 1m
     input_series:
       - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="library_walk_empty",id="radarr"}'
@@ -293,10 +299,7 @@ tests:
       - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="library_walk_empty",id="sonarr"}'
         values: "0x10"
     alert_rule_test:
-      - eval_time: 4m
-        alertname: SeadexScoutLibraryDegraded
-        exp_alerts: []
-      - eval_time: 5m
+      - eval_time: 0m
         alertname: SeadexScoutLibraryDegraded
         exp_alerts:
           - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: library_walk_empty, id: radarr}
@@ -444,7 +447,7 @@ tests:
         alertname: SeadexScoutReconcileStalled
         exp_alerts: []
 
-  - name: SeadexScoutStoreUnavailable fires on a store that did not open, after its for
+  - name: SeadexScoutStoreUnavailable fires at once on a store that did not open
     interval: 1m
     input_series:
       - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="store_unreadable"}'
@@ -456,10 +459,7 @@ tests:
       - series: 'seadex_scout_condition{job="seadex-scout",instance="d:8119",code="store_update_failed"}'
         values: "1x10"
     alert_rule_test:
-      - eval_time: 4m
-        alertname: SeadexScoutStoreUnavailable
-        exp_alerts: []
-      - eval_time: 5m
+      - eval_time: 0m
         alertname: SeadexScoutStoreUnavailable
         exp_alerts:
           - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: store_unreadable}

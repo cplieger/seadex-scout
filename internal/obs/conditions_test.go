@@ -3,13 +3,13 @@ package obs_test
 import (
 	"context"
 	"maps"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/apptest/alertrules"
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
@@ -21,6 +21,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/obs"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
@@ -444,25 +445,38 @@ func TestAccessConditionsEachHaveTheirSeries(t *testing.T) {
 	}
 }
 
+// noRule are the codes that no rule selects, each with the reason.
+var noRule = map[string]string{
+	status.DeadlinePassed: "SeadexScoutScanStalled reads the clock, which goes on when the app hangs",
+	status.FullCheckStale: "SeadexScoutReconcileStalled reads the clock too",
+}
+
 // TestEachConditionHasOneRule holds every code the app can report to exactly
-// one shipped rule that selects it.
+// one rule of each shipped file that selects it.
 func TestEachConditionHasOneRule(t *testing.T) {
-	raw, err := os.ReadFile("../../alerts/promql.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ruled := map[string]int{}
-	for _, m := range regexp.MustCompile(`seadex_scout_condition\{code=~?"([^"]+)"\} == 1`).FindAllStringSubmatch(string(raw), -1) {
-		for code := range strings.SplitSeq(m[1], "|") {
-			ruled[code]++
+	want := map[string]int{}
+	for _, code := range status.Codes().Names() {
+		if noRule[code] == "" {
+			want[code] = 1
 		}
 	}
-	known, _ := split(&obs.Inputs{})
-	codes := map[string]int{}
-	for _, c := range known {
-		codes[c.Code] = 1
-	}
-	if !maps.Equal(ruled, codes) {
-		t.Errorf("the rules select %v, want each of the app's codes once: %v", ruled, codes)
+	for file, names := range map[string]string{
+		"promql.yaml": `seadex_scout_condition\{code=~?"([^"]+)"\} == 1`, "logql.yaml": "\\bcode=~`([^`]+)`",
+	} {
+		ruled := map[string]int{}
+		for _, r := range alertrules.Load(t, "../../alerts/"+file) {
+			codes := map[string]int{}
+			for _, m := range regexp.MustCompile(names).FindAllStringSubmatch(r.Expr, -1) {
+				for code := range strings.SplitSeq(m[1], "|") {
+					codes[code] = 1 // in logql.yaml once for each format
+				}
+			}
+			for code := range codes {
+				ruled[code]++
+			}
+		}
+		if !maps.Equal(ruled, want) {
+			t.Errorf("the rules of %s select %v, want each of the app's codes once: %v", file, ruled, want)
+		}
 	}
 }

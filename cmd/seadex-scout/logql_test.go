@@ -35,6 +35,9 @@ var oneFileOnly = map[string]string{
 	"SeadexScoutCycleError":  "SeadexScoutFault",
 }
 
+// ownWords are the alerts that say another thing in logql.yaml.
+var ownWords = map[string]string{"SeadexScoutScanStalled": "the log itself can be what is missing"}
+
 // libraryErrors are the ERROR lines of libraries whose trouble has an alert of its own.
 var libraryErrors = map[string]string{
 	"callgate.credential.disabled": "secret_rejected",
@@ -58,10 +61,12 @@ func linesInBothForms(out *bytes.Buffer) slog.Handler {
 func linesForTheRules(t *testing.T) []string {
 	t.Helper()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	f := skipFixture()
+	firstFullCheck(t, p, &f)
 	p.write(t, func(tx *store.Tx) error {
 		for i, class := range []alerting.Class{"better_release", "mixed_group", alerting.Unverifiable} {
 			if _, err := tx.Exec("insert into alerts (finding, al_id, arr, releases, facts, announced_at) values (?, ?, 'sonarr', '[]', ?, 1)",
-				"finding"+string(class), i+1, store.JSON(&alerting.Release{Class: class, Arr: "sonarr", Title: "A *show* [1]", AniListID: i + 1})); err != nil {
+				"finding"+string(class), 9001+i, store.JSON(&alerting.Release{Class: class, Arr: "sonarr", Title: "A *show* [1]", AniListID: 9001 + i})); err != nil {
 				return err
 			}
 		}
@@ -87,7 +92,8 @@ func linesForTheRules(t *testing.T) []string {
 	newConditionLog().Record(wrong)
 	over, cancel := context.WithCancel(t.Context())
 	cancel()
-	serveHold(over, &p.deps, &store.OpenError{Reason: store.ReasonUnreadable, Err: errors.New("made-up"), Files: p.c.db.db.Files()})
+	held := &store.OpenError{Reason: store.ReasonUnreadable, Err: errors.New("made-up"), Files: p.c.db.db.Files()}
+	serveHold(over, &p.deps, held, heldConditions(held, p.c.reach))
 	if code := runPollClient(t.Context(), nil, filepath.Join(t.TempDir(), "nobody.sock")); code == 0 {
 		t.Error("poll exits 0 though nobody listens")
 	}
@@ -117,6 +123,9 @@ func TestLogRules(t *testing.T) {
 			continue // CheckLogQL holds the names
 		}
 		for name, text := range r.Annotations {
+			if ownWords[r.Alert] != "" {
+				continue
+			}
 			for _, code := range append(strings.Split(strings.Join(codesIn(r.Expr), "|"), "|"), "a code of tomorrow") {
 				if said, want := worded(t, got.Annotations[name], code, inTheLog), worded(t, text, code, inALabel); said != want {
 					t.Errorf("the %s of %s for %q is\n%s\nin logql.yaml and\n%s\nin promql.yaml", name, r.Alert, code, said, want)
