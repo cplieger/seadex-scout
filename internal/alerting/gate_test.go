@@ -467,9 +467,9 @@ func TestReleaseFindingLines(t *testing.T) {
 		msg   string
 		attrs map[string]any
 	}{
-		{"release findings baselined", map[string]any{"forfeited": float64(2)}},
-		{"release finding exported", map[string]any{"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": keyOf(21, "sonarr", "f1")}},
-		{"release finding resolved", map[string]any{"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": keyOf(21, "sonarr", "f1")}},
+		{"finding.release.baselined", map[string]any{"forfeited": float64(2)}},
+		{"finding.release.exported", map[string]any{"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": keyOf(21, "sonarr", "f1")}},
+		{"finding.release.resolved", map[string]any{"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": keyOf(21, "sonarr", "f1")}},
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("logged %d lines %v, want %d", len(lines), lines, len(want))

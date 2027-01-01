@@ -110,10 +110,10 @@ func TestRebuildWarnsWhenABPasskeyMissing(t *testing.T) {
 	if err := w.rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
-	if !rec.Contains("ab RSS feed empty of grabbable links") {
+	if !rec.Contains("feed.animebytes.without_passkey") {
 		t.Errorf("missing passkey warning not logged; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
-	if v, ok := rec.AttrValue("ab RSS feed empty of grabbable links", "ab_releases_skipped"); !ok || v != "1" {
+	if v, ok := rec.AttrValue("feed.animebytes.without_passkey", "ab_releases_skipped"); !ok || v != "1" {
 		t.Errorf("warning does not carry ab_releases_skipped=1 (got %q, found=%v); log output:\n%s", v, ok, strings.Join(rec.Messages(), "\n"))
 	}
 	snap := readSnapshotFile(t, path)
@@ -140,7 +140,7 @@ func TestRebuildNoPasskeyWarnWithoutABIntent(t *testing.T) {
 	if err := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Upstreams: on(UpstreamConfig{})}), log, nil).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
-	if rec.Contains("ab RSS feed empty of grabbable links") {
+	if rec.Contains("feed.animebytes.without_passkey") {
 		t.Errorf("passkey warning logged without AB intent; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -190,7 +190,7 @@ func TestRebuildUnconfiguredABPersistsNoABFeed(t *testing.T) {
 	}
 	// A passkey parked with no ab_torznab_url is a deliberate off switch, so
 	// construction must stay silent about it: a WARN here re-fired on every pass.
-	if rec.Contains("indexer.ab_passkey is set but indexer.ab_torznab_url is empty") {
+	if rec.CountLevel(slog.LevelWarn, "") != 0 {
 		t.Errorf("the writer reported a parked AnimeBytes passkey; log output:\n%s",
 			strings.Join(rec.Messages(), "\n"))
 	}
@@ -323,7 +323,7 @@ func TestRebuildExcludesCurationWarnedTorrents(t *testing.T) {
 	if snap.Published["nyaa:41"] || snap.Published[warnedTorrent.InfoHash] {
 		t.Errorf("publication log recorded the warned torrent (un-warning could never journal it): %v", snap.Published)
 	}
-	if v, ok := rec.AttrValue("feed journal counts", "warned_excluded"); !ok || v != "1" {
+	if v, ok := rec.AttrValue("feed.journal.counted", "warned_excluded"); !ok || v != "1" {
 		t.Errorf("snapshot log line warned_excluded = %q (found=%v), want \"1\"; log output:\n%s", v, ok, strings.Join(rec.Messages(), "\n"))
 	}
 
@@ -460,7 +460,7 @@ func TestRebuildWarnedTorrentIdentityWinsAcrossEntries(t *testing.T) {
 	if snap.Published["nyaa:41"] || snap.Published["nyaa:99"] || snap.Published[hash] {
 		t.Errorf("publication log recorded the warned identity (un-warning could never journal it): %v", snap.Published)
 	}
-	if v, ok := rec.AttrValue("feed journal counts", "journal_warned_dropped"); !ok || v != "1" {
+	if v, ok := rec.AttrValue("feed.journal.counted", "journal_warned_dropped"); !ok || v != "1" {
 		t.Errorf("snapshot log line journal_warned_dropped = %q (found=%v), want \"1\" (the carried duplicate); log output:\n%s", v, ok, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -500,7 +500,7 @@ func TestRebuildDropsCarriedJournalItemBecomingWarned(t *testing.T) {
 	if _, ok := byKeyOf(&snap)["nyaa:42"]; ok {
 		t.Error("curation set still marks the now-warned torrent")
 	}
-	if v, ok := rec.AttrValue("feed journal counts", "journal_warned_dropped"); !ok || v != "1" {
+	if v, ok := rec.AttrValue("feed.journal.counted", "journal_warned_dropped"); !ok || v != "1" {
 		t.Errorf("snapshot log line journal_warned_dropped = %q (found=%v), want \"1\"; log output:\n%s", v, ok, strings.Join(rec.Messages(), "\n"))
 	}
 }

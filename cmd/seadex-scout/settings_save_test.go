@@ -424,10 +424,10 @@ func testNewPathKeepsTheHold(t *testing.T) {
 // start names it, and a full check fails, asks no app for its library and changes nothing
 // that is stored.
 func TestABrokenSectionFailsTheCheck(t *testing.T) {
-	for part, line := range map[string]capture.Message{
-		settings.SectionSonarr:  "settings unreadable; every check fails until they are saved again",
-		settings.SectionFilters: "settings unreadable; every check fails until they are saved again",
-		settings.SectionIndexer: "settings unreadable; every check fails and the Torznab feed is not served until they are saved again",
+	for part, says := range map[string]string{
+		settings.SectionSonarr:  "every check fails until they are saved again",
+		settings.SectionFilters: "every check fails until they are saved again",
+		settings.SectionIndexer: "every check fails and the Torznab feed is not served until they are saved again",
 	} {
 		t.Run(part, func(t *testing.T) {
 			up := newUpstreamFakes(t)
@@ -448,8 +448,8 @@ func TestABrokenSectionFailsTheCheck(t *testing.T) {
 			}
 			rec := capture.Default(t)
 			p.reopen(t, harnessOptions{feed: true, noSeed: true})
-			if got, ok := rec.AttrValueExact(line, "section"); !ok || got != part {
-				t.Errorf("start ERROR names section %q (logged %t), want %s", got, ok, part)
+			if got, _ := rec.AttrValueExact("settings.section.unread", "section"); got != part || !rec.HasAttr("settings.section.unread", "detail", says) {
+				t.Errorf("the start's ERROR names the section %q, want %s and %q: %v", got, part, says, rec.Records())
 			}
 			p.clock.advance(time.Hour)
 			f.serve(t, up, p.clock.now())
@@ -609,7 +609,7 @@ func TestKeepDaysDecideWhatGoes(t *testing.T) {
 			}
 			rec := capture.Default(t)
 			p.reopen(t, harnessOptions{noSeed: true})
-			if n := rec.Count("settings unreadable; the default schedule applies and a keep_days that cannot be read deletes nothing until they are saved again"); (n == 1) != tc.unread {
+			if n := rec.Count("settings.section.unread"); (n == 1) != tc.unread || tc.unread && !rec.HasAttr("settings.section.unread", "detail", "the default schedule applies and a keep_days that cannot be read deletes nothing until they are saved again") {
 				t.Errorf("the start said %d times that the section is unreadable, want it said: %t", n, tc.unread)
 			}
 			if got := p.c.cadence.Load(); tc.unread && got != passes.Scheduled(15*time.Minute) {
@@ -672,7 +672,7 @@ func TestASaveThatIsTakenBackLeavesNothing(t *testing.T) {
 	if code := save(); code != http.StatusInternalServerError {
 		t.Fatalf("the save = %d, want it to fail with the judging", code)
 	}
-	if n := rec.CountExact("settings saved"); n != 0 {
+	if n := rec.CountExact("settings.section.saved"); n != 0 {
 		t.Errorf("the save that was taken back is in the log %d times", n)
 	}
 	owed := p.c.fetch.fullAskedAt().After(p.clock.now().Add(-time.Second))
@@ -680,7 +680,7 @@ func TestASaveThatIsTakenBackLeavesNothing(t *testing.T) {
 		t.Errorf("after it the section is %+v, a full check owed %t, the tags %v; want all as before", got, owed, p.c.fetch.arrs.tags.exclude)
 	}
 	p.write(t, func(tx *store.Tx) error { _, err := tx.Exec("drop trigger made_up"); return err })
-	if code := save(); code != http.StatusOK || rec.CountExact("settings saved") != 1 {
-		t.Errorf("the same save then = %d and %d lines, want 200 and one", code, rec.CountExact("settings saved"))
+	if code := save(); code != http.StatusOK || rec.CountExact("settings.section.saved") != 1 {
+		t.Errorf("the same save then = %d and %d lines, want 200 and one", code, rec.CountExact("settings.section.saved"))
 	}
 }

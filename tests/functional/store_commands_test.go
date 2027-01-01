@@ -62,7 +62,7 @@ func TestStoreCommands(t *testing.T) {
 		t.Error("the restored store holds the run made after the backup")
 	}
 	d = startDaemon(t, u.env(dir))
-	restored := d.logs.all(func(r logRecord) bool { return r.level() == "WARN" && r.msg() == "store restored" })
+	restored := d.logs.all(func(r logRecord) bool { return r.level() == "WARN" && r.msg() == "store.restore.done" })
 	made, err := time.Parse("seadex-scout-20060102T150405Z.db", backup)
 	if err != nil {
 		t.Fatal(err)

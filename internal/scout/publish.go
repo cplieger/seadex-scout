@@ -2,7 +2,6 @@ package scout
 
 import (
 	"cmp"
-	"log/slog"
 	"maps"
 	"math"
 	"slices"
@@ -513,7 +512,7 @@ func writeJudgement(tx *store.Tx, cw copyWriter, j *Judgement, keptFrom time.Tim
 		return w, err
 	}
 	if empty {
-		tx.Line(slog.LevelInfo, "baseline judged", "copies", len(j.Copies))
+		tx.Log().Info("library.copies.baselined", "copies", len(j.Copies))
 	}
 	for _, k := range slices.SortedFunc(maps.Keys(kept), compareKeys) {
 		if err := keep(tx, cw, k, kept[k], keptFrom, o, &w); err != nil {
@@ -549,7 +548,7 @@ func putCopies(tx *store.Tx, cw copyWriter, j *Judgement, kept map[view.Key]stri
 		}
 		w.add(ch)
 		if j.notPlaced[k] {
-			tx.Line(slog.LevelDebug, "copy not placed in series order", "anilist_id", k.AniListID, "arr", k.Arr,
+			tx.Log().Debug("library.copy.unplaced", "anilist_id", k.AniListID, "arr", k.Arr,
 				"place_cause", c.Judged.PlaceCause, "order_type", logattr.Text(c.Judged.OrderType))
 		}
 	}

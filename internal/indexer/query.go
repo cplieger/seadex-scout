@@ -324,7 +324,7 @@ func (ix *Indexer) query(ctx context.Context, q url.Values, scope string, cfg *U
 	if len(items) > maxItems {
 		// The rendered view is capped; say so, so a short feed is never mistaken for a
 		// short catalogue.
-		ix.log.Warn("feed trimmed to the rendered-item cap",
+		ix.log.Warn("feed.answer.trimmed",
 			"available", len(items), "max_items", maxItems)
 		items = items[:maxItems]
 	}
@@ -476,7 +476,7 @@ func applyPaging(log *slog.Logger, items []item, q url.Values) []item {
 		// An empty or numeric-zero offset IS the first page, so only a
 		// present-but-unusable value has a line: the window it asked for was
 		// discarded and the response comes from the newest page instead.
-		log.Debug("unusable Torznab offset param; using the first page",
+		log.Debug("feed.offset.unusable", "detail", "the first page is used",
 			"default", 0)
 	}
 	limit := pageLimit(q)
@@ -485,7 +485,7 @@ func applyPaging(log *slog.Logger, items []item, q url.Values) []item {
 		if strings.TrimSpace(q.Get("limit")) != "" {
 			// A present-but-unusable limit silently becomes the advertised
 			// default; a line says so, so a misconfigured client is diagnosable.
-			log.Debug("unusable Torznab limit param; using the advertised default", "default", defaultCapsLimit)
+			log.Debug("feed.limit.unusable", "detail", "the advertised default is used", "default", defaultCapsLimit)
 		}
 	}
 	if limit < len(items) {
@@ -544,12 +544,11 @@ func (ix *Indexer) feedFor(scope string, class requester, cfg *UpstreamConfig) [
 func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string, cfg *UpstreamConfig) (items []item, first, fetched int, failed bool) {
 	u := ix.wire.upstream(cfg, scope)
 	if u == nil {
-		log := ix.log.Debug
+		level := slog.LevelDebug
 		if ix.wire.warns[scope].off.CompareAndSwap(false, true) {
-			log = ix.log.Warn
+			level = slog.LevelWarn
 		}
-		log("search for tracker scope with no configured upstream; returning empty",
-			"scope", scope)
+		ix.log.Log(ctx, level, "feed.search.unconfigured", "detail", "no Prowlarr address is set for this tracker, so the search finds nothing", "scope", scope)
 		return nil, 0, 0, false
 	}
 	ix.wire.warns[scope].off.Store(false)
@@ -559,11 +558,11 @@ func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string, cfg
 	items, fetched, err := u.searchAgain(inTime, upstreamParams(q))
 	if err != nil {
 		if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, ctx.Err())) {
-			ix.log.Debug("upstream query abandoned by the caller; returning empty",
+			ix.log.Debug("feed.search.abandoned",
 				"upstream", u.name, "scope", scope)
 			return nil, 0, 0, false
 		}
-		ix.log.Warn("upstream query failed", u.failureAttrs(err)...)
+		ix.log.Warn("feed.search.failed", u.failureAttrs(err)...)
 		return nil, 0, 0, true
 	}
 	first = len(items)
@@ -586,14 +585,14 @@ const (
 func (ix *Indexer) broadResults(ctx context.Context, u *upstream, params url.Values, start time.Time) (items []item, fetched int) {
 	left := searchReplyBudget - time.Since(start)
 	if left < minBroadTime {
-		ix.log.Debug("search without the season left out: the first query took too long", "upstream", u.name)
+		ix.log.Debug("feed.broad_search.skipped", "detail", "the search without the season was left out, because the first query took too long", "upstream", u.name)
 		return nil, 0
 	}
 	ctx, cancel := context.WithTimeout(ctx, left)
 	defer cancel()
 	items, fetched, err := u.searchAgain(ctx, params)
 	if err != nil {
-		ix.log.Warn("search without the season failed", u.failureAttrs(err)...)
+		ix.log.Warn("feed.broad_search.failed", append(u.failureAttrs(err), "detail", "the search without the season failed")...)
 		return nil, 0
 	}
 	return items, fetched

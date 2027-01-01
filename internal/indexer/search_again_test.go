@@ -148,7 +148,7 @@ func TestASearchSentAgainAnswers(t *testing.T) {
 		log, rec := capture.New()
 		ix := New(&Config{Feed: servedEmpty(), Keys: envKey("k"), Upstreams: on(UpstreamConfig{NyaaTorznabURL: "http://prowlarr.test/1/api"})}, log, &http.Client{Transport: rt})
 		body, _ := serveRaw(ix, "/nyaa", "t=tvsearch&q=Frieren&cat=5070")
-		if sent.Load() != 2 || strings.Contains(body, "<error") || rec.CountExact("upstream query failed") != 0 {
+		if sent.Load() != 2 || strings.Contains(body, "<error") || rec.CountExact("feed.search.failed") != 0 {
 			t.Errorf("sent %d times, answered %s, logged %q; want the second answer and no warning", sent.Load(), body, rec.Messages())
 		}
 	})
@@ -248,7 +248,7 @@ func TestTheSearchWithoutTheSeasonIsSentAgain(t *testing.T) {
 	log, rec := capture.New()
 	ix := New(&Config{Feed: servedEmpty(), Keys: envKey("k"), Upstreams: on(UpstreamConfig{NyaaTorznabURL: "http://prowlarr.test/1/api"})}, log, &http.Client{Transport: rt})
 	serveRaw(ix, "/nyaa", "t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070")
-	if n := rec.CountExact("search without the season failed"); all.Load() != 2 || n != 0 {
+	if n := rec.CountExact("feed.broad_search.failed"); all.Load() != 2 || n != 0 {
 		t.Errorf("sent %d times with %d warnings, want the second one to answer", all.Load(), n)
 	}
 }

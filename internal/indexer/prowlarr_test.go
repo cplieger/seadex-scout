@@ -951,7 +951,7 @@ func TestSameHTTPOrigin(t *testing.T) {
 }
 
 // TestFilterDownloadURLsWarnsOnDroppedItems pins the operational contract of
-// the SSRF origin filter's warning: the "upstream items dropped" WARN fires
+// the SSRF origin filter's warning: the "feed.download_urls.foreign" WARN fires
 // exactly once per search that dropped items, carrying the true dropped/kept
 // counts, and never fires for a clean all-same-origin response. This is the
 // only observable that distinguishes a healthy passthrough from a filter
@@ -978,7 +978,7 @@ func TestFilterDownloadURLsWarnsOnDroppedItems(t *testing.T) {
 		t.Fatalf("items = %d, want 1 (only the same-origin item)", len(items))
 	}
 
-	const msg = "upstream items dropped: download URL not on the Prowlarr endpoint origin"
+	const msg = "feed.download_urls.foreign"
 	if got := rec.CountExact(msg); got != 1 {
 		t.Fatalf("dropped-items WARN count = %d, want exactly 1; log output:\n%s", got, strings.Join(rec.Messages(), "\n"))
 	}
@@ -1083,7 +1083,7 @@ func TestFilterDownloadURLsWarnsOnBlankedDisplayURLs(t *testing.T) {
 		t.Errorf("canonical display fields = (%q, %q), want both preserved", got[1].InfoURL, got[1].GUID)
 	}
 
-	const msg = "upstream display URLs blanked: not the tracker's own canonical http(s) page URL"
+	const msg = "feed.display_urls.foreign"
 	if n := rec.CountExact(msg); n != 1 {
 		t.Fatalf("blanked-display WARN count = %d, want exactly 1; log output:\n%s", n, strings.Join(rec.Messages(), "\n"))
 	}
@@ -1158,7 +1158,7 @@ func TestUpstreamSearchKeepsRecordedNyaaPageLinks(t *testing.T) {
 			t.Errorf("item %d InfoHash = %q, want %q", i, items[i].InfoHash, w.infoHash)
 		}
 	}
-	if n := rec.Count("upstream display URLs"); n != 0 {
+	if n := rec.Count("feed.display_urls."); n != 0 {
 		t.Errorf("display-URL diagnostics = %d, want 0; log output:\n%s", n, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -1167,7 +1167,7 @@ func TestUpstreamSearchKeepsRecordedNyaaPageLinks(t *testing.T) {
 // recorded page: an off-tracker <comments> link is still blanked and reported
 // once, counted as one field, while the magnet guids beside it count nothing.
 func TestUpstreamSearchWarnsOnOffTrackerNyaaComments(t *testing.T) {
-	const msg = "upstream display URLs blanked: not the tracker's own canonical http(s) page URL"
+	const msg = "feed.display_urls.foreign"
 	log, rec := capture.New()
 	u := serveRecordedNyaaPage(t, func(s string) string {
 		return strings.Replace(s, "https://nyaa.si/view/2076059", "https://evil.example/phish", 1)
@@ -1325,8 +1325,8 @@ func TestSearchDoesNotRetryExpiredCallerContext(t *testing.T) {
 // item re-arms another WARN.
 func TestFilterDownloadURLsKeepsDisplayOnsetWhenPageFullyDropped(t *testing.T) {
 	const (
-		blankedMsg  = "upstream display URLs blanked: not the tracker's own canonical http(s) page URL"
-		recoveryMsg = "upstream display URLs back on the tracker's canonical host"
+		blankedMsg  = "feed.display_urls.foreign"
+		recoveryMsg = "feed.display_urls.recovered"
 	)
 	log, rec := capture.New()
 	u := &upstream{warns: &scopeWarns{}, redact: plainRedact, now: time.Now, log: log, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
@@ -1374,8 +1374,8 @@ func TestFilterDownloadURLsKeepsDisplayOnsetWhenPageFullyDropped(t *testing.T) {
 // closes it, and nothing else in the suite fails if that count is removed.
 func TestFilterDownloadURLsKeepsDisplayOnsetWhenSurvivorsCarryNoDisplayURL(t *testing.T) {
 	const (
-		blankedMsg  = "upstream display URLs blanked: not the tracker's own canonical http(s) page URL"
-		recoveryMsg = "upstream display URLs back on the tracker's canonical host"
+		blankedMsg  = "feed.display_urls.foreign"
+		recoveryMsg = "feed.display_urls.recovered"
 	)
 	log, rec := capture.New()
 	u := &upstream{warns: &scopeWarns{}, redact: plainRedact, now: time.Now, log: log, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
@@ -1529,7 +1529,7 @@ func TestSearchCredentialRejectionIsAFailedSearch(t *testing.T) {
 			if fault == nil {
 				t.Error("fault = nil, want a torznabFault: an empty 200 feed reads as a clean no-match, which records a credential failure as a successful search")
 			}
-			if got := rec.CountLevel(slog.LevelWarn, "upstream query failed"); got != 1 {
+			if got := rec.CountLevel(slog.LevelWarn, "feed.search.failed"); got != 1 {
 				t.Errorf("the failed search logged its WARN %d times, want 1; log output:\n%s",
 					got, strings.Join(rec.Messages(), "\n"))
 			}
@@ -1591,7 +1591,7 @@ func TestSearchLogsNoSecretOrRejectedValue(t *testing.T) {
 	if gotKey != apiKey {
 		t.Fatalf("upstream X-Api-Key = %q, want the configured key sent", gotKey)
 	}
-	if rec.Count("download URL not on the Prowlarr endpoint origin") != 2 || rec.Count("display URLs blanked") != 2 {
+	if rec.Count("feed.download_urls.foreign") != 2 || rec.Count("feed.display_urls.foreign") != 2 {
 		t.Fatalf("the search did not log both warnings twice; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 	var out strings.Builder

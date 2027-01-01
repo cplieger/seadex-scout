@@ -172,8 +172,8 @@ func TestFetchWindowBelowHalfShortfallSucceeds(t *testing.T) {
 	// client emits - an approximate substring here is how a mode-guard
 	// regression passes unnoticed.
 	for _, msg := range []string{
-		"seadex catalogue count mismatch",
-		"seadex catalogue shrank against this process's previous fetch; upstream may be serving a truncated catalogue",
+		"seadex.list.count_mismatched",
+		"seadex.list.shrunk",
 	} {
 		if n := recorder.CountExact(msg); n != 0 {
 			t.Errorf("windowed fetch emitted the catalogue-scale diagnostic %q %d times, want 0", msg, n)
@@ -217,7 +217,7 @@ func TestFetchWindowDoesNotPoisonTheShrinkComparison(t *testing.T) {
 	if !windowMode {
 		t.Fatal("the window fetch never sent its filter, so this test proved nothing")
 	}
-	const shrinkMsg = "seadex catalogue shrank against this process's previous fetch; upstream may be serving a truncated catalogue"
+	const shrinkMsg = "seadex.list.shrunk"
 	if n := recorder.CountExact(shrinkMsg); n != 0 {
 		t.Errorf("shrink WARN count = %d, want 0 (a window between two identical full walks must be invisible to the comparison)", n)
 	}
@@ -635,7 +635,7 @@ func TestFetchWindowIsWholeOnlyWhenOneResponseDeliversIt(t *testing.T) {
 			if len(entries) != delivered {
 				t.Errorf("entries = %d, want the %d delivered", len(entries), delivered)
 			}
-			if n := recorder.CountExact("seadex catalogue count mismatch"); n != 0 {
+			if n := recorder.CountExact("seadex.list.count_mismatched"); n != 0 {
 				t.Errorf("the window logged the catalogue's mismatch %d times, want 0", n)
 			}
 		})

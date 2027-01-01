@@ -619,7 +619,7 @@ func (l *Loader) refreshCache(ctx context.Context, prev *Cache) (Cache, error) {
 	usable := prev.indexedRecords() > 0
 	current := usable && prev.Build == l.refresher.BuildID
 	if age >= 0 && age < l.refresh && current {
-		l.log.Debug("mapping: cache fresh, skipping fetch", "records", indexedRecordCount(prev.Records), "age", age.Round(time.Second))
+		l.log.Debug("anime_map.cache.fresh", "records", indexedRecordCount(prev.Records), "age", age.Round(time.Second))
 		return *prev, nil
 	}
 	held, p, out, err := l.refreshHeld(ctx, heldOf(prev, current))
@@ -627,7 +627,7 @@ func (l *Loader) refreshCache(ctx context.Context, prev *Cache) (Cache, error) {
 	case mapread.Unchanged:
 		return l.reuseCachedRecords(prev), nil
 	case mapread.Loaded:
-		l.log.Info("mapping: refreshed", "tag", held.Tag, "records", len(p.records), "previous_records", prev.indexedRecords())
+		l.log.Info("anime_map.file.indexed", "tag", held.Tag, "records", len(p.records), "previous_records", prev.indexedRecords())
 		return Cache{
 			FetchedAt: l.now(), Tag: held.Tag, Build: l.refresher.BuildID, Records: p.records,
 			Mappings: p.mappings, AniListMappings: p.aniListMappings,
@@ -683,7 +683,7 @@ func (l *Loader) refreshHeld(ctx context.Context, held mapread.Held) (next mapre
 // release, with a bumped timestamp. That affirms the cached map is current, so
 // any refusal ends here.
 func (l *Loader) reuseCachedRecords(prev *Cache) Cache {
-	l.log.Debug("mapping: release unchanged, reusing cache", "records", indexedRecordCount(prev.Records), "tag", prev.Tag)
+	l.log.Debug("anime_map.file.unchanged", "records", indexedRecordCount(prev.Records), "tag", prev.Tag)
 	refreshed := *prev
 	refreshed.FetchedAt = l.now()
 	refreshed.RefusedTag, refreshed.RefusedReason, refreshed.RefusedBy = "", "", Reader{}
@@ -719,7 +719,7 @@ func (l *Loader) project(f *mapread.Fetched) (projection, error) {
 	// A body past maxMapBytes is a PERSISTENT refresh refusal that never
 	// self-heals, so warn while refreshes still succeed.
 	if degradation.ApproachingLimit(f.Bytes, maxMapBytes) {
-		l.log.Warn("mapping: animap body approaching the download size cap; a body past it refuses every refresh and freezes the map stale",
+		l.log.Warn("anime_map.file.near_limit", "detail", "a map file past the limit would be refused at every refresh, and the map would stay as it is",
 			"bytes", f.Bytes, "cap", maxMapBytes)
 	}
 	p, err := project(f.Document, maxAnimeEpisodes)
@@ -727,7 +727,7 @@ func (l *Loader) project(f *mapread.Fetched) (projection, error) {
 		return p, err
 	}
 	if degradation.ApproachingLimit(int64(p.animeEpisodes), maxAnimeEpisodes) {
-		l.log.Warn("mapping: animap anime episodes approaching the projection cap; a document past it refuses every refresh and freezes the map stale",
+		l.log.Warn("anime_map.episodes.near_limit", "detail", "a map with more episodes than the limit would be refused at every refresh, and the map would stay as it is",
 			"episodes", p.animeEpisodes, "cap", maxAnimeEpisodes)
 	}
 	return p, nil

@@ -174,7 +174,7 @@ func (m *Matcher) restampSkewedExpiries(memo *Memo, now time.Time) {
 		// One counted line, not one per entry: the cause is a whole-file
 		// property (a skewed clock during one cycle, or an edited state.json),
 		// so the count is the signal.
-		m.log.Warn("anilist memo: expiries beyond the policy horizon re-stamped",
+		m.log.Warn("anilist.memo.restamped",
 			"restamped", restamped)
 	}
 }
@@ -264,14 +264,14 @@ func (m *Matcher) prefetch(ctx context.Context, entries []seadex.Entry, idx *map
 		// A shrinking worklist means the pass abandoned chunks it never asked:
 		// re-batch exactly those.
 		if len(res.unrequested) > 0 && len(res.unrequested) < len(pending) {
-			m.log.Warn("anilist batch prefetch aborted; re-batching the ids no request covered",
+			m.log.Warn("anilist.batch.aborted", "detail", "the ids that no request covered are asked again",
 				"requested", len(pending), "fetched", res.fetched,
 				"retrying", len(res.unrequested), "error", res.err)
 			pending = res.unrequested
 			continue
 		}
 		if res.err != nil && !errors.Is(res.err, context.Canceled) {
-			m.log.Warn("anilist batch prefetch incomplete; remaining ids fall back to per-id fetch",
+			m.log.Warn("anilist.batch.incomplete", "detail", "the remaining ids are fetched one by one",
 				"requested", len(pending), "fetched", res.fetched, "error", res.err)
 		}
 		return nil, nil
@@ -303,12 +303,12 @@ func (m *Matcher) prefetchPass(ctx context.Context, pending []int, memo *Memo, n
 	case err == nil:
 	case errors.Is(err, context.Canceled):
 		// A cancellation is not a fault (same contract as Scout.save).
-		m.log.Debug("anilist batch prefetch cancelled",
+		m.log.Debug("anilist.batch.cancelled",
 			"requested", len(pending), "fetched", len(fetched))
 	case len(res.Verdicts) == 0:
 		// TOTAL failure: not one chunk completed (a request/envelope failure
 		// before any chunk finished), so no id carries an answer at all.
-		m.log.Warn("anilist batch prefetch failed; skipping per-id fallback for pending ids",
+		m.log.Warn("anilist.batch.failed", "detail", "the pending ids are not fetched one by one",
 			"requested", len(pending), "error", err)
 		outage := make(map[int]struct{}, len(pending))
 		for _, id := range pending {
@@ -460,7 +460,7 @@ func (r *matchRun) handleLookupFailure(aniListID int, err error) (transient bool
 		if unusable {
 			// Say it once, naming the remedy that actually applies; a routine
 			// not-found stays silent.
-			r.m.log.Warn("anilist record unusable for matching; add an override to map it directly",
+			r.m.log.Warn("anilist.record.unusable", "detail", "add an override to map this entry directly",
 				"al_id", aniListID, "error", err)
 		}
 		return false
@@ -471,13 +471,13 @@ func (r *matchRun) handleLookupFailure(aniListID int, err error) (transient bool
 	if errors.Is(err, context.Canceled) {
 		// A cancellation is not a fault (same contract as Scout.save):
 		// log at Debug so a redeploy is not attributed to an AniList outage.
-		r.m.log.Debug("anilist fallback cancelled", "al_id", aniListID)
+		r.m.log.Debug("anilist.lookup.cancelled", "al_id", aniListID)
 		return true
 	}
 	r.failed = err
-	r.m.log.Warn("anilist fallback failed", "al_id", aniListID, "error", err)
+	r.m.log.Warn("anilist.lookup.failed", "al_id", aniListID, "error", err)
 	if r.gate.recordFailure() {
-		r.m.log.Warn("anilist fallback failing repeatedly; failing remaining lookups fast this cycle",
+		r.m.log.Warn("anilist.lookup.given_up", "detail", "this check asks AniList no more",
 			"consecutive_failures", transientFailureCap)
 	}
 	return true

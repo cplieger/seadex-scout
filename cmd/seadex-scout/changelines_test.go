@@ -78,16 +78,16 @@ func hookDefault(t *testing.T) *lineHook {
 
 // changeMessages are the lines about a committed change.
 var changeMessages = map[string]bool{
-	"copy state changed": true, "baseline judged": true, "copy removed": true,
-	"problem started": true, "problem worsened": true, "problem ended": true,
-	"pass finished": true, "feed published": true,
+	"library.copy.changed": true, "library.copies.baselined": true, "library.copy.removed": true,
+	"condition.state.began": true, "condition.state.changed": true, "condition.state.ended": true,
+	"scan.pass.finished": true, "feed.journal.published": true,
 	"grab requested": true, "grab answered": true,
-	"release finding exported": true, "release finding resolved": true, "release findings baselined": true,
-	"settings saved": true, "override saved": true, "override removed": true,
-	"dismissed": true, "shown again": true, "dismissals swept": true,
-	"feed key created": true, "feed key revoked": true,
+	"finding.release.exported": true, "finding.release.resolved": true, "finding.release.baselined": true,
+	"settings.section.saved": true, "override.entry.saved": true, "override.entry.removed": true,
+	"finding.copy.dismissed": true, "finding.copy.shown_again": true, "finding.dismissals.swept": true,
+	"feed.key.created": true, "feed.key.revoked": true,
 	"arr command sent": true, "arr command answered": true, "grab batch finished": true,
-	"store restored": true,
+	"store.restore.done": true,
 }
 
 // changeLine is one change line as the default logger's handler saw it.
@@ -164,11 +164,11 @@ func (l *changeLog) wantWritten(t *testing.T, want ...string) {
 }
 
 // wantNone fails t unless no change line was logged since the last take
-// but the executor's own pass finished with stored=false.
+// but the executor's own scan.pass.finished with stored=false.
 func (l *changeLog) wantNone(t *testing.T) {
 	t.Helper()
 	for _, line := range l.take() {
-		if line.msg != "pass finished" || line.stored != "false" || line.written {
+		if line.msg != "scan.pass.finished" || line.stored != "false" || line.written {
 			t.Errorf("%q (stored %q, written by the write helper %t) was logged for a write that did not commit", line.msg, line.stored, line.written)
 		}
 	}
@@ -205,7 +205,7 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		ex := p.liveExecutor(t)
 		f := sweepLibrary()
 		copies := firstFullCheck(t, p, &f)
-		lines.wantWritten(t, "baseline judged", "release findings baselined", "feed published")
+		lines.wantWritten(t, "library.copies.baselined", "finding.release.baselined", "feed.journal.published")
 
 		finding := f.copies[0].key()
 		judged := copies[finding]
@@ -220,25 +220,25 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		if w := p.dismiss(t, owner, finding, releaseKey); w.Code != http.StatusOK {
 			t.Fatalf("second PUT = %d %s", w.Code, w.Body)
 		}
-		lines.wantWritten(t, "dismissed", "shown again")
+		lines.wantWritten(t, "finding.copy.dismissed", "finding.copy.shown_again")
 
 		f.copies[0].Group = bestGroup
 		f.copies = append(f.copies, fixtureCopy{ID: 3, Group: otherGroup, Size: gib})
 		p.clock.advance(time.Hour)
 		f.serve(t, up, p.clock.now())
 		submit(t, ex, passes.KindFull)
-		lines.wantWritten(t, "copy state changed", "dismissals swept", "release finding exported", "pass finished")
+		lines.wantWritten(t, "library.copy.changed", "finding.dismissals.swept", "finding.release.exported", "scan.pass.finished")
 
 		f.copies = []fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}, {ID: 3, Group: bestGroup, Size: gib}, {ID: 1001, Group: otherGroup, Size: gib}}
 		p.clock.advance(time.Hour)
 		f.serve(t, up, p.clock.now())
 		submit(t, ex, passes.KindFull)
-		lines.wantWritten(t, "release finding resolved", "copy removed", "pass finished")
+		lines.wantWritten(t, "finding.release.resolved", "library.copy.removed", "scan.pass.finished")
 
 		p.saveOverride(t, 1001, movieOverride(1001, movedTMDB(1001)))
 		p.removeOverride(t, 1001)
 		p.saveSettings(t, &settings.Filters{RequireDualAudio: true})
-		lines.wantWritten(t, "override saved", "override removed", "settings saved")
+		lines.wantWritten(t, "override.entry.saved", "override.entry.removed", "settings.section.saved")
 
 		var key uint64
 		if err := p.feedKeyWrite(t, func(tx *store.Tx) (err error) { key, err = p.createFeedKey(tx, "Sonarr"); return err }); err != nil {
@@ -247,7 +247,7 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		if err := p.feedKeyWrite(t, func(tx *store.Tx) error { return p.deps.schema.feedKeys.Revoke(tx, key, p.clock.now()) }); err != nil {
 			t.Fatal(err)
 		}
-		lines.wantWritten(t, "feed key created", "feed key revoked")
+		lines.wantWritten(t, "feed.key.created", "feed.key.revoked")
 
 		up.failLists(0, http.StatusServiceUnavailable, 0)
 		p.clock.advance(time.Hour)
@@ -255,7 +255,7 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		up.failLists(0, 0, 0)
 		p.clock.advance(time.Hour)
 		submit(t, ex, passes.KindFull)
-		lines.wantWritten(t, "problem started", "problem ended", "pass finished")
+		lines.wantWritten(t, "condition.state.began", "condition.state.ended", "scan.pass.finished")
 	})
 
 	t.Run("the start transaction's lines are written after its commit", func(t *testing.T) {
@@ -269,7 +269,7 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		lines.take()
 
 		p.reopen(t, harnessOptions{noSeed: true, beforeLines: lines.committed})
-		lines.wantWritten(t, "pass finished")
+		lines.wantWritten(t, "scan.pass.finished")
 	})
 
 	t.Run("a write whose end nobody knows writes no change line", func(t *testing.T) {
@@ -311,7 +311,7 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		if w := p.dismiss(t, owner, finding, releaseKey); w.Code != http.StatusOK {
 			t.Errorf("PUT after the fault = %d %s, want 200", w.Code, w.Body)
 		}
-		lines.wantWritten(t, "dismissed")
+		lines.wantWritten(t, "finding.copy.dismissed")
 	})
 
 	t.Run("a blocked feed published line holds no later commit's callbacks", func(t *testing.T) {
@@ -326,7 +326,7 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		var once atomic.Bool
 		var heldFull atomic.Bool
 		h.on = func(_ context.Context, r slog.Record) {
-			if r.Message != "feed published" || !once.CompareAndSwap(false, true) {
+			if r.Message != "feed.journal.published" || !once.CompareAndSwap(false, true) {
 				return
 			}
 			close(entered)

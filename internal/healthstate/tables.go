@@ -1,6 +1,8 @@
 package healthstate
 
 import (
+	"cmp"
+	"context"
 	"log/slog"
 	"time"
 
@@ -128,15 +130,13 @@ func observe(tx *store.Tx, id string, f facts, now time.Time) error {
 	}
 	switch {
 	case j.State.rank() > old.told.rank():
-		msg := "problem worsened"
 		if old.told == "" {
-			msg, next.toldAt = "problem started", now
-			if !j.since.IsZero() {
+			if next.toldAt = now; !j.since.IsZero() {
 				next.toldAt = j.since
 			}
 		}
 		next.told = j.State
-		problemLine(tx, msg, id, &j)
+		problemLine(tx, old.told == "", id, &j)
 	case !j.State.problem():
 		old.ended(tx, &was, now)
 		next.told, next.toldAt = "", time.Time{}
@@ -164,33 +164,35 @@ func sameFailure(a, b *arrwalk.ArrFailure) bool {
 // when a line told of one.
 func (w *row) ended(tx *store.Tx, was *judged, now time.Time) {
 	if w.told != "" {
-		tx.Line(slog.LevelInfo, "problem ended", append(problemArgs(w.id, was), "duration_ms", now.Sub(w.toldAt).Milliseconds())...)
+		tx.Log().Info("condition.state.ended", append(problemArgs(w.id, was), "duration_ms", now.Sub(w.toldAt).Milliseconds())...)
 	}
 }
 
-// problemLine queues msg about component id: WARN while it is Degraded,
-// ERROR while Failing.
-func problemLine(tx *store.Tx, msg, id string, j *judged) {
+// problemLine queues that a trouble of component id began or became worse: WARN while it is
+// Degraded, ERROR while Failing. Its names are those that go/health gives the other conditions.
+func problemLine(tx *store.Tx, began bool, id string, j *judged) {
 	level := slog.LevelWarn
 	if j.State == Failing {
 		level = slog.LevelError
 	}
-	tx.Line(level, msg, problemArgs(id, j)...)
+	if began {
+		tx.Log().Log(context.Background(), level, "condition.state.began", problemArgs(id, j)...)
+		return
+	}
+	tx.Log().Log(context.Background(), level, "condition.state.changed", problemArgs(id, j)...)
 }
 
-// problemArgs names a component's trouble: its lasting condition by the
-// condition family's code, any other reason as its fault, and an arr
-// failure by its class attributes, so an unsupported arr API reads as class
-// arr_unsupported with its reason.
+// problemArgs names a component's trouble by its code, a lasting one also as its condition,
+// which a rule over the log of version 2 reads, and an arr failure by its class attributes,
+// so an unsupported arr API reads as class arr_unsupported with its reason.
 func problemArgs(id string, j *judged) []any {
 	args := []any{"component", id}
 	if arr := arrOf(id); arr != "" {
 		args = append(args, "arr", logattr.Text(arr))
 	}
+	args = append(args, "code", cmp.Or(string(j.Condition), j.Reason))
 	if j.Condition != "" {
 		args = append(args, degradation.AttrCondition, string(j.Condition))
-	} else {
-		args = append(args, "fault", j.Reason)
 	}
 	if j.failure != nil {
 		args = append(args, slog.Group("failure", arrwalk.LogAttrs(*j.failure, true)...))

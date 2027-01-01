@@ -27,11 +27,11 @@ func TestChangeLinesNameTheirActor(t *testing.T) {
 		// The row is readable before its write returns and logs the line.
 		p.awaitReleased(t)
 		run := strconv.FormatUint(uint64(started.PassID), 10)
-		i := slices.Index(rec.AttrValuesExact("pass finished", "run_id"), run)
+		i := slices.Index(rec.AttrValuesExact("scan.pass.finished", "run_id"), run)
 		if i < 0 {
-			t.Fatalf("pass finished run_id = %q, want one naming run %s", rec.AttrValuesExact("pass finished", "run_id"), run)
+			t.Fatalf("pass finished run_id = %q, want one naming run %s", rec.AttrValuesExact("scan.pass.finished", "run_id"), run)
 		}
-		if got := rec.AttrValuesExact("pass finished", "actor"); len(got) <= i || got[i] != "scout" {
+		if got := rec.AttrValuesExact("scan.pass.finished", "actor"); len(got) <= i || got[i] != "scout" {
 			t.Errorf("pass finished actors = %q, want scout on run %s's line", got, run)
 		}
 	})
@@ -40,7 +40,7 @@ func TestChangeLinesNameTheirActor(t *testing.T) {
 		if w := p.dismiss(t, owner, finding, keys[finding]); w.Code != http.StatusOK {
 			t.Fatalf("PUT = %d %s", w.Code, w.Body)
 		}
-		if got, _ := rec.AttrValueExact("dismissed", "actor"); got != harnessOwner {
+		if got, _ := rec.AttrValueExact("finding.copy.dismissed", "actor"); got != harnessOwner {
 			t.Errorf("dismissed actor = %q, want %s", got, harnessOwner)
 		}
 	})
@@ -49,7 +49,7 @@ func TestChangeLinesNameTheirActor(t *testing.T) {
 		if w := p.call(t, key, http.MethodPost, dismissalPath(finding)+"/restore", nil); w.Code != http.StatusNoContent {
 			t.Fatalf("DELETE = %d %s", w.Code, w.Body)
 		}
-		if got, _ := rec.AttrValueExact("shown again", "actor"); got != "script ("+harnessOwner+")" {
+		if got, _ := rec.AttrValueExact("finding.copy.shown_again", "actor"); got != "script ("+harnessOwner+")" {
 			t.Errorf("shown again actor = %q, want the key's name and its owner's", got)
 		}
 	})

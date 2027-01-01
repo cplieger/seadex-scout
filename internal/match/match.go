@@ -131,7 +131,7 @@ func (m *Match) AlignEntry() *align.Entry {
 	}
 }
 
-// coverage counts what the ID mapping came to, for the library summary's line. Mapped are
+// coverage counts what the ID mapping came to, for the line library.summary.counted. Mapped are
 // the entries with a route and Hits their copies in each arr, so an entry of both routes is
 // one hit in each, whether or not the item is in the library (a routed id absent from the
 // library is a missing item, not a mapping gap).
@@ -286,7 +286,7 @@ func (m *Matcher) Match(ctx context.Context, entries []seadex.Entry, snap *libra
 			// lookup with context.Canceled, and flag the cycle degraded so the
 			// caller preserves prior findings.
 			run.degraded = true
-			m.log.Debug("match interrupted; remaining entries skipped", "matched", len(matches), "total", len(entries))
+			m.log.Debug("match.run.interrupted", "matched", len(matches), "total", len(entries))
 			break
 		}
 		matches = append(matches, run.matchEntry(ctx, &entries[i])...)
@@ -621,7 +621,7 @@ func narrowByYear(candidates []*library.Item, year int, log *slog.Logger) []*lib
 	}
 	narrowed := filterByYear(candidates, year)
 	if len(narrowed) == 0 && len(candidates) > 0 {
-		log.Debug("title fallback year mismatch, treating as unmapped",
+		log.Debug("match.title.year_mismatched", "detail", "the entry counts as unmapped",
 			"anilist_year", year, "candidates", len(candidates))
 	}
 	return narrowed
@@ -639,7 +639,7 @@ func (li *LibIndex) findByTitle(titles []string, year int, arr string, log *slog
 	case 0:
 		return nil
 	default:
-		log.Debug("title fallback ambiguous, treating as unmapped", "titles", logattr.Texts(titles), "candidates", len(candidates))
+		log.Debug("match.title.ambiguous", "detail", "the entry counts as unmapped", "titles", logattr.Texts(titles), "candidates", len(candidates))
 		return nil
 	}
 }

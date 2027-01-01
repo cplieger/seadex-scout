@@ -70,7 +70,7 @@ func TestFindByTitleAmbiguousLogJoinsEveryTitleItSearched(t *testing.T) {
 		t.Errorf("findByTitle(%q) = %+v, want nil for an ambiguous title", titles, got)
 	}
 
-	const msg = "title fallback ambiguous, treating as unmapped"
+	const msg = "match.title.ambiguous"
 	got, ok := recorder.AttrValueExact(msg, "titles")
 	if !ok {
 		t.Fatalf("no titles attribute on the ambiguous line; captured messages: %q", recorder.Messages())
@@ -87,7 +87,7 @@ func TestFindByTitleAmbiguousLogJoinsEveryTitleItSearched(t *testing.T) {
 // narrowing that kept the item it would explain a match that was never lost, and
 // an operator reading it would go looking for a year conflict that is not there.
 func TestFindByTitleYearMismatchLogFiresOnlyWhenTheYearEliminatedEverything(t *testing.T) {
-	const msg = "title fallback year mismatch, treating as unmapped"
+	const msg = "match.title.year_mismatched"
 	li := NewLibIndex(&library.Snapshot{Items: []library.Item{
 		{Arr: library.ArrSonarr, ArrID: 1, Title: "Frieren", Year: 2023},
 	}})

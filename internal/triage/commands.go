@@ -3,7 +3,6 @@ package triage
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/logattr"
@@ -41,7 +40,7 @@ func (c *Commands) Dismiss(ctx context.Context, k view.Key, releaseKey string) (
 			return err
 		}
 		if !had {
-			tx.Line(slog.LevelInfo, "dismissed", "al_id", k.AniListID, "arr", logattr.Text(k.Arr))
+			tx.Log().Info("finding.copy.dismissed", "al_id", k.AniListID, "arr", logattr.Text(k.Arr))
 		}
 		return nil
 	})
@@ -53,7 +52,7 @@ func (c *Commands) ShowAgain(ctx context.Context, k view.Key) error {
 	return c.st.Write(ctx, OpDismissals, func(tx *store.Tx) error {
 		gone, err := c.t.ShowAgain(tx, k, c.now())
 		if gone {
-			tx.Line(slog.LevelInfo, "shown again", "al_id", k.AniListID, "arr", logattr.Text(k.Arr))
+			tx.Log().Info("finding.copy.shown_again", "al_id", k.AniListID, "arr", logattr.Text(k.Arr))
 		}
 		return err
 	})
@@ -70,7 +69,7 @@ type BulkItem struct {
 // refusal Tables.Dismiss gave it; any other error writes nothing.
 func (c *Commands) DismissAll(ctx context.Context, items []BulkItem) ([]error, error) {
 	now := c.now()
-	return c.bulk(ctx, len(items), "dismissed", func(tx *store.Tx, i int) (bulkStep, error) {
+	return c.bulk(ctx, len(items), "finding.copy.dismissed", func(tx *store.Tx, i int) (bulkStep, error) {
 		k := items[i].Key
 		_, had, err := c.t.Dismissal(tx.Read(), k)
 		if err != nil {
@@ -92,7 +91,7 @@ func (c *Commands) DismissAll(ctx context.Context, items []BulkItem) ([]error, e
 // none was stored.
 func (c *Commands) ShowAgainAll(ctx context.Context, keys []view.Key) ([]error, error) {
 	now := c.now()
-	return c.bulk(ctx, len(keys), "shown again", func(tx *store.Tx, i int) (bulkStep, error) {
+	return c.bulk(ctx, len(keys), "finding.copy.shown_again", func(tx *store.Tx, i int) (bulkStep, error) {
 		gone, err := c.t.ShowAgain(tx, keys[i], now)
 		if err != nil || gone {
 			return bulkStep{wrote: gone}, err
@@ -107,9 +106,9 @@ type bulkStep struct {
 	wrote   bool
 }
 
-// bulk runs apply over n items in one transaction and logs msg with the
+// bulk runs apply over n items in one transaction and logs the line name with the
 // counts once a row was written.
-func (c *Commands) bulk(ctx context.Context, n int, msg string, apply func(tx *store.Tx, i int) (bulkStep, error)) ([]error, error) {
+func (c *Commands) bulk(ctx context.Context, n int, name string, apply func(tx *store.Tx, i int) (bulkStep, error)) ([]error, error) {
 	out := make([]error, n)
 	err := c.st.Write(ctx, OpDismissals, func(tx *store.Tx) error {
 		wrote, skipped := 0, 0
@@ -127,7 +126,7 @@ func (c *Commands) bulk(ctx context.Context, n int, msg string, apply func(tx *s
 			}
 		}
 		if wrote > 0 {
-			tx.Line(slog.LevelInfo, msg, "copies", wrote, "skipped", skipped)
+			tx.Log().Info(name, "copies", wrote, "skipped", skipped)
 		}
 		return nil
 	})

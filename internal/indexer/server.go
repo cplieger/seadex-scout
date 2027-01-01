@@ -216,20 +216,20 @@ func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, a *a
 		// Fail closed: the passkey-bearing feed is never served behind an absent
 		// gate, and "API Disabled" stays distinct from the wrong-key answer, which
 		// an arr shows as an invalid API key.
-		ix.log.Error("indexer request rejected", "reason", feedKeyNotSet, "scope", feedscope.For(r.Host, r.URL.Path))
+		ix.log.Error("feed.request.refused", "reason", feedKeyNotSet, "scope", feedscope.For(r.Host, r.URL.Path))
 		writeDisabled(w, feedKeyNotSet)
 		return false
 	case errors.Is(err, feedkeys.ErrRefused):
 		// The two limiters answer before this line and the access logger, so it is
 		// capped for each address and for the requests without a key.
-		ix.log.Info("indexer request rejected", "reason", "bad apikey", "scope", feedscope.For(r.Host, r.URL.Path), "client_ip", ix.clientIP(r))
+		ix.log.Info("feed.request.refused", "reason", "bad apikey", "scope", feedscope.For(r.Host, r.URL.Path), "client_ip", ix.clientIP(r))
 		writeRefusal(w, http.StatusOK, codeBadCredentials, badCredentials)
 		ix.facts.refuse(ix.now())
 		return false
 	case err != nil:
 		// A key the table cannot be read for is neither verified nor refused:
 		// the bad-key answer would tell the arr its key is stale.
-		ix.log.Warn("indexer request failed: the feed keys could not be read", "scope", feedscope.For(r.Host, r.URL.Path), "error", err)
+		ix.log.Warn("feed.request.failed", "detail", "the feed keys could not be read", "scope", feedscope.For(r.Host, r.URL.Path), "error", err)
 		writeRefusal(w, http.StatusServiceUnavailable, codeUnknown, "the feed keys could not be read")
 		return false
 	}
@@ -244,7 +244,7 @@ func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, a *a
 func (ix *Indexer) requireScope(w http.ResponseWriter, r *http.Request) (string, bool) {
 	scope := feedscope.For(r.Host, r.URL.Path)
 	if scope == "" {
-		ix.log.Info("indexer request rejected", "reason", "no tracker scope", "client_ip", ix.clientIP(r))
+		ix.log.Info("feed.request.refused", "reason", "no tracker scope", "client_ip", ix.clientIP(r))
 		writeRefusal(w, http.StatusOK, codeNoSuchItem, "No such item: address a tracker feed at /nyaa or /ab")
 		return "", false
 	}
@@ -259,7 +259,7 @@ func (ix *Indexer) serveCaps(w http.ResponseWriter, q url.Values, scope string) 
 	}
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	_, _ = io.WriteString(w, renderCaps())
-	ix.log.Info("indexer request", "scope", scope, "t", "caps")
+	ix.log.Info("feed.request.answered", "scope", scope, "t", "caps")
 	return true
 }
 
@@ -274,7 +274,7 @@ func (ix *Indexer) rejectMissingABPasskey(w http.ResponseWriter, q url.Values, s
 		return false
 	}
 	WriteError(w, "AnimeBytes passkey not set: save it in Settings → Indexer to serve the AnimeBytes feed")
-	ix.log.Info("indexer request rejected", "scope", scope, "reason", "ab passkey not set")
+	ix.log.Info("feed.request.refused", "scope", scope, "reason", "ab passkey not set")
 	return true
 }
 
@@ -289,7 +289,7 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 	// fault cannot be forgotten into a false-empty feed.
 	if fault != nil {
 		writeRefusal(w, fault.status, codeUnknown, fault.detail)
-		ix.log.Info("indexer request rejected", "scope", scope, "reason", fault.summary)
+		ix.log.Info("feed.request.refused", "scope", scope, "reason", fault.summary)
 		return
 	}
 	doc, rendered := renderFeed(items)
@@ -309,11 +309,11 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 		// The client went away or the write deadline fired mid-body: the request log's
 		// `returned` count describes what was RENDERED, not what the arr received.
 		if errors.Is(err, os.ErrDeadlineExceeded) {
-			ix.log.Warn("indexer feed write deadline expired mid-body; the arr received a partial feed",
+			ix.log.Warn("feed.answer.timed_out", "detail", "the arr received a partial feed",
 				"scope", scope, "rendered_items", rendered,
 				"write_timeout", WriteTimeout(), "error", err)
 		} else {
-			ix.log.Debug("indexer feed write failed; client received a partial feed",
+			ix.log.Debug("feed.answer.unsent", "detail", "the client received a partial feed",
 				"scope", scope, "rendered_items", rendered, "error", err)
 		}
 	}
@@ -321,7 +321,7 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 		// renderFeed degraded to a truncated-but-valid document (the byte budget);
 		// without this WARN the request log would falsely report the full result count
 		// while the arr received a partial feed. Counts only.
-		ix.log.Warn("indexer feed truncated by the render byte budget",
+		ix.log.Warn("feed.answer.cut",
 			"scope", scope,
 			"requested_items", len(items),
 			"rendered_items", rendered,
@@ -335,7 +335,7 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 	if err == nil && stats.answered && cfg.Enabled(scope) {
 		ix.facts.read(requesterOf(q).class(), ix.now())
 	}
-	ix.log.Info("indexer request",
+	ix.log.Info("feed.request.answered",
 		"scope", scope,
 		"t", tFunction(q),
 		"q", shownWords(q.Get("q")),

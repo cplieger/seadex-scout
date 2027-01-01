@@ -6,7 +6,6 @@ package triage
 
 import (
 	"errors"
-	"log/slog"
 	"slices"
 	"time"
 
@@ -188,7 +187,7 @@ func (t *Tables) Sweep(tx *store.Tx, held func(view.Key) bool) error {
 		}
 	}
 	if len(ended) > 0 {
-		tx.Line(slog.LevelDebug, "dismissals swept", "count", len(ended))
+		tx.Log().Debug("finding.dismissals.swept", "count", len(ended))
 	}
 	return nil
 }

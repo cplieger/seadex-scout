@@ -205,7 +205,7 @@ func TestTickOversizeWindowSkipsFetchAndLatches(t *testing.T) {
 	}
 
 	latch := oversizeLatchAtDefaultCadence
-	const warnMsg = "SeaDex change window too large to fetch; deferring to the reconcile"
+	const warnMsg = "seadex.changes.too_many"
 	for i := 1; i <= latch; i++ {
 		if healthy := timerPass(t.Context(), s); !healthy {
 			t.Fatalf("oversize tick %d healthy=false, want true (it is degraded, not unhealthy)", i)
@@ -273,7 +273,7 @@ func TestTickOversizeBoundIsInclusive(t *testing.T) {
 			if gotFetch := window > 0; gotFetch != tc.wantFetch {
 				t.Errorf("window fetched = %v, want %v for a reported count of %d", gotFetch, tc.wantFetch, tc.count)
 			}
-			gotWarn := recorder.Contains("SeaDex change window too large to fetch")
+			gotWarn := recorder.Contains("seadex.changes.too_many")
 			if gotWarn != tc.wantWarned {
 				t.Errorf("oversize warning present = %v, want %v", gotWarn, tc.wantWarned)
 			}
@@ -339,7 +339,7 @@ func TestATickTakesNoFeedFromAWindowThatIsNotWhole(t *testing.T) {
 	if st.saves != saves+1 || st.st.Judgement == nil {
 		t.Errorf("%d saves, judged %v; want what came judged and stored", st.saves-saves, st.st.Judgement)
 	}
-	if n := rec.CountExact("SeaDex's changes did not come whole in one answer; the feed stays as it is"); n != 1 {
+	if n := rec.CountExact("seadex.changes.cut"); n != 1 {
 		t.Errorf("warned %d times, want once", n)
 	}
 }
@@ -349,7 +349,7 @@ func TestATickTakesNoFeedFromAWindowThatIsNotWhole(t *testing.T) {
 // stored and judged, and the feed waits for a full check. A window that reaches it moves
 // the end of the list on.
 func TestATickLeavesTheFeedOfAnOldListAlone(t *testing.T) {
-	const line = "the stored SeaDex list is older than the quick check's window reaches; the feed stays as it is until a full check"
+	const line = "seadex.changes.out_of_reach"
 	for name, tc := range map[string]struct {
 		age   time.Duration
 		built int
@@ -448,7 +448,7 @@ func TestTickFeedAdvanceFailureKeepsTheTickHealthy(t *testing.T) {
 	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("tick healthy=false, want true (a feed failure must not fail the tick)")
 	}
-	if !recorder.Contains("indexer feed advance failed; keeping previous feed") {
+	if !recorder.Contains("feed.advance.failed") {
 		t.Errorf("feed advance failure not warned; messages: %v", recorder.Messages())
 	}
 	if got := lastReport(t, s).Degraded; got != "" {
@@ -525,7 +525,7 @@ func TestTickInterruptedDuringMatchingPublishesNothing(t *testing.T) {
 		t.Fatal("tick healthy=false, want true (a shutdown mid-matching is not an ingest fault)")
 	}
 
-	if n := recorder.CountExact("tick interrupted by shutdown before comparison"); n != 1 {
+	if n := recorder.CountExact("scan.pass.interrupted"); n != 1 {
 		t.Errorf("shutdown WARN count = %d, want 1", n)
 	}
 	if got := lastReport(t, s).Degraded; got != "" {
@@ -602,7 +602,7 @@ func TestTickUpstreamFailuresAreHealthyAndReportNothing(t *testing.T) {
 					countFn: func(context.Context, time.Time) (int, error) { return 0, boom },
 				}
 			},
-			wantWarn: "change probe failed; skipping tick",
+			wantWarn: "seadex.changes.unread",
 			wantPrbs: 1,
 			wantFtch: 0,
 		},
@@ -614,7 +614,7 @@ func TestTickUpstreamFailuresAreHealthyAndReportNothing(t *testing.T) {
 					countFn:   func(context.Context, time.Time) (int, error) { return 3, nil },
 				}
 			},
-			wantWarn: "change window fetch failed; skipping tick",
+			wantWarn: "seadex.changes.unread",
 			wantPrbs: 1,
 			wantFtch: 1,
 		},
@@ -679,7 +679,7 @@ func TestTickUnreachableWarnsAtEveryTick(t *testing.T) {
 	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("reconcile healthy=false, want true")
 	}
-	const warnMsg = "change probe failed; skipping tick"
+	const warnMsg = "seadex.changes.unread"
 	latch := oversizeLatchAtDefaultCadence
 	for i := 1; i <= latch+1; i++ {
 		if healthy := timerPass(t.Context(), s); !healthy {
@@ -740,7 +740,7 @@ func TestTickWindowIsWiderThanTheInterval(t *testing.T) {
 
 // TestEveryTickExitReportsItsOutcome is one table over every way a tick can
 // end: each exit a healthy or merely degraded tick takes reports its degraded
-// reason, which the executor's pass finished line carries. Two of these exits
+// reason, which the executor's scan.pass.finished line carries. Two of these exits
 // are measured-normal rather than faults: the upstream had 154 consecutive
 // empty windows in 90 days.
 func TestEveryTickExitReportsItsOutcome(t *testing.T) {
@@ -934,11 +934,11 @@ func TestReconcileStartedSaysHowOften(t *testing.T) {
 			if healthy := timerPass(t.Context(), s); !healthy {
 				t.Fatal("reconcile healthy=false, want true (an upstream gate is degraded, not unhealthy)")
 			}
-			if n := recorder.CountLevel(slog.LevelInfo, "reconcile started"); n != 1 {
-				t.Errorf("'reconcile started' at INFO = %d, want 1", n)
+			if n := recorder.CountLevel(slog.LevelInfo, "scan.pass.started"); n != 1 {
+				t.Errorf("'scan.pass.started' at INFO = %d, want 1", n)
 			}
-			if got, _ := recorder.AttrValueExact("reconcile started", "interval"); got != "24h0m0s" {
-				t.Errorf("'reconcile started' says the interval %q, want 24h0m0s", got)
+			if got, _ := recorder.AttrValueExact("scan.pass.started", "interval"); got != "24h0m0s" {
+				t.Errorf("'scan.pass.started' says the interval %q, want 24h0m0s", got)
 			}
 		})
 	}
@@ -947,7 +947,7 @@ func TestReconcileStartedSaysHowOften(t *testing.T) {
 // TestTheScoutWritesNoCompletionLine pins that the executor's pass
 // finished line is the only completion line, so a full check or a quick
 // check, clean or degraded, writes none of v2's loop lines, and its degraded
-// reason reaches pass finished through the report.
+// reason reaches scan.pass.finished through the report.
 func TestTheScoutWritesNoCompletionLine(t *testing.T) {
 	for name, tc := range map[string]struct {
 		sea    *fakeSeaDex
@@ -1002,7 +1002,7 @@ func (m *rejectingAfterFirstMapping) Load(_ context.Context, prev *mapping.Cache
 // that are all silent when they break. With no usable mapping index nothing can be
 // matched, so comparing anyway would judge every entry the window carried as
 // unmatched and resolve findings still true.
-// The pass reports reason mapping-unusable, so its pass finished line says
+// The pass reports reason mapping-unusable, so its scan.pass.finished line says
 // why it compared nothing. And the refused tag the mapping block shows must
 // still be persisted, with the mapping observation the age rule reads.
 func TestTickWithAnUnusableMapSkipsComparisonAndKeepsEveryRow(t *testing.T) {
@@ -1028,8 +1028,8 @@ func TestTickWithAnUnusableMapSkipsComparisonAndKeepsEveryRow(t *testing.T) {
 	if got := lastReport(t, s).Degraded; got != "mapping-unusable" {
 		t.Errorf("tick Report.Degraded = %q, want mapping-unusable", got)
 	}
-	if n := recorder.CountExact("mapping unusable; skipping tick comparison"); n != 1 {
-		t.Errorf("'mapping unusable; skipping tick comparison' emitted %d times, want 1", n)
+	if n := recorder.CountExact("scan.comparison.skipped"); n != 1 {
+		t.Errorf("'scan.comparison.skipped' emitted %d times, want 1", n)
 	}
 	if store.st.Judgement != nil {
 		t.Errorf("the gated tick published a judgement %+v, want none (an unmatched window must not resolve a finding)", store.st.Judgement)

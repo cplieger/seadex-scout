@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"log/slog"
 	"time"
 
 	"github.com/cplieger/go/sqlitestore"
@@ -120,7 +119,7 @@ func (st *Store) Start(ctx context.Context, closers ...func(*Tx) error) error {
 			if st.restored.FeedKeysOff {
 				attrs = append(attrs, "detail", FeedKeysOffSays)
 			}
-			tx.Line(slog.LevelWarn, "store restored", attrs...)
+			tx.Log().Warn("store.restore.done", attrs...)
 		}
 		for _, c := range closers {
 			if err := c(tx); err != nil {

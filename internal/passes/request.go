@@ -214,7 +214,7 @@ func (r Request) FinishIn(tx *store.Tx, f *Finish) error {
 		return err
 	}
 	level, args := finishLine(&rec, true)
-	tx.Line(level, "pass finished", args...)
+	tx.Log().Log(context.Background(), level, "scan.pass.finished", args...)
 	tx.AfterCommit(func() {
 		ex.moved(&l, &rec)
 		ex.mu.Lock()

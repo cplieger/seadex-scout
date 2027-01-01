@@ -142,7 +142,7 @@ func NewExecutor(run RunFunc, db *store.Store, runs *Tables, opts ...Option) *Ex
 		return err
 	})
 	if err != nil {
-		slog.Warn("runs unreadable; deadlines count from this start", "error", err)
+		slog.Warn("scan.runs.unread", "detail", "the deadlines count from this start", "error", err)
 	}
 	return e
 }
@@ -373,11 +373,11 @@ func (e *Executor) Serve(ctx context.Context, ln net.Listener) error {
 	srv := &trigger.Server[Request]{
 		Queue: e.queue,
 		OnAccepted: func(req Request) {
-			slog.Info("poll request queued", "kind", req.Kind)
+			slog.Info("poll.request.queued", "kind", req.Kind)
 			e.track(req)
 		},
 		OnRejected: func(req Request, err error) {
-			slog.Warn("poll request refused", "kind", req.Kind, "reason", err)
+			slog.Warn("poll.request.refused", "kind", req.Kind, "reason", err)
 		},
 	}
 	return srv.Serve(ctx, ln)
@@ -591,7 +591,7 @@ func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request], req Re
 	}
 	if err != nil {
 		if !store.NoSaves(err) {
-			e.notBegun.Log(ctx, slog.Default(), slog.LevelWarn, "", "no check begins while its start cannot be saved", "kind", req.Kind, "error", err)
+			e.notBegun.Log(ctx, slog.Default(), slog.LevelWarn, "", "scan.pass.not_begun", "detail", "no check begins while its start cannot be saved", "kind", req.Kind, "error", err)
 		}
 		return e.notRun(ctx, req, rec.Started)
 	}
@@ -640,7 +640,7 @@ func (e *Executor) QueueReevaluate(source Source) {
 	e.mu.Unlock()
 	switch {
 	case err != nil && !errors.Is(err, trigger.ErrClosed):
-		slog.Warn("re-evaluate not queued", "error", err)
+		slog.Warn("scan.pass.unqueued", "kind", KindReevaluate, "error", err)
 	case err == nil && !queued:
 		e.changed()
 	}
@@ -696,7 +696,7 @@ func resultOf(out Outcome) Result {
 func guarded(kind Kind, run func() Outcome) (out Outcome) {
 	defer func() {
 		if v := recover(); v != nil {
-			slog.LogAttrs(context.Background(), slog.LevelError, "pass panicked",
+			slog.LogAttrs(context.Background(), slog.LevelError, "scan.pass.panicked",
 				append([]slog.Attr{slog.Any("kind", kind)}, slogx.PanicAttrs(v)...)...)
 			out = Outcome{Reason: "panic"}
 		}
@@ -737,7 +737,7 @@ func (*Executor) record(req Request, f *Finish) Record {
 }
 
 // finish writes req's finish in its own transaction unless the publish
-// stored it or another finish of req ran, and logs the pass finished line
+// stored it or another finish of req ran, and logs the scan.pass.finished line
 // after the commit, or with stored=false when the finish could not be
 // stored.
 func (e *Executor) finish(req Request, f *Finish) {
@@ -760,18 +760,18 @@ func (e *Executor) finish(req Request, f *Finish) {
 			return err
 		}
 		level, args := finishLine(&rec, true)
-		tx.Line(level, "pass finished", args...)
+		tx.Log().Log(context.Background(), level, "scan.pass.finished", args...)
 		tx.AfterCommit(func() { e.moved(&l, &rec) })
 		return nil
 	})
 	if err != nil {
 		ctx := runContext(context.Background(), rec.ID)
 		level, args := finishLine(&rec, false)
-		slog.Log(ctx, level, "pass finished", append(append(store.LineAttrs(ctx), args...), "error", err)...)
+		slog.Log(ctx, level, "scan.pass.finished", append(append(store.LineAttrs(ctx), args...), "error", err)...)
 	}
 }
 
-// finishLine is the pass finished line's level and fields. A degraded pass
+// finishLine is the scan.pass.finished line's level and fields. A degraded pass
 // is INFO: its problem's line already carries the WARN or ERROR. A
 // request that never started has no duration, and a pass that compared
 // nothing has no counts.

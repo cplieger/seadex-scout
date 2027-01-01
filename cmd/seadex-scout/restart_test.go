@@ -34,7 +34,7 @@ func TestRestartEndsWhatWasOpen(t *testing.T) {
 	if got := p.runByID(t, done.ID); got.Result != done.Result || !got.At.Equal(done.At) {
 		t.Errorf("the finished run = %q at %v, want it left %q at %v", got.Result, got.At, done.Result, done.At)
 	}
-	if got := rec.AttrValuesExact("pass finished", "run_id"); !slices.Contains(got, strconv.FormatUint(open.ID, 10)) {
+	if got := rec.AttrValuesExact("scan.pass.finished", "run_id"); !slices.Contains(got, strconv.FormatUint(open.ID, 10)) {
 		t.Errorf("no pass finished line names the open run %d: %v", open.ID, got)
 	}
 

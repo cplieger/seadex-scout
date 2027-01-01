@@ -38,7 +38,7 @@ func TestFeedNamesTheCallerOverTheTrustedProxies(t *testing.T) {
 				named[line.Msg] = line.ClientIP
 			}
 		}
-		for _, msg := range []string{"httpserver.request.answered", "indexer request rejected"} {
+		for _, msg := range []string{"httpserver.request.answered", "feed.request.refused"} {
 			if named[msg] != want {
 				t.Errorf("from %s, the %q line names %q, want %s (lines naming a client: %v)", peer, msg, named[msg], want, named)
 			}

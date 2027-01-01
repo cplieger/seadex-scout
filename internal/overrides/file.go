@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"maps"
 	"reflect"
 	"slices"
@@ -258,7 +257,7 @@ func (t *Tables) Import(tx *store.Tx, im *Import) (Imported, error) {
 	if werr := write(tx, p.puts, p.deletes); werr != nil {
 		return Imported{}, werr
 	}
-	tx.Line(slog.LevelInfo, "overrides imported", "added", out.Added, "changed", out.Changed, "removed", out.Removed, "replace", im.Replace)
+	tx.Log().Info("override.file.imported", "added", out.Added, "changed", out.Changed, "removed", out.Removed, "replace", im.Replace)
 	sayUnmapped(tx, p.puts...)
 	if out.Rejudged, err = t.hooks.Rejudge(tx); err != nil {
 		return Imported{}, err

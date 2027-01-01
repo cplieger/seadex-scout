@@ -12,7 +12,7 @@ A wrong or missing ID shows up in the [report](how-it-works.md#the-report) in th
 - A row sits under `no_file (season not found)` though you have that season. The entry points at another season, or Sonarr files that season elsewhere. A film you keep in Radarr also sits here when the map names its special episode but has no TMDB ID for it. The report then looks for it only in the series' Sonarr specials, and its notes name the missing episode, such as `missing S00E09`. Add the film's TMDB movie ID in `tmdb_movies` with an override, as [A film or special filed under a series](#a-film-or-special-filed-under-a-series) shows. A row whose Scope names episodes, such as `S01E03`, is judged on those episodes alone, and its notes name the ones with no file, such as `missing S01E03`. Check that episode on TVDB before you change the map.
 - A row's `seadex` link opens a different show than the row's title. The entry points at the wrong TVDB or TMDB ID.
 - A film or special sits under `unattributed (episode not known)`. The map files it under its series' Sonarr specials but does not say which special episode it is, so it is not compared. A map record that names its episodes fixes it, as [Getting it fixed for everyone](#getting-it-fixed-for-everyone) explains. A film you keep in Radarr also sits here when the map neither names its episode nor has a TMDB ID for it. Adding its TMDB movie ID in `tmdb_movies` fixes that too.
-- The log says `anilist record unusable for matching; add an override to map it directly`, with the entry's `al_id`.
+- The log says `anilist.record.unusable`, with the entry's `al_id`.
 
 ## Finding the IDs
 
@@ -106,7 +106,7 @@ A record that cannot be used is refused, with an error naming its field, and not
 
 A record with neither `tmdb_movies` nor `tvdb_id` leaves its entry matched to nothing. It is saved all the same, and the preview, the save and the import name such entries in `unmapped`. The log warns about them too, with their ids in `al_ids`. When you override only a season, repeat the `tvdb_id`.
 
-When the store cannot read the saved overrides, every check fails, because it would judge without them. The log says `stored state not read; the check ends`, or `the store is damaged; stop the container and restore a backup`. The library, its copies and the feed stay as they were until a check can read the store again. Settings, Data names the damaged table.
+When the store cannot read the saved overrides, every check fails, because it would judge without them. The log says `scan.state.unread`, or `store.file.damaged`. The library, its copies and the feed stay as they were until a check can read the store again. Settings, Data names the damaged table.
 
 ### Importing and exporting overrides.json
 

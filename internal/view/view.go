@@ -6,6 +6,7 @@
 package view
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -257,7 +258,7 @@ func stateLine(tx *store.Tx, k Key, r *copyRow) {
 	if j.BySize {
 		args = append(args, "by_size", true)
 	}
-	tx.Line(level, "copy state changed", args...)
+	tx.Log().Log(context.Background(), level, "library.copy.changed", args...)
 }
 
 // stamp sets row's state fields: begun now when its state differs from

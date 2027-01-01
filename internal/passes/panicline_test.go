@@ -21,7 +21,7 @@ func TestPassPanicLineHoldsTypeAndFrames(t *testing.T) {
 		rec := quickRun(func(context.Context, passes.Request) passes.Outcome { panic(value) })(t)
 		var lines []slog.Record
 		for _, r := range rec.Records() {
-			if r.Message == "pass panicked" {
+			if r.Message == "scan.pass.panicked" {
 				lines = append(lines, r)
 			}
 		}

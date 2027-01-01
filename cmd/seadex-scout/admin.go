@@ -79,7 +79,11 @@ func certificateHandler(certs *httpserver.Certs) http.Handler {
 		if isCertificateVerb(q.Verb) {
 			verb = q.Verb
 		}
-		slog.Info("admin command", "command", verb, "refused", err != nil)
+		if err != nil {
+			slog.Info("admin.command.refused", "command", verb)
+		} else {
+			slog.Info("admin.command.done", "command", verb)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(ans) // the peer is gone when it fails
 	})
@@ -135,7 +139,7 @@ func serveAdmin(ctx context.Context, ln net.Listener, re *reach) <-chan struct{}
 	go func() {
 		defer close(done)
 		if err := httpserver.Run(ctx, srv, ln); err != nil && ctx.Err() == nil {
-			slog.Warn("the admin socket stopped before shutdown", "error", err)
+			slog.Warn("admin.socket.stopped", "detail", "the commands on the server do not work until the next start", "error", err)
 		}
 	}()
 	return done

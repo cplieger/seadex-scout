@@ -377,7 +377,7 @@ func (st *Store) noteDamage(op string, err error) {
 	if !errors.Is(err, sqlitestore.ErrDamaged) || !st.damagedAt.CompareAndSwap(nil, &now) {
 		return
 	}
-	slog.Error("the store is damaged; stop the container and restore a backup", "op", op, "error", err)
+	slog.Error("store.file.damaged", "detail", "stop the container and restore a backup", "op", op, "error", err)
 	st.factsChanged()
 }
 

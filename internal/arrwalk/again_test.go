@@ -306,7 +306,7 @@ type slowClient struct {
 // two lists leaves an episode on a file the file list does not have. Both are read again,
 // and after the third time they are taken as they are, with a line for it.
 func TestListsThatContradictEachOtherAreAskedForAgain(t *testing.T) {
-	const unplaced = "sonarr episode list marks a file it does not place; this series' upgrade sizes are unknown"
+	const unplaced = "library.series.file_unplaced"
 	routes := map[string]arrAnswer{
 		"GET /api/v3/series": ok200("[" + series7V4 + "]"), "GET /api/v3/tag": ok200("[]"), "GET /api/v3/series/7": ok200(series7V4),
 		"GET /api/v3/episodefile?seriesId=7": ok200(files7V4), "GET /api/v3/episode?seriesId=7": ok200(episodes7V4),

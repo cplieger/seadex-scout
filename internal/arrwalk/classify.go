@@ -213,7 +213,7 @@ func Classify(err error) (f ArrFailure, ok bool) {
 	if e, ok := errors.AsType[*callgate.RefusedError](err); ok {
 		reason, known := notSentReason(e)
 		if !known {
-			slog.Error("an arr gate refused a call with a code no arr gate gives", "code", string(e.Code))
+			slog.Error("arr.gate.code_unknown", "detail", "an arr gate refused a call with a code no arr gate gives", "code", string(e.Code))
 		}
 		return ArrFailure{Code: FailureNotSent, Reason: reason, Until: e.Until}, true
 	}

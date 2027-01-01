@@ -114,7 +114,7 @@ func TestExecutor_RunRows(t *testing.T) {
 				if row.Result != tc.wantResult || !slices.Equal(row.Reasons, tc.wantReasons) {
 					t.Errorf("row = %s %q, want %s %q", row.Result, row.Reasons, tc.wantResult, tc.wantReasons)
 				}
-				if n := rec.CountLevel(tc.wantLevel, "pass finished"); n != 1 {
+				if n := rec.CountLevel(tc.wantLevel, "scan.pass.finished"); n != 1 {
 					t.Errorf("%d pass finished lines at %v, want 1: %v", n, tc.wantLevel, rec.Messages())
 				}
 			})
@@ -294,7 +294,7 @@ func TestExecutor_FinishInThePublish(t *testing.T) {
 			if got := ex.LastFinished(); !got.Equal(inTx) || got.Equal(before) {
 				t.Errorf("LastFinished = %v, want the publish's finish %v and not the executor's a second later", got, inTx)
 			}
-			if got := lines.AttrValuesExact("pass finished", "stored"); !slices.Equal(got, []string{"true"}) {
+			if got := lines.AttrValuesExact("scan.pass.finished", "stored"); !slices.Equal(got, []string{"true"}) {
 				t.Errorf("pass finished lines' stored = %q, want one line, [true]", got)
 			}
 			if rev := storetest.Rev(t, f.st); rev != published {
@@ -330,16 +330,16 @@ func TestExecutor_FinishInThePublish(t *testing.T) {
 	})
 }
 
-// passFinished is the one pass finished line's value for each key, "" for a
+// passFinished is the one scan.pass.finished line's value for each key, "" for a
 // key the line does not carry.
 func passFinished(t *testing.T, rec *capture.Recorder, keys ...string) map[string]string {
 	t.Helper()
-	if n := rec.CountExact("pass finished"); n != 1 {
+	if n := rec.CountExact("scan.pass.finished"); n != 1 {
 		t.Fatalf("%d pass finished lines, want 1: %v", n, rec.Messages())
 	}
 	got := map[string]string{}
 	for _, k := range keys {
-		v, _ := rec.AttrValueExact("pass finished", capture.AttrName(k))
+		v, _ := rec.AttrValueExact("scan.pass.finished", capture.AttrName(k))
 		got[k] = v
 	}
 	return got
@@ -426,10 +426,10 @@ func TestExecutor_PassFinishedLine(t *testing.T) {
 			synctest.Wait()
 			result(t, running)
 			result(t, queued)
-			if got := rec.AttrValuesExact("pass finished", "outcome"); !slices.Equal(got, []string{"cancelled", "ok"}) {
+			if got := rec.AttrValuesExact("scan.pass.finished", "outcome"); !slices.Equal(got, []string{"cancelled", "ok"}) {
 				t.Errorf("pass finished outcomes = %q, want the dropped request's cancelled at its cancel, then the running pass's ok", got)
 			}
-			if got := rec.AttrValuesExact("pass finished", "duration_ms"); !slices.Equal(got, []string{"60000"}) {
+			if got := rec.AttrValuesExact("scan.pass.finished", "duration_ms"); !slices.Equal(got, []string{"60000"}) {
 				t.Errorf("pass finished durations = %q, want only the running pass's minute", got)
 			}
 		})
@@ -465,7 +465,7 @@ func TestExecutor_AFinishThatCannotCommit(t *testing.T) {
 		if got := ex.LastFullFinished(); !got.Equal(first) {
 			t.Errorf("LastFullFinished = %v, want %v", got, first)
 		}
-		if got := rec.AttrValuesExact("pass finished", "stored"); !slices.Equal(got, []string{"true", "false"}) {
+		if got := rec.AttrValuesExact("scan.pass.finished", "stored"); !slices.Equal(got, []string{"true", "false"}) {
 			t.Errorf("pass finished lines' stored = %q, want [true false]", got)
 		}
 		if row := f.record(t, 2); !row.At.IsZero() {

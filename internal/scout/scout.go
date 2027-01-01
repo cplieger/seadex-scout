@@ -202,7 +202,7 @@ func (s *Scout) lacks(so bool, m passes.Missing) {
 	}
 }
 
-// degrade sets the running pass's degraded reason, which its pass finished
+// degrade sets the running pass's degraded reason, which its scan.pass.finished
 // line carries (Report.Degraded). A shutdown-interrupted pass sets none,
 // because it did not complete.
 func (s *Scout) degrade(reason string) { s.degraded = reason }
@@ -261,7 +261,7 @@ func (s *Scout) loadWith(ctx context.Context, read func(context.Context) (State,
 // arr or upstream failure returns true but degraded.
 func (s *Scout) reconcile(ctx context.Context) bool {
 	start := time.Now()
-	s.log.Info("reconcile started", "interval", passes.FullCheckInterval.String())
+	s.log.Info("scan.pass.started", "kind", passes.KindFull, "interval", passes.FullCheckInterval.String())
 	st, ok := s.stateRead(ctx, s.store.LoadBare)
 	if !ok {
 		return false
@@ -273,7 +273,7 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 		// fault, so neither the walk-failed ERROR (it would trip the cycle-error
 		// alert on every redeploy) nor an unhealthy verdict - the rule every later
 		// interruption arm applies.
-		s.log.Warn("cycle interrupted by shutdown during library walk", "cause", context.Cause(ctx))
+		s.log.Warn("scan.pass.interrupted", "detail", "the end of seadex-scout came during the library walk", "cause", context.Cause(ctx))
 		return true
 	}
 	st.Read = walkedWhole(&snap)
@@ -386,11 +386,11 @@ func (c *core) warnCatalogueLinkQuality(entries []seadex.Entry) {
 		}
 	}
 	if unusable > 0 {
-		c.log.Warn("seadex torrent URLs unusable; affected findings and feed items carry no release link",
+		c.log.Warn("seadex.links.unusable", "detail", "the affected findings and feed items carry no release link",
 			"count", unusable, "entries", len(entries))
 	}
 	if unknownTracker > 0 {
-		c.log.Warn("seadex trackers unknown to this build; add them to seadex-scout's tracker table to publish their links",
+		c.log.Warn("seadex.trackers.unknown", "detail", "this version does not know these trackers, so their releases carry no link",
 			"count", unknownTracker, "entries", len(entries))
 	}
 }
@@ -413,11 +413,11 @@ func (s *Scout) skipArrs(ctx context.Context, st *State, snap *library.Snapshot,
 			class, _ := arrwalk.Classify(failures[i].Err)
 			s.skipped = append(s.skipped, skippedArr{Arr: arr, Reason: SkipWalkFailed, Failure: class})
 			s.lacks(true, passes.MissingLibrary(arr))
-			s.log.Warn("library walk failed; that arr's library stays as last read", walkFailureAttrs(arr, failures[i].Err)...)
+			s.log.Warn("library.walk.failed", append(walkFailureAttrs(arr, failures[i].Err), "detail", "that arr's library stays as last read")...)
 		case counts[arr] == 0:
 			s.skipped = append(s.skipped, skippedArr{Arr: arr, Reason: skipWalkEmpty})
 			s.lacks(true, passes.MissingTitle(arr, 0))
-			s.log.Warn("library walk listed no item; that arr's library stays as last read", "arr", arr)
+			s.log.Warn("library.walk.empty", "detail", "that arr's library stays as last read", "arr", arr)
 		}
 	}
 	for i := range snap.FetchFailures {
@@ -547,7 +547,7 @@ func walkFailureAttrs(arr string, walkErr error) []any {
 	return append(arrwalk.LogAttrs(arrwalk.Classify(walkErr)), "arr", arr)
 }
 
-// degradedWalkAttrs is walkFailureAttrs for the "entry re-check degraded" line, whose
+// degradedWalkAttrs is walkFailureAttrs for the scan.recheck.degraded line, whose
 // own reason attribute an arr_unsupported failure's reason would collide with,
 // so the class attributes sit in a failure group.
 func degradedWalkAttrs(arr string, walkErr error) []any {
@@ -595,12 +595,12 @@ func (s *Scout) loadMapping(ctx context.Context, st *State) (mapping.Cache, *map
 		return mapCache, idx, nil
 	}
 	if ctx.Err() == nil {
-		s.log.Warn("mapping degraded", mappingDegradedAttrs(mapErr, idx.Len())...)
+		s.log.Warn("anime_map.refresh.failed", mappingDegradedAttrs(mapErr, idx.Len())...)
 	}
 	return mapCache, idx, mapErr
 }
 
-// mappingDegradedAttrs is the "mapping degraded" line's attributes: the
+// mappingDegradedAttrs is the anime_map.refresh.failed line's attributes: the
 // error and usable_records, and StaleMapError's structured fields when the
 // error carries them, so the reason is readable without parsing the message.
 func mappingDegradedAttrs(mapErr error, usableRecords int) []any {
@@ -618,7 +618,7 @@ func mappingDegradedAttrs(mapErr error, usableRecords int) []any {
 // interruption as the shutdown rather than an AniList fault, and sets no
 // degraded reason. Always healthy: a redeploy is not an ingest fault.
 func (s *Scout) finishInterruptedMatch(ctx context.Context, start time.Time) bool {
-	s.log.Warn("cycle interrupted by shutdown during matching",
+	s.log.Warn("scan.pass.interrupted", "detail", "the end of seadex-scout came during matching",
 		"cause", context.Cause(ctx), "duration", time.Since(start).Round(time.Millisecond).String())
 	return true
 }
@@ -800,7 +800,7 @@ func (s *Scout) rebuildFeed(ctx context.Context, entries []seadex.Entry, idx *ma
 		if ctx.Err() == nil {
 			// A cancelled rebuild is the shutdown, not a feed fault; the pre-compare
 			// gate logs the interruption (the last-good feed is kept either way).
-			s.log.Warn("indexer feed rebuild failed; keeping previous feed", "error", err)
+			s.log.Warn("feed.rebuild.failed", "detail", "the feed stays as it was", "error", err)
 		}
 		return
 	}
@@ -820,7 +820,7 @@ func (s *Scout) advanceFeed(ctx context.Context, window []seadex.Entry, idx *map
 	p, err := s.feed.Rebuild(ctx, withEntries(st.StoredCatalogue, window), st.Policy.feedInfo(idx, &st.Library, st.Memo))
 	if err != nil {
 		if ctx.Err() == nil {
-			s.log.Warn("indexer feed advance failed; keeping previous feed", "error", err)
+			s.log.Warn("feed.advance.failed", "detail", "the feed stays as it was", "error", err)
 		}
 		return
 	}
@@ -875,7 +875,7 @@ func (s *Scout) recordSeaDexFetch(ctx context.Context, st *State, errs cycleOutc
 	if compares {
 		effect = "copies re-judged against the stored catalogue (stale_inputs)"
 	}
-	s.log.Warn("seadex fetch failed; "+effect,
+	s.log.Warn("seadex.fetch.failed", "detail", effect,
 		attrError, logSafeUpstreamError(seaErr), "consecutive_seadex_failures", st.SeadexFailures)
 }
 
@@ -972,15 +972,15 @@ func (s *Scout) handleUpstreamGate(ctx context.Context, st *State, mapCache *map
 		// A shutdown cancelled the cycle during the mapping load or SeaDex fetch: the
 		// errors are the cancellation, not an upstream fault. Nothing fetched is
 		// stored and no streak moves.
-		s.log.Warn("cycle interrupted by shutdown before comparison; findings not re-reported this cycle",
+		s.log.Warn("scan.pass.interrupted", "detail", "the end of seadex-scout came before the comparison",
 			"cause", context.Cause(ctx))
 	case gateMapUnusable:
-		healthy = s.degradedSave(ctx, st, mapCache, "mapping-unusable")
+		healthy = s.degradedSave(ctx, st, mapCache, reasonMappingUnusable)
 		// Same feed_kept signal the other arms attach: an unusable map skips the feed
 		// rebuild too, so a configured feed is serving its previous snapshot.
-		s.log.Warn("mapping unusable; skipping comparison, copies kept as stored",
+		s.log.Warn("scan.comparison.skipped", "detail", "the map of the anime is unusable; the copies stay as stored", "reason", reasonMappingUnusable,
 			"error", errs.mapping, "feed_kept", st.Policy.Switches.Configured())
-		s.degrade("mapping-unusable")
+		s.degrade(reasonMappingUnusable)
 	case gateSeaDexFailed:
 		// The failure was already recorded and logged once by recordSeaDexFetch, so
 		// this arm only owns the degraded save, the reason and the verdict.
@@ -988,16 +988,16 @@ func (s *Scout) handleUpstreamGate(ctx context.Context, st *State, mapCache *map
 		s.degrade(reasonSeaDexFetchFailed)
 	case gateZeroEntries:
 		st.Catalogue = nil
-		healthy = s.degradedSave(ctx, st, mapCache, "seadex-zero-entries")
+		healthy = s.degradedSave(ctx, st, mapCache, reasonSeaDexEmpty)
 		// Same feed_kept signal: a zero-entries response skips the rebuild too, so a
 		// configured feed is serving its previous snapshot.
-		s.log.Warn("seadex returned zero entries; skipping comparison, copies kept as stored",
+		s.log.Warn("scan.comparison.skipped", "detail", "SeaDex answered with no entry; the copies stay as stored", "reason", reasonSeaDexEmpty,
 			"feed_kept", st.Policy.Switches.Configured())
 		// A shutdown that landed after a nil-error zero-entry fetch did not
 		// complete, so it sets no reason; the shutdown arm pre-empts only an
 		// errored fetch.
 		if ctx.Err() == nil {
-			s.degrade("seadex-zero-entries")
+			s.degrade(reasonSeaDexEmpty)
 		}
 	}
 	return true, healthy
@@ -1026,7 +1026,7 @@ func (s *Scout) stateRead(ctx context.Context, read func(context.Context) (State
 // storeUnread notes that the check ends because the store could not be read.
 func (s *Scout) storeUnread(err error) {
 	s.saveErr = err
-	s.warnUnlogged("stored state not read; the check ends", err)
+	warnUnlogged(s.log, "scan.state.unread", "what is stored could not be read, so the check ends", err)
 }
 
 // degradedSave closes a pass that cannot establish its set, degraded by
@@ -1088,7 +1088,7 @@ func (s *Scout) save(ctx context.Context, st *State) bool {
 		s.saveErr = err
 	}
 	if errors.Is(err, errSaveRefused) {
-		s.log.Warn("state save refused; the last state load failed")
+		s.log.Warn("scan.save.refused", "detail", "what is stored could not be read before, so nothing is written over it")
 		return false
 	}
 	if err != nil && (errors.Is(err, context.Canceled) || ctx.Err() != nil) {
@@ -1100,7 +1100,7 @@ func (s *Scout) save(ctx context.Context, st *State) bool {
 	}
 	if err != nil {
 		s.saveErr = err
-		s.warnUnlogged("publish not stored", err)
+		warnUnlogged(s.log, "scan.result.unsaved", "what this check found is not stored", err)
 		return false
 	}
 	return true
@@ -1108,10 +1108,10 @@ func (s *Scout) save(ctx context.Context, st *State) bool {
 
 // warnUnlogged writes a store call's failure at WARN unless the store wrote
 // its ERROR already (an unknown write, the stop after one, or a damaged file);
-// the pass's own failure is its pass finished line.
-func (c *core) warnUnlogged(msg string, err error) {
+// the pass's own failure is its scan.pass.finished line.
+func warnUnlogged(log *slog.Logger, name, detail string, err error) {
 	if errors.Is(err, store.ErrUnknown) || errors.Is(err, store.ErrStopping) || errors.Is(err, store.ErrDamaged) {
 		return
 	}
-	c.log.Warn(msg, "error", err)
+	log.Warn(name, "detail", detail, "error", err)
 }

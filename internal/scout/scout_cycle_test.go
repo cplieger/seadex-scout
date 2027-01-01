@@ -365,16 +365,16 @@ func TestCycleSeaDexFailureWarnsOncePerPass(t *testing.T) {
 			if got := store.st.SeadexFailures; got != tc.priorStreak+1 {
 				t.Errorf("persisted SeadexFailures = %d, want %d (the streak must increment and persist)", got, tc.priorStreak+1)
 			}
-			if n := recorder.CountLevel(slog.LevelWarn, "seadex fetch failed"); n != 1 {
+			if n := recorder.CountLevel(slog.LevelWarn, "seadex.fetch.failed"); n != 1 {
 				t.Errorf("seadex fetch failed WARN lines = %d, want 1", n)
 			}
 			if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
 				t.Errorf("ERROR lines = %d, want 0 (a failed fetch is WARN at most)", n)
 			}
-			if got, ok := recorder.AttrValue("seadex fetch failed", "consecutive_seadex_failures"); !ok || got != strconv.Itoa(tc.priorStreak+1) {
+			if got, ok := recorder.AttrValue("seadex.fetch.failed", "consecutive_seadex_failures"); !ok || got != strconv.Itoa(tc.priorStreak+1) {
 				t.Errorf("consecutive_seadex_failures = %q (found=%t), want %d", got, ok, tc.priorStreak+1)
 			}
-			if got, ok := recorder.AttrValue("seadex fetch failed", "condition"); ok {
+			if got, ok := recorder.AttrValue("seadex.fetch.failed", "condition"); ok {
 				t.Errorf("condition = %q, want none (the problem's line names the condition)", got)
 			}
 			if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "seadex-fetch-failed" {
@@ -408,7 +408,7 @@ func TestHandlePreCompareGateSeaDexStreakAdvancesBehindWinningMappingGate(t *tes
 	if store.st.SeadexFailures != degradation.ReconcileEscalationThreshold {
 		t.Errorf("persisted SeadexFailures = %d, want %d (a winning gate must not freeze the streak)", store.st.SeadexFailures, degradation.ReconcileEscalationThreshold)
 	}
-	if n := recorder.CountLevel(slog.LevelWarn, "seadex fetch failed"); n != 1 {
+	if n := recorder.CountLevel(slog.LevelWarn, "seadex.fetch.failed"); n != 1 {
 		t.Errorf("seadex fetch failed WARN lines = %d, want 1 behind the mapping gate", n)
 	}
 	if got := healthstate.SeaDex(st.Observed.SeaDex); got.State != healthstate.Failing || got.Condition != degradation.SeaDexCatalogueFetchFailing {
@@ -590,7 +590,7 @@ func (*cancellingSonarr) Tags(context.Context) ([]arrapi.Tag, error) {
 
 // TestCycleShutdownDuringWalkWarnsNotErrors pins the redeploy contract for
 // the walk phase: a cycle cancelled mid-walk must log the shutdown WARN,
-// never the "library walk failed" line, which would report an arr fault
+// never the "library.walk.failed" line, which would report an arr fault
 // on a routine redeploy - and it is HEALTHY, the same "a redeploy
 // is not an ingest fault" verdict every later interruption arm applies, so a
 // `poll` SIGTERMed mid-walk exits 0 like one SIGTERMed mid-match and the
@@ -609,10 +609,10 @@ func TestCycleShutdownDuringWalkWarnsNotErrors(t *testing.T) {
 	if healthy := timerPass(ctx, s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (a shutdown mid-walk is a redeploy, not an ingest fault)")
 	}
-	if n := recorder.CountExact("cycle interrupted by shutdown during library walk"); n != 1 {
+	if n := recorder.CountExact("scan.pass.interrupted"); n != 1 {
 		t.Errorf("shutdown WARN count = %d, want 1", n)
 	}
-	if n := recorder.CountExact("library walk failed; that arr's library stays as last read"); n != 0 {
+	if n := recorder.CountExact("library.walk.failed"); n != 0 {
 		t.Errorf("walk-failure line logged %d times on a shutdown, want 0", n)
 	}
 	if got := lastReport(t, s).Degraded; got != "" {
@@ -665,7 +665,7 @@ func TestCycleShutdownDuringMatchingWarnsShutdownNotAniList(t *testing.T) {
 	if healthy := timerPass(ctx, s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (a shutdown mid-matching is not an arr failure)")
 	}
-	if n := recorder.CountExact("cycle interrupted by shutdown during matching"); n != 1 {
+	if n := recorder.CountExact("scan.pass.interrupted"); n != 1 {
 		t.Errorf("shutdown WARN count = %d, want 1", n)
 	}
 	if got := lastReport(t, s).Degraded; got != "" {
@@ -732,13 +732,13 @@ func TestCycleShutdownDuringZeroEntryFetchReportsNoReason(t *testing.T) {
 	if healthy := timerPass(ctx, s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (a shutdown is not an ingest failure)")
 	}
-	if n := recorder.CountExact("seadex returned zero entries; skipping comparison, copies kept as stored"); n != 1 {
+	if n := recorder.CountExact("scan.comparison.skipped"); n != 1 {
 		t.Errorf("zero-entries WARN count = %d, want 1 (the outage evidence stays)", n)
 	}
 	// No feed is wired here, so the line must say the arrs are being served
 	// nothing rather than a kept snapshot: an inverted boolean sends an operator
 	// looking for a stale feed on an alert-only deployment.
-	if kept, ok := recordAttr(recorder, "seadex returned zero entries; skipping comparison, copies kept as stored", "feed_kept"); !ok || kept != "false" {
+	if kept, ok := recordAttr(recorder, "scan.comparison.skipped", "feed_kept"); !ok || kept != "false" {
 		t.Errorf("zero-entries WARN feed_kept = %q (found=%t), want \"false\"", kept, ok)
 	}
 	if got := lastReport(t, s).Degraded; got != "" {
@@ -749,7 +749,7 @@ func TestCycleShutdownDuringZeroEntryFetchReportsNoReason(t *testing.T) {
 // TestCycleShutdownDuringSeaDexFetchWarnsShutdownNotSeaDex pins the
 // pre-compare shutdown line: when the cycle context is cancelled while
 // the SeaDex fetch is in flight (a redeploy), the cycle must log the shutdown
-// interruption instead of "seadex fetch failed" (which would blame a healthy
+// interruption instead of "seadex.fetch.failed" (which would blame a healthy
 // upstream), stay healthy, and preserve prior findings.
 func TestCycleShutdownDuringSeaDexFetchWarnsShutdownNotSeaDex(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
@@ -771,10 +771,10 @@ func TestCycleShutdownDuringSeaDexFetchWarnsShutdownNotSeaDex(t *testing.T) {
 	if healthy := timerPass(ctx, s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (a shutdown during the SeaDex fetch is not an arr failure)")
 	}
-	if n := recorder.CountExact("cycle interrupted by shutdown before comparison; findings not re-reported this cycle"); n != 1 {
+	if n := recorder.CountExact("scan.pass.interrupted"); n != 1 {
 		t.Errorf("shutdown WARN count = %d, want 1", n)
 	}
-	if n := recorder.CountExact("seadex fetch failed; skipping comparison, copies kept as stored"); n != 0 {
+	if n := recorder.CountExact("seadex.fetch.failed"); n != 0 {
 		t.Errorf("shutdown misattributed to a SeaDex outage %d times, want 0", n)
 	}
 	if got := lastReport(t, s).Degraded; got != "" {
@@ -821,7 +821,7 @@ func TestCycleCancelledSeaDexFetchLeavesFailureStreakUntouched(t *testing.T) {
 // arm: a mapping refresh failure that falls back to the cached records (a
 // *mapping.StaleMapError) is degraded-but-comparable, so the cycle must still
 // rebuild the Torznab feed AND run the compare (emitting findings), and the
-// "mapping degraded" WARN must carry the structured stale_reason attribute
+// "anime_map.refresh.failed" WARN must carry the structured stale_reason attribute
 // (StaleMapError.LogAttrs), so the degradation class is readable without
 // parsing the message.
 func TestCycleStaleMapStillComparesAndRebuildsFeed(t *testing.T) {
@@ -861,13 +861,13 @@ func TestCycleStaleMapStillComparesAndRebuildsFeed(t *testing.T) {
 	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "mapping-stale" {
 		t.Errorf("degraded reasons = %v, want [mapping-stale]", reasons)
 	}
-	if _, ok := recordAttr(recorder, "mapping degraded", "stale_reason"); !ok {
-		t.Error("\"mapping degraded\" WARN carries no stale_reason attribute; StaleMapError.LogAttrs was not appended")
+	if _, ok := recordAttr(recorder, "anime_map.refresh.failed", "stale_reason"); !ok {
+		t.Error("\"anime_map.refresh.failed\" WARN carries no stale_reason attribute; StaleMapError.LogAttrs was not appended")
 	}
 }
 
 // TestSaveGenuineFailureLogsOnce pins save's fault contract on a cancelled
-// context whose detached retry also fails: one "publish not stored" line for
+// context whose detached retry also fails: one "scan.result.unsaved" line for
 // the two attempts (the live-context single-attempt case is
 // TestSaveGenuineFailureOnLiveContextIsNotRetried's).
 func TestSaveGenuineFailureLogsOnce(t *testing.T) {
@@ -882,13 +882,13 @@ func TestSaveGenuineFailureLogsOnce(t *testing.T) {
 	if store.saves != 0 {
 		t.Errorf("saves = %d, want 0 (every attempt failed)", store.saves)
 	}
-	if n := recorder.CountLevel(slog.LevelWarn, "publish not stored"); n != 1 {
-		t.Errorf("\"publish not stored\" WARN count = %d, want exactly 1 (the failed detached retry must not double-log)", n)
+	if n := recorder.CountLevel(slog.LevelWarn, "scan.result.unsaved"); n != 1 {
+		t.Errorf("\"scan.result.unsaved\" WARN count = %d, want exactly 1 (the failed detached retry must not double-log)", n)
 	}
 }
 
 // TestLoadMappingWarnsOncePerRefusedRefresh pins the degraded mapping's one
-// line: a refused refresh logs "mapping degraded" at WARN with its
+// line: a refused refresh logs "anime_map.refresh.failed" at WARN with its
 // stale_reason, with no condition and no ERROR, and still returns the stale
 // cache.
 func TestLoadMappingWarnsOncePerRefusedRefresh(t *testing.T) {
@@ -910,16 +910,16 @@ func TestLoadMappingWarnsOncePerRefusedRefresh(t *testing.T) {
 	if len(mapCache.Records) != 2 {
 		t.Errorf("loadMapping kept %d records, want the 2 stale records", len(mapCache.Records))
 	}
-	if n := recorder.CountLevel(slog.LevelWarn, "mapping degraded"); n != 1 {
-		t.Errorf("mapping degraded WARN lines = %d, want 1", n)
+	if n := recorder.CountLevel(slog.LevelWarn, "anime_map.refresh.failed"); n != 1 {
+		t.Errorf("anime_map.refresh.failed WARN lines = %d, want 1", n)
 	}
 	if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
 		t.Errorf("ERROR lines = %d, want 0 (a refused refresh is WARN at most)", n)
 	}
-	if _, ok := recorder.AttrValue("mapping degraded", "stale_reason"); !ok {
-		t.Errorf("mapping degraded carries no stale_reason: %v", recorder.Messages())
+	if _, ok := recorder.AttrValue("anime_map.refresh.failed", "stale_reason"); !ok {
+		t.Errorf("anime_map.refresh.failed carries no stale_reason: %v", recorder.Messages())
 	}
-	if got, ok := recorder.AttrValue("mapping degraded", "condition"); ok {
+	if got, ok := recorder.AttrValue("anime_map.refresh.failed", "condition"); ok {
 		t.Errorf("condition = %q, want none (the problem's line names the condition)", got)
 	}
 }
@@ -937,7 +937,7 @@ func degradedReasons(t *testing.T, s *Scout) []string {
 // TestCycleDegradedEarlyReturnsReportTheirGate pins the degraded reason:
 // every degraded-but-healthy gate (unusable map, failed SeaDex fetch, empty
 // SeaDex result) reports the reason naming the gate, which the executor's
-// pass finished line carries.
+// scan.pass.finished line carries.
 // The scoped AniList degradation's own arm of this contract is pinned by
 // TestCycleAniListDegradedComparesMajority.
 func TestCycleDegradedEarlyReturnsReportTheirGate(t *testing.T) {
@@ -1145,7 +1145,7 @@ func (c cancellingMappingTransport) RoundTrip(*http.Request) (*http.Response, er
 // TestCycleShutdownDuringMappingLoadWarnsShutdownNotMapping pins the mapping arm
 // of the misattribution contract: when the cycle context is cancelled while
 // the mapping refresh is in flight (a redeploy), the cycle must log the shutdown
-// interruption instead of "mapping degraded" (which would blame a healthy
+// interruption instead of "anime_map.refresh.failed" (which would blame a healthy
 // upstream), stay healthy, report no degraded reason, and preserve findings.
 func TestCycleShutdownDuringMappingLoadWarnsShutdownNotMapping(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
@@ -1168,13 +1168,13 @@ func TestCycleShutdownDuringMappingLoadWarnsShutdownNotMapping(t *testing.T) {
 	if healthy := timerPass(ctx, s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (a shutdown during the mapping load is not an arr failure)")
 	}
-	if n := recorder.CountExact("mapping degraded"); n != 0 {
-		t.Errorf("'mapping degraded' fired %d times during a shutdown, want 0 (a cancelled load is the shutdown, not a mapping fault)", n)
+	if n := recorder.CountExact("anime_map.refresh.failed"); n != 0 {
+		t.Errorf("'anime_map.refresh.failed' fired %d times during a shutdown, want 0 (a cancelled load is the shutdown, not a mapping fault)", n)
 	}
-	if n := recorder.CountExact("mapping unusable; skipping comparison, copies kept as stored"); n != 0 {
+	if n := recorder.CountExact("scan.comparison.skipped"); n != 0 {
 		t.Errorf("shutdown misattributed to an unusable map %d times, want 0", n)
 	}
-	if n := recorder.CountExact("cycle interrupted by shutdown before comparison; findings not re-reported this cycle"); n != 1 {
+	if n := recorder.CountExact("scan.pass.interrupted"); n != 1 {
 		t.Errorf("shutdown WARN count = %d, want 1", n)
 	}
 	if got := lastReport(t, s).Degraded; got != "" {
@@ -1411,8 +1411,8 @@ func TestLoadMappingOneFailureIsDegraded(t *testing.T) {
 			if _, _, mapErr := s.loadMapping(t.Context(), &st); mapErr == nil {
 				t.Error("loadMapping with a failed refresh returned nil error, want the degraded stale map")
 			}
-			if n := recorder.CountLevel(slog.LevelWarn, "mapping degraded"); n != 1 {
-				t.Errorf("mapping degraded WARN lines = %d, want 1", n)
+			if n := recorder.CountLevel(slog.LevelWarn, "anime_map.refresh.failed"); n != 1 {
+				t.Errorf("anime_map.refresh.failed WARN lines = %d, want 1", n)
 			}
 			if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
 				t.Errorf("ERROR lines = %d, want 0", n)

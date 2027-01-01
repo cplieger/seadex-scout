@@ -23,7 +23,7 @@ func dismissalLines(rec *capture.Recorder) []dismissalLine {
 	var out []dismissalLine
 	for _, r := range rec.Records() {
 		switch r.Message {
-		case "copy state changed", "copy removed":
+		case "library.copy.changed", "library.copy.removed":
 			continue
 		}
 		l := dismissalLine{msg: r.Message, level: r.Level, attrs: map[string]string{}}
@@ -57,7 +57,7 @@ func TestDismissalLines(t *testing.T) {
 		if _, err := cmd.Dismiss(t.Context(), frie, keyA); err != nil {
 			t.Fatal(err)
 		}
-		wantDismissalLine(t, rec, "dismissed", slog.LevelInfo, frieAttrs)
+		wantDismissalLine(t, rec, "finding.copy.dismissed", slog.LevelInfo, frieAttrs)
 
 		rec = capture.Default(t)
 		if _, err := cmd.Dismiss(t.Context(), frie, keyA); err != nil {
@@ -80,7 +80,7 @@ func TestDismissalLines(t *testing.T) {
 		if err := cmd.ShowAgain(t.Context(), frie); err != nil {
 			t.Fatal(err)
 		}
-		wantDismissalLine(t, rec, "shown again", slog.LevelInfo, frieAttrs)
+		wantDismissalLine(t, rec, "finding.copy.shown_again", slog.LevelInfo, frieAttrs)
 
 		rec = capture.Default(t)
 		if err := cmd.ShowAgain(t.Context(), frie); err != nil {
@@ -101,16 +101,16 @@ func TestDismissalLines(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantDismissalLine(t, rec, "dismissed", slog.LevelInfo, map[string]string{"copies": "1", "skipped": "1"})
+		wantDismissalLine(t, rec, "finding.copy.dismissed", slog.LevelInfo, map[string]string{"copies": "1", "skipped": "1"})
 
 		rec = capture.Default(t)
 		if _, err := cmd.ShowAgainAll(t.Context(), []view.Key{frie, other}); err != nil {
 			t.Fatal(err)
 		}
-		wantDismissalLine(t, rec, "shown again", slog.LevelInfo, map[string]string{"copies": "1", "skipped": "1"})
+		wantDismissalLine(t, rec, "finding.copy.shown_again", slog.LevelInfo, map[string]string{"copies": "1", "skipped": "1"})
 	})
 
-	t.Run("a sweep logs dismissals swept at DEBUG with its count, none nothing", func(t *testing.T) {
+	t.Run("a sweep logs finding.dismissals.swept at DEBUG with its count, none nothing", func(t *testing.T) {
 		f := openStore(t)
 		f.publish(t, frie, finding("better_release", keyA, "SubsPlease"))
 		cmd := f.tr.Commands(f.st, func() time.Time { return now })
@@ -124,7 +124,7 @@ func TestDismissalLines(t *testing.T) {
 			t.Errorf("lines of the copy write that ends a dismissal = %+v, want none", got)
 		}
 		f.mustWrite(t, func(tx *store.Tx) error { return f.tr.Sweep(tx, holdNone) })
-		wantDismissalLine(t, rec, "dismissals swept", slog.LevelDebug, map[string]string{"count": "1"})
+		wantDismissalLine(t, rec, "finding.dismissals.swept", slog.LevelDebug, map[string]string{"count": "1"})
 
 		rec = capture.Default(t)
 		f.mustWrite(t, func(tx *store.Tx) error { return f.tr.Sweep(tx, holdNone) })

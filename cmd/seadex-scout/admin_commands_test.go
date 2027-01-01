@@ -190,7 +190,9 @@ func TestAdminLineNamesNoTypedCommand(t *testing.T) {
 		}
 		_ = resp.Body.Close()
 	}
-	if got, want := rec.AttrValuesExact("admin command", "command"), []string{"unknown", verbFingerprint}; !slices.Equal(got, want) {
-		t.Errorf("the lines name the commands %q, want %q", got, want)
+	for line, want := range map[capture.Message]string{"admin.command.refused": "unknown", "admin.command.done": verbFingerprint} {
+		if got := rec.AttrValuesExact(line, "command"); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s names the commands %q, want %q alone", line, got, want)
+		}
 	}
 }

@@ -241,7 +241,7 @@ func TestPeopleUnreadableGoesOn(t *testing.T) {
 	breakPeopleFile(t, p.dir)
 	rec := capture.Default(t)
 	p.compose(t, o)
-	if n := rec.CountLevel(slog.LevelError, "nobody can sign in"); n != 1 {
+	if n := rec.CountLevel(slog.LevelError, "auth.accounts.unavailable"); n != 1 {
 		t.Errorf("ERROR lines = %d, want one: %v", n, rec.Messages())
 	}
 	w := p.atHomeBrowser().ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, madeUpPassword, ""))
@@ -526,6 +526,7 @@ func TestTheAppHasOneOwner(t *testing.T) {
 	if w := owner.ask(t, http.MethodGet, "/api/auth/security-log", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "user_created") {
 		t.Errorf("the security log = %d %s, want it to say that the owner was made", w.Code, w.Body)
 	}
+
 	if w := owner.ask(t, http.MethodGet, "/api/auth/rights", ""); w.Code != http.StatusOK || strings.Contains(w.Body.String(), `"users"`) || !strings.Contains(w.Body.String(), `"triage"`) {
 		t.Errorf("the rights of a key = %d %s, want none over people", w.Code, w.Body)
 	}
@@ -544,6 +545,11 @@ func TestTheAppHasOneOwner(t *testing.T) {
 	}
 	if w := p.call(t, c, http.MethodPost, "/api/passes", []byte(`{"kind":"tick"}`)); w.Code != http.StatusForbidden {
 		t.Errorf("a check by a key that may only see = %d %s, want 403", w.Code, w.Body)
+	}
+	for right, want := range map[string]int{access.RightAPIKeys: http.StatusOK, access.RightView: http.StatusForbidden} {
+		if w := p.call(t, p.ownerKey(t, right), http.MethodGet, "/api/auth/security-log", nil); w.Code != want {
+			t.Errorf("the security log with a key that has %s alone = %d %s, want %d", right, w.Code, w.Body, want)
+		}
 	}
 }
 

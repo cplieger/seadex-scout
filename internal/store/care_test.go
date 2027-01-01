@@ -32,7 +32,7 @@ func TestCare(t *testing.T) {
 	if n := storetest.Count(t, st, "runs", ""); n != 110 || beats != 1+3+1 {
 		t.Errorf("%d runs left after %d writes, want 110 after 5", n, beats)
 	}
-	if rec.CountLevel(slog.LevelWarn, "store retention failed") != 1 {
+	if rec.CountLevel(slog.LevelWarn, "store.retention.failed") != 1 {
 		t.Errorf("lines %v", rec.Messages())
 	}
 	ended, cancel := context.WithCancel(t.Context())

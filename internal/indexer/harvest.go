@@ -125,7 +125,7 @@ func (h *harvester) harvestTitles(ctx context.Context, ups []*upstream, feeds ma
 	if degraded != "" {
 		// The persisted cursor is the harvest's only memory of WHERE the rotation
 		// stopped.
-		h.log.Warn("indexer title harvest checkpoint degraded; the unusable part was dropped and restarts at its baseline (rotation at the head)",
+		h.log.Warn("feed.harvest.restarted", "detail", "the unusable part of the harvest's place was dropped and restarts at its baseline (rotation at the head)",
 			"reason", degraded, "cursor_bytes", len(prevCursor))
 	}
 	defer func() { stats.pending = unharvestedCount(feeds, titles) }()
@@ -235,7 +235,7 @@ func (h *harvester) processHarvestGroup(ctx context.Context, g harvestGroup, r *
 		// An earlier query already titled this group's items
 		// opportunistically (matchHarvest matches the global index);
 		// spend no query on a satisfied group.
-		h.log.Debug("indexer title harvest group already satisfied; skipping query",
+		h.log.Debug("feed.harvest.skipped",
 			"upstream", g.scope, "al_id", g.alID, "items", len(g.keys))
 		return true
 	}
@@ -342,7 +342,7 @@ func (h *harvester) updateHarvestScopeState(scope string, outcome harvestOutcome
 		l.rejected[scope] = 0
 		l.malformed[scope]++
 		if l.malformed[scope] >= consecutiveMalformedLatch {
-			h.log.Warn("indexer title harvest: repeated malformed responses; skipping this upstream's remaining shows this rebuild",
+			h.log.Warn("feed.harvest.given_up", "detail", "repeated malformed responses; this upstream's remaining shows are skipped this rebuild", "reason", "malformed",
 				"upstream", scope, "consecutive", l.malformed[scope])
 			l.failed[scope], l.kind[scope] = true, latchMalformed
 		}
@@ -355,7 +355,7 @@ func (h *harvester) updateHarvestScopeState(scope string, outcome harvestOutcome
 		l.malformed[scope] = 0
 		l.rejected[scope]++
 		if l.rejected[scope] >= consecutiveRejectedLatch {
-			h.log.Warn("indexer title harvest: repeated request rejections; skipping this upstream's remaining shows this rebuild",
+			h.log.Warn("feed.harvest.given_up", "detail", "repeated request rejections; this upstream's remaining shows are skipped this rebuild", "reason", "rejected",
 				"upstream", scope, "consecutive", l.rejected[scope])
 			l.failed[scope], l.kind[scope] = true, latchRejected
 		}
@@ -377,7 +377,7 @@ func (h *harvester) updateHarvestScopeState(scope string, outcome harvestOutcome
 	// no-progress run and latch when even a mixed sequence has produced nothing.
 	l.fruitless[scope]++
 	if !l.blocked(scope) && l.fruitless[scope] >= consecutiveFruitlessLatch {
-		h.log.Warn("indexer title harvest: no show made progress; skipping this upstream's remaining shows this rebuild",
+		h.log.Warn("feed.harvest.given_up", "detail", "no show made progress; this upstream's remaining shows are skipped this rebuild", "reason", "fruitless",
 			"upstream", scope, "consecutive", l.fruitless[scope])
 		l.failed[scope], l.kind[scope] = true, LatchNoProgress
 	}
@@ -468,7 +468,7 @@ func (h *harvester) harvestShow(ctx context.Context, u *upstream, g harvestGroup
 		// This candidate's query is consumed and the show is still
 		// unsatisfied: widen the title.
 	}
-	h.log.Debug("indexer title harvest exhausted its title candidates; show keeps its synthesized title this rebuild",
+	h.log.Debug("feed.harvest.exhausted", "detail", "the show keeps its synthesized title this rebuild",
 		"upstream", u.name, "al_id", g.alID, "candidates", len(candidates))
 	return harvestOK, st.refused
 }
@@ -507,7 +507,7 @@ func (h *harvester) harvestCandidate(ctx context.Context, u *upstream, g harvest
 	if !st.strandWarned && pendingRejected+unusable > 0 {
 		// The stranding classes: this show's own release was named by a result the
 		// harvest could not use.
-		h.log.Warn("indexer title harvest encountered results it could not use for this show's releases",
+		h.log.Warn("feed.harvest.unusable", "detail", "the search gave results that fit none of this show's releases",
 			"upstream", u.name, "al_id", g.alID,
 			"contradictory", pendingRejected, "unusable_title", unusable)
 	}
@@ -518,7 +518,7 @@ func (h *harvester) harvestCandidate(ctx context.Context, u *upstream, g harvest
 		// upstream response, not an operator fault: it resolves nothing, the item keeps
 		// its synthesized title, and the next rebuild retries.
 		r.stats.rejected += rejected
-		h.log.Debug("indexer title harvest results rejected: contradictory identity signals",
+		h.log.Debug("feed.harvest.contradicted",
 			"upstream", u.name, "al_id", g.alID, "rejected", rejected)
 	}
 	return harvestOK, false
@@ -557,13 +557,13 @@ func (h *harvester) classifyHarvestError(err error, u *upstream, alID int, query
 	attrs := append(u.failureAttrs(err), "al_id", alID, "query_type", queryType)
 	switch {
 	case malformedUpstreamBody(err):
-		h.log.Warn("indexer title harvest response malformed; show keeps its synthesized title this rebuild", attrs...)
+		h.log.Warn("feed.harvest.malformed", append(attrs, "detail", "the show keeps its synthesized title this rebuild")...)
 		return harvestShowMalformed
 	case requestScopedHarvestError(err):
-		h.log.Warn("indexer title harvest request rejected; show keeps its synthesized title this rebuild", attrs...)
+		h.log.Warn("feed.harvest.rejected", append(attrs, "detail", "the show keeps its synthesized title this rebuild")...)
 		return harvestShowFailed
 	}
-	h.log.Warn("indexer title harvest query failed; skipping this upstream's remaining shows this rebuild", attrs...)
+	h.log.Warn("feed.harvest.failed", append(attrs, "detail", "this upstream's remaining shows are skipped this rebuild")...)
 	return harvestScopeFailed
 }
 

@@ -96,8 +96,8 @@ func (s *Server) Listen(ctx context.Context) (l *Listeners, err error) {
 		return l, err
 	}
 	l.https.Server, l.plain.Server = productServer(l.counted(secure)), productServer(l.counted(open))
-	s.log.Info("seadex-scout web UI and API listening", "addr", l.https.Listener.Addr().String(), "url", uiURL(https.Addr, port))
-	s.log.Info("seadex-scout Torznab feed listening over plain HTTP", "addr", l.plain.Listener.Addr().String())
+	s.log.Info("app.listener.opened", "serves", "web UI and API", "addr", l.https.Listener.Addr().String(), "url", uiURL(https.Addr, port))
+	s.log.Info("app.listener.opened", "serves", "Torznab feed over plain HTTP", "addr", l.plain.Listener.Addr().String())
 	l.ops, err = httpserver.ListenOps(ctx, httpserver.OpsConfig{
 		Metrics: s.metrics, Healthz: s.healthz, Readyz: s.readyz, Errors: opsError, Logger: s.log,
 		Setting: ops.Name, Addr: ops.Addr, Hosts: s.cfg.Hosts, HostsSetting: wire.AllowedHostsVar,
@@ -105,7 +105,7 @@ func (s *Server) Listen(ctx context.Context) (l *Listeners, err error) {
 	if err != nil {
 		return l, &PortError{Err: err}
 	}
-	s.log.Info("seadex-scout /healthz, /readyz and /metrics listening", "addr", l.ops.Addr().String())
+	s.log.Info("app.listener.opened", "serves", "/healthz, /readyz and /metrics", "addr", l.ops.Addr().String())
 	return l, nil
 }
 
@@ -165,7 +165,7 @@ func (l *Listeners) Serve(ctx context.Context) error {
 	select {
 	case <-idle:
 	case <-time.After(cutOffWait):
-		l.s.log.Warn("a request still runs after it was cut off; the shutdown goes on")
+		l.s.log.Warn("app.request.still_running", "detail", "a request still runs after it was cut off; the shutdown goes on")
 	}
 	return err
 }
@@ -197,7 +197,7 @@ func (s *Server) endLines() {
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
 	if err := s.api.Shutdown(ctx); err != nil {
-		s.log.Warn("the lines of the live lists did not end within the shutdown grace", "err", err)
+		s.log.Warn("live.lists.timed_out", "detail", "the lines of the live lists did not end within the shutdown grace", "error", err)
 	}
 }
 

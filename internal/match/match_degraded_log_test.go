@@ -37,7 +37,7 @@ func (partialOutageAniList) FetchMany(_ context.Context, ids []int) (anilist.Bat
 // failure (not context.Canceled) must surface as the two WARN lines the
 // operator reads - the batch-prefetch "incomplete" warn (a
 // PARTIAL batch failure: id 41 returned, the error hitting id 42's chunk) and
-// the per-id "anilist fallback failed" warn from 42's retry - not be
+// the per-id "anilist.lookup.failed" warn from 42's retry - not be
 // misclassified down to the Debug cancellation arm.
 func TestMatchTransientFailuresLogWarn(t *testing.T) {
 	logger, recorder := capture.New()
@@ -54,18 +54,18 @@ func TestMatchTransientFailuresLogWarn(t *testing.T) {
 	if len(records) != 2 {
 		t.Fatalf("records = %d, want 2", len(records))
 	}
-	if records[0].Message != "anilist batch prefetch incomplete; remaining ids fall back to per-id fetch" || records[0].Level != slog.LevelWarn {
+	if records[0].Message != "anilist.batch.incomplete" || records[0].Level != slog.LevelWarn {
 		t.Errorf("batch record = level %s message %q, want WARN incomplete-prefetch message", records[0].Level, records[0].Message)
 	}
-	if records[1].Message != "anilist fallback failed" || records[1].Level != slog.LevelWarn {
+	if records[1].Message != "anilist.lookup.failed" || records[1].Level != slog.LevelWarn {
 		t.Errorf("fallback record = level %s message %q, want WARN fallback-failed message", records[1].Level, records[1].Message)
 	}
 }
 
 // TestMatchTotalOutageLogsSingleWarn pins the total-outage line: a
 // batch prefetch that fails entirely emits exactly ONE WARN
-// ("anilist batch prefetch failed; skipping per-id fallback for pending ids")
-// and NO per-id "anilist fallback failed" lines, since the per-id fallback is
+// ("anilist.batch.failed")
+// and NO per-id "anilist.lookup.failed" lines, since the per-id fallback is
 // skipped rather than emitting one doomed WARN per pending id.
 // degradedAniList (match_test.go) fails the batch entirely.
 func TestMatchTotalOutageLogsSingleWarn(t *testing.T) {
@@ -83,7 +83,7 @@ func TestMatchTotalOutageLogsSingleWarn(t *testing.T) {
 	if len(records) != 1 {
 		t.Fatalf("records = %d, want 1", len(records))
 	}
-	if records[0].Message != "anilist batch prefetch failed; skipping per-id fallback for pending ids" || records[0].Level != slog.LevelWarn {
+	if records[0].Message != "anilist.batch.failed" || records[0].Level != slog.LevelWarn {
 		t.Errorf("record = level %s message %q, want WARN total-outage message", records[0].Level, records[0].Message)
 	}
 }

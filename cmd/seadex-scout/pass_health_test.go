@@ -109,7 +109,7 @@ func TestPublishStoresHealthAndTheFinish(t *testing.T) {
 			}
 		})
 	}
-	wantTold("problem started", run.ID)
+	wantTold("condition.state.began", run.ID)
 
 	p.reopen(t, harnessOptions{})
 	second := p.runExecuted(t, passes.KindFull)
@@ -117,7 +117,7 @@ func TestPublishStoresHealthAndTheFinish(t *testing.T) {
 	if wantV := (healthstate.Verdict{State: healthstate.Failing, Reason: "walk_empty", Condition: degradation.LibraryWalkEmpty}); got != wantV {
 		t.Errorf("radarr after the second empty list = %+v, want %+v", got, wantV)
 	}
-	wantTold("problem worsened", second.ID)
+	wantTold("condition.state.changed", second.ID)
 	if got := p.condition(t, "arr:sonarr").Verdict.State; got != healthstate.OK {
 		t.Errorf("sonarr = %q, want ok", got)
 	}
@@ -402,7 +402,7 @@ func TestARestartLoopWaitsBeforeTheNextFullCheck(t *testing.T) {
 			if ran := p.ranSince(t, 3); !slices.Equal(ran, []string{"quick by timer", "full by timer"}) {
 				t.Errorf("15 minutes after the last check began %v had run, want the full one too", ran)
 			}
-			if n := rec.CountLevel(slog.LevelWarn, "the end of seadex-scout cut the last full checks short"); n != 1 {
+			if n := rec.CountLevel(slog.LevelWarn, "scan.full_check.postponed"); n != 1 {
 				t.Errorf("the wait was said %d times, want once", n)
 			}
 		})

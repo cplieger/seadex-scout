@@ -54,7 +54,7 @@ func TestAnothersRunDirLeavesTheSocketUnserved(t *testing.T) {
 // no socket into run.
 func (d *daemon) wantNoSockets(t *testing.T, run string) {
 	t.Helper()
-	const msg = "the app's own commands do not work until its next start"
+	const msg = "admin.socket.unavailable"
 	r := d.logs.wait(t, msg, 1, func(r logRecord) bool { return r.level() == "WARN" && strings.HasPrefix(r.msg(), msg) })
 	if r.str("commands") != "poll, admin" || r.str("error_kind") == "" || r.str("error") != "" {
 		t.Errorf("%s: %v, want both commands, the refusal's kind and no error text", msg, r)

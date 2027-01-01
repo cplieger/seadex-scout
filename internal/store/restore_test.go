@@ -136,7 +136,7 @@ func TestRestore(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if n := rec.CountLevel(slog.LevelWarn, "store restored"); n != 1 {
+		if n := rec.CountLevel(slog.LevelWarn, "store.restore.done"); n != 1 {
 			t.Errorf("told %d times, want once", n)
 		}
 	})
@@ -146,7 +146,7 @@ func TestRestore(t *testing.T) {
 		if err := st.Start(t.Context(), func(*store.Tx) error { return mine }); !errors.Is(err, mine) {
 			t.Fatalf("Start = %v", err)
 		}
-		if err := st.Start(t.Context()); err != nil || rec.Count("store restored") != 1 {
+		if err := st.Start(t.Context()); err != nil || rec.Count("store.restore.done") != 1 {
 			t.Errorf("Start = %v, lines %v", err, rec.Messages())
 		}
 	})
@@ -179,7 +179,7 @@ func TestRestore(t *testing.T) {
 		if n := storetest.Count(t, st, "feed_keys", "name = 'before' and revoked_at > 0"); n != 1 {
 			t.Errorf("%d revoked keys of the backup in the list, want its one", n)
 		}
-		if err := st.Start(t.Context()); err != nil || !rec.HasAttr("store restored", "detail", store.FeedKeysOffSays) || !st.Restored().FeedKeysOff {
+		if err := st.Start(t.Context()); err != nil || !rec.HasAttr("store.restore.done", "detail", store.FeedKeysOffSays) || !st.Restored().FeedKeysOff {
 			t.Errorf("Start = %v, told %+v; want the log and the store to say that the feed keys are off", err, st.Restored())
 		}
 	})

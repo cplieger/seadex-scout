@@ -431,7 +431,7 @@ func TestCycleLibraryWalkFailureIsDegraded(t *testing.T) {
 	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle returned healthy=false, want true: a failed arr walk is degraded, not the app's fault")
 	}
-	if n := recorder.CountExact("library walk failed; that arr's library stays as last read"); n != 1 {
+	if n := recorder.CountExact("library.walk.failed"); n != 1 {
 		t.Errorf("walk-failure ERROR count = %d, want 1", n)
 	}
 	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "walk-failed" {
@@ -484,7 +484,7 @@ func TestNewNilLoggerFallsBackToDefault(t *testing.T) {
 
 	s.loadState(t.Context())
 
-	if n := recorder.CountExact("stored state not read; the check ends"); n != 1 {
+	if n := recorder.CountExact("scan.state.unread"); n != 1 {
 		t.Errorf("state-load failure logged through the default logger %d times, want 1", n)
 	}
 }
@@ -523,7 +523,7 @@ func recordsContainString(recorder *capture.Recorder, sub string) bool {
 }
 
 // TestWalkFailureLogsAndReportErrorAreLogSafe pins the walk-failure log
-// sites: the "library walk failed" ERROR carries the failure's class
+// sites: the "library.walk.failed" ERROR carries the failure's class
 // attributes and the arr, with or without a feed, and no captured record
 // holds a credential, the arr's own message or a URL it quoted.
 func TestWalkFailureLogsAndReportErrorAreLogSafe(t *testing.T) {
@@ -586,7 +586,7 @@ func TestWalkFailureLogsAndReportErrorAreLogSafe(t *testing.T) {
 			if healthy := timerPass(t.Context(), s); !healthy {
 				t.Fatal("Cycle returned healthy=false, want true: a failed arr walk is degraded, not the app's fault")
 			}
-			const walkFailed = "library walk failed; that arr's library stays as last read"
+			const walkFailed = "library.walk.failed"
 			if n := recorder.CountExact(walkFailed); n != 1 {
 				t.Fatalf("walk-failure ERROR count = %d, want 1", n)
 			}
@@ -720,7 +720,7 @@ func TestWalkFailureLogsCarryArrIdentity(t *testing.T) {
 		if healthy := timerPass(t.Context(), s); !healthy {
 			t.Fatal("Cycle returned healthy=false, want true: a failed arr walk is degraded, not the app's fault")
 		}
-		if arr, ok := recordAttr(recorder, "library walk failed; that arr's library stays as last read", "arr"); !ok || arr != library.ArrSonarr {
+		if arr, ok := recordAttr(recorder, "library.walk.failed", "arr"); !ok || arr != library.ArrSonarr {
 			t.Errorf("walk-failure ERROR arr attr = %q (found=%t), want %q", arr, ok, library.ArrSonarr)
 		}
 		if got := skippedNames(s.skipped); !slices.Equal(got, []string{library.ArrSonarr}) {
@@ -745,7 +745,7 @@ func TestWalkFailureLogsCarryArrIdentity(t *testing.T) {
 		if healthy := timerPass(t.Context(), s); !healthy {
 			t.Fatal("feed-configured Cycle returned healthy=false, want true: a failed arr walk is degraded, not the app's fault")
 		}
-		if arr, ok := recordAttr(recorder, "library walk failed; that arr's library stays as last read", "arr"); !ok || arr != library.ArrRadarr {
+		if arr, ok := recordAttr(recorder, "library.walk.failed", "arr"); !ok || arr != library.ArrRadarr {
 			t.Errorf("walk-failure ERROR arr attr = %q (found=%t), want %q", arr, ok, library.ArrRadarr)
 		}
 		if got := skippedNames(s.skipped); !slices.Equal(got, []string{library.ArrRadarr}) {
@@ -793,8 +793,8 @@ func TestSaveGenuineFailureOnLiveContextIsNotRetried(t *testing.T) {
 	if store.st.SeadexFailures != 0 {
 		t.Error("state was persisted by a retry, want the genuinely-failed save left unpersisted")
 	}
-	if n := recorder.CountLevel(slog.LevelWarn, "publish not stored"); n != 1 {
-		t.Errorf("\"publish not stored\" WARN count = %d, want exactly 1", n)
+	if n := recorder.CountLevel(slog.LevelWarn, "scan.result.unsaved"); n != 1 {
+		t.Errorf("\"scan.result.unsaved\" WARN count = %d, want exactly 1", n)
 	}
 }
 
@@ -814,11 +814,11 @@ func TestSaveRefusedAfterAFailedLoadWarnsOnly(t *testing.T) {
 
 			s.save(ctx, &State{})
 
-			if n := recorder.CountLevel(slog.LevelWarn, "state save refused; the last state load failed"); n != 1 {
+			if n := recorder.CountLevel(slog.LevelWarn, "scan.save.refused"); n != 1 {
 				t.Errorf("refusal WARN count = %d, want 1", n)
 			}
-			if n := recorder.CountExact("publish not stored"); n != 0 {
-				t.Errorf("\"publish not stored\" count = %d, want 0", n)
+			if n := recorder.CountExact("scan.result.unsaved"); n != 0 {
+				t.Errorf("\"scan.result.unsaved\" count = %d, want 0", n)
 			}
 		})
 	}

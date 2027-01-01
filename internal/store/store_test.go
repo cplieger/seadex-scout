@@ -184,7 +184,7 @@ func TestWrite(t *testing.T) {
 		st := storetest.Open(t, func(o *store.Options) { o.OnSaved = func(topic string, _ []string) { t.Errorf("heard %s", topic) } })
 		mine, after := errors.New("mine"), false
 		err := st.Write(t.Context(), opTest, func(tx *store.Tx) error {
-			tx.Line(slog.LevelInfo, "saved")
+			tx.Log().Info("saved")
 			tx.AfterCommit(func() { after = true })
 			return errors.Join(saveKey("one")(tx), mine)
 		})
@@ -245,7 +245,7 @@ func TestWrite(t *testing.T) {
 		st := storetest.Open(t)
 		ctx := store.WithActor(store.WithRun(store.WithActor(t.Context(), store.ActorScout), 7), "anna")
 		err := st.Write(ctx, opTest, func(tx *store.Tx) error {
-			tx.Line(slog.LevelInfo, "saved", "k", "v")
+			tx.Log().Info("saved", "k", "v")
 			if rec.Count("saved") != 0 {
 				t.Errorf("lines before the commit: %v", rec.Messages())
 			}
@@ -309,7 +309,7 @@ func TestWrite(t *testing.T) {
 		if err := st.Write(t.Context(), opTest, saveKey("one")); !errors.Is(err, store.ErrFull) {
 			t.Errorf("Write = %v, want ErrFull", err)
 		}
-		if rec.CountLevel(slog.LevelError, "the store has no room to save; nothing was saved") != 1 {
+		if rec.CountLevel(slog.LevelError, "store.write.no_room") != 1 {
 			t.Errorf("lines %v", rec.Messages())
 		}
 		undo()
@@ -336,7 +336,7 @@ func TestWrite(t *testing.T) {
 		if err := st.View(t.Context(), func(*store.ReadTx) error { return nil }); !errors.Is(err, store.ErrStopping) {
 			t.Errorf("the next read = %v, want ErrStopping", err)
 		}
-		if stopped != 1 || rec.CountLevel(slog.LevelError, "store write failed") != 1 {
+		if stopped != 1 || rec.CountLevel(slog.LevelError, "store.write.failed") != 1 {
 			t.Errorf("stopped %d times, lines %v", stopped, rec.Messages())
 		}
 	})
@@ -351,7 +351,7 @@ func TestWrite(t *testing.T) {
 				t.Fatalf("View = %v, want ErrDamaged", err)
 			}
 		}
-		if changed != 1 || rec.CountLevel(slog.LevelError, "the store is damaged; stop the container and restore a backup") != 1 {
+		if changed != 1 || rec.CountLevel(slog.LevelError, "store.file.damaged") != 1 {
 			t.Errorf("told %d times, lines %v", changed, rec.Messages())
 		}
 		libtest.FailReads(t, db, nil)
@@ -417,7 +417,7 @@ func TestAJoinedSaveThatWasTakenBackIsNeverSettled(t *testing.T) {
 	save := func(name string, end error) error {
 		return file.Save(t.Context(), func(ctx context.Context, sq *sqlitestore.Tx) error {
 			err := st.Join(ctx, sq, store.OpSettings, func(tx *store.Tx) error {
-				tx.Line(slog.LevelInfo, "settings saved", "section", name)
+				tx.Log().Info("settings.section.saved", "section", name)
 				tx.AfterCommit(func() { done = append(done, name) })
 				return nil
 			})
@@ -432,7 +432,7 @@ func TestAJoinedSaveThatWasTakenBackIsNeverSettled(t *testing.T) {
 		if !slices.Equal(done, want) {
 			t.Errorf("done %q, want %q", done, want)
 		}
-		if got := lines.AttrValuesExact("settings saved", "section"); !slices.Equal(got, want) {
+		if got := lines.AttrValuesExact("settings.section.saved", "section"); !slices.Equal(got, want) {
 			t.Errorf("lines of the saves %q, want %q", got, want)
 		}
 	}

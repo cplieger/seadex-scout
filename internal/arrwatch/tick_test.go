@@ -338,7 +338,7 @@ func TestFailedTicks(t *testing.T) {
 			t.Fatal("the gate still sends after 8 failures, so nothing here is tested")
 		}
 		f.wantFailing("sonarr", t0, arrwalk.FailureUnreachable)
-		if got, want := rec.AttrValuesExact("arr status reads failing", "class"), []string{"arr_unreachable"}; !slices.Equal(got, want) {
+		if got, want := rec.AttrValuesExact("arr.status.failed", "class"), []string{"arr_unreachable"}; !slices.Equal(got, want) {
 			t.Errorf("lines name the classes %q, want %q", got, want)
 		}
 	})
@@ -482,15 +482,15 @@ func TestTicksWriteOnlyWhenTheHealthChanges(t *testing.T) {
 		if strings.Contains(text, sentinel) || strings.Contains(text, "https://") {
 			t.Errorf("a line holds the arr's words: %q", text)
 		}
-		if strings.HasPrefix(r.Message, "arr status reads") {
+		if strings.HasPrefix(r.Message, "arr.status.") {
 			got = append(got, strings.TrimSpace(fmt.Sprintf("%s %s %s %s", r.Level, r.Message, attrs["arr"], attrs["class"])))
 		}
 	}
 	want := []string{
-		"WARN arr status reads failing sonarr arr_status",
-		"WARN arr status reads failing sonarr " + string(arrwalk.FailureUnauthorized),
-		"WARN arr status reads failing sonarr arr_status",
-		"INFO arr status reads answer again sonarr",
+		"WARN arr.status.failed sonarr arr_status",
+		"WARN arr.status.failed sonarr " + string(arrwalk.FailureUnauthorized),
+		"WARN arr.status.failed sonarr arr_status",
+		"INFO arr.status.recovered sonarr",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("lines =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -504,7 +504,7 @@ func TestAnUnknownQueueStepIsToldOnce(t *testing.T) {
 	rec := capture.Default(t)
 	s.set([]download{{id: "H1", state: "downloading", episodes: []int{1}}, {state: "delay", episodes: []int{2}}}, grabbed(1, t0, "H1", 1))
 	f.tick(s, 0)
-	if n := rec.CountExact("arr queue state unknown"); n != 0 {
+	if n := rec.CountExact("arr.queue.unknown"); n != 0 {
 		t.Errorf("%d lines for a known step and a release the arr holds back, want none", n)
 	}
 	s.set([]download{{id: "H1", state: "paused", episodes: []int{1}}}, grabbed(1, t0, "H1", 1))
@@ -513,7 +513,7 @@ func TestAnUnknownQueueStepIsToldOnce(t *testing.T) {
 		f.tick(s, n)
 		f.tick(r, n)
 	}
-	if got, want := rec.AttrValuesExact("arr queue state unknown", "arr"), []string{"sonarr", "radarr"}; !slices.Equal(got, want) {
+	if got, want := rec.AttrValuesExact("arr.queue.unknown", "arr"), []string{"sonarr", "radarr"}; !slices.Equal(got, want) {
 		t.Errorf("lines for %q, want one each for %q", got, want)
 	}
 	if g := f.grab("H1"); g.State != grablog.Grabbed || !g.InProgress {

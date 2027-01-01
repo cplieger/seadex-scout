@@ -39,7 +39,7 @@ func (st *Store) RunCare(ctx context.Context, now time.Time, beat func()) {
 			beat()
 			if err != nil {
 				if ctx.Err() == nil && !NoSaves(err) {
-					slog.Warn("store retention failed", "rows", r.name, "error", err)
+					slog.Warn("store.retention.failed", "rows", r.name, "error", err)
 				}
 				break
 			}

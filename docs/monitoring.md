@@ -100,10 +100,10 @@ seadex-scout cannot see your alert pipeline, which leaves these limits:
 
 ## Logs
 
-seadex-scout writes its log to standard output, as JSON by default or as text with `LOG_FORMAT=text`, at the level that Settings, Log sets, `info` by default. A line names an error by its kind in `error_kind`, such as `canceled`, `upstream_refused` or `open: permission denied`, and never by its text, because that text can hold an address, a key or a stored value. A failed call to another service has its cause in `cause`: `dns`, `refused`, `reset`, `timeout`, `tls` or `too_large`. A path or an address that you need to find the cause has a field of its own, such as `path` for the key file or `leads_to` for the server that a refused redirect points at. No alert rule reads the log. Every line is for diagnosis and may change in any release. These lines help when something is wrong:
+seadex-scout writes its log to standard output, as JSON by default or as text with `LOG_FORMAT=text`, at the level that Settings, Log sets, `info` by default. A line names an error by its kind in `error_kind`, such as `canceled`, `upstream_refused` or `open: permission denied`, and never by its text, because that text can hold an address, a key or a stored value. A failed call to another service has its cause in `cause`: `dns`, `refused`, `reset`, `timeout`, `tls` or `too_large`. A path or an address that you need to find the cause has a field of its own, such as `path` for the key file or `leads_to` for the server that a refused redirect points at. The `msg` of each line is a name that never changes with the case, such as `scan.pass.finished`, and `detail` has a sentence where the name alone does not say what it means for you. No alert rule reads the log. Every line is for diagnosis and may change in any release. These lines help when something is wrong, and [the last part of this section](#every-line) lists all of them:
 
-- `sonarr reachable` at start, or `sonarr ping failed at startup` when the address is wrong or Sonarr is down. Radarr's lines start with `radarr`.
-- `sonarr API unsupported`, at `warn`, when Sonarr answers but seadex-scout cannot read its API. Every full check then fails its library read until you fix it. `reason` names the cause:
+- `arr.api.reachable` at start, or `arr.api.check_failed` when the address is wrong or the app is down. `arr` is `sonarr` or `radarr`.
+- `arr.api.unsupported`, at `warn`, when Sonarr or Radarr answers but seadex-scout cannot read its API. Every full check then fails its library read until you fix it. `reason` names the cause:
   - `v5_unreachable`: Sonarr announces API v5 but `/api/v5` does not answer, so let `/api/v5` through your reverse proxy.
   - `no_version_header`: the answers carry no `X-Application-Version` header, so let the header through your reverse proxy.
   - `not_api`: a web page answered instead of the API, so fix the base path in the URL.
@@ -111,20 +111,271 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
   - `unsupported_version`: the version is too old, so run Sonarr 4 or later.
   - `unknown_generation`: the server announces an API version seadex-scout cannot read, so update seadex-scout.
   - `unknown`: the API answered in a way seadex-scout does not recognise.
-- `pass finished` closes every check with its `outcome`, at `warn` when it was interrupted and `error` when it failed.
-- `library summary` closes each full pass that compared something: how many copies stand at each judgement, such as `have_best` and `have_unlisted`, then `anime`, the titles SeaDex or the map knows, `all_best`, those wholly at the best release, and `all_best_or_alt`, those wholly at releases SeaDex lists. `upgrades`, `optional_upgrades` and `manual_review` count what there is to do, without what you dismissed or ignored. `nyaa_feed` and `ab_feed` are the releases each feed offers, and `ab_held` those that wait for the AnimeBytes passkey. `mapped` counts the SeaDex entries that the ID map leads to a series or a film, whether you have it or not, and `unmapped` those it does not, which are looked for by their title. `sonarr_mapped`, `sonarr_unmapped`, `radarr_mapped` and `radarr_unmapped` say the same for each app, and an unmapped entry of an unknown kind is in `unmapped` alone. `added`, `removed` and `changed` count the titles that came to Sonarr and Radarr, went from them or have other files or details since the last full pass that read them.
-- `settings in force` at start has every setting, for each secret only whether it is set, and in `own_mappings` the number of your overrides. `unreadable` names the sections that cannot be read, for which the defaults hold.
-- `no check begins while its start cannot be saved`, at `warn` once an hour, when the store takes no saves: the check would fetch everything for nothing. It begins by itself once saves work.
-- `reconcile started` opens each full pass, with the time between two of them in `interval`.
-- `indexer request` is one line for each search, each read of the RSS feed and each question what the indexer can do (`t` is `caps` then): the tracker in `scope`, the words of the search in `q`, `season` and `ep`, and in `returned` how many releases it answered.
+- `scan.pass.finished` closes every check with its `outcome`, at `warn` when it was interrupted and `error` when it failed.
+- `library.summary.counted` closes each full pass that compared something: how many copies stand at each judgement, such as `have_best` and `have_unlisted`, then `anime`, the titles SeaDex or the map knows, `all_best`, those wholly at the best release, and `all_best_or_alt`, those wholly at releases SeaDex lists. `upgrades`, `optional_upgrades` and `manual_review` count what there is to do, without what you dismissed or ignored. `nyaa_feed` and `ab_feed` are the releases each feed offers, and `ab_held` those that wait for the AnimeBytes passkey. `mapped` counts the SeaDex entries that the ID map leads to a series or a film, whether you have it or not, and `unmapped` those it does not, which are looked for by their title. `sonarr_mapped`, `sonarr_unmapped`, `radarr_mapped` and `radarr_unmapped` say the same for each app, and an unmapped entry of an unknown kind is in `unmapped` alone. `added`, `removed` and `changed` count the titles that came to Sonarr and Radarr, went from them or have other files or details since the last full pass that read them.
+- `settings.values.in_force` at start has every setting, for each secret only whether it is set, and in `own_mappings` the number of your overrides. `unreadable` names the sections that cannot be read, for which the defaults hold.
+- `scan.pass.not_begun`, at `warn` once an hour, when the store takes no saves: the check would fetch everything for nothing. It begins by itself once saves work.
+- `scan.pass.started` opens each full pass, with the time between two of them in `interval`.
+- `feed.request.answered` is one line for each search, each read of the RSS feed and each question what the indexer can do (`t` is `caps` then): the tracker in `scope`, the words of the search in `q`, `season` and `ep`, and in `returned` how many releases it answered.
 - `httpclient.response.slow`, at `warn`, when Prowlarr took more than 10 seconds to answer for a tracker, with the tracker in `upstream` and the time in `duration`.
-- `the stored SeaDex list is older than the quick check's window reaches`, at `warn`, when no check has read SeaDex for about two days. The indexer stays as it is until the next full pass, because changes in between could be missing.
-- `problem started` and `problem ended` frame each problem of a `component`.
-- `condition.state.began`, `condition.state.changed` and `condition.state.ended` tell what is wrong with the store, its backups, the settings, the accounts, the certificate and the lists of proxies and hosts. They have the `code` of the [notes on each alert](#notes-on-each-alert), what it means in `detail`, and in `stood_seconds` how long it stood. A problem begins at `error` and a warning at `warn`. After a restart each one that still stands begins once more.
+- `seadex.changes.out_of_reach`, at `warn`, when no check has read SeaDex for about two days. The indexer stays as it is until the next full pass, because changes in between could be missing.
+- `condition.state.began`, `condition.state.changed` and `condition.state.ended` tell when something is wrong, when that gets worse and when it is over, with a `code`. A problem begins at `error` and a warning at `warn`.
+  - For the store, its backups, the settings, the accounts, the certificate and the lists of proxies and hosts, `code` is one of the [notes on each alert](#notes-on-each-alert), `detail` says what it means, and `stood_seconds` how long it stood. After a restart each one that still stands begins once more.
+  - For a check, Sonarr, Radarr, SeaDex, AniList, the ID map and the indexer, `component` names what has the trouble, and `duration_ms` says how long it stood. One that lasts has its code in `condition` too.
 - `auth.sign_in.succeeded` and `auth.sign_in.refused` are one line for each sign-in, with the address in `client_ip` and, for a refused one, why in `reason`. `auth.credential.refused` tells of a session or an API key that is no good any more, and `auth.method.locked`, at `warn`, that too many wrong tries locked a way to sign in. Every change of the account has a line too, such as `auth.password.changed`. [access's page about its log](https://github.com/cplieger/access/blob/dev/docs/log-lines.md) lists them all. None has a password, a key or a name that somebody typed.
 - `memlimit.limit.near`, at `warn`, once after a start, when seadex-scout comes close to the memory limit of its container. Give the container more memory.
-- `backup.made`, `backup.removed` and `backup.failed` name each file of the [backups](../README.md#backups). `somebody acts on the backups` says who brings one back, deletes one or chooses their folder, with the act in `act`. After a restore was asked for, `seadex-scout ends now, and its next start brings the backup back` follows, and the next start says `store restored`.
-- `release finding exported` and `release finding resolved` carry the series' `class`, `al_id`, `arr`, `season` and `finding`.
+- `backup.made`, `backup.removed` and `backup.failed` name each file of the [backups](../README.md#backups). `backup.act.asked` says who brings one back, deletes one or chooses their folder, with the act in `act`. After a restore was asked for, `app.restart.wanted` follows, and the next start says `store.restore.done`.
+- `finding.release.exported` and `finding.release.resolved` carry the series' `class`, `al_id`, `arr`, `season` and `finding`.
+
+### Every line
+
+`msg` is the name of a line and never changes with the case, so search for it. `detail` says more where the name does not. These are the lines of seadex-scout itself. A name that is not here comes from one of [the libraries it is built on](https://github.com/cplieger/go), such as `httpserver.request.answered`.
+
+#### The start, the ports and the end
+
+| Line | Level | What it says |
+| --- | --- | --- |
+| `app.server.started` | info | seadex-scout serves. `cadence` is how often it checks |
+| `app.server.stopped` | info, warn | seadex-scout has ended, and `cause` says why. At `warn` after a save whose end nobody knows |
+| `app.server.start_failed` | error | The start failed. `fix` says what to do where that is known |
+| `app.server.start_interrupted` | warn | The container was stopped during the start |
+| `app.restart.wanted` | info | seadex-scout ends so that its next start brings a backup back |
+| `app.listener.opened` | info | A port is open: `serves` says what for, `addr` and `url` where |
+| `app.listener.failed` | error | A port stopped answering, so seadex-scout ends |
+| `app.listener.stopped` | warn | A port stopped with an error during the end |
+| `app.listener.cut` | warn | Requests that still ran at the end were cut off |
+| `app.request.still_running` | warn | One request did not stop when it was cut off |
+| `live.lists.timed_out` | warn | Open pages did not let go of their connection in time at the end |
+| `app.sign_in.stop_failed` | error | The sign-in did not stop cleanly at the end |
+| `app.health.stopped` | error | The health status is no longer kept, so `/healthz` answers `503` |
+| `app.command.refused` | error | The command after `seadex-scout` is not known. `valid` lists them |
+| `app.log_format.unknown` | warn | `LOG_FORMAT` is neither `json` nor `text`, so the log is JSON |
+| `app.web_ui.unread` | error | The files of the web UI do not read, so the start ends |
+| `app.api.unbound` | error | The API does not fit together, so the start ends |
+
+#### Commands on the server
+
+| Line | Level | What it says |
+| --- | --- | --- |
+| `admin.command.done` | info | A command about the certificate ran: `command` names it |
+| `admin.command.refused` | info | A command about the certificate was refused |
+| `admin.socket.unavailable` | warn | `commands` names the commands that do not work until the next start, and `fix` what helps |
+| `admin.socket.stopped` | warn | The commands on the server do not work until the next start |
+| `poll.request.queued` | info | A `poll` asked for a check, and it waits for its turn |
+| `poll.request.refused` | warn | A `poll` asked for a check, and the queue did not take it |
+| `poll.socket.stopped` | warn | `poll` does not work until the next start |
+| `poll.pass.progressed` | info | Written by `poll` itself: `event` is `queued`, `started` or `done` |
+| `poll.pass.finished` | info | Written by `poll` itself: the check ended well |
+| `poll.pass.failed` | warn | Written by `poll` itself: the check failed, and `reason` says why |
+| `poll.socket.refused` | error | Written by `poll` itself: another user than that of the container ran it |
+| `poll.socket.unanswered` | error | Written by `poll` itself: seadex-scout does not run |
+| `poll.connection.lost` | error | Written by `poll` itself: the connection ended before the check did |
+| `poll.wait.interrupted` | warn | Written by `poll` itself: somebody stopped it while it waited |
+| `poll.request.unsent` | error | Written by `poll` itself: it could not ask for the check |
+
+#### Settings
+
+| Line | Level | What it says |
+| --- | --- | --- |
+| `settings.values.in_force` | info | Every setting at the start |
+| `settings.section.saved` | varies | Somebody saved a section: `section`, and the fields in `changed` |
+| `settings.section.unread` | varies, warn | A section cannot be read. `detail` says what counts meanwhile. At `error` when every check fails for it |
+| `settings.section.readable` | info | The section can be read again |
+| `settings.store.unread` | error | No setting can be read, so the defaults count, without a key, until they can |
+| `settings.start_line.cut` | warn | A part of `settings.values.in_force` could not be read |
+| `settings.apply.failed` | warn | The saved settings are not in force yet. seadex-scout tries again every minute |
+| `settings.apply.recovered` | info | They are in force now |
+| `settings.time_zone.unknown` | warn | The time zone is not known here, so the clock of the container counts |
+| `reach.proxy.refused` | error | An entry of `TRUSTED_PROXIES` cannot be used. `position` counts from 1 |
+| `reach.host.refused` | error | An entry of `ALLOWED_HOSTS` cannot be used. `position` counts from 1 |
+| `tls.certificate.names_failed` | warn | The certificate could not be made for the new names. The next start tries again |
+| `auth.accounts.unavailable` | error | The accounts cannot be read, so nobody can sign in and no API key works |
+
+#### The store, the key file and the backups
+
+| Line | Level | What it says |
+| --- | --- | --- |
+| `store.file.open_failed` | error | The store cannot be opened. `reason` says why, `newest_backup` names the newest backup |
+| `store.file.damaged` | error | A read or a save met damage in the store |
+| `store.file.close_failed` | error | The store did not close cleanly at the end |
+| `store.data.missing` | error | The store is gone, and a backup or the key file of it is still there |
+| `store.write.failed` | error | Nobody knows whether a save is on the disk, so seadex-scout ends and starts again. `op` names the save |
+| `store.write.no_room` | error | The store has no room, and nothing was saved |
+| `store.start.failed` | warn | The first save of the start failed |
+| `store.restore.done` | varies | This start goes on with a backup, made at `backup_at` |
+| `store.restore.failed` | warn | The backup that somebody asked for was not brought back |
+| `store.retention.failed` | warn | Old rows could not be deleted. `rows` says which |
+| `store.conditions.unread` | warn | Not everything that can be wrong with the store could be looked at |
+| `store.key.created` | info | The first start made the key file. Keep a copy |
+| `store.key.missing` | error | The key file is missing. `path` says where it has to be |
+| `store.key.foreign` | error | The key file at `path` belongs to another installation |
+| `store.key.unchecked` | error | The key file is missing, and nobody can tell what was sealed with it |
+| `store.key.unread` | error | The key file at `path` cannot be read |
+| `store.key.create_failed` | error | The key file could not be made |
+| `store.key.unnoted` | warn | The store could not note the name of the new key file. The next start does |
+| `store.key.close_failed` | error | The key file did not close cleanly at the end |
+| `backup.act.asked` | info | Somebody brings a backup back, deletes one or chooses their folder: `act` and `by` |
+| `backup.list.unread` | error | The folder of the backups cannot be read |
+| `backup.settings.unread` | warn | The settings of the backups cannot be read. `detail` says how many backups stay |
+
+#### Sonarr and Radarr
+
+| Line | Level | What it says |
+| --- | --- | --- |
+| `arr.api.reachable` | info | The app in `arr` answered at the start, with its version |
+| `arr.api.check_failed` | warn | It did not answer at the start |
+| `arr.api.unsupported` | warn | It answered, and seadex-scout cannot read its API. `reason` names the cause |
+| `arr.api.check_cancelled` | debug | The container was stopped before it answered |
+| `arr.key.missing` | error | It is turned on, and its API key is not set. `secret` names the setting |
+| `arr.key.unopened` | error | It is turned on, and its stored API key does not open |
+| `arr.client.refused` | error | Its address or its API key cannot be used |
+| `arr.status.failed` | varies | The look at its queue each minute fails |
+| `arr.status.recovered` | varies | It answers again |
+| `arr.queue.unknown` | warn | Its queue has a state that seadex-scout does not know |
+| `arr.watch.store_failed` | warn | The look each minute could not use the store |
+| `arr.history.unread` | warn | Its history of one title could not be read |
+| `arr.gate.code_unknown` | error | A call to it was refused for a reason that this version does not know |
+| `connection.address.unchanged` | error | Calls still go where they went before a save of the settings |
+| `connection.key_record.unread` | warn | Nobody can tell since when a refused key is off |
+| `connection.key_record.undeleted` | warn | The note that a replaced key was off is still there. That key is no longer sent |
+| `library.walk.completed` | info | The libraries were read |
+| `library.walk.partial` | warn | Sonarr did not return the episodes of some series: `skipped` counts them |
+| `library.walk.failed` | warn | The library of `arr` could not be read, so the last one counts |
+| `library.walk.empty` | warn | `arr` listed nothing that can be used, so the last library counts |
+| `library.list.empty` | warn | `arr` has no item at all |
+| `library.list.filtered_empty` | warn | No item of `arr` has the tags you chose |
+| `library.list.without_id` | warn | Items without an id were left out |
+| `library.tags.unread` | warn | The tags of `arr` could not be read, so the stored ones count |
+| `library.series.unread` | warn | The episodes of one series could not be read |
+| `library.series.files_missing` | warn | Sonarr counts files for a series and lists none |
+| `library.series.file_unplaced` | warn | Sonarr marks a file and does not say where it belongs, so the sizes of that series are not known |
+| `library.specials.file_missing` | warn | The same for a special, which is not compared then |
+| `library.specials.episode_missing` | warn | A special has a file and no episode, so it is not compared |
+| `library.movies.files_missing` | warn | Radarr says that films have a file and does not name it. Let Radarr scan them again |
+| `library.summary.counted` | varies | What a full check counted |
+| `library.copies.baselined` | varies | The first check judged everything |
+| `library.copy.changed` | varies | A series or a film has another judgement now: `change`, `title` and `action` |
+| `library.copy.removed` | varies | A series or a film is gone |
+| `library.copy.unplaced` | varies | An episode order could not be placed |
+
+#### Checks and findings
+
+| Line | Level | What it says |
+| --- | --- | --- |
+| `scan.pass.started` | info | A full check began |
+| `scan.pass.finished` | varies | A check ended, with its `outcome` |
+| `scan.pass.interrupted` | warn | The container was stopped during a check |
+| `scan.pass.not_begun` | warn | No check begins while its start cannot be saved |
+| `scan.pass.unqueued` | warn | A check could not be put into the queue |
+| `scan.pass.panicked` | error | A check broke off over a fault in seadex-scout |
+| `scan.comparison.skipped` | warn | A check compared nothing. `reason` says why |
+| `scan.recheck.completed` | info | The titles somebody asked for were checked again |
+| `scan.recheck.degraded` | warn | They were checked again, and not everything could be read |
+| `scan.reevaluation.completed` | info | What is stored was judged again, after a save of the settings |
+| `scan.reevaluation.skipped` | warn | No list of SeaDex is stored yet, so nothing was judged |
+| `scan.quick_check.unchanged` | debug | A quick check found nothing new |
+| `scan.state.unread` | warn | What is stored could not be read, so the check ends |
+| `scan.result.unsaved` | warn | What a check found could not be stored |
+| `scan.save.refused` | warn | A check wrote nothing, because it could not read what is stored |
+| `scan.full_check.postponed` | warn | The last full checks were cut short, so the next one waits until `until` |
+| `scan.schedule.unread` | warn | seadex-scout could not tell whether a full check is due |
+| `scan.schedule.unsaved` | warn | The time of the next check could not be stored |
+| `scan.start_facts.unread` | warn | The store could not say how the last check ended, so a full one begins |
+| `scan.runs.unread` | warn | The finished checks could not be read, so the deadlines count from this start |
+| `finding.release.exported` | varies | A finding has an alert from now on |
+| `finding.release.resolved` | varies | A finding is over |
+| `finding.release.baselined` | varies | What was there at the first check has no alert |
+| `finding.copy.dismissed` | varies | Somebody dismissed a finding |
+| `finding.copy.shown_again` | varies | Somebody took that back |
+| `finding.dismissals.swept` | varies | Dismissals ended, because what they were about has changed |
+| `override.entry.saved` | varies | Somebody saved an override |
+| `override.entry.removed` | varies | Somebody removed one |
+| `override.entry.unmapped` | varies | Overrides name no series and no film: `al_ids` |
+| `override.file.imported` | varies | Somebody imported overrides |
+| `compare.entry.withheld` | debug | Sonarr's own AniList ids speak against a match |
+| `match.run.interrupted` | debug | The container was stopped while titles were matched |
+| `match.title.ambiguous` | debug | A title fits several series |
+| `match.title.year_mismatched` | debug | A title fits, and its year does not |
+
+#### SeaDex, AniList and the ID map
+
+| Line | Level | What it says |
+| --- | --- | --- |
+| `seadex.list.fetched` | debug | The list of SeaDex was read |
+| `seadex.page.fetched` | debug | One page of it was read |
+| `seadex.list.count_mismatched` | warn | SeaDex sent another number of entries than it said |
+| `seadex.list.shrunk` | warn | SeaDex lists far fewer entries than at the last read |
+| `seadex.list.near_limit` | warn | The list has nearly outgrown what this version reads. Report it |
+| `seadex.fetch.failed` | warn | The list could not be read |
+| `seadex.changes.unread` | warn | A quick check could not read what is new |
+| `seadex.changes.too_many` | warn | There is too much new for a quick check, so the next full one reads it |
+| `seadex.changes.cut` | warn | What is new did not come whole, so the indexer stays as it is |
+| `seadex.changes.out_of_reach` | warn | No check has read SeaDex for about two days, so the indexer stays as it is until the next full check |
+| `seadex.links.unusable` | warn | Releases have a link that cannot be used |
+| `seadex.trackers.unknown` | warn | Releases are on a tracker that this version does not know |
+| `anilist.rate.limited` | warn | AniList asked for a pause |
+| `anilist.rate.low` | warn | Few calls are left, so seadex-scout slows down |
+| `anilist.rate.window_too_long` | warn | AniList asked for a pause that is too long to be meant |
+| `anilist.batch.aborted` | warn | A call for many titles broke off. The rest is asked again |
+| `anilist.batch.incomplete` | warn | It did not answer all of them. The rest is asked one by one |
+| `anilist.batch.failed` | warn | It failed |
+| `anilist.batch.cancelled` | debug | It was cancelled |
+| `anilist.lookup.failed` | warn | The call for one title failed |
+| `anilist.lookup.cancelled` | debug | It was cancelled |
+| `anilist.lookup.given_up` | warn | Too many failed in a row, so this check asks no more |
+| `anilist.record.unusable` | warn | AniList knows the title, and its record does not say enough. Add an override |
+| `anilist.memo.restamped` | warn | Stored titles had a date too far ahead and got a new one |
+| `anime_map.file.indexed` | info | A new version of the ID map counts: `tag` |
+| `anime_map.file.unchanged` | debug | The map is the newest already |
+| `anime_map.cache.fresh` | debug | The map was read a short time ago |
+| `anime_map.refresh.failed` | warn | The map could not be read, so the stored one counts |
+| `anime_map.file.near_limit` | warn | The map has nearly outgrown what this version reads |
+| `anime_map.episodes.near_limit` | warn | The same for its episodes |
+
+#### The indexer
+
+| Line | Level | What it says |
+| --- | --- | --- |
+| `feed.request.answered` | info | One search or read of the feed |
+| `feed.request.refused` | error, info | A request was refused. `reason` says why, and `client_ip` who asked |
+| `feed.request.failed` | warn | The feed keys could not be read |
+| `feed.answer.trimmed` | warn | An answer had more releases than it may have |
+| `feed.answer.cut` | warn | An answer was too large |
+| `feed.answer.timed_out` | warn | Sonarr, Radarr or Prowlarr took too long to take the answer |
+| `feed.answer.unsent` | debug | The connection ended before the answer did |
+| `feed.offset.unusable` | debug | A request had an `offset` that cannot be used |
+| `feed.limit.unusable` | debug | A request had a `limit` that cannot be used |
+| `feed.search.failed` | warn | A search through Prowlarr failed |
+| `feed.search.unconfigured` | varies | A search came for a tracker without an address in Settings |
+| `feed.search.abandoned` | debug | Whoever searched did not wait for the answer |
+| `feed.broad_search.failed` | warn | The second search, without the season, failed |
+| `feed.broad_search.skipped` | debug | The second search was left out, because the first took too long |
+| `feed.download_urls.foreign` | varies | Prowlarr sent download links to another address, and they were dropped |
+| `feed.download_urls.recovered` | info | The download links are right again |
+| `feed.display_urls.foreign` | varies | Prowlarr sent page links to another address, and they were left out |
+| `feed.display_urls.recovered` | info | The page links are right again |
+| `feed.key.created` | varies | Somebody made a feed key |
+| `feed.key.revoked` | varies | Somebody revoked one |
+| `feed.journal.published` | info | New releases are in the feed |
+| `feed.journal.counted` | debug | What the feed was made of |
+| `feed.animebytes.without_passkey` | warn | The AnimeBytes feed is empty until the passkey is set |
+| `feed.items.dropped` | warn | Releases have no download link that can be worked out |
+| `feed.item.refused` | debug | A stored release does not fit its own key any more |
+| `feed.rebuild.failed` | warn | The feed could not be made, so the last one stays |
+| `feed.advance.failed` | warn | The feed could not take in what is new, so the last one stays |
+| `feed.stored.unread` | warn | The stored feed cannot be read, so the indexer answers an error until the next check |
+| `feed.health.unsaved` | warn | The state of the indexer could not be stored |
+| `feed.harvest.given_up` | warn | A tracker is asked for no more titles in this check. `reason` says why |
+| `feed.harvest.failed` | warn | The same after one failed call |
+| `feed.harvest.rejected` | warn | Prowlarr refused the search for one title |
+| `feed.harvest.malformed` | warn | Its answer for one title could not be read |
+| `feed.harvest.exhausted` | debug | No search found the title of a show |
+| `feed.harvest.unusable` | warn | The search gave results that fit no release of the show |
+| `feed.harvest.contradicted` | debug | Results were left out, because they speak against themselves |
+| `feed.harvest.skipped` | debug | The titles of a show were known already |
+| `feed.harvest.restarted` | warn | The place where the search for titles stopped could not be read, so it starts again |
+
+The three `condition.state` lines stand above. A build for the tests alone also has `app.test_control.opened`, `app.test_control.stopped`, `app.test_control.unavailable`, `app.test_hooks.refused`, `app.test_upstreams.started`.
 
 ## Alerting
 
@@ -209,7 +460,7 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
 - `SeadexScoutFeedNotRead` fires for Sonarr or Radarr when it read the feed in the last week but not in the last 8 hours, with any feed key. The longest RSS interval Sonarr and Radarr accept is 2 hours. It ends when the app reads again or is turned off, or after a week. If you use the feed for manual searches only, leave this rule out.
 - `SeadexScoutScanStalled` fires when no check finished by its deadline: three quick-check intervals after the last finished check, and at least 3 hours, or 27 hours after the last full check when that comes first. With `trigger_only` set in Checks, it is 27 hours after the last full check. `/healthz` turns `503` at the same time, and the container is unhealthy.
 - `SeadexScoutReconcileStalled` counts from the process start until a first full check completes, so a new install does not fire it at once.
-- `SeadexScoutRestarting` reads `process_start_time_seconds`. The log's last ERROR line before each restart says why. A container with too little memory is killed without a line. A full disk or a `/data` that cannot be written stops no running seadex-scout: a save is refused then, and the alert is `SeadexScoutStoreFault`. When the disk fails in the middle of a save, nobody knows whether it was saved: the answer is `502` with the code `outcome_unknown`, seadex-scout logs `store write failed` at `error` and exits with status `1`, and the next start reads what is there. That line names the write in `op` and the fault in `error`. A request that arrives while it stops answers `503` `store_unavailable`. The rule counts the restarts Prometheus saw within an hour, so several restarts between two scrapes count as one: it fires at the third it saw and resolves once the past hour holds fewer than three.
+- `SeadexScoutRestarting` reads `process_start_time_seconds`. The log's last ERROR line before each restart says why. A container with too little memory is killed without a line. A full disk or a `/data` that cannot be written stops no running seadex-scout: a save is refused then, and the alert is `SeadexScoutStoreFault`. When the disk fails in the middle of a save, nobody knows whether it was saved: the answer is `502` with the code `outcome_unknown`, seadex-scout logs `store.write.failed` at `error` and exits with status `1`, and the next start reads what is there. That line names the write in `op` and the fault in `error`. A request that arrives while it stops answers `503` `store_unavailable`. The rule counts the restarts Prometheus saw within an hour, so several restarts between two scrapes count as one: it fires at the third it saw and resolves once the past hour holds fewer than three.
 - `SeadexScoutReleaseUnverifiable` fires once each time SeaDex newly recommends something for a series whose [episode order](how-it-works.md#series-in-another-episode-order) seadex-scout cannot map, and names the best of what is new. It cannot see that you got the release, so the alert ends only when SeaDex changes what it recommends, when your filters hide it, when the order can be mapped, or when you ignore the entry, which silences the next one too. An untagged release you have to check by hand raises no alert.
 - The release rules read the last value of the past 12 hours. A restart or a dead app keeps an open finding firing, and a real resolution exports `0`, which resolves the alert at the next evaluation.
 
@@ -235,12 +486,12 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
 - `the key file is missing or of another installation, so the stored keys do not open; the log says where it has to be`: the alert `SeadexScoutAccessFault` tells the same as `key_file_missing` or `key_file_foreign`. It ends with a start that finds the right file, or a new one that `admin new-key` made.
 - `the data is gone, and a backup or the key file of it is still here; bring the backup back, or set seadex-scout up anew`: seadex-scout started without its store. It ends once somebody has done one of the two.
 - `seadex-scout's health check has stopped updating`: the part of seadex-scout that keeps the health status stopped, so none of the other answers can be trusted. It also shows for up to 5 seconds after startup finishes, and after another fault clears, until the status next updates.
-- `the store cannot be opened (<reason>); stop the container and run seadex-scout store restore <backup> or seadex-scout store reset seadex-scout`: seadex-scout holds, because its store cannot be opened. It runs no checks, keeps the store locked and writes nothing to it, and the web UI and the indexer answer every request with one plain-text `503` naming the cause and the commands that help. It logs `the store cannot be opened` at `error` on start and every 10 minutes, with the cause in `reason` and the newest backup of the settings and findings this version can take back in `newest_backup`, or `none`. `store_unreadable` means the store could not be read, most often because it is damaged. `store_format` means another version wrote it. `store_update_failed` means an update could not change the store to its new form, most often because `/data` is full, and left it as it was. The README's [Backups](../README.md#backups) section has each command as you type it with the container stopped.
+- `the store cannot be opened (<reason>); stop the container and run seadex-scout store restore <backup> or seadex-scout store reset seadex-scout`: seadex-scout holds, because its store cannot be opened. It runs no checks, keeps the store locked and writes nothing to it, and the web UI and the indexer answer every request with one plain-text `503` naming the cause and the commands that help. It logs `store.file.open_failed` at `error` on start and every 10 minutes, with the cause in `reason` and the newest backup of the settings and findings this version can take back in `newest_backup`, or `none`. `store_unreadable` means the store could not be read, most often because it is damaged. `store_format` means another version wrote it. `store_update_failed` means an update could not change the store to its new form, most often because `/data` is full, and left it as it was. The README's [Backups](../README.md#backups) section has each command as you type it with the container stopped.
 - seadex-scout is starting or stopping. It answers `503` from the bind until startup finishes, and from the start of a shutdown while the web UI's port drains. Its own port closes last, so a new probe then fails to connect.
 
 Sonarr, Radarr, SeaDex, AniList or the anime ID map being unreachable never makes seadex-scout unhealthy. It shows on `seadex_scout_condition` and in the web UI instead.
 
-A port another program holds stops the start. seadex-scout retries it for 5 seconds, then logs `seadex-scout failed` at `error` and exits with status `1`. The container's restart policy starts it again, so the clash shows as a restart loop with that line. Two of `LISTEN_ADDR`, `PLAIN_LISTEN_ADDR` and `OPS_LISTEN_ADDR` on one port stop the start the same way. `fix` in that line names the variable of the port.
+A port another program holds stops the start. seadex-scout retries it for 5 seconds, then logs `app.server.start_failed` at `error` and exits with status `1`. The container's restart policy starts it again, so the clash shows as a restart loop with that line. Two of `LISTEN_ADDR`, `PLAIN_LISTEN_ADDR` and `OPS_LISTEN_ADDR` on one port stop the start the same way. `fix` in that line names the variable of the port.
 
 **Docker health.** The image checks itself every 30 seconds with `seadex-scout health`, which asks `/healthz` on the port in `OPS_LISTEN_ADDR`, `127.0.0.1:8119` by default, inside the container and needs no shell. It fails on a `503`, on no answer within 5 seconds, or when nothing listens. Docker marks the container unhealthy after 3 failures, and allows 15 seconds after a start. Docker's health status notifies nobody on its own, and Docker does not restart an unhealthy container.
 

@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"log/slog"
 	"reflect"
 	"slices"
 	"time"
@@ -188,7 +187,7 @@ func (t *Tables) Apply(tx *store.Tx, s *Save) (Saved, error) {
 	if werr := write(tx, []Override{saved}, nil); werr != nil {
 		return Saved{}, werr
 	}
-	tx.Line(slog.LevelInfo, "override saved", "al_id", s.AniListID, "version", saved.Version)
+	tx.Log().Info("override.entry.saved", "al_id", s.AniListID, "version", saved.Version)
 	sayUnmapped(tx, saved)
 	rj, err := t.hooks.Rejudge(tx)
 	if err != nil {
@@ -207,7 +206,7 @@ func sayUnmapped(tx *store.Tx, saved ...Override) {
 		}
 	}
 	if len(ids) > 0 {
-		tx.Line(slog.LevelWarn, "saved overrides name no series and no film, so their entries match nothing; check tvdb_id and tmdb_movies", "al_ids", ids)
+		tx.Log().Warn("override.entry.unmapped", "detail", "these overrides name no series and no film, so their entries match nothing; check tvdb_id and tmdb_movies", "al_ids", ids)
 	}
 }
 
@@ -287,7 +286,7 @@ func (t *Tables) Remove(tx *store.Tx, aniListID int, tag string) (Rejudged, erro
 	if err := write(tx, nil, []int{aniListID}); err != nil {
 		return Rejudged{}, err
 	}
-	tx.Line(slog.LevelInfo, "override removed", "al_id", aniListID)
+	tx.Log().Info("override.entry.removed", "al_id", aniListID)
 	return t.hooks.Rejudge(tx)
 }
 

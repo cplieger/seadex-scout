@@ -407,17 +407,17 @@ func TestCloseInterrupted(t *testing.T) {
 	f.write(t, f.runs.CloseInterrupted)
 
 	t.Run("each closed run logs one pass finished line with outcome interrupted", func(t *testing.T) {
-		if got := lines.AttrValuesExact("pass finished", "outcome"); !slices.Equal(got, []string{"interrupted", "interrupted"}) {
+		if got := lines.AttrValuesExact("scan.pass.finished", "outcome"); !slices.Equal(got, []string{"interrupted", "interrupted"}) {
 			t.Errorf("pass finished outcomes = %q, want one interrupted per open run", got)
 		}
 	})
 
 	t.Run("each closed run's line names that run as run_id", func(t *testing.T) {
 		want := []string{strconv.FormatUint(quick, 10), strconv.FormatUint(full, 10)}
-		if got := lines.AttrValuesExact("pass finished", "run_id"); !slices.Equal(got, want) {
+		if got := lines.AttrValuesExact("scan.pass.finished", "run_id"); !slices.Equal(got, want) {
 			t.Errorf("pass finished run_id = %q, want %q", got, want)
 		}
-		if got := lines.AttrValuesExact("pass finished", "run"); len(got) != 0 {
+		if got := lines.AttrValuesExact("scan.pass.finished", "run"); len(got) != 0 {
 			t.Errorf("pass finished run = %q, want none", got)
 		}
 	})

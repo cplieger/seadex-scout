@@ -65,7 +65,7 @@ func TestDoCapsHostileRetryAfterAndPenalizesThrottle(t *testing.T) {
 	if wait := c.throttle.reserve(); wait < maxThrottlePenalty-2*time.Second {
 		t.Errorf("throttle wait after the 429 = %v, want pushed out to ~%v", wait, maxThrottlePenalty)
 	}
-	if !rec.Contains("anilist stated a rate-limit window too long to be one; honouring the politeness ceiling instead") {
+	if !rec.Contains("anilist.rate.window_too_long") {
 		t.Errorf("a 24h Retry-After was clamped silently; an absurd header must leave a trace. log:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -78,7 +78,7 @@ func TestDoCapsHostileRetryAfterAndPenalizesThrottle(t *testing.T) {
 // edge is only reachable by calling the ceiling directly: the reset-header path
 // computes its wait from the clock, so it can never land on the constant exactly.
 func TestBackOffWarnsFromTheImplausibleWindowEdge(t *testing.T) {
-	const msg = "anilist stated a rate-limit window too long to be one; honouring the politeness ceiling instead"
+	const msg = "anilist.rate.window_too_long"
 	rec := capture.Default(t)
 	c := NewClient(http.DefaultClient, "https://example.test")
 
@@ -736,7 +736,7 @@ func TestDo429WithHostileResetHeaderIsCapped(t *testing.T) {
 	if wait := c.throttle.reserve(); wait > maxThrottlePenalty {
 		t.Errorf("throttle wait after the 429 = %v, want capped at the politeness ceiling %v", wait, maxThrottlePenalty)
 	}
-	if !rec.Contains("anilist stated a rate-limit window too long to be one; honouring the politeness ceiling instead") {
+	if !rec.Contains("anilist.rate.window_too_long") {
 		t.Errorf("a 24h window was clamped silently; an absurd header must leave a trace. log:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }

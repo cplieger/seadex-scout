@@ -521,8 +521,7 @@ func TestLoader_refreshCache_refusedTagUnchanged(t *testing.T) {
 // approachingSizeCapMessage is the fixed WARN message a refresh emits before
 // the download size cap becomes a hard refusal. The class is the message and
 // the facts ride as structured fields, so the test pins it verbatim.
-const approachingSizeCapMessage = "mapping: animap body approaching the download size cap; " +
-	"a body past it refuses every refresh and freezes the map stale"
+const approachingSizeCapMessage = "anime_map.file.near_limit"
 
 // TestRefresh_approachingDownloadSizeCapWarns pins the operator's only
 // advance notice before maxMapBytes becomes a permanent refusal: a release
@@ -564,8 +563,7 @@ func TestRefresh_approachingDownloadSizeCapWarns(t *testing.T) {
 
 // approachingProjectionCapMessage is the fixed WARN message a refresh emits
 // before the projection budget becomes a hard refusal.
-const approachingProjectionCapMessage = "mapping: animap anime episodes approaching the projection cap; " +
-	"a document past it refuses every refresh and freezes the map stale"
+const approachingProjectionCapMessage = "anime_map.episodes.near_limit"
 
 // TestRefresh_approachingProjectionCapWarns pins the advance notice before
 // maxAnimeEpisodes refuses every refresh: a document whose anime on TVDB

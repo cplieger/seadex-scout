@@ -115,7 +115,7 @@ func TestALostStoreIsNoFirstStart(t *testing.T) {
 			rec := capture.Default(t)
 			p.compose(t, harnessOptions{noSeed: true})
 			p.c.reach.sayHowToSetUp(t.Context(), p.c.db.db.Lost())
-			if n := rec.CountLevel(slog.LevelError, "the store is gone"); n != 1 {
+			if n := rec.CountLevel(slog.LevelError, "store.data.missing"); n != 1 {
 				t.Errorf("%d ERROR lines say that the store is gone, want one: %v", n, rec.Messages())
 			}
 			wantAPIStore(t, p.c.reads, "in the place of the one that is gone", wire.HealthFailing, store.CondLost)
@@ -263,18 +263,18 @@ func TestHoldState(t *testing.T) {
 				}
 				errorLine := func(when string, want int) {
 					t.Helper()
-					if n := rec.CountLevel(slog.LevelError, "the store cannot be opened"); n != want {
+					if n := rec.CountLevel(slog.LevelError, "store.file.open_failed"); n != want {
 						t.Errorf("hold ERROR lines %s = %d, want %d: %v", when, n, want, rec.Messages())
 					}
 					for _, cmd := range holdCommands {
-						if !rec.Contains(cmd) {
+						if !rec.AttrContains("store.file.open_failed", "detail", cmd) {
 							t.Errorf("the hold ERROR line %s does not name %q: %v", when, cmd, rec.Messages())
 						}
 					}
-					if v, _ := rec.AttrValue("the store cannot be opened", "reason"); v != string(tc.class) {
+					if v, _ := rec.AttrValue("store.file.open_failed", "reason"); v != string(tc.class) {
 						t.Errorf("the hold ERROR line's reason %s = %q, want %s", when, v, tc.class)
 					}
-					if v, _ := rec.AttrValue("the store cannot be opened", "newest_backup"); v != newest {
+					if v, _ := rec.AttrValue("store.file.open_failed", "newest_backup"); v != newest {
 						t.Errorf("the hold ERROR line's newest_backup %s = %q, want %s", when, v, newest)
 					}
 				}

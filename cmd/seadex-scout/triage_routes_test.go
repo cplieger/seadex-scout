@@ -270,7 +270,7 @@ func TestDismissalBulkRoutes(t *testing.T) {
 		dismissedLines := func(from int) []slog.Record {
 			var out []slog.Record
 			for _, r := range rec.Records()[from:] {
-				if r.Message == "dismissed" {
+				if r.Message == "finding.copy.dismissed" {
 					out = append(out, r)
 				}
 			}

@@ -17,7 +17,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
-// runExit is the pass finished line a run's end must write: its outcome,
+// runExit is the scan.pass.finished line a run's end must write: its outcome,
 // its reasons, and stored ("" where the line's writer names none).
 type runExit struct {
 	outcome passes.Result
@@ -44,7 +44,7 @@ func wantOneExitLine(t *testing.T, rec *capture.Recorder, want map[uint64]runExi
 	t.Helper()
 	lines := map[uint64][]slog.Record{}
 	for _, r := range rec.Records() {
-		if r.Message != "pass finished" {
+		if r.Message != "scan.pass.finished" {
 			continue
 		}
 		attrs := map[string]string{}
@@ -108,7 +108,7 @@ func quickRun(run passes.RunFunc) func(t *testing.T) *capture.Recorder {
 }
 
 // TestEveryLoopExitLogs scripts each way a run can end and
-// checks that every one writes exactly one pass finished line at its
+// checks that every one writes exactly one scan.pass.finished line at its
 // outcome's level, stored=false when its finish could not commit.
 func TestEveryLoopExitLogs(t *testing.T) {
 	ok, stored := runExit{outcome: passes.ResultOK, stored: "true"}, "true"

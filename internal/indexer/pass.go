@@ -3,7 +3,6 @@ package indexer
 import (
 	"cmp"
 	"context"
-	"log/slog"
 	"slices"
 
 	"github.com/cplieger/seadex-scout/internal/classify"
@@ -192,18 +191,18 @@ func (w *FeedWriter) pass(ctx context.Context, prev *feedState, entries []seadex
 	return p
 }
 
-// queueLines queues on tx feed published for a publish that added
+// queueLines queues on tx feed.journal.published for a publish that added
 // items or forfeited identities, and the journal counters as a DEBUG
 // diagnostic for every pass.
 func (p *Publication) queueLines(tx *store.Tx) {
 	w, js, snap, now := p.w, &p.js, &p.snap, p.now
 	forfeited := p.forfeitedCount()
 	if js.added > 0 || forfeited > 0 {
-		tx.LineTo(w.log, slog.LevelInfo, "feed published",
+		tx.LogTo(w.log).Info("feed.journal.published",
 			"nyaa_new", js.added-js.addedAB, "ab_new", js.addedAB,
 			"ab_held", js.abSkippedNoPasskey, "forfeited", forfeited)
 	}
-	tx.LineTo(w.log, slog.LevelDebug, "feed journal counts",
+	tx.LogTo(w.log).Debug("feed.journal.counted",
 		"input_entries", p.inputEntries, "curated_entries", p.curated,
 		"owners", len(snap.Owners),
 		"nyaa_feed", servedCount(snap.NyaaFeed, now), "ab_feed", servedCount(snap.ABFeed, now),
@@ -223,7 +222,7 @@ func (p *Publication) queueLines(tx *store.Tx) {
 		// empty from the pass that met the releases. Nothing is published for a
 		// release the app could not hand an arr, so the count is recoverable: the
 		// releases journal as new once the passkey arrives.
-		tx.LineTo(w.log, slog.LevelWarn, "ab RSS feed empty of grabbable links: set indexer.ab_passkey to serve AnimeBytes releases",
+		tx.LogTo(w.log).Warn("feed.animebytes.without_passkey", "detail", "the AnimeBytes feed has no link that Sonarr could fetch: save the AnimeBytes passkey in Settings, Indexer (ab_passkey)",
 			"ab_releases_skipped", js.abSkippedNoPasskey)
 	}
 }

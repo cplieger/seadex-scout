@@ -30,7 +30,7 @@ import (
 )
 
 // noRoom is the ERROR of a write the disk had no room for.
-const noRoom = "the store has no room to save"
+const noRoom = "store.write.no_room"
 
 // TestUnknownWriteExits: a write nobody knows the end of answers 502
 // outcome_unknown, stops the store and asks the daemon to exit once; every
@@ -79,15 +79,15 @@ func TestUnknownWriteExits(t *testing.T) {
 	}
 }
 
-// wantOneWriteFailed fails t unless rec holds one "store write failed"
+// wantOneWriteFailed fails t unless rec holds one "store.write.failed"
 // ERROR, naming op.
 func wantOneWriteFailed(t *testing.T, rec *capture.Recorder, op store.Op) {
 	t.Helper()
-	if n := rec.CountLevel(slog.LevelError, "store write failed"); n != 1 {
-		t.Fatalf("%q logged %d times at ERROR, want 1", "store write failed", n)
+	if n := rec.CountLevel(slog.LevelError, "store.write.failed"); n != 1 {
+		t.Fatalf("%q logged %d times at ERROR, want 1", "store.write.failed", n)
 	}
-	if got, _ := rec.AttrValueExact("store write failed", "op"); got != op.Name {
-		t.Errorf("store write failed op = %q, want %q", got, op.Name)
+	if got, _ := rec.AttrValueExact("store.write.failed", "op"); got != op.Name {
+		t.Errorf("store.write.failed op = %q, want %q", got, op.Name)
 	}
 }
 
@@ -362,7 +362,7 @@ func TestDamagedStoreWhileServing(t *testing.T) {
 	if diff := lineDiff(before, p.otherRows(t)); diff != "" {
 		t.Errorf("the failed passes wrote more than their runs and health: %s", diff)
 	}
-	if n := rec.CountLevel(slog.LevelError, "the store is damaged; stop the container and restore a backup"); n != 1 {
+	if n := rec.CountLevel(slog.LevelError, "store.file.damaged"); n != 1 {
 		t.Errorf("%d ERROR lines of the damage, want 1", n)
 	}
 	if n := p.armed.unknown.Load(); n != 0 {

@@ -874,7 +874,7 @@ func TestRebuildIdlessABNotCountedAsPasskeySkip(t *testing.T) {
 	if len(snap.ABFeed) != 0 {
 		t.Errorf("id-less AB release leaked into the feed: %d items, want 0", len(snap.ABFeed))
 	}
-	if rec.Contains("ab RSS feed empty of grabbable links") {
+	if rec.Contains("feed.animebytes.without_passkey") {
 		t.Errorf("id-less AB release counted as a passkey skip; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -1063,7 +1063,7 @@ func TestRebuildCarriesUncuratedItemStoredRender(t *testing.T) {
 	// The one number an operator diagnosing "the feed lists it, the site does
 	// not" reads. The runbook calls this an expected steady state for up to
 	// feedJournalMaxAge, so a silent carry is indistinguishable from a stuck feed.
-	if got, ok := rec.AttrValue("feed journal counts", "journal_stored_decurated"); !ok || got != "1" {
+	if got, ok := rec.AttrValue("feed.journal.counted", "journal_stored_decurated"); !ok || got != "1" {
 		t.Errorf("journal_stored_decurated = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -1300,7 +1300,7 @@ func TestRebuildDefersNewABItemUntilPasskeyArrives(t *testing.T) {
 	if snap.Published["ab:1167293"] {
 		t.Error("publication log recorded ab:1167293 although nothing was served; the log keeps it while SeaDex lists it, so the release could never journal as new")
 	}
-	if v, ok := rec.AttrValue("ab RSS feed empty of grabbable links", "ab_releases_skipped"); !ok || v != "1" {
+	if v, ok := rec.AttrValue("feed.animebytes.without_passkey", "ab_releases_skipped"); !ok || v != "1" {
 		t.Errorf("operator nudge missing or miscounted (got %q, found=%v); log output:\n%s", v, ok, strings.Join(rec.Messages(), "\n"))
 	}
 	// The nudge's promise, which only an unwritten log can keep: setting the
@@ -1352,7 +1352,7 @@ func TestRebuildRebasesFutureFirstSeenCarriedItem(t *testing.T) {
 	if !snap.NyaaFeed[0].FirstSeen.Equal(t0) || !snap.NyaaFeed[0].PubDate.Equal(t0) {
 		t.Errorf("rebased FirstSeen/PubDate = %v/%v, want both %v", snap.NyaaFeed[0].FirstSeen, snap.NyaaFeed[0].PubDate, t0)
 	}
-	if got, ok := rec.AttrValue("feed journal counts", "journal_clock_rebased"); !ok || got != "1" {
+	if got, ok := rec.AttrValue("feed.journal.counted", "journal_clock_rebased"); !ok || got != "1" {
 		t.Errorf("journal_clock_rebased = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -1397,7 +1397,7 @@ func TestRebuildSkipsTitlelessTorrentAsUnresolvable(t *testing.T) {
 		t.Errorf("publication log recorded nyaa:7 though nothing was published: %v; "+
 			"the log keeps it while SeaDex lists it, so the corrected upstream record could never journal as new", snap.Published)
 	}
-	if got, ok := rec.AttrValue("feed journal counts", "skipped_unresolvable"); !ok || got != "1" {
+	if got, ok := rec.AttrValue("feed.journal.counted", "skipped_unresolvable"); !ok || got != "1" {
 		t.Errorf("skipped_unresolvable = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -1437,7 +1437,7 @@ func TestRebuildCountsIdentitylessABTorrentAsUnresolvable(t *testing.T) {
 				t.Errorf("identity-less AB release leaked into the feed: %d items, want 0", len(snap.ABFeed))
 			}
 			want := strconv.FormatInt(tc.want, 10)
-			if got, ok := rec.AttrValue("feed journal counts", "skipped_unresolvable"); !ok || got != want {
+			if got, ok := rec.AttrValue("feed.journal.counted", "skipped_unresolvable"); !ok || got != want {
 				t.Errorf("skipped_unresolvable = %q (found=%v), want %s; log:\n%s", got, ok, want, strings.Join(rec.Messages(), "\n"))
 			}
 		})
@@ -1474,7 +1474,7 @@ func TestRebuildUnknownTrackerWithHashSilentlyIgnored(t *testing.T) {
 	if snap.Published[hash] {
 		t.Errorf("tail-tracker hash folded into the publication log, want absent (a mirror's hash must not pre-mark the Nyaa listing): %v", snap.Published)
 	}
-	if got, ok := rec.AttrValue("feed journal counts", "skipped_unresolvable"); !ok || got != "0" {
+	if got, ok := rec.AttrValue("feed.journal.counted", "skipped_unresolvable"); !ok || got != "0" {
 		t.Errorf("skipped_unresolvable = %q (found=%v), want 0 (the tail is silently ignored, not an upstream fault signal)", got, ok)
 	}
 }
@@ -1514,15 +1514,15 @@ func TestRebuildKeepsCarriedItemBecomingUnresolvable(t *testing.T) {
 	if !snap.Published["nyaa:42"] {
 		t.Errorf("publication log lost the carried identity: %v", snap.Published)
 	}
-	if got, ok := rec.AttrValue("feed journal counts", "journal_dropped"); !ok || got != "0" {
+	if got, ok := rec.AttrValue("feed.journal.counted", "journal_dropped"); !ok || got != "0" {
 		t.Errorf("journal_dropped = %q (found=%v), want 0; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 	// The carry-path twin of skipped_unresolvable, and the only signal above Debug
 	// that a systematic upstream data change has frozen every carried render.
-	if got, ok := rec.AttrValue("feed journal counts", "journal_stored_unrenderable"); !ok || got != "1" {
+	if got, ok := rec.AttrValue("feed.journal.counted", "journal_stored_unrenderable"); !ok || got != "1" {
 		t.Errorf("journal_stored_unrenderable = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
-	if rec.Contains("ab RSS feed empty of grabbable links") {
+	if rec.Contains("feed.animebytes.without_passkey") {
 		t.Errorf("the unresolvable render was counted as an AB passkey skip; log:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -1647,7 +1647,7 @@ func TestRebuildDropsCarriedItemWarnedByStoredHashOnly(t *testing.T) {
 	if len(snap.NyaaFeed) != 0 {
 		t.Errorf("nyaa feed = %+v, want empty (the carried item's stored hash is warned under a different key)", snap.NyaaFeed)
 	}
-	if got, ok := rec.AttrValue("feed journal counts", "journal_warned_dropped"); !ok || got != "1" {
+	if got, ok := rec.AttrValue("feed.journal.counted", "journal_warned_dropped"); !ok || got != "1" {
 		t.Errorf("snapshot log line journal_warned_dropped = %q (found=%v), want 1 (the hash-retracted carried item); log output:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -1698,7 +1698,7 @@ func TestRebuildDropsCarriedItemWarnedAcrossTrackers(t *testing.T) {
 	if byKeyOf(&snap)["nyaa:42"] || byHashOf(&snap)[sharedHash] {
 		t.Errorf("curation set still marks the cross-posted listing: keys = %v, hashes = %v", byKeyOf(&snap), byHashOf(&snap))
 	}
-	if got, ok := rec.AttrValue("feed journal counts", "journal_warned_dropped"); !ok || got != "1" {
+	if got, ok := rec.AttrValue("feed.journal.counted", "journal_warned_dropped"); !ok || got != "1" {
 		t.Errorf("journal_warned_dropped = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -1983,7 +1983,7 @@ func TestRebuildDropsNonCuratedCarriedItemWithBadGUID(t *testing.T) {
 			if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 {
 				t.Errorf("nyaa feed = %+v, want empty (a non-curated carry has no fresh render to self-heal from, so a GUID that no longer proves the item's identity must drop it)", snap.NyaaFeed)
 			}
-			if got, ok := rec.AttrValue("feed journal counts", "journal_dropped"); !ok || got != "1" {
+			if got, ok := rec.AttrValue("feed.journal.counted", "journal_dropped"); !ok || got != "1" {
 				t.Errorf("journal_dropped = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 			}
 		})
@@ -2109,7 +2109,7 @@ func TestRebuildCountsNewlyJournaledItems(t *testing.T) {
 	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 2 {
 		t.Fatalf("nyaa feed = %+v, want the two new items journaled", snap.NyaaFeed)
 	}
-	if got, ok := rec.AttrValue("feed journal counts", "journal_new"); !ok || got != "2" {
+	if got, ok := rec.AttrValue("feed.journal.counted", "journal_new"); !ok || got != "2" {
 		t.Errorf("journal_new = %q (found=%v), want 2; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -2136,7 +2136,7 @@ func TestRebuildPrunesAndCountsAnAgedCarriedItem(t *testing.T) {
 	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 {
 		t.Errorf("nyaa feed = %+v, want the aged item pruned", snap.NyaaFeed)
 	}
-	if got, ok := rec.AttrValue("feed journal counts", "journal_pruned"); !ok || got != "1" {
+	if got, ok := rec.AttrValue("feed.journal.counted", "journal_pruned"); !ok || got != "1" {
 		t.Errorf("journal_pruned = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -2166,7 +2166,7 @@ func TestRebuildDropsACarriedItemNamingAnotherTrackerScope(t *testing.T) {
 	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 {
 		t.Errorf("nyaa feed = %+v, want the wrong-scope item dropped", snap.NyaaFeed)
 	}
-	if got, ok := rec.AttrValue("feed journal counts", "journal_dropped"); !ok || got != "1" {
+	if got, ok := rec.AttrValue("feed.journal.counted", "journal_dropped"); !ok || got != "1" {
 		t.Errorf("journal_dropped = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -2231,7 +2231,7 @@ func TestRebuildCountsEachSkippedReleaseOnce(t *testing.T) {
 			if err := NewFeedWriter(onStore(t, path, &tc.cfg), log, nil).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 				t.Fatalf("Rebuild: %v", err)
 			}
-			if got, ok := rec.AttrValue("feed journal counts", tc.attr); !ok || got != "1" {
+			if got, ok := rec.AttrValue("feed.journal.counted", tc.attr); !ok || got != "1" {
 				t.Errorf("%s = %q (found=%v), want 1; log:\n%s", tc.attr, got, ok, strings.Join(rec.Messages(), "\n"))
 			}
 		})
@@ -2277,7 +2277,7 @@ func TestACarriedItemSeaDexStillListsIsJudgedByItsListing(t *testing.T) {
 				t.Errorf("served (GUID, InfoHash, PubDate) = (%q, %q, %v), want (%q, %q, %v)",
 					got.GUID, got.InfoHash, got.PubDate, "https://nyaa.si/view/11", tc.now, start)
 			}
-			if got, ok := rec.AttrValue("feed journal counts", "journal_warned_dropped"); !ok || got != "0" {
+			if got, ok := rec.AttrValue("feed.journal.counted", "journal_warned_dropped"); !ok || got != "0" {
 				t.Errorf("journal_warned_dropped = %q (found=%v), want 0", got, ok)
 			}
 			snap := readSnapshotFile(t, path)
@@ -2339,7 +2339,7 @@ func TestRebuildDropsStoredCarriedItemWithBadGUID(t *testing.T) {
 				if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 {
 					t.Errorf("nyaa feed = %+v, want empty (a stored carry has no fresh render to self-heal from, so a GUID that no longer proves the item's identity must drop it)", snap.NyaaFeed)
 				}
-				if got, ok := rec.AttrValue("feed journal counts", "journal_dropped"); !ok || got != "1" {
+				if got, ok := rec.AttrValue("feed.journal.counted", "journal_dropped"); !ok || got != "1" {
 					t.Errorf("journal_dropped = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 				}
 			})
@@ -2437,7 +2437,7 @@ func TestAnOccurrenceWithAFieldOverTheCapIsPassedOver(t *testing.T) {
 			now, entries := time.Now().UTC().Truncate(time.Second), s0Entries(tc.torrents...)
 			seedEmptyFeed(t, path)
 			rebuildWith(t, w, now, entries, tc.info)
-			skipped := rec.AttrValuesExact("feed journal counts", "skipped_unresolvable")
+			skipped := rec.AttrValuesExact("feed.journal.counted", "skipped_unresolvable")
 			titles, unresolvable := []string{}, "1"
 			if tc.want != "" {
 				titles, unresolvable = []string{tc.want}, "0"

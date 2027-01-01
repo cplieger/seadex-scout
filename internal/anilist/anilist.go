@@ -524,7 +524,7 @@ func (c *Client) rateLimitError(resp *http.Response) error {
 	}
 	upstream := wait
 	wait = c.backOff(wait)
-	c.log.Warn("anilist rate limited (429); backing off",
+	c.log.Warn("anilist.rate.limited",
 		"retry_after", wait.Round(time.Second),
 		"upstream_retry_after", upstream.Round(time.Second))
 	return fmt.Errorf("anilist: rate limited: %w", httpclient.NewStatusError(http.StatusTooManyRequests, wait))
@@ -536,7 +536,7 @@ func (c *Client) rateLimitError(resp *http.Response) error {
 // warned, since silently rendering a 24h header as minutes leaves no trace.
 func (c *Client) backOff(wait time.Duration) time.Duration {
 	if wait >= implausibleWindow {
-		c.log.Warn("anilist stated a rate-limit window too long to be one; honouring the politeness ceiling instead",
+		c.log.Warn("anilist.rate.window_too_long", "detail", "anilist stated a rate-limit window too long to be one; honouring the politeness ceiling instead",
 			"stated", wait, "ceiling", maxThrottlePenalty)
 	}
 	wait = min(wait, maxThrottlePenalty)
@@ -557,7 +557,7 @@ func (c *Client) observeRateHeaders(resp *http.Response) {
 	}
 	upstream := wait
 	wait = c.backOff(wait)
-	c.log.Warn("anilist low rate budget; backing off", "remaining", remaining,
+	c.log.Warn("anilist.rate.low", "remaining", remaining,
 		"wait", wait.Round(time.Second),
 		"upstream_wait", upstream.Round(time.Second))
 }

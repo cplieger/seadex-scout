@@ -13,7 +13,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-const msgItemsDropped = "indexer feed items dropped; no download URL derivable from tracker page URL"
+const msgItemsDropped = "feed.items.dropped"
 
 // startedIndexer builds a server over its own Feed and installs the start
 // snapshot read from the store behind path, as the daemon does at boot.

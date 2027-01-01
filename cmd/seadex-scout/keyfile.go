@@ -41,7 +41,7 @@ type keyFile struct {
 func settleKeys(ctx context.Context, set *sqlitestore.Set, path string, kf *sealed.KeyFile, openErr error, now time.Time) *keyFile {
 	k := &keyFile{sealer: kf.Sealer(), err: openErr, set: set, path: path, since: now}
 	if openErr != nil {
-		slog.Error("key file unreadable; sign-in and every stored secret are unavailable until it is fixed", "path", path, "error", openErr)
+		slog.Error("store.key.unread", "detail", "key file unreadable; sign-in and every stored secret are unavailable until it is fixed", "path", path, "error", openErr)
 		return k
 	}
 	is, err := k.fits(ctx, k.sealer)
@@ -49,14 +49,14 @@ func settleKeys(ctx context.Context, set *sqlitestore.Set, path string, kf *seal
 	case is.Foreign:
 		closeKeyFile(kf) // which takes the key out of each sealer of it
 		k.lost = health.KeyFileForeign().Name
-		slog.Error("the key file belongs to another installation, so no stored key opens and no authenticator app is accepted; stop the container, put the right one back at this path and start it", "path", path)
+		slog.Error("store.key.foreign", "detail", "the key file belongs to another installation, so no stored key opens and no authenticator app is accepted; stop the container, put the right one back at this path and start it", "path", path)
 	case k.sealer.KeyIDs().Current != "":
 	case err != nil:
 		k.lost = health.KeyFileMissing().Name
-		slog.Error("key file missing, and nobody can tell what was sealed with it; no new one is made", "path", path, "error", err)
+		slog.Error("store.key.unchecked", "detail", "key file missing, and nobody can tell what was sealed with it; no new one is made", "path", path, "error", err)
 	case is.Sealed > 0:
 		k.lost = health.KeyFileMissing().Name
-		slog.Error("key file missing beside sealed values, so no stored key opens and no authenticator app is accepted; stop the container, put your copy back at this path and start it. "+
+		slog.Error("store.key.missing", "detail", "the key file is missing beside sealed values, so no stored key opens and no authenticator app is accepted; stop the container, put your copy back at this path and start it. "+
 			"If it is lost for good, `docker exec <container> /seadex-scout admin new-key` makes a new one", "path", path)
 	default:
 		k.create(ctx, kf)
@@ -76,12 +76,12 @@ func (k *keyFile) fits(ctx context.Context, s *sealed.Sealer) (sqlitestore.Key, 
 // another installation that comes before the next start would pass for the right one.
 func (k *keyFile) create(ctx context.Context, kf *sealed.KeyFile) {
 	if k.err = kf.Create(ctx); k.err != nil {
-		slog.Error("key file not created; sign-in is unavailable until it is", "path", k.path, "error", k.err)
+		slog.Error("store.key.create_failed", "detail", "key file not created; sign-in is unavailable until it is", "path", k.path, "error", k.err)
 		return
 	}
-	slog.Info("key file created; copy it to a separate place now, because losing every copy loses every stored secret", "path", k.path)
+	slog.Info("store.key.created", "detail", "key file created; copy it to a separate place now, because losing every copy loses every stored secret", "path", k.path)
 	if err := k.set.NewKey(ctx, k.sealer); err != nil {
-		slog.Warn("the store could not note the name of the new key file; the next start does", "error", err)
+		slog.Warn("store.key.unnoted", "detail", "the store could not note the name of the new key file; the next start does", "error", err)
 	}
 }
 
@@ -134,6 +134,6 @@ func closeKeyFile(kf *sealed.KeyFile) {
 		return
 	}
 	if err := kf.Close(); err != nil {
-		slog.Error("key file close failed", "error", err)
+		slog.Error("store.key.close_failed", "error", err)
 	}
 }

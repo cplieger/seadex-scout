@@ -3,7 +3,6 @@ package view
 import (
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"slices"
 
 	"github.com/cplieger/seadex-scout/internal/logattr"
@@ -154,7 +153,7 @@ func (t *Tables) Delete(tx *store.Tx, k Key) (Change, error) {
 	if _, err := tx.ExecFor([]string{store.TopicCopy, store.TopicDismissal}, "delete from copies where al_id = ? and arr = ?", k.AniListID, k.Arr); err != nil {
 		return Change{}, err
 	}
-	tx.Line(slog.LevelInfo, "copy removed", "al_id", k.AniListID, "arr", logattr.Text(k.Arr), "title", logattr.Text(old.Title))
+	tx.Log().Info("library.copy.removed", "al_id", k.AniListID, "arr", logattr.Text(k.Arr), "title", logattr.Text(old.Title))
 	return Change{Wrote: true}, nil
 }
 

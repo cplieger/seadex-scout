@@ -287,12 +287,12 @@ func TestServePlaceholderRequestMatrix(t *testing.T) {
 			if len(feed.Items) != want || placeholderCount(feed) != want {
 				t.Errorf("GET %s?%s = %d items (%d placeholder), want %d placeholder only", tc.path, tc.query, len(feed.Items), placeholderCount(feed), want)
 			}
-			if !rec.HasAttr("indexer request", "placeholder", strconv.FormatBool(tc.wantPlaceholder)) {
-				got, _ := rec.AttrValue("indexer request", "placeholder")
+			if !rec.HasAttr("feed.request.answered", "placeholder", strconv.FormatBool(tc.wantPlaceholder)) {
+				got, _ := rec.AttrValue("feed.request.answered", "placeholder")
 				t.Errorf("request log placeholder = %q, want %t", got, tc.wantPlaceholder)
 			}
-			if !rec.HasAttr("indexer request", "curated", "0") {
-				got, _ := rec.AttrValue("indexer request", "curated")
+			if !rec.HasAttr("feed.request.answered", "curated", "0") {
+				got, _ := rec.AttrValue("feed.request.answered", "curated")
 				t.Errorf("request log curated = %q, want 0: the placeholder is not a curated release", got)
 			}
 		})
@@ -567,8 +567,8 @@ func TestServeSummaryLineReportsThePlaceholder(t *testing.T) {
 			seedJournal(t, ix, upstreamNyaa, tc.journal...)
 			serveFeed(t, ix, "/nyaa", sonarrTestQuery)
 			for key, want := range tc.want {
-				if !rec.HasAttr("indexer request", key, want) {
-					got, _ := rec.AttrValue("indexer request", key)
+				if !rec.HasAttr("feed.request.answered", key, want) {
+					got, _ := rec.AttrValue("feed.request.answered", key)
 					t.Errorf("request summary %s = %q, want %q", key, got, want)
 				}
 			}

@@ -218,7 +218,7 @@ func TestCadenceSaveMovesTimerAndDeadline(t *testing.T) {
 // once, and nobody saves again. The feed's loop puts the new cadence in force, and the log
 // says once that it was not.
 func TestASaveThatCouldNotBeTakenOverIsWithinAMinute(t *testing.T) {
-	const line = "the settings are saved but not in force; tried again every minute until they are"
+	const line = "settings.apply.failed"
 	synctest.Test(t, func(t *testing.T) {
 		rec := capture.Default(t)
 		p, _ := newCadenceHarness(t, 360)
@@ -246,7 +246,7 @@ func TestASaveThatCouldNotBeTakenOverIsWithinAMinute(t *testing.T) {
 		if n := rec.Count(line); n != 1 {
 			t.Errorf("%q logged %d times, want once", line, n)
 		}
-		if n := rec.Count("the saved settings are in force now"); n != 1 {
+		if n := rec.Count("settings.apply.recovered"); n != 1 {
 			t.Errorf("the end was logged %d times, want once", n)
 		}
 	})
@@ -289,7 +289,7 @@ func TestASectionThatCanBeReadAgainIsInForceWithinAMinute(t *testing.T) {
 		if got := p.c.cadence.Load(); got != passes.Scheduled(15*time.Minute) {
 			t.Errorf("the cadence a minute after it could be read = %v, want the saved 15 minutes", got)
 		}
-		for _, line := range []string{"settings unreadable; the values from before count", "settings can be read again and are in force"} {
+		for _, line := range []string{"settings.section.unread", "settings.section.readable"} {
 			if n := rec.Count(line); n != 1 {
 				t.Errorf("%q logged %d times, want once", line, n)
 			}
@@ -339,11 +339,11 @@ func TestOneSectionHealsWhileAnotherBreaks(t *testing.T) {
 		}
 		set(settings.SectionFilters, bodies[settings.SectionFilters])
 		minutes(3, func(int) {})
-		broken := rec.AttrValuesExact("settings unreadable; the values from before count until they are saved again", "section")
+		broken := rec.AttrValuesExact("settings.section.unread", "section")
 		if want := []string{settings.SectionChecks, settings.SectionFilters}; !slices.Equal(broken, want) {
 			t.Errorf("sections said to be broken: %v, want %v", broken, want)
 		}
-		healed := rec.AttrValuesExact("settings can be read again and are in force", "section")
+		healed := rec.AttrValuesExact("settings.section.readable", "section")
 		if want := []string{settings.SectionChecks, settings.SectionFilters}; !slices.Equal(healed, want) {
 			t.Errorf("sections said to be well: %v, want %v", healed, want)
 		}

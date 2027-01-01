@@ -71,7 +71,7 @@ func (s *Scout) tick(ctx context.Context) bool {
 		}
 		// A failed probe is a failed tick, and the fault is the upstream's.
 		return s.tickUnreadableUpstream(ctx,
-			"change probe failed; skipping tick", "probe-failed", err, nil, nil)
+			"the probe for changes failed; this quick check is skipped", "probe-failed", err, nil, nil)
 	}
 	if !s.ready {
 		// No full check has judged the library in this process yet, so a tick
@@ -105,7 +105,7 @@ func (s *Scout) tick(ctx context.Context) bool {
 // fetched is stored. It sets no degraded reason, because it did not
 // complete. Always healthy.
 func (s *Scout) tickInterrupted(ctx context.Context, stage string) bool {
-	s.log.Warn("tick interrupted by shutdown "+stage, "cause", context.Cause(ctx))
+	s.log.Warn("scan.pass.interrupted", "detail", "the end of seadex-scout came "+stage, "cause", context.Cause(ctx))
 	return true
 }
 
@@ -113,11 +113,11 @@ func (s *Scout) tickInterrupted(ctx context.Context, stage string) bool {
 // its two reads - CAUSE: upstream fault. It advances the fast path's own
 // unreachability streak (the tick-cadence half of the persisted SeadexFailures
 // streak), persists what the pass had learned, and degrades the pass.
-func (s *Scout) tickUnreadableUpstream(ctx context.Context, msg, reason string, err error, st *State, mapCache *mapping.Cache) bool {
+func (s *Scout) tickUnreadableUpstream(ctx context.Context, detail, reason string, err error, st *State, mapCache *mapping.Cache) bool {
 	s.unreachableRun++
 	s.lacks(true, passes.MissingSeaDex)
 	s.unreachableCall = callfail.Of(err)
-	s.warnUnreachableUpstream(msg, err)
+	s.warnUnreachableUpstream(detail, err)
 	return s.closeDegradedTick(ctx, reason, st, mapCache)
 }
 
@@ -139,9 +139,9 @@ func (s *Scout) tickOversizeWindow(ctx context.Context, count int) bool {
 // finding set for entries that may well be misaligned. The feed advance is
 // skipped for the same reason rebuildFeed skips it, so the caller gates first.
 func (s *Scout) tickMappingUnusable(ctx context.Context, mapErr error, st *State, mapCache *mapping.Cache) bool {
-	s.log.Warn("mapping unusable; skipping tick comparison",
+	s.log.Warn("scan.comparison.skipped", "detail", "the map of the anime is unusable; the copies stay as stored", "reason", reasonMappingUnusable,
 		"error", logSafeUpstreamError(mapErr))
-	return s.closeDegradedTick(ctx, "mapping-unusable", st, mapCache)
+	return s.closeDegradedTick(ctx, reasonMappingUnusable, st, mapCache)
 }
 
 // closeDegradedTick is the shared tail of the three degraded CAUSES above, and
@@ -155,8 +155,8 @@ func (s *Scout) closeDegradedTick(ctx context.Context, reason string, st *State,
 
 // warnUnreachableUpstream is the unreachable-upstream fault's diagnostic,
 // with the streak tickUnreadableUpstream advanced.
-func (s *Scout) warnUnreachableUpstream(msg string, err error) {
-	s.log.Warn(msg, attrError, logSafeUpstreamError(err), "consecutive_unreachable_ticks", s.unreachableRun)
+func (s *Scout) warnUnreachableUpstream(detail string, err error) {
+	s.log.Warn("seadex.changes.unread", "detail", detail, attrError, logSafeUpstreamError(err), "consecutive_unreachable_ticks", s.unreachableRun)
 }
 
 // resetUnreachable ends the fast path's unreachability streak; every site that
@@ -173,7 +173,7 @@ func (s *Scout) resetOversize() {
 // warnOversizeWindow reports a window too large to fetch. A clock running
 // BEHIND widens every window the same way a bulk upstream edit does.
 func (s *Scout) warnOversizeWindow(count int) {
-	s.log.Warn("SeaDex change window too large to fetch; deferring to the reconcile",
+	s.log.Warn("seadex.changes.too_many", "detail", "the next full check reads them",
 		"window_entries", count, "max", seadexapi.MaxWindowEntries,
 		"consecutive_oversize_ticks", s.oversizeRun, "window", changeWindow.String())
 }
@@ -205,7 +205,7 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time) bool {
 		// The mapping load above may have accepted a new animap release; discarding
 		// it forces the next tick to download the accepted mapping again.
 		return s.tickUnreadableUpstream(ctx,
-			"change window fetch failed; skipping tick", "window-fetch-failed", err,
+			"the changes could not be fetched; this quick check is skipped", "window-fetch-failed", err,
 			&st, &mapCache)
 	}
 	// The fast path READ the upstream, so this is where its unreachability streak
@@ -223,9 +223,9 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time) bool {
 	s.req.Reached(passes.PhaseAdvancingFeed)
 	switch {
 	case !whole:
-		s.log.Warn("SeaDex's changes did not come whole in one answer; the feed stays as it is", "entries", len(entries))
+		s.log.Warn("seadex.changes.cut", "detail", "SeaDex's changes did not come whole in one answer; the feed stays as it is", "entries", len(entries))
 	case !covered && len(st.StoredCatalogue) > 0:
-		s.log.Warn("the stored SeaDex list is older than the quick check's window reaches; the feed stays as it is until a full check",
+		s.log.Warn("seadex.changes.out_of_reach", "detail", "the stored SeaDex list is older than the quick check's window reaches; the feed stays as it is until a full check",
 			"covered_until", st.CoveredAt, "window", changeWindow.String())
 	default:
 		s.advanceFeed(ctx, entries, idx, &st)
@@ -272,7 +272,7 @@ func (s *Scout) saveTick(ctx context.Context, st *State, mapCache *mapping.Cache
 	// run's age and turns Failing without another change.
 	refused := st.Observed.Mapping != nil && st.Observed.Mapping.Refused
 	if st.Catalogue == nil && st.Judge == nil && !st.Memo.Changed() && !refused && !mappingWorthPersisting(&st.Mapping, mapCache) {
-		s.log.Debug("tick learned nothing to persist; skipping the save")
+		s.log.Debug("scan.quick_check.unchanged")
 		return false
 	}
 	st.Mapping = *mapCache

@@ -146,7 +146,7 @@ func (w *Watch) warnUnknown(arr string, queue []grablog.QueueItem) {
 	w.unknownTold[arr] = true
 	w.mu.Unlock()
 	if !told {
-		slog.Warn("arr queue state unknown", "arr", arr)
+		slog.Warn("arr.queue.unknown", "arr", arr)
 	}
 }
 
@@ -202,7 +202,7 @@ func (w *Watch) observe(ctx context.Context, tg Target, start time.Time, err err
 		next.Failing = start.Sub(next.FailingSince) >= (failedTicks-1)*Interval
 		if prev.Failure == nil || !prev.Failure.SameClass(&f) {
 			line = func(tx *store.Tx) {
-				tx.Line(slog.LevelWarn, "arr status reads failing", append([]any{"arr", arr}, arrwalk.LogAttrs(f, ok)...)...)
+				tx.Log().Warn("arr.status.failed", append([]any{"arr", arr}, arrwalk.LogAttrs(f, ok)...)...)
 			}
 		} else if prev.Failing == next.Failing {
 			return nil
@@ -211,7 +211,7 @@ func (w *Watch) observe(ctx context.Context, tg Target, start time.Time, err err
 		return nil
 	case known:
 		next = healthstate.ArrWatchFacts{AnswersSince: start}
-		line = func(tx *store.Tx) { tx.Line(slog.LevelInfo, "arr status reads answer again", "arr", arr) }
+		line = func(tx *store.Tx) { tx.Log().Info("arr.status.recovered", "arr", arr) }
 	}
 	return w.st.Write(ctx, opTick, func(tx *store.Tx) error {
 		// A save since then deleted the health of an arr it turned off or moved.

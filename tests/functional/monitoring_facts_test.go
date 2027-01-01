@@ -212,13 +212,13 @@ func TestMonitoringFacts(t *testing.T) {
 		if err := u.Sonarr.Set(fakeup.SonarrState{APIKey: sonarrKey, Status: http.StatusInternalServerError}); err != nil {
 			t.Fatal(err)
 		}
-		walkStarted := func(r logRecord) bool { return r.msg() == "problem started" && r.str("fault") == "walk_failed" }
+		walkStarted := func(r logRecord) bool { return r.msg() == "condition.state.began" && r.str("code") == "walk_failed" }
 		errorsBefore, startedBefore := len(d.logs.all(func(r logRecord) bool { return r.level() == "ERROR" })), len(d.logs.all(walkStarted))
 		pollFull(t, dir)
 		d.waitValue(t, "seadex_scout_condition", walkFailed, 1)
-		d.logs.wait(t, "the walk's problem started", startedBefore+1, walkStarted)
+		d.logs.wait(t, "the walk's condition.state.began", startedBefore+1, walkStarted)
 		errorLines := d.logs.all(func(r logRecord) bool { return r.level() == "ERROR" })[errorsBefore:]
-		if len(errorLines) != 1 || errorLines[0].msg() != "problem started" || errorLines[0].str("fault") != "walk_failed" || errorLines[0].str("arr") != "sonarr" {
+		if len(errorLines) != 1 || errorLines[0].msg() != "condition.state.began" || errorLines[0].str("code") != "walk_failed" || errorLines[0].str("arr") != "sonarr" {
 			t.Errorf("ERROR lines = %v, want one problem started with fault walk_failed for sonarr; output:\n%s", errorLines, d.logs.output())
 		}
 		if code, body := d.getOps(t, "/healthz"); code != http.StatusOK {
@@ -249,7 +249,7 @@ func TestMonitoringFacts(t *testing.T) {
 
 	t.Run("the degraded checks with their reasons", func(t *testing.T) {
 		degraded := d.logs.all(func(r logRecord) bool {
-			return r.msg() == "pass finished" && r.str("kind") == string(passes.KindFull) && r.str("outcome") == string(passes.ResultDegraded)
+			return r.msg() == "scan.pass.finished" && r.str("kind") == string(passes.KindFull) && r.str("outcome") == string(passes.ResultDegraded)
 		})
 		if len(degraded) < 2 {
 			t.Fatalf("degraded full checks logged = %d, want at least the outage's 2", len(degraded))
@@ -273,7 +273,7 @@ func TestMonitoringFacts(t *testing.T) {
 		}
 		walkFailed := func(class string) func(logRecord) bool {
 			return func(r logRecord) bool {
-				return r.msg() == "library walk failed; that arr's library stays as last read" && r.str("arr") == "sonarr" && r.str("class") == class
+				return r.msg() == "library.walk.failed" && r.str("arr") == "sonarr" && r.str("class") == class
 			}
 		}
 		refusedBefore, notSentBefore := len(d.logs.all(walkFailed("arr_unauthorized"))), len(d.logs.all(walkFailed("arr_not_sent")))

@@ -95,12 +95,12 @@ func (s *Scout) reevaluate(ctx context.Context) bool {
 	st, err := s.load(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
-			s.warnUnlogged("stored state not read; re-evaluate skipped", err)
+			warnUnlogged(s.log, "scan.state.unread", "what is stored could not be read, so it is not judged anew", err)
 		}
 		return false
 	}
 	if len(st.StoredCatalogue) == 0 {
-		s.log.Warn("no stored catalogue; re-evaluate skipped")
+		s.log.Warn("scan.reevaluation.skipped", "detail", "no list of SeaDex is stored yet")
 		s.degraded = reasonNoStoredCatalogue
 		return true
 	}
@@ -122,15 +122,15 @@ func (s *Scout) reevaluate(ctx context.Context) bool {
 		return nil
 	}
 	saved := s.publish(ctx, &st, nil)
-	s.logComplete("re-evaluate complete", "library_items", len(st.Library.Items), "findings", len(out.findings))
+	s.logComplete("scan.reevaluation.completed", "library_items", len(st.Library.Items), "findings", len(out.findings))
 	return saved
 }
 
 // logComplete logs a pass's completion line, unless a save overtook the
 // pass and its publish judged nothing.
-func (s *Scout) logComplete(msg string, attrs ...any) {
+func (s *Scout) logComplete(name string, attrs ...any) {
 	if !s.overtaken {
-		s.log.Info(msg, attrs...)
+		s.log.Info(name, attrs...)
 	}
 }
 

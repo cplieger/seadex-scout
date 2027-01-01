@@ -62,7 +62,7 @@ func TestCycleWalkFailureOfEveryArrStoresOnlyItsWalks(t *testing.T) {
 	if len(store.st.Library.Items) != 1 || store.st.Library.Items[0].Title != "Frieren" {
 		t.Errorf("stored library = %+v, want it as it was", store.st.Library)
 	}
-	if n := recorder.CountLevel(slog.LevelWarn, "library walk failed; that arr's library stays as last read"); n != 1 {
+	if n := recorder.CountLevel(slog.LevelWarn, "library.walk.failed"); n != 1 {
 		t.Errorf("walk-failure WARN count = %d, want 1", n)
 	}
 	if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
@@ -99,7 +99,7 @@ func TestCycleEmptyWalkWarnsAtEveryPass(t *testing.T) {
 	if got := healthstate.Arr(new(store.st.Arrs[library.ArrSonarr])); got != want {
 		t.Errorf("sonarr verdict = %+v, want %+v", got, want)
 	}
-	if n := recorder.CountLevel(slog.LevelWarn, "library walk listed no item"); n != 1 {
+	if n := recorder.CountLevel(slog.LevelWarn, "library.walk.empty"); n != 1 {
 		t.Errorf("empty-walk WARN count = %d, want 1", n)
 	}
 	if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
@@ -201,10 +201,10 @@ func TestCycleFeedRebuildErrorIsNonFatal(t *testing.T) {
 	if feed.calls != 1 {
 		t.Errorf("feed Rebuild calls = %d, want 1", feed.calls)
 	}
-	if n := recorder.CountExact("indexer feed rebuild failed; keeping previous feed"); n != 1 {
+	if n := recorder.CountExact("feed.rebuild.failed"); n != 1 {
 		t.Errorf("feed-rebuild failure log count = %d, want exactly 1", n)
 	}
-	warns := recorder.CountLevel(slog.LevelWarn, "indexer feed rebuild failed; keeping previous feed")
+	warns := recorder.CountLevel(slog.LevelWarn, "feed.rebuild.failed")
 	if warns != 1 {
 		t.Errorf("feed-rebuild failure WARN count = %d, want exactly 1", warns)
 	}
@@ -327,10 +327,10 @@ func TestCycleShutdownDuringFeedRebuildStaysSilent(t *testing.T) {
 	if healthy := timerPass(ctx, s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (a shutdown mid-feed-rebuild is not an ingest failure)")
 	}
-	if n := recorder.CountExact("indexer feed rebuild failed; keeping previous feed"); n != 0 {
+	if n := recorder.CountExact("feed.rebuild.failed"); n != 0 {
 		t.Errorf("feed-failure WARN fired %d times during a shutdown, want 0 (a cancelled rebuild is the shutdown, not a feed fault)", n)
 	}
-	if n := recorder.CountExact("cycle interrupted by shutdown during matching"); n != 1 {
+	if n := recorder.CountExact("scan.pass.interrupted"); n != 1 {
 		t.Errorf("shutdown WARN count = %d, want 1", n)
 	}
 }
@@ -351,7 +351,7 @@ func TestCycleUnusableMapWithSeaDexOutageWarnsFeedKept(t *testing.T) {
 		{
 			name:     "seadex fetch fails",
 			seadex:   &fakeSeaDex{err: errors.New("seadex down")},
-			wantWarn: "seadex fetch failed; skipping comparison, copies kept as stored",
+			wantWarn: "skipping comparison, copies kept as stored",
 		},
 		{
 			// A stored catalogue would re-judge the copies, but the unusable map
@@ -362,7 +362,7 @@ func TestCycleUnusableMapWithSeaDexOutageWarnsFeedKept(t *testing.T) {
 				StoredCatalogue:   []seadex.Entry{{AniListID: 999}},
 				StoredCatalogueAt: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
 			},
-			wantWarn: "seadex fetch failed; skipping comparison, copies kept as stored",
+			wantWarn: "skipping comparison, copies kept as stored",
 		},
 	}
 	for _, tc := range tests {
@@ -388,16 +388,16 @@ func TestCycleUnusableMapWithSeaDexOutageWarnsFeedKept(t *testing.T) {
 			if feed.calls != 0 {
 				t.Errorf("feed Rebuild calls = %d, want 0 (nothing to rebuild from)", feed.calls)
 			}
-			if n := recorder.CountExact(tc.wantWarn); n != 1 {
+			if n := recorder.CountExact("seadex.fetch.failed"); n != 1 || !recorder.HasAttr("seadex.fetch.failed", "detail", tc.wantWarn) {
 				t.Errorf("%q count = %d, want 1 (a mapping + SeaDex double outage must not read as mapping-only)", tc.wantWarn, n)
 			}
-			if n := recorder.CountExact("mapping unusable; skipping comparison, copies kept as stored"); n != 1 {
+			if n := recorder.CountExact("scan.comparison.skipped"); n != 1 {
 				t.Errorf("unusable-map WARN count = %d, want 1", n)
 			}
 			// Same signal the SeaDex-outage line carries: with a feed wired, the
 			// arrs keep being served the PREVIOUS curation through the outage, and
 			// this attribute is the only place the line says so.
-			if kept, ok := recordAttr(recorder, "mapping unusable; skipping comparison, copies kept as stored", "feed_kept"); !ok || kept != "true" {
+			if kept, ok := recordAttr(recorder, "scan.comparison.skipped", "feed_kept"); !ok || kept != "true" {
 				t.Errorf("unusable-map WARN feed_kept = %q (found=%t), want \"true\"", kept, ok)
 			}
 			if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "mapping-unusable" {

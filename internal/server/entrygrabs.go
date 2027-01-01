@@ -60,7 +60,7 @@ func (rd *Reads) histories(ctx context.Context, copies []wire.Copy) map[string]g
 			ds, err := rd.History(ctx, arr, item)
 			if err != nil {
 				if ctx.Err() == nil {
-					slog.Warn("an arr's history of an entry could not be read", "al_id", int64(copies[i].ALID), "arr", arr, "error", err)
+					slog.Warn("arr.history.unread", "al_id", int64(copies[i].ALID), "arr", arr, "error", err)
 				}
 				return
 			}

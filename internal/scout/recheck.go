@@ -19,6 +19,7 @@ import (
 const (
 	reasonItemReadFailed  = "item-read-failed"
 	reasonMappingUnusable = "mapping-unusable"
+	reasonSeaDexEmpty     = "seadex-zero-entries"
 )
 
 // recheck is the entry re-check of ids: it fetches their SeaDex records, reads
@@ -34,7 +35,7 @@ func (s *Scout) recheck(ctx context.Context, ids []int) bool {
 	st, err := s.load(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
-			s.warnUnlogged("stored state not read; entry re-check skipped", err)
+			warnUnlogged(s.log, "scan.state.unread", "what is stored could not be read, so the entries are not checked again", err)
 		}
 		return false
 	}
@@ -100,7 +101,7 @@ func (s *Scout) recheck(ctx context.Context, ids []int) bool {
 		return nil
 	}
 	saved := s.publish(ctx, &st, nil)
-	s.logComplete("entry re-check complete", "entries", len(ids), "items_read", len(reads), "items_gone", len(gone), "findings", len(out.findings))
+	s.logComplete("scan.recheck.completed", "entries", len(ids), "items_read", len(reads), "items_gone", len(gone), "findings", len(out.findings))
 	return saved
 }
 
@@ -136,7 +137,7 @@ func (s *Scout) recheckFinish(failed *arrwalk.ItemRead) *passes.Finish {
 // recheckDegraded makes the entry re-check degraded by reason.
 func (s *Scout) recheckDegraded(reason string, attrs ...any) bool {
 	s.degraded = reason
-	s.log.Warn("entry re-check degraded", append([]any{attrReason, reason}, attrs...)...)
+	s.log.Warn("scan.recheck.degraded", append([]any{attrReason, reason}, attrs...)...)
 	return true
 }
 

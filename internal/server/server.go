@@ -109,7 +109,7 @@ func New(cfg *Config) (*Server, error) {
 	s := &Server{log: cmp.Or(cfg.Log, slog.Default()), cfg: cfg, errors: httpwire.ListenerResponder(wirespec.Catalog)}
 	routes, err := s.routes()
 	if err != nil {
-		s.log.Error("the product table does not bind", "err", err)
+		s.log.Error("app.api.unbound", "error", err)
 		return nil, err
 	}
 	s.handler = s.split(routes)

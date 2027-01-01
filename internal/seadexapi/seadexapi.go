@@ -574,7 +574,7 @@ func (c *Client) FetchEntries(ctx context.Context, opts Options) ([]seadex.Entry
 		if err != nil {
 			return nil, walkBudgetError(parent, ctx, err, page, len(all))
 		}
-		c.log.Debug("seadex chunk fetched", "page", page, "entries", len(all),
+		c.log.Debug("seadex.page.fetched", "page", page, "entries", len(all),
 			"reported_total", tot.reportedTotal, "done", done,
 			"bytes", tot.bytes, "elements", tot.elements)
 		if done {
@@ -623,7 +623,7 @@ func (c *Client) finishFetch(all []seadex.Entry, tot fetchTotals, mode FetchMode
 		}
 	case FetchIDs:
 	}
-	c.log.Debug("seadex entries fetched", "entries", len(all),
+	c.log.Debug("seadex.list.fetched", "entries", len(all),
 		"bytes", tot.bytes, "elements", tot.elements)
 	return all, nil
 }
@@ -692,11 +692,11 @@ func (c *Client) logFinishedFetchWarnings(count int, tot fetchTotals) {
 	// No reportedTotal > 0 conjunct: validateFinishedFetch already failed a FULL fetch
 	// whose reported total is not positive, so the mismatch WARN cannot fire with want=0.
 	if count != tot.reportedTotal {
-		c.log.Warn("seadex catalogue count mismatch", "got", count, "want", tot.reportedTotal)
+		c.log.Warn("seadex.list.count_mismatched", "got", count, "want", tot.reportedTotal)
 	}
 	if tot.bytes*budgetWarnDenominator >= maxTotalBytes*budgetWarnNumerator ||
 		tot.elements*budgetWarnDenominator >= maxTotalElements*budgetWarnNumerator {
-		c.log.Warn("the SeaDex list has nearly outgrown what this version reads; report it at https://github.com/cplieger/seadex-scout/issues before full checks begin to fail",
+		c.log.Warn("seadex.list.near_limit", "detail", "the SeaDex list has nearly outgrown what this version reads; report it at https://github.com/cplieger/seadex-scout/issues before full checks begin to fail",
 			"bytes", tot.bytes, "max_bytes", maxTotalBytes,
 			"elements", tot.elements, "max_elements", maxTotalElements)
 	}
@@ -715,7 +715,7 @@ func (c *Client) warnCatalogueShrink(count int) {
 	c.lastAccepted = count
 	c.mu.Unlock()
 	if prev > 0 && degradation.Shrunk(count, prev) {
-		c.log.Warn("seadex catalogue shrank against this process's previous fetch; upstream may be serving a truncated catalogue",
+		c.log.Warn("seadex.list.shrunk", "detail", "SeaDex lists far fewer entries than at the last read, so its answer may be cut",
 			"got", count, "previous", prev)
 	}
 }

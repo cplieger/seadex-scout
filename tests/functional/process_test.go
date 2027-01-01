@@ -22,11 +22,11 @@ func storeFile(dir string) string { return filepath.Join(dir, "sqlite-live", "se
 
 func socketPath(dir string) string { return filepath.Join(dir, "admin", "poll.sock") }
 
-// errorLines counts the ERROR lines of out whose message starts with prefix.
-func errorLines(out, prefix string) int {
+// unanswered counts the ERROR lines of out that nobody listens on socket.
+func unanswered(out, socket string) int {
 	n := 0
 	for _, r := range parseLines(out) {
-		if r.level() == "ERROR" && strings.HasPrefix(r.msg(), prefix) {
+		if r.level() == "ERROR" && r.msg() == "poll.socket.unanswered" && r.str("socket") == socket {
 			n++
 		}
 	}
@@ -54,7 +54,7 @@ func TestPollWithoutADaemon(t *testing.T) {
 				if code != 1 {
 					t.Errorf("exit = %d, want 1; output:\n%s", code, out)
 				}
-				if n := errorLines(out, "no seadex-scout daemon is listening on "+socketPath(dir.path)); n != 1 {
+				if n := unanswered(out, socketPath(dir.path)); n != 1 {
 					t.Errorf("ERROR lines naming the daemon and its socket = %d, want 1; output:\n%s", n, out)
 				}
 				if !strings.Contains(out, "docker exec") {
@@ -101,7 +101,7 @@ func TestHealthSubcommand(t *testing.T) {
 func startFailure(t *testing.T, out string) logRecord {
 	t.Helper()
 	for _, r := range parseLines(out) {
-		if r.level() == "ERROR" && r.msg() == "seadex-scout failed" {
+		if r.level() == "ERROR" && r.msg() == "app.server.start_failed" {
 			return r
 		}
 	}
@@ -170,7 +170,7 @@ func TestPollAgainstAStaleSocket(t *testing.T) {
 	if code != 1 {
 		t.Errorf("exit = %d, want 1; output:\n%s", code, out)
 	}
-	if n := errorLines(out, "no seadex-scout daemon is listening on "+sock); n != 1 {
+	if n := unanswered(out, sock); n != 1 {
 		t.Errorf("ERROR lines naming the stale socket = %d, want 1; output:\n%s", n, out)
 	}
 	if after := treeState(t, dir); !maps.Equal(before, after) {
@@ -226,16 +226,16 @@ func TestPollAsAnotherUser(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("poll as uid 65534: exit %d, want 1; output:\n%s", code, out)
 	}
-	for _, want := range []string{"refused this user", "docker exec --user", "ofelia.job-exec"} {
+	for _, want := range []string{"poll.socket.refused", "docker exec --user", "ofelia.job-exec"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "no seadex-scout daemon") {
+	if strings.Contains(out, "poll.socket.unanswered") {
 		t.Errorf("a refused user was told no daemon is running:\n%s", out)
 	}
 	d.stop(t)
-	if got := d.logs.all(withMsg("poll request queued")); len(got) != 0 {
+	if got := d.logs.all(withMsg("poll.request.queued")); len(got) != 0 {
 		t.Errorf("the daemon queued %d requests from a refused user, want 0", len(got))
 	}
 	for _, r := range readState(t, dir).Runs {
@@ -302,7 +302,7 @@ func TestPollThroughTheDaemon(t *testing.T) {
 			t.Errorf("exit %d, want 0; output:\n%s", code, out)
 		}
 		if !slices.ContainsFunc(parseLines(out), func(r logRecord) bool {
-			return r.msg() == "poll pass finished" && r.str("reason") != ""
+			return r.msg() == "poll.pass.finished" && r.str("reason") != ""
 		}) {
 			t.Errorf("no finished line names the degraded pass's reason; output:\n%s", out)
 		}
@@ -318,7 +318,7 @@ func TestPollThroughTheDaemon(t *testing.T) {
 		}
 	}
 	want := []passes.Kind{passes.KindQuick, passes.KindFull, passes.KindReevaluate, passes.KindQuick}
-	if queued := d.logs.all(withMsg("poll request queued")); len(queued) != len(want) {
+	if queued := d.logs.all(withMsg("poll.request.queued")); len(queued) != len(want) {
 		t.Errorf("the daemon queued %d poll requests, want %d", len(queued), len(want))
 	}
 	if !slices.Equal(got, want) {

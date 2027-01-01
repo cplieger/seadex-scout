@@ -52,8 +52,8 @@ func TestStoreFaultsAreLoggedOnce(t *testing.T) {
 		logger, rec := capture.New()
 		s := newScout(&Deps{Logger: logger, Store: &fakeStore{saveErr: plain}})
 		s.save(t.Context(), &State{})
-		if n := rec.CountLevel(slog.LevelWarn, "publish not stored"); n != 1 {
-			t.Errorf("publish not stored WARN = %d, want 1 (%v)", n, rec.Messages())
+		if n := rec.CountLevel(slog.LevelWarn, "scan.result.unsaved"); n != 1 {
+			t.Errorf("scan.result.unsaved WARN = %d, want 1 (%v)", n, rec.Messages())
 		}
 		if n := rec.CountLevel(slog.LevelError, ""); n != 0 {
 			t.Errorf("save logged %d ERROR lines, want 0", n)
@@ -63,7 +63,7 @@ func TestStoreFaultsAreLoggedOnce(t *testing.T) {
 		logger, rec := capture.New()
 		s := newScout(&Deps{Logger: logger, Store: &fakeStore{loadErr: plain}})
 		s.loadState(t.Context())
-		if n := rec.CountLevel(slog.LevelWarn, "stored state not read; the check ends"); n != 1 {
+		if n := rec.CountLevel(slog.LevelWarn, "scan.state.unread"); n != 1 {
 			t.Errorf("stored state not read WARN = %d, want 1 (%v)", n, rec.Messages())
 		}
 		if n := rec.CountLevel(slog.LevelError, ""); n != 0 {

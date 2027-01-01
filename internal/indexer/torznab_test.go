@@ -103,7 +103,7 @@ func TestWriteItemSaturatesPeerCount(t *testing.T) {
 // TestUpstreamErrorDocMessageNamesCodeAndDescription pins the operator-facing
 // message of the Torznab <error>-document failure: the error string carries
 // both the upstream code and its description, since it is what fetchRaw's
-// "upstream query failed" WARN renders for the operator diagnosing a bad
+// "feed.search.failed" WARN renders for the operator diagnosing a bad
 // Prowlarr credential or a named indexer failure.
 func TestUpstreamErrorDocMessageNamesCodeAndDescription(t *testing.T) {
 	_, err := parseTorznab([]byte(`<?xml version="1.0"?><error code="100" description="Incorrect user credentials"/>`))

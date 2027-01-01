@@ -55,7 +55,7 @@ func setupLogging(out io.Writer) {
 	format, formatOK := slogx.ParseFormat(envx.String(envLogFormat), slogx.JSON)
 	setLogger(slogx.Options{Format: format, Output: out})
 	if !formatOK {
-		slog.Warn("unrecognized LOG_FORMAT; defaulting to json", "variable", envLogFormat.String())
+		slog.Warn("app.log_format.unknown", "detail", "it is json or text, so the log is json", "variable", envLogFormat.String())
 	}
 }
 

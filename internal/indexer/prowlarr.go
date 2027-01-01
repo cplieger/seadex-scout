@@ -430,18 +430,17 @@ func (u *upstream) sanitizeItemDisplayURLs(it *item) (observed, blanked int) {
 // Debug, and the first clean round after a dropping one logs the recovery.
 // The rejected URL is not logged (TestSearchLogsNoSecretOrRejectedValue).
 func (u *upstream) reportDroppedDownloadURLs(dropped, kept int, feedURL *url.URL) {
-	const msg = "upstream items dropped: download URL not on the Prowlarr endpoint origin"
 	if dropped == 0 {
 		if u.warns.drop.CompareAndSwap(true, false) {
-			u.log.Info("upstream download URLs back on the Prowlarr endpoint origin", "upstream", u.name)
+			u.log.Info("feed.download_urls.recovered", "detail", "the download URLs are on the address of Prowlarr again", "upstream", u.name)
 		}
 		return
 	}
-	log := u.log.Debug
+	level := slog.LevelDebug
 	if u.warns.drop.CompareAndSwap(false, true) {
-		log = u.log.Warn
+		level = slog.LevelWarn
 	}
-	log(msg, "upstream", u.name, "dropped", dropped, "kept", kept,
+	u.log.Log(context.Background(), level, "feed.download_urls.foreign", "detail", "results were dropped, because their download URL is not on the address of Prowlarr", "upstream", u.name, "dropped", dropped, "kept", kept,
 		"expected_origin", feedURL.Scheme+"://"+feedURL.Host)
 }
 
@@ -449,18 +448,17 @@ func (u *upstream) reportDroppedDownloadURLs(dropped, kept int, feedURL *url.URL
 // same first-transition-WARN ladder as reportDroppedDownloadURLs. It logs
 // counts only, never the rejected value (TestSearchLogsNoSecretOrRejectedValue).
 func (u *upstream) reportBlankedDisplayURLs(blanked, kept int) {
-	const msg = "upstream display URLs blanked: not the tracker's own canonical http(s) page URL"
 	if blanked == 0 {
 		if u.warns.display.CompareAndSwap(true, false) {
-			u.log.Info("upstream display URLs back on the tracker's canonical host", "upstream", u.name)
+			u.log.Info("feed.display_urls.recovered", "detail", "the page URLs are on the tracker's own host again", "upstream", u.name)
 		}
 		return
 	}
-	log := u.log.Debug
+	level := slog.LevelDebug
 	if u.warns.display.CompareAndSwap(false, true) {
-		log = u.log.Warn
+		level = slog.LevelWarn
 	}
-	log(msg, "upstream", u.name, "blanked", blanked, "kept_items", kept)
+	u.log.Log(context.Background(), level, "feed.display_urls.foreign", "detail", "page URLs were left out, because they are not on the tracker's own host", "upstream", u.name, "blanked", blanked, "kept_items", kept)
 }
 
 // isHTTPScheme reports whether scheme is http or https, case-insensitively.

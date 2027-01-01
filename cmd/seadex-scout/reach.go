@@ -90,7 +90,7 @@ func openReach(ctx context.Context, d *composeDeps, in *reachInputs) (r *reach, 
 		}
 	}()
 	for _, at := range refused {
-		slog.Error("ignored a trusted proxy that is no address or network, or that names everybody", "variable", envTrustedProxies.String(), "position", at+1)
+		slog.Error("reach.proxy.refused", "detail", "ignored a trusted proxy that is no address or network, or that names everybody", "variable", envTrustedProxies.String(), "position", at+1)
 	}
 	for i, h := range d.listen.hosts {
 		if h != "" { // what a variable that is not set reads as
@@ -99,7 +99,7 @@ func openReach(ctx context.Context, d *composeDeps, in *reachInputs) (r *reach, 
 	}
 	_, r.names = httpserver.NewAuthorities(nil, r.hosts)
 	for _, at := range r.names.Aliases {
-		slog.Error("ignored an allowed host entry that no host name can match", "variable", wire.AllowedHostsVar, "position", at+1)
+		slog.Error("reach.host.refused", "detail", "ignored an allowed host entry that no host name can match", "variable", wire.AllowedHostsVar, "position", at+1)
 	}
 	r.openPeople(ctx, d, in) // first, since the certificate has the names of their settings
 	r.certs, err = httpserver.OpenCerts(ctx, httpserver.CertConfig{
@@ -121,7 +121,7 @@ func (r *reach) openPeople(ctx context.Context, d *composeDeps, in *reachInputs)
 		return
 	}
 	r.people, r.since = nil, d.clock.Now()
-	slog.Error("nobody can sign in and no API key works until this is repaired and the container restarts; the checks and the Torznab feed go on", "error", err)
+	slog.Error("auth.accounts.unavailable", "detail", "nobody can sign in and no API key works until this is repaired and the container restarts; the checks and the Torznab feed go on", "error", err)
 }
 
 // authorities are the names the app answers to: those of ALLOWED_HOSTS and of the settings.
@@ -157,7 +157,7 @@ func (r *reach) rename(to libsignin.Address) {
 		r.renaming.Lock()
 		defer r.renaming.Unlock()
 		if err := r.certs.Save(r.authorities(), func() error { return nil }); err != nil {
-			slog.Warn("the certificate for the new names of the app could not be made or not be written; the next start tries again", "error", err)
+			slog.Warn("tls.certificate.names_failed", "detail", "the certificate for the new names of the app could not be made or not be written; the next start tries again", "error", err)
 		}
 	})
 }
@@ -218,9 +218,9 @@ func (r *reach) unowned(ctx context.Context) bool {
 // there is nobody, and with lost what somebody does whose store is gone.
 func (r *reach) sayHowToSetUp(ctx context.Context, lost bool) {
 	if lost {
-		slog.Error("the store is gone, and a backup or the key file of it is still here. To bring a backup back, stop the container, " +
-			"find it with `docker compose run --rm seadex-scout store backups` and take it back with `docker compose run --rm seadex-scout store restore <backup>`. " +
-			"To begin with nothing, set seadex-scout up in the web UI with the code that `docker exec <container> /seadex-scout admin setup-token` prints. " +
+		slog.Error("store.data.missing", "detail", "the store is gone, and a backup or the key file of it is still here. To bring a backup back, stop the container, "+
+			"find it with `docker compose run --rm seadex-scout store backups` and take it back with `docker compose run --rm seadex-scout store restore <backup>`. "+
+			"To begin with nothing, set seadex-scout up in the web UI with the code that `docker exec <container> /seadex-scout admin setup-token` prints. "+
 			"With that code the calls under /api/backups/setup/ bring a backup back too, while seadex-scout runs")
 		return
 	}

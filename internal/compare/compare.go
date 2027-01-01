@@ -210,7 +210,7 @@ func (c *Comparer) compareOne(m *match.Match) Outcome {
 		return o
 	}
 	if d.Withheld == align.WithheldAniList {
-		c.log.Debug("comparison withheld: Sonarr's AniList ids exclude this entry",
+		c.log.Debug("compare.entry.withheld", "detail", "Sonarr's AniList ids exclude this entry",
 			"anilist_id", entry.AniListID, "series", logattr.Text(m.Item.Title), "series_anilist_ids", m.Item.AniListIDs)
 	}
 	switch d.Outcome {

@@ -48,17 +48,17 @@ func TestFirstStartCreatesTheKeyFile(t *testing.T) {
 	if got := mode(t, filepath.Dir(path)); got != 0o700 {
 		t.Errorf("key directory mode = %v, want 0700", got)
 	}
-	if n := rec.CountLevel(slog.LevelInfo, "key file created; copy it to a separate place"); n != 1 {
+	if n := rec.CountLevel(slog.LevelInfo, "store.key.created"); n != 1 {
 		t.Errorf("creation lines = %d, want 1: %v", n, rec.Messages())
 	}
-	if v, _ := rec.AttrValue("key file created", "path"); v != path {
+	if v, _ := rec.AttrValue("store.key.created", "path"); v != path {
 		t.Errorf("the creation line's path = %q, want %q", v, path)
 	}
 	if p.c.reach.people == nil {
 		t.Fatal("nobody can sign in over the new key file")
 	}
 	p.reopen(t, harnessOptions{})
-	if n := rec.Count("key file created"); n != 1 || p.c.reach.key.lost != "" {
+	if n := rec.Count("store.key.created"); n != 1 || p.c.reach.key.lost != "" {
 		t.Errorf("creation lines after a restart = %d and the key file is %q, want one and the right one", n, p.c.reach.key.lost)
 	}
 }
@@ -80,8 +80,8 @@ func TestAStartWithoutItsKeyFile(t *testing.T) {
 		code string
 		line capture.Message
 	}{
-		"gone":                    {code: "key_file_missing", line: "key file missing beside sealed values"},
-		"of another installation": {put: foreign, code: "key_file_foreign", line: "the key file belongs to another installation"},
+		"gone":                    {code: "key_file_missing", line: "store.key.missing"},
+		"of another installation": {put: foreign, code: "key_file_foreign", line: "store.key.foreign"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			keys := harnessKeys
@@ -112,7 +112,7 @@ func TestAStartWithoutItsKeyFile(t *testing.T) {
 			if n := rec.CountLevel(slog.LevelError, string(tc.line)); n != 1 || !rec.HasAttr(tc.line, "path", p.deps.keyPath) {
 				t.Errorf("%d ERROR lines say %q with the path, want one: %v", n, tc.line, rec.Messages())
 			}
-			if rec.Contains("its API key is not set") || !rec.HasAttr("sonarr is enabled, but its API key of before does not open", "secret", "sonarr.api_key") {
+			if rec.Contains("arr.key.missing") || !rec.HasAttr("arr.key.unopened", "secret", "sonarr.api_key") {
 				t.Errorf("the lines = %v, want the one about Sonarr to say that its key does not open", rec.Messages())
 			}
 			if got := p.c.reach.conditions(t.Context()); len(got) != 1 || got[0].Code != tc.code {
@@ -324,10 +324,10 @@ func TestHeldKeyFileIsAnOutage(t *testing.T) {
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("the start took %v beside a held key file, want about keyWait", d)
 	}
-	if n := rec.CountLevel(slog.LevelError, "key file"); n != 1 {
+	if n := rec.CountLevel(slog.LevelError, "store.key."); n != 1 {
 		t.Errorf("ERROR lines naming the key file = %d, want 1: %v", n, rec.Messages())
 	}
-	if !rec.HasAttr("key file", "path", p.deps.keyPath) {
+	if !rec.HasAttr("store.key.unread", "path", p.deps.keyPath) {
 		t.Errorf("no key file line names %s: %v", p.deps.keyPath, rec.Messages())
 	}
 	if p.c.reach.people != nil {

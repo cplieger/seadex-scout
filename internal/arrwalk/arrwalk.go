@@ -265,7 +265,7 @@ func (w *Walker) WalkSides(ctx context.Context, starting func(arr string)) (snap
 		return library.Snapshot{}, failures, err
 	}
 
-	w.log.Info("library walk complete", "items", len(totals.items), "partial", len(totals.fetchFailures) > 0,
+	w.log.Info("library.walk.completed", "items", len(totals.items), "partial", len(totals.fetchFailures) > 0,
 		"sonarr", w.sonarr != nil, "radarr", w.radarr != nil, "failed_arrs", len(failures))
 	return library.Snapshot{
 		TakenAt:       w.now().UTC(),
@@ -341,7 +341,7 @@ func (w *Walker) walkSonarr(ctx context.Context) (sideResult, error) {
 	if failed > 0 {
 		// The attr keys ("skipped", "kept") and the "snapshot is partial"
 		// message substring are pinned by the walker tests.
-		w.log.Warn("sonarr episode fetches failed; failed series kept as placeholders; snapshot is partial",
+		w.log.Warn("library.walk.partial", "detail", "sonarr episode fetches failed; failed series kept as placeholders; snapshot is partial",
 			"skipped", failed, "kept", len(kept))
 	}
 	return sideResult{items: items, fetchFailures: failures, tags: tags.labels}, nil
@@ -447,12 +447,12 @@ func (w *Walker) episodeItems(kept []sonarr.Series, reads []seriesRead) (items [
 			// facts come from separate responses, so a legitimate mid-walk deletion
 			// can also produce this shape and a placeholder would suppress it.
 			if s.FileCount > 0 && !r.item.HasFile {
-				w.log.Warn("sonarr series declares episode files but its episode-file list came back empty; it compares as fileless",
+				w.log.Warn("library.series.files_missing", "detail", "sonarr series declares episode files but its episode-file list came back empty; it compares as fileless",
 					"series", logattr.Text(s.Title), "id", s.ID, "declared_files", s.FileCount)
 			}
 			items = append(items, *r.item)
 		case r.err != nil:
-			w.log.Warn("sonarr episode fetch failed; series kept as failed placeholder", seriesFailureAttrs(s, r.err)...)
+			w.log.Warn("library.series.unread", append(seriesFailureAttrs(s, r.err), "detail", "sonarr episode fetch failed; series kept as failed placeholder")...)
 			failures = append(failures, library.FetchFailure{Arr: library.ArrSonarr, ArrID: s.ID, Err: r.err})
 			item := w.seriesItem(s, nil)
 			item.Failed = true
@@ -499,7 +499,7 @@ func (w *Walker) joinEpisodes(s *sonarr.Series, files []sonarr.EpisodeFile, epis
 	byID := filesByID(files)
 	seasonEpisodes, placed := episodeFiles(episodes, byID)
 	if !placed {
-		w.log.Warn("sonarr episode list marks a file it does not place; this series' upgrade sizes are unknown",
+		w.log.Warn("library.series.file_unplaced", "detail", "sonarr episode list marks a file it does not place; this series' upgrade sizes are unknown",
 			"series", logattr.Text(s.Title), "id", s.ID)
 	}
 	item.SeasonEpisodes = seasonEpisodes
@@ -589,10 +589,10 @@ func episodeFile(ep *sonarr.Episode, files map[int]*sonarr.EpisodeFile) (f *sona
 func (w *Walker) specials(s *sonarr.Series, specials map[int]library.ListedEpisode, ok bool) map[int]library.ListedEpisode {
 	switch {
 	case !ok:
-		w.log.Warn("sonarr specials episode list marks a file it does not send; the series' films and specials stay uncompared",
+		w.log.Warn("library.specials.file_missing", "detail", "sonarr specials episode list marks a file it does not send; the series' films and specials stay uncompared",
 			"series", logattr.Text(s.Title), "id", s.ID)
 	case specials == nil:
-		w.log.Warn("sonarr specials episode list names no season-0 episode beside a season-0 file; the series' films and specials stay uncompared",
+		w.log.Warn("library.specials.episode_missing", "detail", "sonarr specials episode list names no season-0 episode beside a season-0 file; the series' films and specials stay uncompared",
 			"series", logattr.Text(s.Title), "id", s.ID)
 	}
 	return specials
@@ -722,7 +722,7 @@ func (w *Walker) walkRadarr(ctx context.Context) (sideResult, error) {
 		items = append(items, item)
 	}
 	if len(ids) > 0 {
-		w.log.Warn("radarr movies report a file but carry no file payload; they are kept as placeholders with no comparable file state - re-scan those movies in Radarr",
+		w.log.Warn("library.movies.files_missing", "detail", "radarr movies report a file but carry no file payload; they are kept as placeholders with no comparable file state - re-scan those movies in Radarr",
 			"movies", len(ids), "ids", ids[:min(len(ids), 20)], "kept", len(items))
 	}
 	w.warnFilteredEmpty(library.ArrRadarr, len(movies), len(items), includeIDs != nil || excludeIDs != nil)
@@ -743,7 +743,7 @@ func keyable[T any](w *Walker, arr string, items []T, id func(*T) int) []T {
 		}
 	}
 	if skipped := len(items) - len(out); skipped > 0 {
-		w.log.Warn("arr list holds items with no positive id; they are skipped", "arr", arr, "skipped", skipped)
+		w.log.Warn("library.list.without_id", "detail", "arr list holds items with no positive id; they are skipped", "arr", arr, "skipped", skipped)
 	}
 	return out
 }
@@ -800,7 +800,7 @@ func (w *Walker) walkTags(ctx context.Context, arr string,
 		if len(w.includeTags) > 0 || len(w.excludeTags) > 0 {
 			return walkTagSet{}, fmt.Errorf("resolving arr_tags: %w", err)
 		}
-		w.log.Warn("arr tag list not refreshed; the stored list stands", append([]any{"arr", arr}, LogAttrs(Classify(err))...)...)
+		w.log.Warn("library.tags.unread", append(LogAttrs(Classify(err)), "arr", arr, "detail", "arr tag list not refreshed; the stored list stands")...)
 		return walkTagSet{}, nil
 	}
 	set := walkTagSet{labels: make([]string, 0, len(tags))}
@@ -832,7 +832,7 @@ func (w *Walker) warnEmptyArrList(arr string, listed int) {
 	if listed > 0 {
 		return
 	}
-	w.log.Warn("arr listed no items; this side contributes nothing this cycle - check the arr url and that the instance holds the expected library",
+	w.log.Warn("library.list.empty", "detail", "arr listed no items; this side contributes nothing this cycle - check the arr url and that the instance holds the expected library",
 		"arr", arr)
 }
 
@@ -842,7 +842,7 @@ func (w *Walker) warnFilteredEmpty(arr string, listed, kept int, filtered bool) 
 	if !filtered || listed == 0 || kept > 0 {
 		return
 	}
-	w.log.Warn("arr_tags filtering kept no items from a non-empty arr library; this side contributes nothing this cycle",
+	w.log.Warn("library.list.filtered_empty", "detail", "arr_tags filtering kept no items from a non-empty arr library; this side contributes nothing this cycle",
 		"arr", arr, "listed", listed)
 }
 

@@ -582,7 +582,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	c.checks = c.checksOver(d)
 	c.cleanup = func() {
 		if cerr := c.reach.close(); cerr != nil {
-			slog.Error("the sign-in did not stop cleanly", "error", cerr)
+			slog.Error("app.sign_in.stop_failed", "detail", "the sign-in did not stop cleanly", "error", cerr)
 		}
 		b.cleanup()
 	}
@@ -645,7 +645,7 @@ func openStore(ctx context.Context, d *composeDeps) (openedStore, error) {
 		return openedStore{}, err
 	}
 	if err := startTransaction(ctx, db, s, c); err != nil {
-		slog.Warn("start transaction failed; until the next start no finished check and no backup is deleted, and what the last one left open stays open", "error", err)
+		slog.Warn("store.start.failed", "detail", "until the next start no finished check and no backup is deleted, and what the last one left open stays open", "error", err)
 	} else {
 		c.begun = true
 	}
@@ -729,7 +729,7 @@ func (c *composed) fullDue(repeats, asked bool) (due, repeat bool) {
 		next, err = c.nextFull(r, repeats)
 		return err
 	}); err != nil {
-		slog.Warn("could not tell whether a full check is due", "error", err)
+		slog.Warn("scan.schedule.unread", "detail", "could not tell whether a full check is due", "error", err)
 		return false, false
 	}
 	return asked && next.Owed || !c.clock.Now().Before(next.At), next.Repeat
@@ -756,12 +756,12 @@ func (c *composed) firstPass(ctx context.Context, build string) passes.Request {
 			return nil
 		}
 		if next := passes.NextFull(&f, true); f.Fulls[0].Result == passes.ResultInterrupted {
-			slog.Warn("the end of seadex-scout cut the last full checks short; the next one waits, and anybody can start one before", "until", next.At)
+			slog.Warn("scan.full_check.postponed", "detail", "the end of seadex-scout cut the last full checks short; the next one waits, and anybody can start one before", "until", next.At)
 		}
 		return nil
 	})
 	if err != nil {
-		slog.Warn("the store's start facts are unreadable; seadex-scout begins with a full check", "error", err)
+		slog.Warn("scan.start_facts.unread", "detail", "the store's start facts are unreadable; seadex-scout begins with a full check", "error", err)
 	}
 	return first
 }
@@ -778,7 +778,7 @@ func (c *composed) observeSchedule() {
 		return c.schema.health.ObserveSchedule(tx, c.started, deadline, full, c.clock.Now())
 	})
 	if err != nil {
-		slog.Warn("the scout's schedule was not stored; the next finished pass stores it", "error", err)
+		slog.Warn("scan.schedule.unsaved", "detail", "the next finished pass stores it", "error", err)
 	}
 }
 
@@ -1109,7 +1109,7 @@ type listenerParts struct {
 func buildServer(d *composeDeps, bi *builtIndexer, p *listenerParts) (*server.Server, error) {
 	ui, err := webui.Handler(server.Responder(), slog.Default())
 	if err != nil {
-		slog.Error("the web UI's embedded bundle does not read", "error", err)
+		slog.Error("app.web_ui.unread", "detail", "the web UI's embedded bundle does not read", "error", err)
 		return nil, err
 	}
 	cfg := listenerConfig(d, p.reach)
@@ -1171,7 +1171,7 @@ func reportArrs(ctx context.Context, a *arrSet) {
 		if err != nil {
 			logArrStartupFailure("sonarr", err)
 		} else {
-			slog.Info("sonarr reachable", sonarrReachableAttrs(&info)...)
+			slog.Info("arr.api.reachable", sonarrReachableAttrs(&info)...)
 		}
 	}
 	if a.radarr != nil {
@@ -1183,18 +1183,18 @@ func reportArrs(ctx context.Context, a *arrSet) {
 		if err != nil {
 			logArrStartupFailure("radarr", err)
 		} else {
-			slog.Info("radarr reachable", "version", logattr.Text(info.Version), "api", string(info.API),
+			slog.Info("arr.api.reachable", "arr", library.ArrRadarr, "version", logattr.Text(info.Version), "api", string(info.API),
 				"deprecated", info.Deprecated)
 		}
 	}
 }
 
-// sonarrReachableAttrs is the "sonarr reachable" line's attributes: the
+// sonarrReachableAttrs is the arr.api.reachable line's attributes for Sonarr: the
 // detected version, API generation and every feature flag.
 func sonarrReachableAttrs(info *sonarr.Info) []any {
 	f := info.Features
 	return []any{
-		"version", logattr.Text(info.Version), "api", string(info.API), "deprecated", info.Deprecated,
+		"arr", library.ArrSonarr, "version", logattr.Text(info.Version), "api", string(info.API), "deprecated", info.Deprecated,
 		"series_orders", f.SeriesOrders, "season_titles", f.SeasonTitles,
 		"translations", f.Translations, "anime_ids", f.AnimeIDs,
 	}
@@ -1208,11 +1208,11 @@ func logArrStartupFailure(arr string, err error) {
 	f, ok := arrwalk.Classify(err)
 	switch {
 	case !ok:
-		slog.Debug(arr + " startup ping cancelled by shutdown")
+		slog.Debug("arr.api.check_cancelled", "arr", arr)
 	case f.Code == arrwalk.FailureUnsupported:
-		slog.Warn(arr+" API unsupported", arrwalk.LogAttrs(f, ok)...)
+		slog.Warn("arr.api.unsupported", append(arrwalk.LogAttrs(f, ok), "arr", arr)...)
 	default:
-		slog.Warn(arr+" ping failed at startup", arrwalk.LogAttrs(f, ok)...)
+		slog.Warn("arr.api.check_failed", append(arrwalk.LogAttrs(f, ok), "arr", arr)...)
 	}
 }
 
@@ -1256,7 +1256,7 @@ func runCare(ctx context.Context, c *composed) {
 			lp.Beat()
 			c.db.db.RunCare(ctx, now, lp.Beat)
 			if err := c.copies.keep(ctx, c.reach.lockedOut()); err != nil && ctx.Err() == nil {
-				slog.Warn("the settings of the backups could not be read; as many stay as before", "error", err)
+				slog.Warn("backup.settings.unread", "detail", "as many backups stay as before", "error", err)
 			}
 		}
 	}
@@ -1301,7 +1301,7 @@ type feedNews struct {
 // it was at the round before.
 func (c *composed) feedRound(ctx context.Context) {
 	if err := observeFeed(ctx, &c.schema, c.db.db, c.indexer.facts, c.clock.Now()); err != nil && ctx.Err() == nil && !store.NoSaves(err) {
-		slog.Warn("the feed's health could not be stored; the next minute tries again", "error", err)
+		slog.Warn("feed.health.unsaved", "detail", "the next minute tries again", "error", err)
 	}
 	shown, err := c.reads.HealthShown(ctx)
 	if err != nil {
@@ -1510,7 +1510,7 @@ func (gr *gateReader) read(ctx context.Context) *healthstate.GateReads {
 		gate := gatedComponents[k.Upstream]
 		at, err := gr.gates.DisabledAt(ctx, gate, keys[settings.SecretName(name)])
 		if err != nil {
-			slog.WarnContext(ctx, "gate disable record unread", "gate", gate, "err", err)
+			slog.WarnContext(ctx, "connection.key_record.unread", "detail", "nobody can tell since when a key that was refused is off", "gate", gate, "error", err)
 			continue
 		}
 		k.At = at
@@ -1627,7 +1627,7 @@ func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError) {
 	d.marks.Ready()
 	logHold := func() {
 		lookAtBackups(ctx, oerr.Files)
-		slog.Error("the store cannot be opened; stop the container, then run `docker compose run --rm seadex-scout store restore <backup>` "+
+		slog.Error("store.file.open_failed", "detail", "the store cannot be opened; stop the container, then run `docker compose run --rm seadex-scout store restore <backup>` "+
 			"or `docker compose run --rm seadex-scout store reset seadex-scout` and start it again",
 			"reason", string(oerr.Reason), "error", oerr.Err, "newest_backup", newestBackup(ctx, oerr.Files))
 	}
@@ -1650,7 +1650,7 @@ func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError) {
 func newestBackup(ctx context.Context, files *store.Files) string {
 	f, err := files.Backups.List(ctx)
 	if err != nil {
-		slog.Error("the backups cannot be listed", "dir", f.Dir, "error", err)
+		slog.Error("backup.list.unread", "dir", f.Dir, "error", err)
 		return "unreadable"
 	}
 	for i := range f.Backups {

@@ -354,7 +354,7 @@ func TestNewArrSet(t *testing.T) {
 			if got := a.walker.EnabledArrs(); !slices.Equal(got, tc.want) {
 				t.Errorf("walked arrs = %v, want %v", got, tc.want)
 			}
-			if tc.wantLog != "" && !rec.HasAttr("sonarr is enabled but its API key is not set; sonarr is not walked", "secret", tc.wantLog) {
+			if tc.wantLog != "" && !rec.HasAttr("arr.key.missing", "secret", tc.wantLog) {
 				t.Errorf("no ERROR names %s: %v", tc.wantLog, rec.Records())
 			}
 		})
@@ -578,7 +578,7 @@ func reachableAttrKeys(rec *capture.Recorder, msg string) []string {
 }
 
 // TestReportArrsLogsAPIAndFeatures pins the startup line: each
-// reachable arr logs "<arr> reachable" with its version, API generation and
+// reachable arr logs arr.api.reachable with its name, version, API generation and
 // deprecation, and Sonarr also its four features, valued per engine as
 // arrapi documents them, and no other attribute. Serial (swaps slog.Default).
 func TestReportArrsLogsAPIAndFeatures(t *testing.T) {
@@ -591,7 +591,7 @@ func TestReportArrsLogsAPIAndFeatures(t *testing.T) {
 			name:   "Sonarr v4 (API v3)",
 			routes: sonarr4Routes,
 			want: map[string]string{
-				"version": "4.0.20.3014", "api": "v3", "deprecated": "false",
+				"arr": "sonarr", "version": "4.0.20.3014", "api": "v3", "deprecated": "false",
 				"series_orders": "false", "season_titles": "false", "translations": "false",
 				"anime_ids": "false",
 			},
@@ -600,7 +600,7 @@ func TestReportArrsLogsAPIAndFeatures(t *testing.T) {
 			name:   "Sonarr v5 (API v5)",
 			routes: sonarr5Routes,
 			want: map[string]string{
-				"version": "5.0.0.2635", "api": "v5", "deprecated": "false",
+				"arr": "sonarr", "version": "5.0.0.2635", "api": "v5", "deprecated": "false",
 				"series_orders": "true", "season_titles": "true", "translations": "true",
 				"anime_ids": "true",
 			},
@@ -611,19 +611,19 @@ func TestReportArrsLogsAPIAndFeatures(t *testing.T) {
 			rec := capture.Default(t)
 			reportArrs(t.Context(), boundArrs(t, newTestSonarr(t, newFakeArr(t, tc.routes()).URL), nil))
 
-			if n := rec.CountExact("sonarr reachable"); n != 1 {
-				t.Fatalf("sonarr reachable lines = %d, want 1; messages = %q", n, rec.Messages())
+			if n := rec.CountExact("arr.api.reachable"); n != 1 {
+				t.Fatalf("arr.api.reachable lines = %d, want 1; messages = %q", n, rec.Messages())
 			}
 			for key, want := range tc.want {
-				if got, _ := rec.AttrValueExact("sonarr reachable", capture.AttrName(key)); got != want {
-					t.Errorf("sonarr reachable %s = %q, want %q", key, got, want)
+				if got, _ := rec.AttrValueExact("arr.api.reachable", capture.AttrName(key)); got != want {
+					t.Errorf("arr.api.reachable %s = %q, want %q", key, got, want)
 				}
 			}
-			if v, _ := rec.Attr("sonarr reachable", "api"); v.Kind() != slog.KindString {
+			if v, _ := rec.Attr("arr.api.reachable", "api"); v.Kind() != slog.KindString {
 				t.Errorf("api attr kind = %v, want a string", v.Kind())
 			}
-			if got, want := reachableAttrKeys(rec, "sonarr reachable"), slices.Sorted(maps.Keys(tc.want)); !slices.Equal(got, want) {
-				t.Errorf("sonarr reachable attr keys = %q, want %q", got, want)
+			if got, want := reachableAttrKeys(rec, "arr.api.reachable"), slices.Sorted(maps.Keys(tc.want)); !slices.Equal(got, want) {
+				t.Errorf("arr.api.reachable attr keys = %q, want %q", got, want)
 			}
 		})
 	}
@@ -631,12 +631,12 @@ func TestReportArrsLogsAPIAndFeatures(t *testing.T) {
 		rec := capture.Default(t)
 		reportArrs(t.Context(), boundArrs(t, nil, newTestRadarr(t, newFakeArr(t, radarrRoutes()).URL)))
 
-		if n := rec.CountExact("radarr reachable"); n != 1 {
-			t.Fatalf("radarr reachable lines = %d, want 1; messages = %q", n, rec.Messages())
+		if n := rec.CountExact("arr.api.reachable"); n != 1 {
+			t.Fatalf("arr.api.reachable lines = %d, want 1; messages = %q", n, rec.Messages())
 		}
-		for key, want := range map[capture.AttrName]string{"version": "6.4.4.10685", "api": "v3", "deprecated": "false"} {
-			if got, _ := rec.AttrValueExact("radarr reachable", key); got != want {
-				t.Errorf("radarr reachable %s = %q, want %q", key, got, want)
+		for key, want := range map[capture.AttrName]string{"arr": "radarr", "version": "6.4.4.10685", "api": "v3", "deprecated": "false"} {
+			if got, _ := rec.AttrValueExact("arr.api.reachable", key); got != want {
+				t.Errorf("arr.api.reachable %s = %q, want %q", key, got, want)
 			}
 		}
 	})
@@ -672,7 +672,7 @@ func TestSonarrReachableAttrsNamesEachFeature(t *testing.T) {
 
 // TestReportArrsUnsupportedAPIIsOneWarn pins the unsupported arm:
 // a server arrapi refuses with an *arrapi.UnsupportedAPIError, whatever the
-// reason, logs one WARN "<arr> API unsupported" carrying class and the
+// reason, logs one WARN arr.api.unsupported carrying the arr, class and the
 // reason's code and no error text, and no reachable or ping-failed line. The
 // start-up probe is an attempt, so WARN at most: the arr's problem,
 // opened by the first full check's walk, is the ERROR. Each fake reproduces
@@ -754,7 +754,10 @@ func TestReportArrsUnsupportedAPIIsOneWarn(t *testing.T) {
 			rec := capture.Default(t)
 			reportArrs(t.Context(), boundArrs(t, sc, rc))
 
-			msg := tc.arr + " API unsupported"
+			const msg = "arr.api.unsupported"
+			if !rec.HasAttr(msg, "arr", tc.arr) {
+				t.Errorf("no %q line names %s", msg, tc.arr)
+			}
 			if n := rec.CountLevel(slog.LevelWarn, msg); n != 1 {
 				t.Fatalf("%q WARN lines = %d, want 1; messages = %q", msg, n, rec.Messages())
 			}
@@ -770,7 +773,7 @@ func TestReportArrsUnsupportedAPIIsOneWarn(t *testing.T) {
 			if got, ok := rec.AttrValueExact(capture.Message(msg), "error"); ok {
 				t.Errorf("error attr = %q, want none: the error's text can quote the server", got)
 			}
-			if rec.Contains(tc.arr+" reachable") || rec.Contains(tc.arr+" ping failed at startup") {
+			if rec.Contains("arr.api.reachable") || rec.Contains("arr.api.check_failed") {
 				t.Errorf("messages = %q, want no reachable or ping-failed line beside the unsupported line", rec.Messages())
 			}
 		})
@@ -789,13 +792,11 @@ func TestReportArrsUnreachableArrWarns(t *testing.T) {
 
 	reportArrs(t.Context(), boundArrs(t, newTestSonarr(t, down.URL), newTestRadarr(t, down.URL)))
 
-	for _, arr := range []string{"sonarr", "radarr"} {
-		if n := rec.CountLevel(slog.LevelWarn, arr+" ping failed at startup"); n != 1 {
-			t.Errorf("%s ping-failed WARN lines = %d, want 1; messages = %q", arr, n, rec.Messages())
-		}
-		if rec.Contains(arr + " API unsupported") {
-			t.Errorf("%s logged the unsupported-API line for a 500", arr)
-		}
+	if got, want := rec.AttrValuesExact("arr.api.check_failed", "arr"), []string{"sonarr", "radarr"}; !slices.Equal(got, want) || rec.CountLevel(slog.LevelWarn, "arr.api.check_failed") != len(want) {
+		t.Errorf("ping-failed WARN lines name %q, want %q; messages = %q", got, want, rec.Messages())
+	}
+	if rec.Contains("arr.api.unsupported") {
+		t.Errorf("the unsupported-API line was logged for a 500: %q", rec.Messages())
 	}
 }
 
@@ -815,16 +816,16 @@ func TestLogArrStartupFailureClassifies(t *testing.T) {
 	}{
 		{
 			name: "cancelled by shutdown", err: fmt.Errorf("ping: %w", context.Canceled),
-			level: slog.LevelDebug, msg: "sonarr startup ping cancelled by shutdown",
+			level: slog.LevelDebug, msg: "arr.api.check_cancelled",
 		},
 		{
 			name: "a wrapped unsupported API", err: fmt.Errorf("info: %w", &arrapi.UnsupportedAPIError{Reason: arrapi.ReasonWrongApp, App: "Radarr", Want: "Sonarr"}),
-			level: slog.LevelWarn, msg: "sonarr API unsupported",
+			level: slog.LevelWarn, msg: "arr.api.unsupported",
 			attrs: map[string]string{"class": "arr_unsupported", "reason": "wrong_app"},
 		},
 		{
 			name: "a server error", err: &arrapi.StatusError{Path: "/api", Code: 503},
-			level: slog.LevelWarn, msg: "sonarr ping failed at startup",
+			level: slog.LevelWarn, msg: "arr.api.check_failed",
 			attrs: map[string]string{"class": "arr_status", "status": "503"},
 		},
 		{
@@ -834,7 +835,7 @@ func TestLogArrStartupFailureClassifies(t *testing.T) {
 				Message: "indexer " + sentinel + " failed",
 				Body:    "see https://tracker.example/rss/" + sentinel + "/feed",
 			},
-			level: slog.LevelWarn, msg: "sonarr ping failed at startup",
+			level: slog.LevelWarn, msg: "arr.api.check_failed",
 			attrs: map[string]string{"class": "arr_status", "status": "500"},
 		},
 	}
@@ -856,6 +857,10 @@ func TestLogArrStartupFailureClassifies(t *testing.T) {
 				got[a.Key] = a.Value.String()
 				return true
 			})
+			if arr := got["arr"]; arr != "sonarr" {
+				t.Errorf("the line names %q, want sonarr", arr)
+			}
+			delete(got, "arr")
 			if !maps.Equal(got, tc.attrs) {
 				t.Errorf("attributes = %v, want %v", got, tc.attrs)
 			}
@@ -895,10 +900,9 @@ func indexerOnStore(t *testing.T) builtIndexer {
 	return buildIndexer(&db, &ss, &indexer.Upstreams{Live: func() *indexer.UpstreamConfig { return off }}, newProwlarrClient(nil), time.Now, nil)
 }
 
-// TestDispatchOutcome pins the level and message of the daemon's start error
+// TestLogFailure pins the level and name of the daemon's start error
 // line: a routine shutdown is a WARN, anything else an ERROR.
-func TestDispatchOutcome(t *testing.T) {
-	t.Parallel()
+func TestLogFailure(t *testing.T) {
 	for name, tc := range map[string]struct {
 		err       error
 		wantLevel slog.Level
@@ -907,26 +911,24 @@ func TestDispatchOutcome(t *testing.T) {
 		"shutdown": {
 			err:       fmt.Errorf("cycle: %w", context.Canceled),
 			wantLevel: slog.LevelWarn,
-			wantMsg:   "seadex-scout interrupted by shutdown",
+			wantMsg:   "app.server.start_interrupted",
 		},
 		"operation timeout is a genuine fault": {
 			err:       fmt.Errorf("walk: %w", context.DeadlineExceeded),
 			wantLevel: slog.LevelError,
-			wantMsg:   "seadex-scout failed",
+			wantMsg:   "app.server.start_failed",
 		},
 		"plain fault": {
 			err:       errors.New("sonarr unreachable"),
 			wantLevel: slog.LevelError,
-			wantMsg:   "seadex-scout failed",
+			wantMsg:   "app.server.start_failed",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			level, msg := dispatchOutcome(tc.err)
-			if level != tc.wantLevel {
-				t.Errorf("level = %v, want %v", level, tc.wantLevel)
-			}
-			if msg != tc.wantMsg {
-				t.Errorf("msg = %q, want %q", msg, tc.wantMsg)
+			rec := capture.Default(t)
+			logFailure(tc.err, t.TempDir())
+			if got := rec.Records(); len(got) != 1 || got[0].Level != tc.wantLevel || got[0].Message != tc.wantMsg {
+				t.Errorf("lines = %v, want one %v %s", got, tc.wantLevel, tc.wantMsg)
 			}
 		})
 	}
@@ -1045,7 +1047,7 @@ func TestPollLosesTheDaemon(t *testing.T) {
 	if code := runPollClient(t.Context(), nil, sock); code != 1 {
 		t.Errorf("exit = %d, want 1", code)
 	}
-	if n := rec.CountLevel(slog.LevelError, "lost the connection to the seadex-scout daemon"); n != 1 {
+	if n := rec.CountLevel(slog.LevelError, "poll.connection.lost"); n != 1 {
 		t.Errorf("ERROR lines naming the lost daemon = %d, want 1: %v", n, rec.Messages())
 	}
 }
@@ -1116,8 +1118,8 @@ func invalidInvocationLine(t *testing.T, line string) (rec struct {
 	if err := json.Unmarshal([]byte(line), &rec); err != nil {
 		t.Fatalf("the line is not JSON: %v: %s", err, line)
 	}
-	if rec.Level != "ERROR" || rec.Msg != "invalid invocation" {
-		t.Errorf("line = %s %q, want ERROR %q", rec.Level, rec.Msg, "invalid invocation")
+	if rec.Level != "ERROR" || rec.Msg != "app.command.refused" {
+		t.Errorf("line = %s %q, want ERROR %q", rec.Level, rec.Msg, "app.command.refused")
 	}
 	if rec.Valid != validArgsHint {
 		t.Errorf("valid = %q, want %q", rec.Valid, validArgsHint)
@@ -1185,7 +1187,7 @@ func TestAFailedStartSaysWhatHelps(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rec := capture.Default(t)
 			logFailure(tc.err, "/data")
-			got, said := rec.AttrValueExact("seadex-scout failed", "fix")
+			got, said := rec.AttrValueExact("app.server.start_failed", "fix")
 			if said != (tc.want != "") || !strings.HasPrefix(got, tc.want) {
 				t.Errorf("fix = %q (said: %t), want %q", got, said, tc.want)
 			}

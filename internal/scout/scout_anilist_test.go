@@ -88,7 +88,7 @@ func seasonEntry() seadex.Entry {
 // finding instead, because the episode listing the failed read lacks decides
 // whether the guard applies to it.
 func TestCycleResolvesAnAniListExcludedFindingWhileFilesAreUnread(t *testing.T) {
-	const withheldMsg = "comparison withheld: Sonarr's AniList ids exclude this entry"
+	const withheldMsg = "compare.entry.withheld"
 	for _, tc := range []struct {
 		name            string
 		placed          bool

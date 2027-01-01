@@ -337,7 +337,7 @@ func TestImport(t *testing.T) {
 		if _, err := f.importFile(t, `[`+akira+`]`, true, t0); err != nil {
 			t.Fatal(err)
 		}
-		wantOverrideLine(t, rec, "overrides imported", map[string]string{"added": "1", "changed": "0", "removed": "0", "replace": "true"})
+		wantOverrideLine(t, rec, "override.file.imported", map[string]string{"added": "1", "changed": "0", "removed": "0", "replace": "true"})
 	})
 }
 

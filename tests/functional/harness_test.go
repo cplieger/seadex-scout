@@ -349,9 +349,8 @@ func startDaemonAt(t *testing.T, env []string, addr string) *daemon {
 			<-d.exited
 		}
 	})
-	d.logs.wait(t, "started line", 1, withMsg("seadex-scout started"))
-	d.logs.wait(t, "listening line", 1, withMsg("seadex-scout Torznab feed listening over plain HTTP"))
-	d.logs.wait(t, "ops listening line", 1, withMsg("seadex-scout /healthz, /readyz and /metrics listening"))
+	d.logs.wait(t, "started line", 1, withMsg("app.server.started"))
+	d.logs.wait(t, "listening line", 3, withMsg("app.listener.opened"))
 	return d
 }
 
@@ -378,11 +377,11 @@ func (d *daemon) stop(t *testing.T) {
 	}
 }
 
-// waitPass waits for the n-th pass finished line of kind.
+// waitPass waits for the n-th scan.pass.finished line of kind.
 func (d *daemon) waitPass(t *testing.T, kind passes.Kind, n int) logRecord {
 	t.Helper()
 	return d.logs.wait(t, fmt.Sprintf("pass finished line %d of a %s pass", n, kind), n, func(r logRecord) bool {
-		return r.msg() == "pass finished" && r.str("kind") == string(kind)
+		return r.msg() == "scan.pass.finished" && r.str("kind") == string(kind)
 	})
 }
 

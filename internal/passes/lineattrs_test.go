@@ -3,7 +3,6 @@ package passes_test
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -25,7 +24,7 @@ func TestPassLinesNameScoutAndTheirRun(t *testing.T) {
 			f := openRuns(t)
 			ex := f.executor(t, func(ctx context.Context, _ passes.Request) passes.Outcome {
 				err := f.st.Write(ctx, opTestWork, func(tx *store.Tx) error {
-					tx.Line(slog.LevelInfo, "pass work")
+					tx.Log().Info("pass work")
 					return nil
 				})
 				return passes.Outcome{OK: err == nil}
@@ -53,13 +52,13 @@ func TestPassLinesNameScoutAndTheirRun(t *testing.T) {
 			tk = submit(t, ex, passes.KindQuick)
 			synctest.Wait()
 			result(t, tk)
-			if got := rec.AttrValuesExact("pass finished", "run_id"); !slices.Equal(got, []string{"1", "2"}) {
+			if got := rec.AttrValuesExact("scan.pass.finished", "run_id"); !slices.Equal(got, []string{"1", "2"}) {
 				t.Errorf("run_id = %q, want [1 2]", got)
 			}
-			if got := rec.AttrValuesExact("pass finished", "actor"); !slices.Equal(got, []string{"scout", "scout"}) {
+			if got := rec.AttrValuesExact("scan.pass.finished", "actor"); !slices.Equal(got, []string{"scout", "scout"}) {
 				t.Errorf("actor = %q, want scout on each", got)
 			}
-			if got := rec.AttrValuesExact("pass finished", "run"); len(got) != 0 {
+			if got := rec.AttrValuesExact("scan.pass.finished", "run"); len(got) != 0 {
 				t.Errorf("run = %q, want no second run attribute", got)
 			}
 		})
@@ -78,7 +77,7 @@ func TestPassLinesNameScoutAndTheirRun(t *testing.T) {
 			tk := submit(t, ex, passes.KindFull)
 			synctest.Wait()
 			result(t, tk)
-			if got := rec.AttrValuesExact("pass finished", "run_id"); !slices.Equal(got, []string{"1"}) {
+			if got := rec.AttrValuesExact("scan.pass.finished", "run_id"); !slices.Equal(got, []string{"1"}) {
 				t.Errorf("run_id = %q, want [1]", got)
 			}
 		})
@@ -95,13 +94,13 @@ func TestPassLinesNameScoutAndTheirRun(t *testing.T) {
 			tk := submit(t, ex, passes.KindQuick)
 			synctest.Wait()
 			result(t, tk)
-			if got := rec.AttrValuesExact("pass finished", "stored"); !slices.Equal(got, []string{"false"}) {
+			if got := rec.AttrValuesExact("scan.pass.finished", "stored"); !slices.Equal(got, []string{"false"}) {
 				t.Fatalf("stored = %q, want one unstored line", got)
 			}
-			if got, _ := rec.AttrValueExact("pass finished", "run_id"); got != "1" {
+			if got, _ := rec.AttrValueExact("scan.pass.finished", "run_id"); got != "1" {
 				t.Errorf("run_id = %q, want 1", got)
 			}
-			if got, _ := rec.AttrValueExact("pass finished", "actor"); got != "scout" {
+			if got, _ := rec.AttrValueExact("scan.pass.finished", "actor"); got != "scout" {
 				t.Errorf("actor = %q, want scout", got)
 			}
 		})

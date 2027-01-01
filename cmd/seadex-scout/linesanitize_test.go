@@ -126,16 +126,16 @@ func TestLineSanitize(t *testing.T) {
 
 	lines, seen := sanitizedLines(rec)
 	for _, want := range []string{
-		"copy state changed title", "copy state changed recommended_group", "copy state changed held_group",
-		"sonarr episode fetch failed; series kept as failed placeholder series",
-		"feed key created name", "feed key revoked name",
-		"copy removed title",
+		"library.copy.changed title", "library.copy.changed recommended_group", "library.copy.changed held_group",
+		"library.series.unread series",
+		"feed.key.created name", "feed.key.revoked name",
+		"library.copy.removed title",
 	} {
 		if _, ok := seen[want]; !ok {
 			t.Errorf("no %q attribute carried a hostile value; seen %q", want, lines)
 		}
 	}
-	for _, cut := range []string{"copy state changed recommended_group", "copy state changed held_group"} {
+	for _, cut := range []string{"library.copy.changed recommended_group", "library.copy.changed held_group"} {
 		if v := seen[cut]; !strings.HasSuffix(v, logattr.TruncMarker) {
 			t.Errorf("%s = %q, want it cut and marked %q", cut, v, logattr.TruncMarker)
 		}

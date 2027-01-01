@@ -81,7 +81,7 @@ func openCopies(d *composeDeps) (*copies, error) {
 // Where it cannot be, the app goes on with the store it finds, and the calls say why.
 func (c *copies) carryOut(ctx context.Context) {
 	if err := c.files.Backups.CarryOut(ctx); err != nil {
-		slog.Warn("the backup that somebody asked for was not brought back; the store is as it was, and the state of the backups says why", "error", err)
+		slog.Warn("store.restore.failed", "detail", "the backup that somebody asked for was not brought back; the store is as it was, and the state of the backups says why", "error", err)
 	}
 }
 
@@ -93,7 +93,7 @@ func (c *copies) begin(ctx context.Context, st *store.Store, re *reach, zone set
 		st.SetLost(c.calls.Found(ctx))
 	}
 	if err := c.keep(ctx, re.lockedOut()); err != nil {
-		slog.Warn("the settings of the backups could not be read; no backup is removed until they can", "error", err)
+		slog.Warn("backup.settings.unread", "detail", "the settings of the backups could not be read; no backup is removed until they can", "error", err)
 	}
 }
 
@@ -101,7 +101,7 @@ func (c *copies) begin(ctx context.Context, st *store.Store, re *reach, zone set
 // of the accounts, which a restore leaves as it is once there is an owner. An error stops the act.
 func (c *copies) note(ctx context.Context, a backupapi.Act) error { //nolint:gocritic // hugeParam: the library's own form
 	what := logattr.Text(cmp.Or(string(a.Run), string(a.State), string(a.Folder), "the app's own folder"))
-	slog.InfoContext(ctx, "somebody acts on the backups", "act", string(a.Does), "by", cmp.Or(server.Who(ctx), "the code of the setup"), "what", what)
+	slog.InfoContext(ctx, "backup.act.asked", "act", string(a.Does), "by", cmp.Or(server.Who(ctx), "the code of the setup"), "what", what)
 	if people := c.people.Load(); people != nil {
 		p, _ := accesswire.Principal(ctx)
 		return people.Note(ctx, p, "backup."+string(a.Does), what)
@@ -146,7 +146,7 @@ func allStay(files []sqlitestore.File) map[string]backup.Keep {
 func (c *copies) setZone(zone settingsapi.TimeZone) {
 	at, err := zone.Location()
 	if err != nil {
-		slog.Warn("the time zone of the settings is not known here; the clock of the container counts", "time_zone", string(zone), "error", err)
+		slog.Warn("settings.time_zone.unknown", "detail", "the time zone of the settings is not known here; the clock of the container counts", "time_zone", string(zone), "error", err)
 	}
 	c.zone.Store(at)
 }

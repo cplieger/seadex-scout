@@ -18,13 +18,13 @@ func TestFeedPublishedLine(t *testing.T) {
 	}
 	published := func(t *testing.T, rec *capture.Recorder) {
 		t.Helper()
-		if n := rec.CountLevel(slog.LevelInfo, "feed published"); n != 1 {
+		if n := rec.CountLevel(slog.LevelInfo, "feed.journal.published"); n != 1 {
 			t.Fatalf("'feed published' at INFO = %d, want 1; log:\n%s", n, strings.Join(rec.Messages(), "\n"))
 		}
 	}
 	attr := func(t *testing.T, rec *capture.Recorder, key capture.AttrName, want string) {
 		t.Helper()
-		if got, ok := rec.AttrValueExact("feed published", key); !ok || got != want {
+		if got, ok := rec.AttrValueExact("feed.journal.published", key); !ok || got != want {
 			t.Errorf("feed published %s = %q (found=%v), want %q", key, got, ok, want)
 		}
 	}
@@ -104,7 +104,7 @@ func TestFeedPublishedLine(t *testing.T) {
 		if err := newLoggedTestWriter(t, path, log).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 			t.Fatalf("second Rebuild: %v", err)
 		}
-		if n := rec.CountExact("feed published"); n != 0 {
+		if n := rec.CountExact("feed.journal.published"); n != 0 {
 			t.Errorf("'feed published' = %d, want 0 for a publish with nothing new", n)
 		}
 	})

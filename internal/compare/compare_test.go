@@ -1028,7 +1028,7 @@ func TestCompareNonAiredOrderSeries(t *testing.T) {
 // series and its ids, while a member entry keeps its better_release and logs
 // nothing.
 func TestCompareAniListExcludedEntryEmitsNothing(t *testing.T) {
-	const msg = "comparison withheld: Sonarr's AniList ids exclude this entry"
+	const msg = "compare.entry.withheld"
 	best := seadex.Torrent{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}
 	item := &library.Item{
 		Arr: library.ArrSonarr, Title: "Code Geass", Groups: []string{"erai-raws"}, HasFile: true,

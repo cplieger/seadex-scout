@@ -1,7 +1,6 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -214,9 +213,12 @@ func (st *Store) writeLines(ctx context.Context, tx *Tx) {
 		st.opts.BeforeLines(ctx)
 	}
 	common := LineAttrs(ctx)
-	for _, l := range tx.lines {
-		log := cmp.Or(l.log, slog.Default())
-		log.Log(ctx, l.level, l.msg, append(slices.Clip(common), l.args...)...)
+	for i := range tx.lines {
+		l := &tx.lines[i]
+		rec := slog.NewRecord(l.rec.Time, l.rec.Level, l.rec.Message, l.rec.PC)
+		rec.Add(common...)
+		l.rec.Attrs(func(a slog.Attr) bool { rec.AddAttrs(a); return true })
+		_ = l.to.Handle(ctx, rec) // as slog itself does
 	}
 }
 
@@ -226,12 +228,12 @@ func (st *Store) classify(ctx context.Context, op Op, err error) {
 		if !st.stopping.CompareAndSwap(false, true) {
 			return
 		}
-		slog.Error("store write failed", append(LineAttrs(ctx), "op", op.Name, "error", err)...)
+		slog.Error("store.write.failed", append(LineAttrs(ctx), "op", op.Name, "error", err)...)
 		if st.opts.OnUnknown != nil {
 			st.opts.OnUnknown()
 		}
 	case errors.Is(err, sqlitestore.ErrFull):
-		full.Log(ctx, slog.Default(), slog.LevelError, "", "the store has no room to save; nothing was saved", append(LineAttrs(ctx), "op", op.Name)...)
+		full.Log(ctx, slog.Default(), slog.LevelError, "", "store.write.no_room", append(LineAttrs(ctx), "op", op.Name, "detail", "nothing was saved")...)
 	default:
 		st.noteDamage(op.Name, err)
 	}

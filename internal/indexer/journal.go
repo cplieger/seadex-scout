@@ -533,7 +533,7 @@ func (p *journalPass) carryItem(it *journalItem, scope string) (journalItem, boo
 		// otherwise re-render with the wrong tracker's download link, consume a
 		// rate-paced harvest query against the wrong upstream, and be dropped again by
 		// every reader load (rebuild*DownloadURLs) for the item's whole journal window.
-		p.w.log.Debug("indexer journal item refused: key names another tracker scope",
+		p.w.log.Debug("feed.item.refused", "detail", "its key names another tracker scope",
 			"key", it.Key, "feed_scope", scope, "cause", "scope-mismatch")
 		p.js.dropped++
 		return journalItem{}, false
@@ -593,7 +593,7 @@ func (p *journalPass) carryStoredItem(it *journalItem) (journalItem, bool) {
 	// snapshot derives the served download link from the GUID, so a GUID that no
 	// longer proves this key would serve another torrent.
 	if !journalIdentityMatches(it) {
-		p.w.log.Debug("indexer journal item refused: stored GUID no longer proves its journal identity",
+		p.w.log.Debug("feed.item.refused", "detail", "its stored GUID no longer proves its journal identity",
 			"key", it.Key, "cause", "guid-identity")
 		p.js.dropped++
 		return journalItem{}, false

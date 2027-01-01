@@ -46,7 +46,7 @@ func applyE2EHooks() error {
 			d.upstream.mapping.Base = fakes.Animap.URL()
 			d.upstream.transport = fakes.Animap.Client().Transport
 		}
-		slog.Info("e2e upstream fakes started", "seadex", d.upstream.seadex, "anilist", d.upstream.anilist,
+		slog.Info("app.test_upstreams.started", "seadex", d.upstream.seadex, "anilist", d.upstream.anilist,
 			"animap", d.upstream.mapping.Base)
 	}
 	return nil
@@ -62,17 +62,17 @@ func startTestControl(ctx context.Context, ex *passes.Executor) (stop func()) {
 	}
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 	if err != nil {
-		slog.Error("the e2e control listener is unavailable, so no spec can start a pass or move the clock",
+		slog.Error("app.test_control.unavailable", "detail", "the e2e control listener is unavailable, so no spec can start a pass or move the clock",
 			"env", testControlListenEnv, "addr", addr, "error", err)
 		return func() {}
 	}
 	srv := &http.Server{Handler: fakeup.ControlHandler(submitAndWait(ex), e2eClock), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if serr := srv.Serve(ln); !errors.Is(serr, http.ErrServerClosed) {
-			slog.Error("the e2e control listener stopped", "error", serr)
+			slog.Error("app.test_control.stopped", "error", serr)
 		}
 	}()
-	slog.Info("e2e control routes listening", "addr", ln.Addr().String())
+	slog.Info("app.test_control.opened", "addr", ln.Addr().String())
 	return func() { _ = srv.Close() }
 }
 

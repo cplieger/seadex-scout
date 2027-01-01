@@ -406,7 +406,7 @@ func TestAnUnreadOrderKeepsTheLastAnswer(t *testing.T) {
 // publish write of a copy its order does not place logs one DEBUG line after
 // the commit, and a placed copy logs none.
 func TestPublishLogsACopyNotPlacedInSeriesOrder(t *testing.T) {
-	const msg = "copy not placed in series order"
+	const msg = "library.copy.unplaced"
 	f := loadOrderFixture(t)
 	rec := capture.Default(t)
 	st := newStoreState(t)

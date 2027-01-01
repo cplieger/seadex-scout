@@ -29,7 +29,7 @@ func problemLines(rec *capture.Recorder) []problemLine {
 	var out []problemLine
 	for _, r := range rec.Records() {
 		switch r.Message {
-		case "problem started", "problem worsened", "problem ended":
+		case "condition.state.began", "condition.state.changed", "condition.state.ended":
 		default:
 			continue
 		}
@@ -68,18 +68,18 @@ func TestProblemLines(t *testing.T) {
 		wantNoLine(t, rec)
 
 		f.observeArr(t, "sonarr", walkEmpty1, nil, t0.Add(time.Hour))
-		wantLine(t, rec, "problem started", slog.LevelWarn,
-			map[string]string{"component": sonarrWalk, "arr": "sonarr", "fault": "walk_empty"})
+		wantLine(t, rec, "condition.state.began", slog.LevelWarn,
+			map[string]string{"component": sonarrWalk, "arr": "sonarr", "code": "walk_empty"})
 
 		rec = capture.Default(t)
 		f.observeArr(t, "sonarr", walkFailed, &refused, t0.Add(2*time.Hour))
-		wantLine(t, rec, "problem worsened", slog.LevelError,
-			map[string]string{"component": sonarrWalk, "arr": "sonarr", "fault": "walk_failed", "failure": refusedGroup})
+		wantLine(t, rec, "condition.state.changed", slog.LevelError,
+			map[string]string{"component": sonarrWalk, "arr": "sonarr", "code": "walk_failed", "failure": refusedGroup})
 
 		rec = capture.Default(t)
 		f.observeArr(t, "sonarr", walkOK, nil, t0.Add(3*time.Hour))
-		wantLine(t, rec, "problem ended", slog.LevelInfo, map[string]string{
-			"component": sonarrWalk, "arr": "sonarr", "fault": "walk_failed", "failure": refusedGroup, "duration_ms": "7200000",
+		wantLine(t, rec, "condition.state.ended", slog.LevelInfo, map[string]string{
+			"component": sonarrWalk, "arr": "sonarr", "code": "walk_failed", "failure": refusedGroup, "duration_ms": "7200000",
 		})
 	})
 
@@ -89,8 +89,8 @@ func TestProblemLines(t *testing.T) {
 		rec := capture.Default(t)
 		f.observeArr(t, "sonarr", walkFailed, &unsupported, t0)
 		f.observeArr(t, "sonarr", walkFailed, &unsupported, t0.Add(time.Hour))
-		wantLine(t, rec, "problem started", slog.LevelError, map[string]string{
-			"component": sonarrWalk, "arr": "sonarr", "fault": "walk_failed",
+		wantLine(t, rec, "condition.state.began", slog.LevelError, map[string]string{
+			"component": sonarrWalk, "arr": "sonarr", "code": "walk_failed",
 			"failure": "[class=arr_unsupported reason=wrong_app]",
 		})
 	})
@@ -106,7 +106,7 @@ func TestProblemLines(t *testing.T) {
 		f.observeArr(t, "sonarr", walkEmpty1, nil, t0.Add(5*time.Hour))
 		f.observeArr(t, "sonarr", walkFailed, &refused, t0.Add(6*time.Hour))
 		got := problemLines(rec)
-		if len(got) != 2 || got[0].msg != "problem ended" || got[1].msg != "problem started" {
+		if len(got) != 2 || got[0].msg != "condition.state.ended" || got[1].msg != "condition.state.began" {
 			t.Errorf("problem lines = %+v, want one end and one start", got)
 		}
 	})
@@ -119,11 +119,11 @@ func TestProblemLines(t *testing.T) {
 			return rec
 		}
 		rec := observe(healthstate.SeaDexFacts{Observed: true, Unreachable: true, UnreachableEscalated: true}, t0)
-		wantLine(t, rec, "problem started", slog.LevelError,
-			map[string]string{"component": seadexID, "condition": "seadex-unreachable"})
+		wantLine(t, rec, "condition.state.began", slog.LevelError,
+			map[string]string{"component": seadexID, "code": "seadex-unreachable", "condition": "seadex-unreachable"})
 		rec = observe(healthstate.SeaDexFacts{Observed: true}, t0.Add(time.Hour))
-		wantLine(t, rec, "problem ended", slog.LevelInfo,
-			map[string]string{"component": seadexID, "condition": "seadex-unreachable", "duration_ms": "3600000"})
+		wantLine(t, rec, "condition.state.ended", slog.LevelInfo,
+			map[string]string{"component": seadexID, "code": "seadex-unreachable", "condition": "seadex-unreachable", "duration_ms": "3600000"})
 	})
 
 	t.Run("Unconfigure ends a trouble and says nothing of an OK component", func(t *testing.T) {
@@ -134,8 +134,8 @@ func TestProblemLines(t *testing.T) {
 		storetest.Write(t, f.st, func(tx *store.Tx) error {
 			return f.h.Unconfigure(tx, []string{radarrWalk, sonarrWalk}, t0.Add(time.Hour))
 		})
-		wantLine(t, rec, "problem ended", slog.LevelInfo, map[string]string{
-			"component": radarrWalk, "arr": "radarr", "fault": "walk_failed", "failure": refusedGroup, "duration_ms": "3600000",
+		wantLine(t, rec, "condition.state.ended", slog.LevelInfo, map[string]string{
+			"component": radarrWalk, "arr": "radarr", "code": "walk_failed", "failure": refusedGroup, "duration_ms": "3600000",
 		})
 	})
 
@@ -177,11 +177,11 @@ func TestProblemLinesOfTheClock(t *testing.T) {
 		return rec
 	}
 	wantNoLine(t, observe(t0, limit))
-	wantLine(t, observe(t0, limit.Add(time.Hour)), "problem started", slog.LevelError,
-		map[string]string{"component": scoutID, "fault": "full_check_stale"})
+	wantLine(t, observe(t0, limit.Add(time.Hour)), "condition.state.began", slog.LevelError,
+		map[string]string{"component": scoutID, "code": "full_check_stale"})
 	wantNoLine(t, observe(t0, limit.Add(2*time.Hour)))
-	wantLine(t, observe(limit.Add(3*time.Hour), limit.Add(3*time.Hour)), "problem ended", slog.LevelInfo,
-		map[string]string{"component": scoutID, "fault": "full_check_stale", "duration_ms": "10800000"})
+	wantLine(t, observe(limit.Add(3*time.Hour), limit.Add(3*time.Hour)), "condition.state.ended", slog.LevelInfo,
+		map[string]string{"component": scoutID, "code": "full_check_stale", "duration_ms": "10800000"})
 	wantNoLine(t, observe(limit.Add(3*time.Hour), limit.Add(4*time.Hour)))
 }
 
@@ -197,10 +197,10 @@ func TestAStaleMapWorsensOnce(t *testing.T) {
 		})
 		return rec
 	}
-	stale := map[string]string{"component": mappingID, "condition": "mapping-stale"}
-	wantLine(t, load(true, time.Hour), "problem started", slog.LevelWarn, map[string]string{"component": mappingID, "fault": "mapping_stale"})
-	wantLine(t, load(true, 4*time.Hour), "problem worsened", slog.LevelError, stale)
+	stale := map[string]string{"component": mappingID, "code": "mapping-stale", "condition": "mapping-stale"}
+	wantLine(t, load(true, time.Hour), "condition.state.began", slog.LevelWarn, map[string]string{"component": mappingID, "code": "mapping_stale"})
+	wantLine(t, load(true, 4*time.Hour), "condition.state.changed", slog.LevelError, stale)
 	wantNoLine(t, load(true, 5*time.Hour))
 	stale["duration_ms"] = "18000000"
-	wantLine(t, load(false, 6*time.Hour), "problem ended", slog.LevelInfo, stale)
+	wantLine(t, load(false, 6*time.Hour), "condition.state.ended", slog.LevelInfo, stale)
 }

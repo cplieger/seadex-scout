@@ -44,8 +44,8 @@ func TestSonarrPassCannotRequestEmbeddedFiles(t *testing.T) {
 // each with the existing WARN, on a comparable item.
 func TestEpisodeFileIDMissingFromFileListIsUnknown(t *testing.T) {
 	files := []sonarr.EpisodeFile{listedFile(10, 1, "A"), listedFile(20, 0, "B")}
-	const placeWarn = "sonarr episode list marks a file it does not place; this series' upgrade sizes are unknown"
-	const specialsWarn = "sonarr specials episode list marks a file it does not send; the series' films and specials stay uncompared"
+	const placeWarn = "library.series.file_unplaced"
+	const specialsWarn = "library.specials.file_missing"
 	t.Run("positive season", func(t *testing.T) {
 		fs := &fakeSonarr{
 			series:   []sonarr.Series{{ID: 1, Title: "Show"}},
@@ -153,8 +153,8 @@ func TestFileNamedByNoEpisodeIsNotReplaced(t *testing.T) {
 // EpisodeService.cs:257-290, develop :267-300), so the episode's file state is
 // unknown and its sizes, listing and specials stay uncompared.
 func TestUpgradeBetweenReadsIsUnknown(t *testing.T) {
-	const placeWarn = "sonarr episode list marks a file it does not place; this series' upgrade sizes are unknown"
-	const specialsWarn = "sonarr specials episode list marks a file it does not send; the series' films and specials stay uncompared"
+	const placeWarn = "library.series.file_unplaced"
+	const specialsWarn = "library.specials.file_missing"
 	t.Run("positive season", func(t *testing.T) {
 		fs := &fakeSonarr{
 			series:   []sonarr.Series{{ID: 1, Title: "Show"}},
@@ -209,8 +209,8 @@ func TestUpgradeBetweenReadsIsUnknown(t *testing.T) {
 // :294-298), so the episode list names a season-0 file id the file list lacks.
 // The specials are unknown, not known absent, with the existing specials WARN.
 func TestFirstSpecialImportedBetweenReadsIsUnknown(t *testing.T) {
-	const placeWarn = "sonarr episode list marks a file it does not place; this series' upgrade sizes are unknown"
-	const specialsWarn = "sonarr specials episode list marks a file it does not send; the series' films and specials stay uncompared"
+	const placeWarn = "library.series.file_unplaced"
+	const specialsWarn = "library.specials.file_missing"
 	for _, tc := range []struct {
 		name    string
 		special sonarr.Episode
@@ -300,7 +300,7 @@ func TestWalkSonarrEpisodeHoldingAnUnplacedFileLeavesSizesUnknown(t *testing.T) 
 				t.Errorf("Walk(%s) = SeasonEpisodes %v, Groups %v, Failed %v, Partial %v, want nil map on a comparable item",
 					tc.name, got.SeasonEpisodes, got.Groups, got.Failed, snap.Partial)
 			}
-			if !rec.HasAttr("sonarr episode list marks a file it does not place; this series' upgrade sizes are unknown", "id", "1") {
+			if !rec.HasAttr("library.series.file_unplaced", "id", "1") {
 				t.Errorf("Walk(%s) messages = %q, want the unplaced-file WARN naming series 1", tc.name, rec.Messages())
 			}
 		})

@@ -155,7 +155,9 @@ func (b *browser) counts(t *testing.T, query string) countsRead {
 // fullCheck runs `poll --full` against s's daemon and waits for its pass.
 func (s *authSite) fullCheck(t *testing.T) {
 	t.Helper()
-	n := len(s.d.logs.all(func(r logRecord) bool { return r.msg() == "pass finished" && r.str("kind") == string(passes.KindFull) }))
+	n := len(s.d.logs.all(func(r logRecord) bool {
+		return r.msg() == "scan.pass.finished" && r.str("kind") == string(passes.KindFull)
+	}))
 	pollFull(t, s.dir)
 	s.d.waitPass(t, passes.KindFull, n+1)
 }

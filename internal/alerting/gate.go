@@ -1,7 +1,6 @@
 package alerting
 
 import (
-	"log/slog"
 	"slices"
 	"time"
 
@@ -71,7 +70,7 @@ func (t *Tables) apply(tx *store.Tx, s judgement) error {
 		}
 	}
 	if forfeited > 0 {
-		tx.Line(slog.LevelInfo, "release findings baselined", "forfeited", forfeited)
+		tx.Log().Info("finding.release.baselined", "forfeited", forfeited)
 	}
 	return nil
 }
@@ -98,7 +97,7 @@ func (t *Tables) gateCopy(tx *store.Tx, c *judged, now store.Millis) (forfeit bo
 		tx.Changed(store.TopicFinding)
 	}
 	for i := range resolved {
-		tx.Line(slog.LevelInfo, "release finding resolved", resolved[i].lineArgs(resolved[i].ID)...)
+		tx.Log().Info("finding.release.resolved", resolved[i].lineArgs(resolved[i].ID)...)
 	}
 	return forfeit, err
 }
@@ -123,7 +122,7 @@ func (*Tables) announce(tx *store.Tx, finding string, rel *Release, c *judged, n
 		finding, rel.AniListID, rel.Arr, store.JSON(releases), store.JSON(rel), now); err != nil {
 		return false, err
 	}
-	tx.Line(slog.LevelInfo, "release finding exported", rel.lineArgs(finding)...)
+	tx.Log().Info("finding.release.exported", rel.lineArgs(finding)...)
 	return true, nil
 }
 

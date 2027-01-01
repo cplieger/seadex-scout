@@ -155,7 +155,7 @@ func TestCycleSeaDexFailureSanitizesLoggedError(t *testing.T) {
 		msgSub capture.Message
 		what   string
 	}{
-		{msgSub: "seadex fetch failed", what: "the seadex-failure WARN"},
+		{msgSub: "seadex.fetch.failed", what: "the seadex-failure WARN"},
 	}
 	for _, site := range sites {
 		got, ok := recorder.AttrValue(site.msgSub, attrError)
@@ -250,8 +250,8 @@ func TestWarnCatalogueLinkQuality(t *testing.T) {
 	newScout(&Deps{Logger: logger}).warnCatalogueLinkQuality(entries)
 
 	const (
-		aggregate = "seadex torrent URLs unusable; affected findings and feed items carry no release link"
-		unknown   = "seadex trackers unknown to this build; add them to seadex-scout's tracker table to publish their links"
+		aggregate = "seadex.links.unusable"
+		unknown   = "seadex.trackers.unknown"
 	)
 	for _, tc := range []struct {
 		msg       string
@@ -302,8 +302,8 @@ func TestWarnCatalogueLinkQualitySilentWhenEveryLinkPublishes(t *testing.T) {
 			logger, recorder := capture.New()
 			newScout(&Deps{Logger: logger}).warnCatalogueLinkQuality(entries)
 			for _, msg := range []string{
-				"seadex torrent URLs unusable; affected findings and feed items carry no release link",
-				"seadex trackers unknown to this build; add them to seadex-scout's tracker table to publish their links",
+				"seadex.links.unusable",
+				"seadex.trackers.unknown",
 			} {
 				if got := recorder.CountExact(msg); got != 0 {
 					t.Errorf("logged %q %d times, want 0", msg, got)

@@ -93,7 +93,7 @@ func (st *Store) ofFile(ctx context.Context, name string) (is []health.Condition
 	}
 	s, err := db.State(ctx)
 	if err != nil && ctx.Err() == nil {
-		notAsked.Log(ctx, slog.Default(), slog.LevelWarn, name, "not all of what can be wrong with the store could be looked at", "file", name, "unknown", s.Unasked, "error", err)
+		notAsked.Log(ctx, slog.Default(), slog.LevelWarn, name, "store.conditions.unread", "detail", "not all of what can be wrong with the store could be looked at", "file", name, "unknown", s.Unasked, "error", err)
 	}
 	if name == peopleName {
 		s.Conditions = slices.DeleteFunc(s.Conditions, isDamage)

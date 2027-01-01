@@ -346,7 +346,7 @@ func TestHarvestQueryFailureKeepsSynthetic(t *testing.T) {
 	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
-	if !rec.Contains("indexer title harvest query failed; skipping this upstream's remaining shows this rebuild") {
+	if !rec.Contains("feed.harvest.failed") {
 		t.Errorf("harvest failure not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 	snap := readSnapshotFile(t, path)
@@ -394,7 +394,7 @@ func TestHarvestMalformedResponseSkipsOnlyThatShow(t *testing.T) {
 	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
-	if !rec.Contains("indexer title harvest response malformed; show keeps its synthesized title this rebuild") {
+	if !rec.Contains("feed.harvest.malformed") {
 		t.Errorf("show-local malformed response not warned as such; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 	snap := readSnapshotFile(t, path)
@@ -451,7 +451,7 @@ func TestHarvestRequestErrorSkipsOnlyThatShow(t *testing.T) {
 	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
-	if !rec.Contains("indexer title harvest request rejected; show keeps its synthesized title this rebuild") {
+	if !rec.Contains("feed.harvest.rejected") {
 		t.Errorf("request-scoped rejection not warned as such; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 	mu.Lock()
@@ -757,7 +757,7 @@ func TestMatchHarvestCountsUnusableTitlesNamingThisGroup(t *testing.T) {
 // helps if harvestTitles actually says so, and a clean cursor must stay silent
 // so the signal is not noise on every rebuild.
 func TestHarvestReportsADegradedCheckpoint(t *testing.T) {
-	const warnMsg = "indexer title harvest checkpoint degraded"
+	const warnMsg = "feed.harvest.restarted"
 	tests := []struct {
 		name   string
 		cursor string
@@ -799,7 +799,7 @@ func TestHarvestReportsADegradedCheckpoint(t *testing.T) {
 // the first candidate strands nothing, so the second must open the line and the
 // third must not repeat it - a single-candidate show cannot tell those apart.
 func TestHarvestReportsStrandedReleases(t *testing.T) {
-	const warnMsg = "indexer title harvest encountered results it could not use for this show's releases"
+	const warnMsg = "feed.harvest.unusable"
 	mock, srv := newHarvestMock(func(call int) string {
 		if call == 0 {
 			return emptyTorznab()
@@ -943,7 +943,7 @@ func TestHarvestScopeWideFailureSkipsRemainingShows(t *testing.T) {
 	if shows != 1 {
 		t.Errorf("shows queried = %d (%v), want 1 (a scope-wide failure must skip the scope's remaining shows this rebuild)", shows, queried)
 	}
-	if !rec.Contains("indexer title harvest query failed; skipping this upstream's remaining shows this rebuild") {
+	if !rec.Contains("feed.harvest.failed") {
 		t.Errorf("scope-wide failure not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 	snap := readSnapshotFile(t, path)
@@ -986,8 +986,8 @@ func TestHarvestCancellationMidQueryIsNotWarnedAsUpstreamFault(t *testing.T) {
 	if stats.pending != 1 {
 		t.Errorf("stats.pending = %d, want 1 (the item stays synthetic for the next rebuild)", stats.pending)
 	}
-	if rec.Contains("indexer title harvest query failed; skipping this upstream's remaining shows this rebuild") ||
-		rec.Contains("indexer title harvest response malformed; show keeps its synthesized title this rebuild") {
+	if rec.Contains("feed.harvest.failed") ||
+		rec.Contains("feed.harvest.malformed") {
 		t.Errorf("shutdown cancellation logged as a harvest fault; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -1102,7 +1102,7 @@ func TestHarvestMalformedResponsesLatchAtThreshold(t *testing.T) {
 	if len(titles) != 0 || stats.pending != 4 {
 		t.Errorf("titles = %v, pending = %d; want no titles and 4 pending after the latch", titles, stats.pending)
 	}
-	if !rec.Contains("indexer title harvest: repeated malformed responses; skipping this upstream's remaining shows this rebuild") {
+	if !rec.HasAttr("feed.harvest.given_up", "reason", "malformed") {
 		t.Errorf("malformed-response latch not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -1149,7 +1149,7 @@ func TestHarvestMatchesHashlessRecordAgainstHashBearingResult(t *testing.T) {
 	if stats.pending != 0 {
 		t.Errorf("stats.pending = %d, want 0 (the item now serves a real title)", stats.pending)
 	}
-	if rec.Contains("indexer title harvest results rejected: contradictory identity signals") {
+	if rec.Contains("feed.harvest.contradicted") {
 		t.Errorf("an unknown hash was reported as a contradiction; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -1190,7 +1190,7 @@ func TestHarvestReportsContradictoryResults(t *testing.T) {
 	if stats.rejected == 0 {
 		t.Error("stats.rejected = 0, want the contradictory result counted")
 	}
-	if !rec.Contains("indexer title harvest results rejected: contradictory identity signals") {
+	if !rec.Contains("feed.harvest.contradicted") {
 		t.Errorf("contradictory result not reported; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -1241,7 +1241,7 @@ func TestHarvestRejectedResponsesLatchAtThreshold(t *testing.T) {
 	if len(titles) != 0 || stats.pending != 4 {
 		t.Errorf("titles = %v, pending = %d; want no titles and 4 pending after the latch", titles, stats.pending)
 	}
-	if !rec.Contains("indexer title harvest: repeated request rejections; skipping this upstream's remaining shows this rebuild") {
+	if !rec.HasAttr("feed.harvest.given_up", "reason", "rejected") {
 		t.Errorf("request-rejection latch not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -1550,8 +1550,8 @@ func TestRequestScopedClassificationSurvivesKeyRedaction(t *testing.T) {
 // title.
 func TestHarvestHTTPStatusFailureScoping(t *testing.T) {
 	const (
-		showLocalMsg = "indexer title harvest request rejected; show keeps its synthesized title this rebuild"
-		scopeWarnMsg = "indexer title harvest query failed; skipping this upstream's remaining shows this rebuild"
+		showLocalMsg = "feed.harvest.rejected"
+		scopeWarnMsg = "feed.harvest.failed"
 	)
 	tests := []struct {
 		name      string
@@ -2038,7 +2038,7 @@ func TestMatchHarvestChoosesAmongABAliasesOnOnePage(t *testing.T) {
 // fruitless counter counts consecutive shows with NO progress, reset only by a
 // success, and latches at twice the per-kind threshold.
 func TestUpdateHarvestScopeStateLatchesAlternatingFailures(t *testing.T) {
-	const msg = "indexer title harvest: no show made progress; skipping this upstream's remaining shows this rebuild"
+	const fruitless = "fruitless"
 
 	t.Run("perfectly alternating failures latch", func(t *testing.T) {
 		log, rec := capture.New()
@@ -2058,7 +2058,7 @@ func TestUpdateHarvestScopeStateLatchesAlternatingFailures(t *testing.T) {
 		if !l.blocked(upstreamNyaa) {
 			t.Errorf("scope not latched after %d alternating failures with zero progress", len(alternating))
 		}
-		if !rec.Contains(msg) {
+		if !rec.HasAttr("feed.harvest.given_up", "reason", fruitless) {
 			t.Errorf("no-progress latch not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 		}
 		// Neither per-kind counter ever reached its own threshold - which is
@@ -2086,7 +2086,7 @@ func TestUpdateHarvestScopeStateLatchesAlternatingFailures(t *testing.T) {
 		if l.blocked(upstreamNyaa) {
 			t.Error("scope latched despite a successful show between the failure runs; progress must reset the run")
 		}
-		if rec.Contains(msg) {
+		if rec.HasAttr("feed.harvest.given_up", "reason", fruitless) {
 			t.Errorf("no-progress latch warned despite progress; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 		}
 	})
@@ -2104,10 +2104,10 @@ func TestUpdateHarvestScopeStateLatchesAlternatingFailures(t *testing.T) {
 		// The specific diagnostic must win: the backstop threshold is higher, and
 		// it is skipped once a per-kind latch has fired, so the operator gets one
 		// actionable line rather than two.
-		if !rec.Contains("repeated malformed responses") {
+		if !rec.HasAttr("feed.harvest.given_up", "reason", "malformed") {
 			t.Errorf("malformed latch lost its own diagnostic; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 		}
-		if rec.Contains(msg) {
+		if rec.HasAttr("feed.harvest.given_up", "reason", fruitless) {
 			t.Errorf("the generic no-progress WARN also fired; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 		}
 	})
@@ -2120,7 +2120,7 @@ func TestUpdateHarvestScopeStateLatchesAlternatingFailures(t *testing.T) {
 // contradictory identity signals answers cleanly forever while harvesting
 // nothing. A show that actually resolved something still clears the run.
 func TestUpdateHarvestScopeStateLatchesContradictedSuccesses(t *testing.T) {
-	const msg = "indexer title harvest: no show made progress; skipping this upstream's remaining shows this rebuild"
+	const fruitless = "fruitless"
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{Upstreams: on(UpstreamConfig{})}, log, nil)
 
@@ -2134,7 +2134,7 @@ func TestUpdateHarvestScopeStateLatchesContradictedSuccesses(t *testing.T) {
 	if !l.blocked(upstreamNyaa) {
 		t.Errorf("scope not latched after %d successful shows that resolved nothing", consecutiveFruitlessLatch)
 	}
-	if !rec.Contains(msg) {
+	if !rec.HasAttr("feed.harvest.given_up", "reason", fruitless) {
 		t.Errorf("no-progress latch not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 	if l.malformed[upstreamNyaa] != 0 || l.rejected[upstreamNyaa] != 0 {
@@ -2244,7 +2244,7 @@ func TestHarvestServesTheArrsVocabularyAlias(t *testing.T) {
 // was on offer unqueried, with time and rotation still to spend.
 func TestHarvestRefusalsThatAreNotThisShowsDoNotLatchTheScope(t *testing.T) {
 	const (
-		latchMsg = "indexer title harvest: no show made progress; skipping this upstream's remaining shows this rebuild"
+		latchMsg = "feed.harvest.given_up"
 		lastShow = "Show G"
 	)
 	tests := []struct {
@@ -2295,7 +2295,7 @@ func TestHarvestRefusalsThatAreNotThisShowsDoNotLatchTheScope(t *testing.T) {
 			if got := titles["nyaa:16"]; got != "Show G Real Title" {
 				t.Errorf("titles[nyaa:16] = %q, want the last show harvested (%v)", got, titles)
 			}
-			if rec.Contains(latchMsg) {
+			if rec.HasAttr(latchMsg, "reason", "fruitless") {
 				t.Errorf("scope latched on a refusal that was not this show's; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 			}
 			// The refusals are still counted, so a tampered feed stays observable.
@@ -2316,7 +2316,7 @@ func TestHarvestRefusalsThatAreNotThisShowsDoNotLatchTheScope(t *testing.T) {
 // - unqueried, with time and rotation still to spend.
 func TestHarvestConflictsNamingAlreadyTitledKeysDoNotLatchTheScope(t *testing.T) {
 	const (
-		latchMsg  = "indexer title harvest: no show made progress; skipping this upstream's remaining shows this rebuild"
+		latchMsg  = "feed.harvest.given_up"
 		firstShow = "Show A"
 		lastShow  = "Show H"
 	)
@@ -2375,7 +2375,7 @@ func TestHarvestConflictsNamingAlreadyTitledKeysDoNotLatchTheScope(t *testing.T)
 	if got := titles["nyaa:17"]; got != "Show H Real Title" {
 		t.Errorf("titles[nyaa:17] = %q, want the last show harvested (%v)", got, titles)
 	}
-	if rec.Contains(latchMsg) {
+	if rec.HasAttr(latchMsg, "reason", "fruitless") {
 		t.Errorf("scope latched on conflicts naming already-titled keys; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -2430,7 +2430,7 @@ func TestHarvestPartialProgressDoesNotLatchTheScope(t *testing.T) {
 	if len(titles) != shows {
 		t.Errorf("titles = %v, want one harvested title per show", titles)
 	}
-	if rec.Contains("indexer title harvest: repeated malformed responses; skipping this upstream's remaining shows this rebuild") {
+	if rec.HasAttr("feed.harvest.given_up", "reason", "malformed") {
 		t.Error("scope latched on malformed widened-candidate queries although every show harvested a real title")
 	}
 }
@@ -2505,7 +2505,7 @@ func TestHarvestLadderStopsAtTheFirstSatisfyingCandidate(t *testing.T) {
 	if titles["nyaa:42"] != "Hunter x Hunter S01 1080p [G]" {
 		t.Errorf("titles = %v, want the harvested real title", titles)
 	}
-	if rec.Contains("indexer title harvest exhausted its title candidates") {
+	if rec.Contains("feed.harvest.exhausted") {
 		t.Error("a satisfied show reported an exhausted ladder")
 	}
 }
@@ -2576,7 +2576,7 @@ func TestHarvestExhaustedLadderLogsOnceAtDebug(t *testing.T) {
 	if stats.queries != 3 {
 		t.Errorf("harvest queries = %d, want 3 (one per candidate of \"A (B) (C)\")", stats.queries)
 	}
-	const msg = "indexer title harvest exhausted its title candidates; show keeps its synthesized title this rebuild"
+	const msg = "feed.harvest.exhausted"
 	if got := rec.CountExact(msg); got != 1 {
 		t.Fatalf("exhausted-ladder lines = %d, want 1; log output:\n%s", got, strings.Join(rec.Messages(), "\n"))
 	}
@@ -2625,20 +2625,14 @@ func TestHarvestCleanZeroMatchesNeverLatchTheScope(t *testing.T) {
 	if mock.calls() != shows {
 		t.Errorf("upstream calls = %d, want %d", mock.calls(), shows)
 	}
-	for _, latch := range []string{
-		"indexer title harvest: no show made progress; skipping this upstream's remaining shows this rebuild",
-		"indexer title harvest: repeated malformed responses; skipping this upstream's remaining shows this rebuild",
-		"indexer title harvest: repeated request rejections; skipping this upstream's remaining shows this rebuild",
-	} {
-		if rec.Contains(latch) {
-			t.Errorf("scope latched on clean zero-match shows: %q", latch)
-		}
+	if rec.Contains("feed.harvest.given_up") {
+		t.Errorf("scope latched on clean zero-match shows: %q", rec.Messages())
 	}
 	// A clean empty answer carried no results at all, so nothing of this show's
 	// was stranded either: the stranding report names results the harvest could
 	// not use, and one per query on an ordinary empty answer would make the
 	// operator's view of a genuinely stranded show worthless.
-	if got := rec.Count("indexer title harvest encountered results it could not use for this show's releases"); got != 0 {
+	if got := rec.Count("feed.harvest.unusable"); got != 0 {
 		t.Errorf("clean zero-match shows reported stranding %d times, want 0:\n%s", got, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -2650,8 +2644,8 @@ func TestHarvestCleanZeroMatchesNeverLatchTheScope(t *testing.T) {
 // the key's verdict is the scope gate's, which raises Credentials.
 func TestHarvestCredentialErrorDocumentLatchesTheScope(t *testing.T) {
 	const (
-		scopeWarnMsg = "indexer title harvest query failed; skipping this upstream's remaining shows this rebuild"
-		showLocalMsg = "indexer title harvest request rejected; show keeps its synthesized title this rebuild"
+		scopeWarnMsg = "feed.harvest.failed"
+		showLocalMsg = "feed.harvest.rejected"
 	)
 	mock, srv := newHarvestMock(func(int) string {
 		return `<?xml version="1.0" encoding="UTF-8"?><error code="100" description="Incorrect user credentials"/>`
@@ -2741,7 +2735,7 @@ func TestHarvestFruitlessBackstopLatchesOnCleanlyRefusedShows(t *testing.T) {
 	if len(titles) != 0 {
 		t.Errorf("titles = %v, want none (every result was refused for contradictory identity)", titles)
 	}
-	if !rec.Contains("indexer title harvest: no show made progress; skipping this upstream's remaining shows this rebuild") {
+	if !rec.HasAttr("feed.harvest.given_up", "reason", "fruitless") {
 		t.Errorf("no-progress latch not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -2800,11 +2794,11 @@ func TestHarvestShowThatTitledSomethingIsNotChargedForALaterRejection(t *testing
 	if len(titles) != shows {
 		t.Errorf("titles = %v, want %d (one per show, from each show's first candidate)", titles, shows)
 	}
-	if rec.Contains("indexer title harvest: repeated request rejections; skipping this upstream's remaining shows this rebuild") {
+	if rec.HasAttr("feed.harvest.given_up", "reason", "rejected") {
 		t.Errorf("shows that harvested real titles were charged to the request-rejection run; log output:\n%s",
 			strings.Join(rec.Messages(), "\n"))
 	}
-	if rec.Contains("indexer title harvest: no show made progress; skipping this upstream's remaining shows this rebuild") {
+	if rec.HasAttr("feed.harvest.given_up", "reason", "fruitless") {
 		t.Errorf("shows that harvested real titles were charged to the no-progress run; log output:\n%s",
 			strings.Join(rec.Messages(), "\n"))
 	}

@@ -16,7 +16,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
-const summaryLine = "library summary"
+const summaryLine = "library.summary.counted"
 
 // lastSummary is the last summary's fields that are not 0.
 func lastSummary(t *testing.T, rec *capture.Recorder) map[string]string {

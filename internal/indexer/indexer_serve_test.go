@@ -100,7 +100,7 @@ func TestQueryTotalUpstreamFailureReturnsFault(t *testing.T) {
 	} else if fault.summary != "upstream query failed" {
 		t.Errorf("fault.summary = %q, want %q", fault.summary, "upstream query failed")
 	}
-	if !rec.Contains("upstream query failed") {
+	if !rec.Contains("feed.search.failed") {
 		t.Errorf("upstream failure not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -381,7 +381,7 @@ func seedJournal(t *testing.T, ix *Indexer, scope string, items ...journalItem) 
 // line on a feed that lost nothing would report a truncation on every full journal and
 // teach an operator to ignore the one that matters.
 func TestQueryCapsResults(t *testing.T) {
-	const warnMsg = "feed trimmed to the rendered-item cap"
+	const warnMsg = "feed.answer.trimmed"
 	tests := map[string]struct {
 		feed          int
 		wantTrimWarns int
@@ -448,7 +448,7 @@ func TestQueryFeedDefaultLimit(t *testing.T) {
 
 // TestQueryCallerCancellationIsNotWarnedAsUpstreamFault pins fetchRaw's
 // error classification: when the caller (the arr) cancels its request context,
-// the failed upstream search returns empty WITHOUT the "upstream query failed"
+// the failed upstream search returns empty WITHOUT the "feed.search.failed"
 // WARN, so a client disconnect never reads as a Prowlarr fault in the Loki
 // stream. A genuine upstream failure
 // (TestQueryTotalUpstreamFailureSetsUpstreamFailed) still warns.
@@ -474,7 +474,7 @@ func TestQueryCallerCancellationIsNotWarnedAsUpstreamFault(t *testing.T) {
 	if fault != nil {
 		t.Errorf("fault = %+v on caller cancellation, want nil (a client disconnect must not render a Torznab <error>)", fault)
 	}
-	if rec.Contains("upstream query failed") {
+	if rec.Contains("feed.search.failed") {
 		t.Errorf("caller cancellation warned as an upstream fault; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -529,7 +529,7 @@ func TestServeThrottlesFailedAuth(t *testing.T) {
 		if got := rec.CountExact("httpserver.request.answered"); got != 10 {
 			t.Errorf("access lines = %d, want 10, none for a throttled request", got)
 		}
-		if got := rec.CountExact("indexer request rejected"); got != 10 {
+		if got := rec.CountExact("feed.request.refused"); got != 10 {
 			t.Errorf("rejection lines = %d, want 10, none for a throttled request", got)
 		}
 		if w := getCaps(h, other, "&apikey=k"); w.Code != http.StatusOK || w.Body.String() == badKeyBody {
@@ -750,7 +750,7 @@ func TestServeWarnsWhenTheGzipTailMissesTheDeadline(t *testing.T) {
 	if got := w.Header().Get("Content-Encoding"); got != "gzip" {
 		t.Fatalf("Content-Encoding = %q, want gzip (the tail flush under test is the compressor's)", got)
 	}
-	const msg = "indexer feed write deadline expired mid-body; the arr received a partial feed"
+	const msg = "feed.answer.timed_out"
 	if got := rec.CountExact(msg); got != 1 {
 		t.Errorf("deadline WARN count = %d, want 1; log output:\n%s", got, strings.Join(rec.Messages(), "\n"))
 	}
@@ -774,8 +774,8 @@ func TestServeTreatsAnUnflushableWriterAsDelivered(t *testing.T) {
 		t.Fatalf("Content-Encoding = %q, want gzip (only the compressed path flushes)", got)
 	}
 	for _, msg := range []string{
-		"indexer feed write failed; client received a partial feed",
-		"indexer feed write deadline expired mid-body; the arr received a partial feed",
+		"feed.answer.unsent",
+		"feed.answer.timed_out",
 	} {
 		if n := rec.CountExact(msg); n != 0 {
 			t.Errorf("an unflushable writer logged %q %d times, want 0:\n%s", msg, n, strings.Join(rec.Messages(), "\n"))
@@ -817,7 +817,7 @@ func TestServeQueryWarnsOnRenderTruncation(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200 (a truncated feed is still a valid document)", rr.Code)
 	}
-	if got := rec.CountExact("indexer feed truncated by the render byte budget"); got != 1 {
+	if got := rec.CountExact("feed.answer.cut"); got != 1 {
 		t.Errorf("truncation WARN count = %d, want 1; log output:\n%s", got, strings.Join(rec.Messages(), "\n"))
 	}
 	parsed, err := parseTorznab(rr.Body.Bytes())
@@ -877,11 +877,11 @@ func TestServeLogsNoTextOfTheCaller(t *testing.T) {
 		t.Errorf("a line holds the caller's text: %v", rec.Records())
 	}
 	for key, want := range map[capture.AttrName]string{"season": "2", "has_q": "true", "ep": logattr.NotShown, "q": "frieren level error http x example 2"} {
-		if !rec.HasAttr("indexer request", key, want) {
+		if !rec.HasAttr("feed.request.answered", key, want) {
 			t.Errorf("no request line has %s = %s: %v", key, want, rec.Records())
 		}
 	}
-	if !rec.HasAttr("indexer request rejected", "scope", "nyaa") {
+	if !rec.HasAttr("feed.request.refused", "scope", "nyaa") {
 		t.Errorf("the refused key's line does not name the tracker: %v", rec.Records())
 	}
 }
@@ -949,8 +949,8 @@ func TestServeSummaryLineReportsTheUpstreamFilterLadder(t *testing.T) {
 		{"identity_conflicts", "0"},
 		{"returned", "0"},
 	} {
-		if !rec.HasAttr("indexer request", want.key, want.value) {
-			got, _ := rec.AttrValue("indexer request", want.key)
+		if !rec.HasAttr("feed.request.answered", want.key, want.value) {
+			got, _ := rec.AttrValue("feed.request.answered", want.key)
 			t.Errorf("request summary %s = %q, want %q", want.key, got, want.value)
 		}
 	}
@@ -983,9 +983,9 @@ func TestServeCompleteFeedReportsNoDeliveryFault(t *testing.T) {
 		t.Fatalf("feed body did not carry the journaled item: %q", w.Body.String())
 	}
 	for _, msg := range []string{
-		"indexer feed truncated by the render byte budget",
-		"indexer feed write failed; client received a partial feed",
-		"indexer feed write deadline expired mid-body; the arr received a partial feed",
+		"feed.answer.cut",
+		"feed.answer.unsent",
+		"feed.answer.timed_out",
 	} {
 		if n := rec.Count(msg); n != 0 {
 			t.Errorf("a complete feed response logged %q %d times, want 0:\n%s", msg, n, strings.Join(rec.Messages(), "\n"))
@@ -1008,12 +1008,12 @@ func TestServeLogsRSSPollAsFeed(t *testing.T) {
 			if _, code := serveRaw(ix, "/nyaa", tc.query); code != http.StatusOK {
 				t.Fatalf("GET /nyaa?%s = %d, want 200", tc.query, code)
 			}
-			if !rec.HasAttr("indexer request", "scope", "nyaa") {
-				got, _ := rec.AttrValue("indexer request", "scope")
+			if !rec.HasAttr("feed.request.answered", "scope", "nyaa") {
+				got, _ := rec.AttrValue("feed.request.answered", "scope")
 				t.Errorf("request log scope = %q, want nyaa", got)
 			}
-			if !rec.HasAttr("indexer request", "feed", tc.wantFeed) {
-				got, _ := rec.AttrValue("indexer request", "feed")
+			if !rec.HasAttr("feed.request.answered", "feed", tc.wantFeed) {
+				got, _ := rec.AttrValue("feed.request.answered", "feed")
 				t.Errorf("request log feed = %q, want %s", got, tc.wantFeed)
 			}
 		})

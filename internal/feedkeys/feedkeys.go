@@ -6,7 +6,6 @@ package feedkeys
 import (
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -125,7 +124,7 @@ func (t *Tables) Create(tx *store.Tx, k *New, now time.Time) (uint64, error) {
 		return 0, err
 	}
 	t.changed(tx)
-	tx.Line(slog.LevelInfo, "feed key created", "key_id", id, "name", logattr.Text(name))
+	tx.Log().Info("feed.key.created", "key_id", id, "name", logattr.Text(name))
 	return id, nil
 }
 
@@ -169,7 +168,7 @@ func (t *Tables) Revoke(tx *store.Tx, id uint64, now time.Time) error {
 		return err
 	}
 	t.changed(tx)
-	tx.Line(slog.LevelInfo, "feed key revoked", "key_id", id, "name", logattr.Text(k.Name))
+	tx.Log().Info("feed.key.revoked", "key_id", id, "name", logattr.Text(k.Name))
 	return nil
 }
 

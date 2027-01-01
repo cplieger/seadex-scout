@@ -25,7 +25,7 @@ func RunTimer(ctx context.Context, src *CadenceSource, ex *Executor, due func() 
 	var mu sync.Mutex
 	submit := func(kind Kind, repeat bool) {
 		if _, err := ex.Submit(Request{Kind: kind, Source: SourceTimer, Repeat: repeat}); err != nil {
-			slog.Warn("timer could not queue a pass", "kind", kind, "reason", err)
+			slog.Warn("scan.pass.unqueued", "detail", "the timer asks again at its next turn", "kind", kind, "reason", err)
 		}
 	}
 	wakes := func(ctx context.Context, every time.Duration, jitter float64, wake func()) {

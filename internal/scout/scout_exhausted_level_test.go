@@ -46,7 +46,7 @@ func TestMappingExhaustionWarnsOnceWithAppContext(t *testing.T) {
 					t.Fatal("loadMapping against a permanently-503 mapping upstream = nil error, want a degraded error")
 				}
 			},
-			wantMsg: "mapping degraded",
+			wantMsg: "anime_map.refresh.failed",
 		},
 	}
 	for name, tc := range cases {

@@ -50,7 +50,7 @@ func TestCopyLines(t *testing.T) {
 		}
 		c.Judged.Holds.Groups = []string{"Judas", "ASW"}
 		f.put(t, frieren, c, view.PutOptions{Now: t0})
-		level, attrs := lineOf(t, rec, "copy state changed")
+		level, attrs := lineOf(t, rec, "library.copy.changed")
 		want := map[string]string{
 			"change": "added", "al_id": "154587", "arr": "sonarr", "season": "2", "title": "Frieren",
 			"action": "better_release", "recommended_group": "SubsPlease", "held_group": "ASW, Judas",
@@ -64,7 +64,7 @@ func TestCopyLines(t *testing.T) {
 		f.put(t, frieren, judged("have_best", "none_at_best", "", "k1"), view.PutOptions{Now: t0})
 		rec := capture.Default(t)
 		f.put(t, frieren, judged("have_alt", "better_release", "f1", "k2"), view.PutOptions{Now: t1})
-		level, attrs := lineOf(t, rec, "copy state changed")
+		level, attrs := lineOf(t, rec, "library.copy.changed")
 		if level != slog.LevelInfo || attrs["change"] != "found" || attrs["action"] != "better_release" {
 			t.Errorf("line = %v %v, want INFO change=found action=better_release", level, attrs)
 		}
@@ -86,7 +86,7 @@ func TestCopyLines(t *testing.T) {
 		} {
 			rec := capture.Default(t)
 			f.put(t, frieren, step.c, view.PutOptions{Now: t1})
-			if level, attrs := lineOf(t, rec, "copy state changed"); level != slog.LevelInfo || attrs["change"] != step.change {
+			if level, attrs := lineOf(t, rec, "library.copy.changed"); level != slog.LevelInfo || attrs["change"] != step.change {
 				t.Errorf("line = %v change=%s, want INFO change=%s", level, attrs["change"], step.change)
 			}
 		}
@@ -103,7 +103,7 @@ func TestCopyLines(t *testing.T) {
 		}{{kept, "kept"}, {hidden, "hidden"}} {
 			rec := capture.Default(t)
 			f.put(t, frieren, step.c, view.PutOptions{Now: t1})
-			if level, attrs := lineOf(t, rec, "copy state changed"); level != slog.LevelDebug || attrs["change"] != step.change {
+			if level, attrs := lineOf(t, rec, "library.copy.changed"); level != slog.LevelDebug || attrs["change"] != step.change {
 				t.Errorf("line = %v change=%s, want DEBUG change=%s", level, attrs["change"], step.change)
 			}
 		}
@@ -116,15 +116,15 @@ func TestCopyLines(t *testing.T) {
 		renamed.Title = "Sousou no Frieren"
 		f.put(t, frieren, renamed, view.PutOptions{Now: t1})
 		f.put(t, frieren, renamed, view.PutOptions{Now: t2})
-		if n := rec.CountExact("copy state changed"); n != 0 {
-			t.Errorf("%d copy state changed lines, want none for a write that keeps the state", n)
+		if n := rec.CountExact("library.copy.changed"); n != 0 {
+			t.Errorf("%d library.copy.changed lines, want none for a write that keeps the state", n)
 		}
 	})
 	t.Run("a baseline put logs no copy line", func(t *testing.T) {
 		rec := capture.Default(t)
 		f := openStore(t)
 		f.put(t, frieren, judged("have_alt", "better_release", "f1", "k1"), view.PutOptions{Now: t0, Baseline: true})
-		if n := rec.CountExact("copy state changed"); n != 0 {
+		if n := rec.CountExact("library.copy.changed"); n != 0 {
 			t.Errorf("%d copy state changed lines at a baseline, want none: the publish logs one baseline judged", n)
 		}
 	})
@@ -136,7 +136,7 @@ func TestCopyLines(t *testing.T) {
 		c.Judged.Offers = []view.Offer{{Group: "Sub\u202esPlease", Best: true}}
 		c.Judged.Holds.Groups = []string{strings.Repeat("g", 600)}
 		f.put(t, frieren, c, view.PutOptions{Now: t0})
-		_, attrs := lineOf(t, rec, "copy state changed")
+		_, attrs := lineOf(t, rec, "library.copy.changed")
 		if attrs["title"] != "Frieren level=ERROR msg=forged" || attrs["recommended_group"] != "Sub sPlease" || len(attrs["held_group"]) > 512 {
 			t.Errorf("title %q, recommended_group %q, held_group %d bytes; want single-line text at most 512 bytes",
 				attrs["title"], attrs["recommended_group"], len(attrs["held_group"]))
@@ -155,13 +155,13 @@ func TestCopyLines(t *testing.T) {
 			})
 		}
 		del()
-		level, attrs := lineOf(t, rec, "copy removed")
+		level, attrs := lineOf(t, rec, "library.copy.removed")
 		want := map[string]string{"al_id": "154587", "arr": "sonarr", "title": "Frieren  "}
 		if level != slog.LevelInfo || !maps.Equal(attrs, want) {
 			t.Errorf("line = %v %v, want INFO %v", level, attrs, want)
 		}
 		del()
-		if n := rec.CountExact("copy removed"); n != 1 {
+		if n := rec.CountExact("library.copy.removed"); n != 1 {
 			t.Errorf("%d copy removed lines after deleting a missing copy, want still 1", n)
 		}
 	})

@@ -543,7 +543,7 @@ func TestMemoExpiryBeyondHorizonRestamped(t *testing.T) {
 		t.Fatalf("log records = %d, want 1 counted WARN for the re-stamped entries", len(records))
 	}
 	if records[0].Level != slog.LevelWarn ||
-		records[0].Message != "anilist memo: expiries beyond the policy horizon re-stamped" {
+		records[0].Message != "anilist.memo.restamped" {
 		t.Errorf("record = level %s message %q, want the WARN re-stamp summary",
 			records[0].Level, records[0].Message)
 	}

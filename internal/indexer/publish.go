@@ -205,7 +205,7 @@ func (p *Publication) serving(gen uint64) *Snapshot {
 	nyaa, nyaaDropped := servableItems(p.snap.NyaaFeed, upstreamNyaa)
 	ab, abDropped := servableItems(p.snap.ABFeed, upstreamAB)
 	if nyaaDropped+abDropped > 0 {
-		p.w.log.Warn("indexer feed items dropped; no download URL derivable from tracker page URL",
+		p.w.log.Warn("feed.items.dropped", "detail", "no download URL can be worked out from the tracker's page URL",
 			"nyaa_dropped", nyaaDropped, "ab_dropped", abDropped)
 	}
 	snap := snapshot{Owners: p.snap.Owners, NyaaFeed: nyaa, ABFeed: ab}

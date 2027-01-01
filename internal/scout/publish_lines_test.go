@@ -23,15 +23,15 @@ func TestBaselineJudgedLine(t *testing.T) {
 	if err := s.Save(t.Context(), asLoaded(t, s, first)); err != nil {
 		t.Fatal(err)
 	}
-	t.Run("a publish into an empty view logs one baseline judged", func(t *testing.T) {
-		if got := rec.CountLevel(slog.LevelInfo, "baseline judged"); got != 1 {
-			t.Errorf("%d baseline judged lines at INFO, want 1", got)
+	t.Run("a publish into an empty view logs one library.copies.baselined", func(t *testing.T) {
+		if got := rec.CountLevel(slog.LevelInfo, "library.copies.baselined"); got != 1 {
+			t.Errorf("%d library.copies.baselined lines at INFO, want 1", got)
 		}
-		if v, ok := rec.AttrValueExact("baseline judged", "copies"); !ok || v != "2" {
-			t.Errorf("baseline judged copies = %q (%v), want 2", v, ok)
+		if v, ok := rec.AttrValueExact("library.copies.baselined", "copies"); !ok || v != "2" {
+			t.Errorf("library.copies.baselined copies = %q (%v), want 2", v, ok)
 		}
-		if n := rec.CountExact("copy state changed"); n != 0 {
-			t.Errorf("%d copy state changed lines at the baseline, want none", n)
+		if n := rec.CountExact("library.copy.changed"); n != 0 {
+			t.Errorf("%d library.copy.changed lines at the baseline, want none", n)
 		}
 	})
 
@@ -41,11 +41,11 @@ func TestBaselineJudgedLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("a later publish logs each changed copy and no baseline", func(t *testing.T) {
-		if n := rec.CountExact("baseline judged"); n != 0 {
-			t.Errorf("%d baseline judged lines after the baseline, want none", n)
+		if n := rec.CountExact("library.copies.baselined"); n != 0 {
+			t.Errorf("%d library.copies.baselined lines after the baseline, want none", n)
 		}
-		if n := rec.CountExact("copy state changed"); n != 1 {
-			t.Errorf("%d copy state changed lines, want 1 for the one copy whose state changed", n)
+		if n := rec.CountExact("library.copy.changed"); n != 1 {
+			t.Errorf("%d library.copy.changed lines, want 1 for the one copy whose state changed", n)
 		}
 	})
 }

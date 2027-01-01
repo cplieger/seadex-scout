@@ -19,52 +19,51 @@ const ends = "ends the program"
 // unhealthy says that /healthz answers 503 from then on, which an outside probe hears.
 const unhealthy = "turns the container unhealthy"
 
-// errorLines is every place that can write an ERROR line, by its text or, where the level
+// errorLines is every place that can write an ERROR line, by its name or, where the level
 // is worked out, by its function, with what tells somebody who does not read the log: the
 // code of the condition, or the alert, that stands with it.
 var errorLines = map[string]string{
 	// cmd/seadex-scout
-	"the sign-in did not stop cleanly":                          ends,
-	"key file close failed":                                     ends,
-	"store close failed":                                        ends,
-	"seadex-scout failed":                                       ends,
-	"invalid invocation":                                        ends,
-	"test hooks refused":                                        ends,
-	"the web UI's embedded bundle does not read":                ends,
-	"the trigger socket … refused this user":                    ends,
-	"no seadex-scout daemon is listening on …":                  ends,
-	"lost the connection to the seadex-scout daemon before":     ends,
-	"poll could not send its request to the daemon":             ends,
-	"key file unreadable; sign-in":                              "accounts_unavailable",
-	"key file missing, and nobody can tell":                     "key_file_missing",
-	"key file missing beside sealed values":                     "key_file_missing",
-	"key file not created; sign-in is unavailable":              "accounts_unavailable",
-	"the key file belongs to another installation":              "key_file_foreign",
-	"nobody can sign in and no API key works until":             "accounts_unavailable",
-	"ignored a trusted proxy that is no address":                "trusted_proxies_refused",
-	"ignored an allowed host entry":                             "host_list_refused",
-	"the store cannot be opened; stop the container":            "SeadexScoutStoreUnavailable",
-	"the backups cannot be listed":                              "SeadexScoutStoreUnavailable", // it is written beside the line above alone
-	"the settings could not be read; seadex-scout runs":         "pass_failed",
-	"func sayUnread":                                            "pass_failed",
-	"sonarr client refused its URL or API key":                  "walk_failed",
-	"radarr client refused its URL or API key":                  "walk_failed",
-	"… is enabled but its API key is not set":                   "walk_failed",
-	"… is enabled, but its API key of before does not open":     "walk_failed",
-	"the upstream gates kept their destinations":                "walk_failed",
-	"the health status owner stopped; /healthz reads unhealthy": unhealthy,
-	"listener stopped":                                          "SeadexScoutDown",
+	"app.sign_in.stop_failed":      ends,
+	"store.key.close_failed":       ends,
+	"store.file.close_failed":      ends,
+	"app.server.start_failed":      ends,
+	"app.command.refused":          ends,
+	"app.test_hooks.refused":       ends,
+	"app.web_ui.unread":            ends,
+	"poll.socket.refused":          ends,
+	"poll.socket.unanswered":       ends,
+	"poll.connection.lost":         ends,
+	"poll.request.unsent":          ends,
+	"store.key.unread":             "accounts_unavailable",
+	"store.key.unchecked":          "key_file_missing",
+	"store.key.missing":            "key_file_missing",
+	"store.key.create_failed":      "accounts_unavailable",
+	"store.key.foreign":            "key_file_foreign",
+	"auth.accounts.unavailable":    "accounts_unavailable",
+	"reach.proxy.refused":          "trusted_proxies_refused",
+	"reach.host.refused":           "host_list_refused",
+	"store.file.open_failed":       "SeadexScoutStoreUnavailable",
+	"backup.list.unread":           "SeadexScoutStoreUnavailable", // it is written beside the line above alone
+	"settings.store.unread":        "pass_failed",
+	"func sayUnread":               "pass_failed",
+	"arr.client.refused":           "walk_failed",
+	"arr.key.missing":              "walk_failed",
+	"arr.key.unopened":             "walk_failed",
+	"connection.address.unchanged": "walk_failed",
+	"app.health.stopped":           unhealthy,
+	"app.listener.failed":          "SeadexScoutDown",
 	// internal
-	"an arr gate refused a call with a code no arr gate gives": "walk_failed",
-	"func problemLine":                                 "SeadexScoutFault", // or another by its code: obs.TestConditionsFromFailingStates
-	"indexer request rejected":                         "no_feed_key",
-	"pass panicked":                                    "pass_failed",
-	"func finishLine":                                  "pass_failed",
-	"the product table does not bind":                  ends,
-	"the store is damaged; stop the container":         "store_damaged",
-	"the store is gone, and a backup or the key file":  "store_lost",
-	"store write failed":                               ends,
-	"the store has no room to save; nothing was saved": "pass_failed", // the next check fails for the same reason
+	"arr.gate.code_unknown": "walk_failed",
+	"func problemLine":      "SeadexScoutFault", // or another by its code: obs.TestConditionsFromFailingStates
+	"feed.request.refused":  "no_feed_key",
+	"scan.pass.panicked":    "pass_failed",
+	"func finishLine":       "pass_failed",
+	"app.api.unbound":       ends,
+	"store.file.damaged":    "store_damaged",
+	"store.data.missing":    "store_lost",
+	"store.write.failed":    ends,
+	"store.write.no_room":   "pass_failed", // the next check fails for the same reason
 }
 
 // TestEveryErrorLineHasAnAlarm: each ERROR line has a condition or an alert that stands with
@@ -130,7 +129,7 @@ func errorLinesOf(t *testing.T, path string) (out []string) {
 				if !ok {
 					return true
 				}
-				if text := firstText(n.Args); (sel.Sel.Name == "Error" || sel.Sel.Name == "ErrorContext") && text != "" {
+				if text := nameIn(n.Args); (sel.Sel.Name == "Error" || sel.Sel.Name == "ErrorContext") && text != "" {
 					out = append(out, text)
 				} else if text != "" {
 					for _, arg := range n.Args {
@@ -140,7 +139,7 @@ func errorLinesOf(t *testing.T, path string) (out []string) {
 					}
 				}
 			case *ast.ReturnStmt:
-				if text := firstText(n.Results); text != "" {
+				if text := nameIn(n.Results); text != "" {
 					for _, r := range n.Results {
 						if isErrorLevel(r) {
 							out, withText[r] = append(out, text), true
@@ -163,26 +162,13 @@ func isErrorLevel(e ast.Expr) bool {
 	return ok && sel.Sel.Name == "LevelError"
 }
 
-// firstText is the first of args that holds a string, with … for what is no literal in it.
-func firstText(args []ast.Expr) string {
+// nameIn is the name of a line among the arguments of its call: the first string in them.
+func nameIn(args []ast.Expr) string {
 	for _, a := range args {
-		if text := textOf(a); strings.Trim(text, "…") != "" {
-			return text
+		if lit, ok := a.(*ast.BasicLit); ok && lit.Kind == token.STRING && lit.Value != `""` {
+			s, _ := strconv.Unquote(lit.Value)
+			return s
 		}
 	}
 	return ""
-}
-
-func textOf(e ast.Expr) string {
-	switch e := e.(type) {
-	case *ast.BasicLit:
-		if s, err := strconv.Unquote(e.Value); e.Kind == token.STRING && err == nil {
-			return s
-		}
-	case *ast.BinaryExpr:
-		if e.Op == token.ADD {
-			return textOf(e.X) + textOf(e.Y)
-		}
-	}
-	return "…"
 }

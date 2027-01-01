@@ -46,7 +46,7 @@ func TestKeyLines(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantKeyLine(t, rec, "feed key created", map[string]string{"key_id": strconv.FormatUint(id, 10), "name": "Sonarr"})
+		wantKeyLine(t, rec, "feed.key.created", map[string]string{"key_id": strconv.FormatUint(id, 10), "name": "Sonarr"})
 	})
 
 	t.Run("a key name is logged on one line", func(t *testing.T) {
@@ -58,7 +58,7 @@ func TestKeyLines(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantKeyLine(t, rec, "feed key created", map[string]string{"key_id": strconv.FormatUint(id, 10), "name": "Sonarr feed key revoked"})
+		wantKeyLine(t, rec, "feed.key.created", map[string]string{"key_id": strconv.FormatUint(id, 10), "name": "Sonarr feed key revoked"})
 	})
 
 	t.Run("a revocation logs once, a repeat nothing", func(t *testing.T) {
@@ -72,7 +72,7 @@ func TestKeyLines(t *testing.T) {
 		if err := f.write(t, revoke); err != nil {
 			t.Fatal(err)
 		}
-		wantKeyLine(t, rec, "feed key revoked", map[string]string{"key_id": strconv.FormatUint(id, 10), "name": "Sonarr"})
+		wantKeyLine(t, rec, "feed.key.revoked", map[string]string{"key_id": strconv.FormatUint(id, 10), "name": "Sonarr"})
 
 		rec = capture.Default(t)
 		if err := f.write(t, revoke); err != nil {

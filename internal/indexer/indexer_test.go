@@ -881,8 +881,8 @@ func TestNilClientProxiesNothing(t *testing.T) {
 // onset WARN to Debug.
 func TestConsumerWarningsStayIndependent(t *testing.T) {
 	const (
-		droppedMsg = "upstream items dropped: download URL not on the Prowlarr endpoint origin"
-		blankedMsg = "upstream display URLs blanked: not the tracker's own canonical http(s) page URL"
+		droppedMsg = "feed.download_urls.foreign"
+		blankedMsg = "feed.display_urls.foreign"
 	)
 	log, rec := capture.New()
 	cfg := UpstreamConfig{NyaaTorznabURL: "http://prowlarr:9696/1/api"}
@@ -1425,7 +1425,7 @@ func TestApplyPaging(t *testing.T) {
 			// Per-case recorder so the diagnostic assertion is per-case.
 			pagingLog, pagingRec := capture.New()
 			got := applyPaging(pagingLog, tc.feed, q)
-			if logged := pagingRec.Contains("unusable Torznab limit param; using the advertised default"); logged != tc.wantUnusableLimitLogged {
+			if logged := pagingRec.Contains("feed.limit.unusable"); logged != tc.wantUnusableLimitLogged {
 				t.Errorf("unusable-limit diagnostic logged = %v, want %v; records: %v",
 					logged, tc.wantUnusableLimitLogged, pagingRec.Messages())
 			}
@@ -1688,7 +1688,7 @@ func TestRejectionLinesNameTheClientIP(t *testing.T) {
 	// rather than through the first-match accessors.
 	var gotIPs []string
 	for _, r := range rec.Records() {
-		if r.Message != "indexer request rejected" {
+		if r.Message != "feed.request.refused" {
 			continue
 		}
 		ip := ""

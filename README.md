@@ -156,11 +156,11 @@ The image has a Docker healthcheck. [Knowing the app is alive](docs/monitoring.m
 - The container restarts in a loop, and `fix` in the log says that a user `may not write in /data`. The `data` folder does not belong to the container user, as when Docker made it. Run the `chown` that `fix` names on the folder on your server.
 - The container restarts in a loop, and `fix` in the log says `/data can only be read`. Take `:ro` off the mount, or repair the disk.
 - The container restarts in a loop, and `fix` in the log says `the data folder is not mounted`. seadex-scout does not start where everything it saves would be gone at the next update. Mount a folder or a named volume at `/data`, as the example shows.
-- The log says `sonarr is enabled but its API key is not set; sonarr is not walked until one is saved in Settings`. Save the key in Settings.
-- The log says `sonarr ping failed at startup`. Use Sonarr's network address, not `localhost`, and check that Sonarr is running.
-- The log says `sonarr API unsupported`. Sonarr answered, but seadex-scout cannot read its API. The `reason` attribute names the fix, and [Monitoring and alerts](docs/monitoring.md#logs) lists each one.
+- The log says `arr.key.missing`. Save the API key of the app in `arr` in Settings.
+- The log says `arr.api.check_failed`. Use the network address of the app in `arr`, not `localhost`, and check that it is running.
+- The log says `arr.api.unsupported`. Sonarr or Radarr answered, but seadex-scout cannot read its API. The `reason` attribute names the fix, and [Monitoring and alerts](docs/monitoring.md#logs) lists each one.
 - The indexer finds nothing on searches. Tick **Anime Standard Format Search** on the indexer in Sonarr.
-- Nothing can be saved, and the log says `the store has no room to save; nothing was saved` or names a disk that can only be read. Free space on the disk of `/data` or repair it. Saves go on by themselves then. The alert `SeadexScoutStoreFault` tells you of it.
+- Nothing can be saved, and the log says `store.write.no_room` or names a disk that can only be read. Free space on the disk of `/data` or repair it. Saves go on by themselves then. The alert `SeadexScoutStoreFault` tells you of it.
 - The container restarts in a loop, and `fix` in the log names `LISTEN_ADDR`, `PLAIN_LISTEN_ADDR` or `OPS_LISTEN_ADDR`. Another program holds that port, which happens under host networking, or two of the three addresses are the same. Stop that program, or move the port with the variable.
 - You opened seadex-scout by a name, and it does not answer. Open it by IP address, or add the name to `ALLOWED_HOSTS` and restart.
 - The log says `the store cannot be opened`. The store in `/data/sqlite-live` is damaged or cannot be read. The same line names the newest backup and the commands that help. To begin anew, run `docker compose run --rm seadex-scout store reset seadex-scout`.

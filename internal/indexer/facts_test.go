@@ -163,12 +163,12 @@ func TestRequestLineLevels(t *testing.T) {
 			}
 			var got []slog.Level
 			for _, r := range rec.Records() {
-				if r.Message == "indexer request" {
+				if r.Message == "feed.request.answered" {
 					got = append(got, r.Level)
 				}
 			}
 			if !slices.Equal(got, []slog.Level{tc.want}) {
-				t.Errorf("indexer request lines at %v, want one at %v", got, tc.want)
+				t.Errorf("feed.request.answered lines at %v, want one at %v", got, tc.want)
 			}
 		})
 	}

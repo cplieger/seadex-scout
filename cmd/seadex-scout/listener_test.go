@@ -200,7 +200,7 @@ func TestStartListener(t *testing.T) {
 		if !ended.Load() {
 			t.Error("stop returned while the request still ran")
 		}
-		if n := rec.CountLevel(slog.LevelWarn, "listener shutdown budget expired; in-flight requests aborted"); n != 1 {
+		if n := rec.CountLevel(slog.LevelWarn, "app.listener.cut"); n != 1 {
 			t.Errorf("drain WARN lines = %d, want 1: %v", n, rec.Messages())
 		}
 	})
@@ -220,15 +220,15 @@ func TestLogListenerStop(t *testing.T) {
 	}{
 		"the shutdown grace expired": {
 			ctx: cancelled, err: fmt.Errorf("server: %w", context.DeadlineExceeded),
-			wantMsg: "listener shutdown budget expired; in-flight requests aborted", wantLevel: slog.LevelWarn,
+			wantMsg: "app.listener.cut", wantLevel: slog.LevelWarn,
 		},
 		"the shutdown ended it": {
 			ctx: cancelled, err: fmt.Errorf("server: %w", context.Canceled),
-			wantMsg: "listener stopped during shutdown", wantLevel: slog.LevelWarn,
+			wantMsg: "app.listener.stopped", wantLevel: slog.LevelWarn,
 		},
 		"a fault while running": {
 			ctx: t.Context(), err: errors.New("server: accept: too many open files"),
-			wantMsg: "listener stopped", wantLevel: slog.LevelError,
+			wantMsg: "app.listener.failed", wantLevel: slog.LevelError,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

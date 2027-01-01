@@ -1,7 +1,6 @@
 package scout
 
 import (
-	"log/slog"
 	"slices"
 
 	"github.com/cplieger/seadex-scout/internal/inputs"
@@ -123,7 +122,7 @@ func (s *StoreState) summarize(tx *store.Tx, att *State) error {
 	}
 	feed := &att.Finish.Feed
 	best, bestOrAlt := now.all()
-	tx.Line(slog.LevelInfo, "library summary", append(args,
+	tx.Log().Info("library.summary.counted", append(args,
 		"anime", len(now.titles), "all_best", best, "all_best_or_alt", bestOrAlt,
 		"upgrades", now.upgrades, "optional_upgrades", now.optional, "manual_review", now.manual,
 		"nyaa_feed", feed.PerTracker["nyaa"], "ab_feed", feed.PerTracker["ab"], "ab_held", feed.HeldAB,

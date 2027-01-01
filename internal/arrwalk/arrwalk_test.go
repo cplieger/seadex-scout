@@ -941,10 +941,10 @@ func TestWalkSonarrLogsLiveContextTimeout(t *testing.T) {
 	if len(snap.Items) != 2 {
 		t.Errorf("items = %d, want 2 (the timed-out series stays as a Failed placeholder)", len(snap.Items))
 	}
-	if !rec.Contains("sonarr episode fetch failed; series kept as failed placeholder") {
+	if !rec.Contains("library.series.unread") {
 		t.Errorf("messages = %q, want a per-series episode-fetch-failed warning", rec.Messages())
 	}
-	if !rec.HasAttr("sonarr episode fetch failed; series kept as failed placeholder", "series", "Bravo") {
+	if !rec.HasAttr("library.series.unread", "series", "Bravo") {
 		t.Error("episode-fetch-failed warning does not name Bravo in its series attr")
 	}
 }
@@ -967,7 +967,7 @@ func TestWalkSonarrSilentOnContextCancel(t *testing.T) {
 	if _, err := w.Walk(ctx); err == nil {
 		t.Fatal("Walk returned nil error, want the walk-context cancellation propagated")
 	}
-	if rec.Contains("sonarr episode fetch failed; series kept as failed placeholder") {
+	if rec.Contains("library.series.unread") {
 		t.Errorf("messages = %q, want no per-series warning on walk-context cancellation", rec.Messages())
 	}
 }
@@ -1007,7 +1007,7 @@ func TestWalkPreCancelledContextIsFatalWithNoArrs(t *testing.T) {
 }
 
 // TestWalkSonarrPartialFailureLogsAggregateSkipWarning asserts the aggregate
-// "snapshot is partial" warning carries the skipped/kept counts when several
+// "library.walk.partial" warning carries the skipped/kept counts when several
 // series fail their episode fetch.
 func TestWalkSonarrPartialFailureLogsAggregateSkipWarning(t *testing.T) {
 	fs := &fakeSonarr{
@@ -1033,13 +1033,13 @@ func TestWalkSonarrPartialFailureLogsAggregateSkipWarning(t *testing.T) {
 	if len(snap.Items) != 3 {
 		t.Errorf("items = %d, want 3 (one clean item plus two Failed placeholders)", len(snap.Items))
 	}
-	if !rec.Contains("snapshot is partial") {
+	if !rec.Contains("library.walk.partial") {
 		t.Fatalf("messages = %q, want an aggregate partial-snapshot warning", rec.Messages())
 	}
-	if !rec.HasAttr("snapshot is partial", "skipped", "2") {
+	if !rec.HasAttr("library.walk.partial", "skipped", "2") {
 		t.Error("partial-snapshot warning skipped attr != 2")
 	}
-	if !rec.HasAttr("snapshot is partial", "kept", "3") {
+	if !rec.HasAttr("library.walk.partial", "kept", "3") {
 		t.Error("partial-snapshot warning kept attr != 3")
 	}
 }
@@ -1341,7 +1341,7 @@ func TestWalkSonarrEpisodeFailureRedactsErrorURL(t *testing.T) {
 	if _, err := w.Walk(t.Context()); err != nil {
 		t.Fatalf("Walk returned error, want a successful partial walk: %v", err)
 	}
-	if !rec.HasAttr("sonarr episode fetch failed; series kept as failed placeholder", "class", "arr_unreachable") {
+	if !rec.HasAttr("library.series.unread", "class", "arr_unreachable") {
 		t.Errorf("episode-fetch-failed warning does not carry the transport error's class; records = %+v", rec.Records())
 	}
 	for _, r := range rec.Records() {
@@ -1376,7 +1376,7 @@ func TestWalkSonarrEpisodeFailureSanitizesTitle(t *testing.T) {
 	if _, err := w.Walk(t.Context()); err != nil {
 		t.Fatalf("Walk returned error, want a successful partial walk: %v", err)
 	}
-	if !rec.HasAttr("sonarr episode fetch failed; series kept as failed placeholder", "series", "Frieren [2J  gpj.exe") {
+	if !rec.HasAttr("library.series.unread", "series", "Frieren [2J  gpj.exe") {
 		t.Errorf("episode-fetch-failed warning does not carry the sanitized series title; records = %+v", rec.Records())
 	}
 }
@@ -1514,15 +1514,15 @@ func TestWalkSonarrDeadIncludeTagFilterWarnsAndEmptiesSide(t *testing.T) {
 	if len(snap.Items) != 0 {
 		t.Errorf("items = %+v, want none (an include set resolving to zero ids admits nothing)", snap.Items)
 	}
-	const msg = "arr_tags filtering kept no items from a non-empty arr library; this side contributes nothing this cycle"
+	const msg = "library.list.filtered_empty"
 	if n := rec.CountExact(msg); n != 1 {
 		t.Fatalf("kept-no-items warnings = %d, want exactly 1; messages = %q", n, rec.Messages())
 	}
 	if !rec.HasAttr(msg, "arr", ArrSonarr) {
 		t.Errorf("kept-no-items warning does not name %s in its arr attr", ArrSonarr)
 	}
-	if rec.CountExact("configured tags matched no arr tag") != 0 {
-		t.Error("an unresolved configured label is reported; it breaks nothing and must stay silent")
+	if n := rec.CountLevel(slog.LevelWarn, ""); n != 1 {
+		t.Errorf("%d warnings, want the one: an unresolved configured label breaks nothing and must stay silent; messages = %q", n, rec.Messages())
 	}
 	for _, r := range rec.Records() {
 		r.Attrs(func(a slog.Attr) bool {
@@ -1573,7 +1573,7 @@ func TestWalkRadarrMissingFilePayloadWarns(t *testing.T) {
 	if !comparable[20] || !comparable[30] {
 		t.Errorf("comparable = %v, want the honestly fileless (20) and the with-file (30) movies comparable", comparable)
 	}
-	const msg = "radarr movies report a file but carry no file payload; they are kept as placeholders with no comparable file state - re-scan those movies in Radarr"
+	const msg = "library.movies.files_missing"
 	if n := rec.CountExact(msg); n != 1 {
 		t.Fatalf("no-payload warnings = %d, want exactly 1; messages = %q", n, rec.Messages())
 	}
@@ -1605,7 +1605,7 @@ func TestWalkRadarrCleanWalkLogsNoPayloadWarning(t *testing.T) {
 	if _, err := w.Walk(t.Context()); err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
-	const msg = "radarr movies report a file but carry no file payload; they are kept as placeholders with no comparable file state - re-scan those movies in Radarr"
+	const msg = "library.movies.files_missing"
 	if n := rec.CountExact(msg); n != 0 {
 		t.Errorf("clean radarr walk logged %d no-payload warnings, want none; messages = %q", n, rec.Messages())
 	}
@@ -1641,7 +1641,7 @@ func TestWalkCompleteLogReportsConfiguredArrSides(t *testing.T) {
 			if _, err := w.Walk(t.Context()); err != nil {
 				t.Fatalf("Walk: %v", err)
 			}
-			const msg = "library walk complete"
+			const msg = "library.walk.completed"
 			if n := rec.CountExact(msg); n != 1 {
 				t.Fatalf("completion records = %d, want 1; messages = %q", n, rec.Messages())
 			}
@@ -1665,12 +1665,12 @@ func TestWalkCompleteLogReportsConfiguredArrSides(t *testing.T) {
 // hence the two negative arms below. Counts
 // only: the attrs never carry label values, which pass through ${VAR} expansion.
 func TestWalkWarnsWhenTagFilteringEmptiesASide(t *testing.T) {
-	const msg = "arr_tags filtering kept no items from a non-empty arr library; this side contributes nothing this cycle"
+	const msg = "library.list.filtered_empty"
 	// A side whose arr listed NOTHING is a legitimately empty library, which
 	// warnFilteredEmpty deliberately does not report, so this separate WARN is what
 	// reports it. Both its arms are pinned here rather than leaving the path
 	// executed-but-unchecked.
-	const emptyMsg = "arr listed no items; this side contributes nothing this cycle - check the arr url and that the instance holds the expected library"
+	const emptyMsg = "library.list.empty"
 	anime := []arrapi.Tag{{ID: 7, Label: "anime"}}
 
 	t.Run("sonarr side emptied by a resolving filter", func(t *testing.T) {
@@ -1791,8 +1791,8 @@ func TestWalkWarnsWhenTagFilteringEmptiesASide(t *testing.T) {
 		}
 		// Every label resolved, so the dead-LABEL diagnostic must stay quiet: it
 		// names a config typo, and one firing on every healthy walk names nothing.
-		if n := rec.CountExact("configured tags matched no arr tag"); n != 0 {
-			t.Errorf("unmatched-label warnings = %d, want none (every label resolved); messages = %q", n, rec.Messages())
+		if n := rec.CountLevel(slog.LevelWarn, ""); n != 0 {
+			t.Errorf("warnings = %d, want none (every label resolved); messages = %q", n, rec.Messages())
 		}
 	})
 
@@ -1872,7 +1872,7 @@ func TestWalkStripsBaseURLCredentialsFromItemArrURL(t *testing.T) {
 // the gate are pinned, because the zero-count arm is what keeps an honest
 // fileless series quiet.
 func TestWalkWarnsWhenSonarrDeclaresFilesButSendsNone(t *testing.T) {
-	const msg = "sonarr series declares episode files but its episode-file list came back empty; it compares as fileless"
+	const msg = "library.series.files_missing"
 	tests := []struct {
 		name      string
 		files     map[int][]sonarr.EpisodeFile
@@ -1960,8 +1960,8 @@ func TestWalkCarriesEachSeriesOrder(t *testing.T) {
 	if n := rec.CountExact(msg); n != 0 {
 		t.Errorf("the walk logged %q %d times, want none", msg, n)
 	}
-	if _, ok := rec.AttrValueExact("library walk complete", "non_aired_order"); ok {
-		t.Error("library walk complete carries non_aired_order, want no such count")
+	if _, ok := rec.AttrValueExact("library.walk.completed", "non_aired_order"); ok {
+		t.Error("library.walk.completed carries non_aired_order, want no such count")
 	}
 }
 
@@ -2159,8 +2159,8 @@ func TestWalkLogsCarryNoArrText(t *testing.T) {
 		t.Fatalf("Walk: %v, want a partial walk", err)
 	}
 	for msg, want := range map[string]int{
-		"arr tag list not refreshed; the stored list stands":             1,
-		"sonarr episode fetch failed; series kept as failed placeholder": 3,
+		"library.tags.unread":   1,
+		"library.series.unread": 3,
 	} {
 		if n := rec.CountExact(msg); n != want {
 			t.Errorf("%q logged %d times, want %d", msg, n, want)
@@ -2203,7 +2203,7 @@ func TestWalkBudgetTripIsItsOwnClass(t *testing.T) {
 			if got, ok := Classify(err); !ok || got != tc.want {
 				t.Errorf("Classify(%v) = %+v, %v; want %+v", err, got, ok, tc.want)
 			}
-			const msg = "sonarr episode fetch failed; series kept as failed placeholder"
+			const msg = "library.series.unread"
 			if n := rec.CountExact(msg); n != tc.fails {
 				t.Errorf("%q logged %d times, want %d", msg, n, tc.fails)
 			}

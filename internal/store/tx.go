@@ -132,11 +132,10 @@ type Tx struct {
 	stamped bool
 }
 
+// line is a record that waits for its transaction, and where it goes then.
 type line struct {
-	log   *slog.Logger
-	msg   string
-	args  []any
-	level slog.Level
+	to  slog.Handler
+	rec slog.Record
 }
 
 // Read is the transaction for the functions that only read: they see what
@@ -210,14 +209,33 @@ func (tx *Tx) Head() (uint64, error) { return tx.r.SeqHead() }
 // write begins and before its lines are written.
 func (tx *Tx) AfterCommit(fn func()) { tx.after = append(tx.after, fn) }
 
-// Line queues a diagnostics line, written only once this transaction is on
-// the disk.
-func (tx *Tx) Line(level slog.Level, msg string, args ...any) {
-	tx.lines = append(tx.lines, line{level: level, msg: msg, args: args})
+// Log is a logger whose lines are written once this transaction is on the disk, and never
+// when it is not.
+func (tx *Tx) Log() *slog.Logger { return tx.LogTo(slog.Default()) }
+
+// LogTo is Log through log rather than the default logger, for a component that logs
+// through its own.
+func (tx *Tx) LogTo(log *slog.Logger) *slog.Logger {
+	return slog.New(waiting{tx: tx, to: log.Handler()})
 }
 
-// LineTo is Line through log rather than the default logger, for a
-// component that logs through its own.
-func (tx *Tx) LineTo(log *slog.Logger, level slog.Level, msg string, args ...any) {
-	tx.lines = append(tx.lines, line{log: log, level: level, msg: msg, args: args})
+// waiting is the handler of Tx.Log.
+type waiting struct {
+	tx *Tx
+	to slog.Handler
+}
+
+func (w waiting) Enabled(ctx context.Context, level slog.Level) bool { return w.to.Enabled(ctx, level) }
+
+func (w waiting) Handle(_ context.Context, rec slog.Record) error { //nolint:gocritic // hugeParam: slog's own form
+	w.tx.lines = append(w.tx.lines, line{to: w.to, rec: rec.Clone()})
+	return nil
+}
+
+func (w waiting) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return waiting{tx: w.tx, to: w.to.WithAttrs(attrs)}
+}
+
+func (w waiting) WithGroup(name string) slog.Handler {
+	return waiting{tx: w.tx, to: w.to.WithGroup(name)}
 }

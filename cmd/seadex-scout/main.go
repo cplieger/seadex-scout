@@ -70,7 +70,7 @@ func main() {
 	memlimit.Set(memlimit.Config{Beside: storeFiles * sqlitestore.MemoryPerFile})
 	installLogger()
 	if err := applyTestHooks(); err != nil {
-		slog.Error("test hooks refused", "error", err)
+		slog.Error("app.test_hooks.refused", "error", err)
 		os.Exit(2)
 	}
 	if code, ok := runTestCommand(os.Args[1:]); ok {
@@ -121,10 +121,10 @@ func main() {
 	}
 }
 
-// logFailure writes the one line of a start that failed, with what helps when a person
-// has to change the container for it. dir is the data folder.
+// logFailure writes the one line of an err that run ended with, on which main exits 1, with
+// what helps when a person has to change the container for it. dir is the data folder. Only a
+// start that failed is an ERROR: the store has logged its own of a save whose end nobody knows.
 func logFailure(err error, dir string) {
-	level, msg := dispatchOutcome(err)
 	attrs := []slog.Attr{slog.Any("error", err)}
 	if errors.Is(err, sqlitestore.ErrNotMounted) {
 		attrs = append(attrs, slog.String("fix", storecmd.Explain("seadex-scout", err)))
@@ -140,7 +140,15 @@ func logFailure(err error, dir string) {
 		attrs = append(attrs, slog.String("fix", fix))
 	}
 	attrs = append(attrs, folderFix(err, dir)...)
-	slog.LogAttrs(context.Background(), level, msg, attrs...)
+	ctx := context.Background()
+	switch {
+	case errors.Is(err, context.Canceled):
+		slog.LogAttrs(ctx, slog.LevelWarn, "app.server.start_interrupted", attrs...)
+	case errors.Is(err, errUnknownCommit):
+		slog.LogAttrs(ctx, slog.LevelWarn, "app.server.stopped", append(attrs, slog.String("detail", "nobody knows whether the last save is on the disk; the next start reads what is there"))...)
+	default:
+		slog.LogAttrs(ctx, slog.LevelError, "app.server.start_failed", attrs...)
+	}
 }
 
 // folderFix is what a person can do about err, one of a file below dir that this user may
@@ -184,7 +192,7 @@ func validateInvocation(args []string) error {
 // logInvalidInvocation writes the one ERROR line of an invocation main
 // exits 2 on.
 func logInvalidInvocation(err error) {
-	slog.Error("invalid invocation", "error", err, "valid", validArgsHint)
+	slog.Error("app.command.refused", "error", err, "valid", validArgsHint)
 }
 
 // pollKind is the pass a poll's flags ask for: a quick check with none,
@@ -229,46 +237,31 @@ func runPollClient(ctx context.Context, flags []string, socket string) int {
 		return 2
 	}
 	final, err := trigger.Submit(ctx, socket, passes.Request{Kind: kind}, func(ev trigger.Event) {
-		slog.Info("poll "+string(ev.Kind), "kind", kind)
+		slog.Info("poll.pass.progressed", "event", string(ev.Kind), "kind", kind)
 	})
 	switch {
 	case err == nil && final.OK:
-		slog.Info("poll pass finished", "kind", kind, "reason", final.Reason, "duration_ms", final.DurationMs)
+		slog.Info("poll.pass.finished", "kind", kind, "reason", final.Reason, "duration_ms", final.DurationMs)
 		return 0
 	case err == nil:
-		slog.Warn("poll pass failed", "kind", kind, "reason", final.Reason, "duration_ms", final.DurationMs)
+		slog.Warn("poll.pass.failed", "kind", kind, "reason", final.Reason, "duration_ms", final.DurationMs)
 	// Submit wraps the dial error, and an owner-only socket refuses another
 	// uid with EACCES under the same ErrUnreachable a missing daemon gives.
 	case errors.Is(err, syscall.EACCES):
-		slog.Error("the trigger socket "+socket+" refused this user: run `docker exec --user <PUID>:<PGID> <container> /seadex-scout poll`; with Ofelia, set the job's `user` (`ofelia.job-exec.<job>.user`)", //nolint:gosec,nolintlint // G706: socket is the operator's own setting
+		slog.Error("poll.socket.refused", "detail", "the trigger socket refused this user: run `docker exec --user <PUID>:<PGID> <container> /seadex-scout poll`; with Ofelia, set the job's `user` (`ofelia.job-exec.<job>.user`)", "socket", socket, //nolint:gosec,nolintlint // G706: socket is the operator's own setting
 			"error", err)
 	case errors.Is(err, trigger.ErrUnreachable):
-		slog.Error("no seadex-scout daemon is listening on "+socket+": start the container, then run `docker exec <container> /seadex-scout poll`", //nolint:gosec,nolintlint // G706: socket is the operator's own setting
+		slog.Error("poll.socket.unanswered", "detail", "no seadex-scout is listening: start the container, then run `docker exec <container> /seadex-scout poll`", "socket", socket, //nolint:gosec,nolintlint // G706: socket is the operator's own setting
 			"error", err)
 	case errors.Is(err, trigger.ErrConnectionLost):
-		slog.Error("lost the connection to the seadex-scout daemon before the pass finished; the daemon's log says how it ended",
+		slog.Error("poll.connection.lost", "detail", "the connection to seadex-scout was lost before the pass finished; the container's log says how it ended",
 			"error", err)
 	case ctx.Err() != nil:
-		slog.Warn("poll interrupted before the pass finished", "error", err)
+		slog.Warn("poll.wait.interrupted", "error", err)
 	default:
-		slog.Error("poll could not send its request to the daemon", "error", err)
+		slog.Error("poll.request.unsent", "error", err)
 	}
 	return 1
-}
-
-// dispatchOutcome classifies the daemon's error, on which main exits 1, into
-// the line's slog level and message: context.Canceled is shutdown (WARN), an
-// unknown commit is WARN because the store logged its ERROR, while a
-// DeadlineExceeded is a genuine operation timeout and falls through to ERROR.
-func dispatchOutcome(err error) (level slog.Level, msg string) {
-	switch {
-	case errors.Is(err, context.Canceled):
-		return slog.LevelWarn, "seadex-scout interrupted by shutdown"
-	case errors.Is(err, errUnknownCommit):
-		return slog.LevelWarn, "seadex-scout exiting after an unknown store commit"
-	default:
-		return slog.LevelError, "seadex-scout failed"
-	}
 }
 
 // --- Daemon mode: passes, the trigger socket and the listener ---
@@ -288,7 +281,7 @@ func run(dir string) (err error) {
 	normalShutdown := false
 	defer func() {
 		if normalShutdown {
-			slog.Info("shutdown complete", "cause", context.Cause(ctx))
+			slog.Info("app.server.stopped", "cause", context.Cause(ctx))
 		}
 	}()
 
@@ -305,7 +298,7 @@ func run(dir string) (err error) {
 	}
 	unknownCommit := stopOnUnknownCommit(&deps, cancel)
 	deps.again = func() {
-		slog.Info("seadex-scout ends now, and its next start brings the backup back; the container needs a restart policy for it")
+		slog.Info("app.restart.wanted", "detail", "seadex-scout ends now, and its next start brings the backup back; the container needs a restart policy for it")
 		cancel(errAgain)
 	}
 	c, held, err := compose(ctx, &deps)
@@ -326,7 +319,7 @@ func run(dir string) (err error) {
 	// the key file, after the executor stopped writing.
 	defer func() {
 		if cerr := c.db.Close(); cerr != nil {
-			slog.Error("store close failed", "error", cerr)
+			slog.Error("store.file.close_failed", "error", cerr)
 		}
 		if err == nil && unknownCommit.Load() {
 			err, normalShutdown = errUnknownCommit, false
@@ -364,7 +357,7 @@ func run(dir string) (err error) {
 	// Healthy on boot: the first pass runs as the timer's first wake, so a slow
 	// first pass never gates startup health.
 	marks.Ready()
-	slog.Info("seadex-scout started", "cadence", cadenceLabel(cadence.Load()), "indexer", c.fetch.upstream().Configured())
+	slog.Info("app.server.started", "cadence", cadenceLabel(cadence.Load()), "indexer", c.fetch.upstream().Configured())
 	c.sayInForce(ctx)
 	c.reach.sayHowToSetUp(ctx, c.db.db.Lost())
 
@@ -399,7 +392,7 @@ func serveTrigger(ctx context.Context, ex *passes.Executor, ln net.Listener) <-c
 			return
 		}
 		if err := ex.Serve(ctx, ln); err != nil {
-			slog.Warn("the trigger socket stopped before shutdown", "error", err)
+			slog.Warn("poll.socket.stopped", "detail", "poll does not work until the next start", "error", err)
 		}
 	}()
 	return done
@@ -435,7 +428,8 @@ func (s *daemonSockets) tell() {
 		return
 	}
 	err := errors.Join(s.triggerErr, s.adminErr)
-	slog.LogAttrs(context.Background(), slog.LevelWarn, "the app's own commands do not work until its next start", append([]slog.Attr{
+	slog.LogAttrs(context.Background(), slog.LevelWarn, "admin.socket.unavailable", append([]slog.Attr{
+		slog.String("detail", "the app's own commands do not work until its next start"),
 		slog.String("commands", strings.Join(without, ", ")), slog.String("folder", s.folder), slog.Any("error", err),
 	}, folderFix(err, s.folder)...)...)
 }
@@ -462,7 +456,7 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 	}
 	defer func() {
 		if cerr := re.close(); cerr != nil {
-			slog.Error("the sign-in did not stop cleanly", "error", cerr)
+			slog.Error("app.sign_in.stop_failed", "detail", "the sign-in did not stop cleanly", "error", cerr)
 		}
 	}()
 	sockets.tell()
@@ -501,7 +495,7 @@ func cadenceLabel(c passes.Cadence) string {
 func installStartSnapshot(ctx context.Context, db openedStore, served *indexer.Feed) {
 	snap, err := (&indexer.Tables{}).LoadSnapshot(ctx, db.db, slog.Default())
 	if err != nil {
-		slog.Warn("stored feed unreadable; the Torznab feed answers an error until the next pass publishes", "error", err)
+		slog.Warn("feed.stored.unread", "detail", "stored feed unreadable; the Torznab feed answers an error until the next pass publishes", "error", err)
 		return
 	}
 	served.Swap(snap)
@@ -514,7 +508,7 @@ func installStartSnapshot(ctx context.Context, db openedStore, served *indexer.F
 func ownHealth(ctx context.Context, marks *healthmark.Status) {
 	go func() {
 		if err := marks.Run(ctx); ctx.Err() == nil {
-			slog.Error("the health status owner stopped; /healthz reads unhealthy", "error", err)
+			slog.Error("app.health.stopped", "detail", "the health status owner stopped; /healthz reads unhealthy", "error", err)
 		}
 	}()
 }
@@ -542,11 +536,11 @@ func startListener(ctx context.Context, ls *server.Listeners) func() {
 func logListenerStop(ctx context.Context, err error) {
 	switch {
 	case ctx.Err() != nil && errors.Is(err, context.DeadlineExceeded):
-		slog.Warn("listener shutdown budget expired; in-flight requests aborted", "error", err, "cause", context.Cause(ctx))
+		slog.Warn("app.listener.cut", "detail", "listener shutdown budget expired; in-flight requests aborted", "error", err, "cause", context.Cause(ctx))
 	case shutdown.Is(ctx, err):
-		slog.Warn("listener stopped during shutdown", "error", err, "cause", context.Cause(ctx))
+		slog.Warn("app.listener.stopped", "error", err, "cause", context.Cause(ctx))
 	default:
-		slog.Error("listener stopped", "error", err)
+		slog.Error("app.listener.failed", "error", err)
 	}
 }
 

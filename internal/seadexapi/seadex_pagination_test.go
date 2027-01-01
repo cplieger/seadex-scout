@@ -474,7 +474,7 @@ func TestFetchEntriesCountMismatchWarnsButSucceeds(t *testing.T) {
 	if len(entries) != 2 {
 		t.Errorf("entries = %d, want 2", len(entries))
 	}
-	if got := recorder.CountExact("seadex catalogue count mismatch"); got != 1 {
+	if got := recorder.CountExact("seadex.list.count_mismatched"); got != 1 {
 		t.Errorf("count-mismatch WARN count = %d, want 1", got)
 	}
 }
@@ -506,7 +506,7 @@ func TestFetchEntriesBelowHalfShortfallErrors(t *testing.T) {
 	}
 	// The refusal replaces the WARN: the fetch failed, so there is no accepted
 	// catalogue to warn about a mismatch in.
-	if got := recorder.CountExact("seadex catalogue count mismatch"); got != 0 {
+	if got := recorder.CountExact("seadex.list.count_mismatched"); got != 0 {
 		t.Errorf("count-mismatch WARN count = %d, want 0 on a failed fetch", got)
 	}
 }
@@ -577,8 +577,8 @@ func TestFetchEntriesCleanFetchEmitsNoWarnings(t *testing.T) {
 		t.Fatalf("entries = %d, want 1", len(entries))
 	}
 	for _, msg := range []string{
-		"seadex catalogue count mismatch",
-		"seadex catalogue shrank against this process's previous fetch; upstream may be serving a truncated catalogue",
+		"seadex.list.count_mismatched",
+		"seadex.list.shrunk",
 	} {
 		if got := recorder.CountExact(msg); got != 0 {
 			t.Errorf("clean fetch logged %q %d times, want 0", msg, got)
@@ -603,7 +603,7 @@ func TestFetchEntriesWarnsWhenCatalogueShrinksAgainstPreviousFetch(t *testing.T)
 
 	logger, recorder := capture.New()
 	client := NewClient(server.Client(), server.URL, WithLogger(logger))
-	const msg = "seadex catalogue shrank against this process's previous fetch; upstream may be serving a truncated catalogue"
+	const msg = "seadex.list.shrunk"
 
 	if _, err := client.FetchEntries(t.Context(), Options{}); err != nil {
 		t.Fatalf("first FetchEntries returned error: %v", err)
@@ -623,7 +623,7 @@ func TestFetchEntriesWarnsWhenCatalogueShrinksAgainstPreviousFetch(t *testing.T)
 	if got := recorder.CountExact(msg); got != 1 {
 		t.Errorf("shrink WARN count = %d, want 1", got)
 	}
-	if got := recorder.CountExact("seadex catalogue count mismatch"); got != 0 {
+	if got := recorder.CountExact("seadex.list.count_mismatched"); got != 0 {
 		t.Errorf("self-consistent shrunken catalogue logged the count mismatch %d times, want 0 "+
 			"(the shrink signal exists precisely because the reported total agrees)", got)
 	}
@@ -685,7 +685,7 @@ func TestFetchEntriesExactlyFullChunkCompletesOnEmptyFollowUp(t *testing.T) {
 	if reqs != 2 {
 		t.Errorf("requests = %d, want 2 (the full chunk plus the empty follow-up)", reqs)
 	}
-	if got := recorder.CountExact("seadex catalogue count mismatch"); got != 0 {
+	if got := recorder.CountExact("seadex.list.count_mismatched"); got != 0 {
 		t.Errorf("count-mismatch WARN count = %d, want 0 (the reported total is satisfied)", got)
 	}
 }
@@ -717,7 +717,7 @@ func TestFetchEntriesRetainsReportedPagesAcrossChunks(t *testing.T) {
 	if len(entries) != perPage+1 {
 		t.Errorf("entries = %d, want %d", len(entries), perPage+1)
 	}
-	if got := recorder.CountExact("seadex catalogue count mismatch"); got != 0 {
+	if got := recorder.CountExact("seadex.list.count_mismatched"); got != 0 {
 		t.Errorf("count-mismatch WARN count = %d, want 0 (the reported total is satisfied)", got)
 	}
 }
@@ -757,7 +757,7 @@ func TestFinishFetchWarnsWhenBudgetMostlySpent(t *testing.T) {
 			if len(entries) != 1 {
 				t.Errorf("finishFetch returned %d entries, want 1", len(entries))
 			}
-			const msg = "the SeaDex list has nearly outgrown what this version reads; report it at https://github.com/cplieger/seadex-scout/issues before full checks begin to fail"
+			const msg = "seadex.list.near_limit"
 			if got := recorder.CountExact(msg); got != tc.want {
 				t.Errorf("budget WARN count = %d, want %d", got, tc.want)
 			}

@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math"
 	"slices"
 	"strings"
@@ -322,7 +321,7 @@ func (*Tables) Tally(r *store.ReadTx, since time.Time, p Place) (Tally, error) {
 
 // CloseInterrupted is the runs' part of the start transaction: it finishes
 // every run the previous process left open as interrupted, at the phase it
-// reached, and queues its pass finished line for after the commit.
+// reached, and queues its scan.pass.finished line for after the commit.
 func (t *Tables) CloseInterrupted(tx *store.Tx) error {
 	open, err := store.All(tx.Read(), scanRun, selectRuns+"where finished_at = 0 order by id")
 	if err != nil {
@@ -334,7 +333,7 @@ func (t *Tables) CloseInterrupted(tx *store.Tx) error {
 		if _, err := t.Finish(tx, rec); err != nil {
 			return err
 		}
-		tx.Line(slog.LevelWarn, "pass finished", "run_id", rec.ID, "kind", rec.Kind, "trigger", rec.Trigger,
+		tx.Log().Warn("scan.pass.finished", "run_id", rec.ID, "kind", rec.Kind, "trigger", rec.Trigger,
 			"outcome", ResultInterrupted, "phase", rec.Phase)
 	}
 	return nil

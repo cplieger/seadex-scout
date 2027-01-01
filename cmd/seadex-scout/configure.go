@@ -221,11 +221,11 @@ func sayRead(ctx context.Context, before *stored, now map[string]error) {
 		was, is := before.unread[name], now[name]
 		switch {
 		case is != nil && was == nil && before.read:
-			slog.WarnContext(ctx, "settings unreadable; the values from before count until they are saved again", "section", name, "error", is)
+			slog.WarnContext(ctx, "settings.section.unread", "detail", "the values from before count until they are saved again", "section", name, "error", is)
 		case is != nil && was == nil:
 			sayUnread(ctx, name, is)
 		case is == nil && was != nil:
-			slog.InfoContext(ctx, "settings can be read again and are in force", "section", name)
+			slog.InfoContext(ctx, "settings.section.readable", "detail", "settings can be read again and are in force", "section", name)
 		}
 	}
 }
@@ -252,9 +252,9 @@ func (c *composed) sayInForce(ctx context.Context) {
 		return err
 	})
 	if err != nil {
-		slog.Warn("the settings of the pages, of the backups and the own mappings could not be read for the line of the start", "error", err)
+		slog.Warn("settings.start_line.cut", "detail", "the settings of the pages, of the backups and the own mappings could not be read for the line that lists them", "error", err)
 	}
-	slog.Info("settings in force",
+	slog.Info("settings.values.in_force",
 		settings.SectionSonarr, s.connections.Sonarr, settings.SectionRadarr, s.connections.Radarr, settings.SectionIndexer, s.indexer,
 		settings.SectionChecks, s.checks, settings.SectionFilters, s.filters, settings.SectionDisplay, display, settings.SectionLog, s.log,
 		settings.SectionGeneral, s.general, settings.SectionBackups, backups,
@@ -268,7 +268,7 @@ func sayUnread(ctx context.Context, section string, err error) {
 	if strings.Contains(unreadEffect[section], checksFail) {
 		level = slog.LevelError
 	}
-	slog.Log(ctx, level, "settings unreadable; "+unreadEffect[section]+" until they are saved again", "section", section, "error", err)
+	slog.Log(ctx, level, "settings.section.unread", "detail", unreadEffect[section]+" until they are saved again", "section", section, "error", err)
 }
 
 // take puts the value of a section into dst, or notes that it cannot be read.
@@ -288,7 +288,7 @@ func atStart(ctx context.Context, db *store.Store, t *settings.Sections) (s stor
 	d.checks, d.filters = t.Checks.Default(), t.Filters.Default()
 	s, err := readStored(ctx, db, t, d)
 	if err != nil {
-		slog.Error("the settings could not be read; seadex-scout runs with the defaults and no key until they can, and tries every minute", "error", err)
+		slog.Error("settings.store.unread", "detail", "seadex-scout runs with the defaults and no key until the settings can be read, and tries every minute", "error", err)
 	}
 	return s, err != nil
 }
@@ -346,7 +346,7 @@ func newArrSet(ctx context.Context, conn *settings.Connections, tags arrTags, ke
 		c, err := sonarr.New(string(conn.Sonarr.URL), key,
 			sonarr.WithMaxAttempts(1), sonarr.WithHTTPClient(arrHTTP(g)))
 		if err != nil {
-			slog.Error("sonarr client refused its URL or API key; sonarr is not walked")
+			slog.Error("arr.client.refused", "detail", "the client refused its URL or API key; sonarr is not walked", "arr", library.ArrSonarr)
 		} else {
 			a.sonarr, a.sonarrBind = c, g.Bind(ctx, key)
 		}
@@ -356,7 +356,7 @@ func newArrSet(ctx context.Context, conn *settings.Connections, tags arrTags, ke
 		c, err := radarr.New(string(conn.Radarr.URL), key,
 			radarr.WithMaxAttempts(1), radarr.WithHTTPClient(arrHTTP(g)))
 		if err != nil {
-			slog.Error("radarr client refused its URL or API key; radarr is not walked")
+			slog.Error("arr.client.refused", "detail", "the client refused its URL or API key; radarr is not walked", "arr", library.ArrRadarr)
 		} else {
 			a.radarr, a.radarrBind = c, g.Bind(ctx, key)
 		}
@@ -401,9 +401,9 @@ func arrKey(arr string, a *settings.ArrConnection, key settings.Secret) (masked.
 	switch {
 	case !a.Enabled || a.URL == "":
 	case key.State == libsettings.Again:
-		slog.Error(arr+" is enabled, but its API key of before does not open; "+arr+" is not walked until that key opens again or a new one is saved in Settings", "secret", arr+".api_key")
+		slog.Error("arr.key.unopened", "detail", arr+" is enabled, but its API key of before does not open; "+arr+" is not walked until that key opens again or a new one is saved in Settings", "arr", arr, "secret", arr+".api_key")
 	case key.Value.IsZero():
-		slog.Error(arr+" is enabled but its API key is not set; "+arr+" is not walked until one is saved in Settings", "secret", arr+".api_key")
+		slog.Error("arr.key.missing", "detail", arr+" is enabled but its API key is not set; "+arr+" is not walked until one is saved in Settings", "arr", arr, "secret", arr+".api_key")
 	default:
 		return key.Value, true
 	}
@@ -523,7 +523,7 @@ func (f *fetchConfig) apply(next configured) (offers, cadence bool) { //nolint:g
 		// It fails only on a gate configuration the code built wrong, so the
 		// save stands and the line names the fault.
 		if err := f.gates.Reconfigure(next.urls()); err != nil {
-			slog.Error("the upstream gates kept their destinations after a settings save", "error", err)
+			slog.Error("connection.address.unchanged", "detail", "calls still go where they went before the save of the settings", "error", err)
 		}
 	}
 	oldArrs := arrs
@@ -616,7 +616,7 @@ func (f *fetchConfig) forget(old, now *configured) {
 				continue
 			}
 			if err := f.gates.Gate(kg.gate).Forget(f.root, key); err != nil {
-				slog.Warn("a replaced key's disable record was not forgotten; it names a key no longer sent", "gate", kg.gate, "error", err)
+				slog.Warn("connection.key_record.undeleted", "detail", "a replaced key's disable record was not forgotten; it names a key no longer sent", "gate", kg.gate, "error", err)
 			}
 		}
 	}
@@ -743,7 +743,7 @@ var addressGates = map[string]string{
 // follow saves in tx what follows from a save of section, and answers how many copies
 // have another state now.
 func (c *composed) follow(tx *store.Tx, section string, changed []string, f *settings.Follows) (copies int, err error) {
-	tx.Line(slog.LevelInfo, "settings saved", "section", section, "changed", changed)
+	tx.Log().Info("settings.section.saved", "section", section, "changed", changed)
 	now := c.clock.Now()
 	if f.Moved != "" {
 		err = c.schema.inputs.ForgetReads(tx, f.Moved)
@@ -820,9 +820,9 @@ func (c *composed) takeOver(ctx context.Context) error {
 	err := c.takeStored(ctx)
 	switch {
 	case err != nil && !c.owed:
-		slog.Warn("the settings are saved but not in force; tried again every minute until they are", "error", err)
+		slog.Warn("settings.apply.failed", "detail", "the settings are saved but not in force; tried again every minute until they are", "error", err)
 	case err == nil && c.owed:
-		slog.Info("the saved settings are in force now")
+		slog.Info("settings.apply.recovered", "detail", "the saved settings are in force now")
 	}
 	c.owed = err != nil
 	return err
