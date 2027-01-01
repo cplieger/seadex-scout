@@ -166,7 +166,7 @@ func TestProject_derivesTheRecordFromWhereTheEpisodesLand(t *testing.T) {
 func TestProject_routesAndKeys(t *testing.T) {
 	anime := []mapread.Anime{
 		{
-			AniDBID: 1, Type: "MOVIE", TVDBID: 500, IMDbIDs: []string{"tt0000042"}, Last: mapread.Last{Regular: 1, Special: 2},
+			AniDBID: 1, Type: "MOVIE", TVDBID: 500, Last: mapread.Last{Regular: 1, Special: 2},
 			Episodes: []mapread.Run{
 				{Kind: mapread.Regular, Start: 1, End: 1, TVDB: targets(at(0, 3)), TMDBMovies: []int{42}},
 				{Kind: mapread.Special, Start: 1, End: 2, TVDB: targets(at(0, 8))},
@@ -186,7 +186,7 @@ func TestProject_routesAndKeys(t *testing.T) {
 	p, got := projected(t, encode(t, document(anime, entries)))
 	t.Run("a whole film", func(t *testing.T) {
 		r := got[10].rec
-		if r.AniDBID != 1 || r.TvdbID != 500 || !slices.Equal(r.TmdbMovies, []int{42}) || !slices.Equal(r.IMDbIDs, []string{"tt0000042"}) ||
+		if r.AniDBID != 1 || r.TvdbID != 500 || !slices.Equal(r.TmdbMovies, []int{42}) || r.IMDbIDs != nil ||
 			r.SeasonKind != SeasonPresent || r.SeasonTvdb != 0 {
 			t.Errorf("record = %+v, want AniDB 1, TVDB 500 season 0, its film ids", r)
 		}
