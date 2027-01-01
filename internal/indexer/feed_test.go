@@ -248,6 +248,22 @@ func TestCoveredEpisodesCountsExtensionAbuttingAbsoluteForm(t *testing.T) {
 	}
 }
 
+// Two spaces hid the number until they were made one, and the title then kept it,
+// so Sonarr read an episode that nothing proves. A year behind a number in brackets
+// is no number of the file.
+func TestDerivedTitleTakesOutANumberBehindTwoSpaces(t *testing.T) {
+	for _, tc := range []struct{ first, second, want string }{
+		{"[Grp] Some Show -  07 (1080p).mkv", "[Grp] Some Show -  08 (1080p).mkv", "[Grp] Some Show (1080p)"},
+		{"Some Show Season  2 - 05 (1080p).mkv", "Some Show Season  2 - 06 (1080p).mkv", "Some Show (1080p)"},
+		{"Some Show - [S01E01] 2006 (480p).mkv", "Some Show - [S01E02] 2006 (480p).mkv", "Some Show - 2006 (480p)"},
+	} {
+		tor := &seadex.Torrent{ReleaseGroup: "Grp", Files: []seadex.File{{Name: tc.first}, {Name: tc.second}}}
+		if got := derivedTitle(tor, &EntryInfo{}, true); got != tc.want {
+			t.Errorf("derivedTitle(%q) = %q, want %q", tc.first, got, tc.want)
+		}
+	}
+}
+
 func TestDerivedTitleKeepsABracketGluedToTheNumber(t *testing.T) {
 	for _, tc := range []struct{ first, second, want string }{
 		{

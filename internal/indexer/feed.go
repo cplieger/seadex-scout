@@ -536,12 +536,13 @@ var (
 )
 
 // unplacedName is base with every episode token and season mark taken out; for a
-// name that is nothing else, group, else base.
+// name that is nothing else, group, else base. Two spaces in a row hide a token
+// ("Show -  07"), so they are made one first.
 func unplacedName(base, group string) string {
 	if !hasNonTokenText(base) {
 		return cmp.Or(strings.TrimSpace(group), base)
 	}
-	name := base
+	name := multiSpace.ReplaceAllString(base, " ")
 	for l, sxx := payload.FileToken(name); l != nil; l, sxx = payload.FileToken(name) {
 		start, end := l[0], l[1]
 		if sxx {
@@ -703,8 +704,10 @@ func titleBase(name string) string {
 // beyond its episode tokens - i.e. whether it could name a show at all. A
 // fragment that is nothing but its token ("S01E01") is not a release name.
 func hasNonTokenText(s string) bool {
-	stripped := payload.AbsoluteEpisode.ReplaceAllString(payload.EpisodeToken.ReplaceAllString(s, " "), " ")
-	for _, r := range stripped {
+	for before := ""; s != before; { // a token glued to another shows once that is gone
+		before, s = s, payload.AbsoluteEpisode.ReplaceAllString(payload.EpisodeToken.ReplaceAllString(s, " "), " ")
+	}
+	for _, r := range s {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			return true
 		}
