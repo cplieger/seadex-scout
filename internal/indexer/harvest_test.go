@@ -3,6 +3,7 @@ package indexer
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -232,6 +233,10 @@ func TestHarvestCachePersistsAcrossRebuilds(t *testing.T) {
 func TestMain(m *testing.M) {
 	harvestWait = func(context.Context, time.Duration) error { return nil }
 	againWait = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
+	if err := flag.Set("rapid.checks", rapidRounds); err != nil { // before the command line, which wins
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	os.Exit(m.Run())
 }
 
