@@ -411,7 +411,7 @@ func (s *Scout) skipArrs(ctx context.Context, st *State, snap *library.Snapshot,
 		switch {
 		case i >= 0:
 			class, _ := arrwalk.Classify(failures[i].Err)
-			s.skipped = append(s.skipped, skippedArr{Arr: arr, Reason: SkipWalkFailed, Failure: class})
+			s.skipped = append(s.skipped, skippedArr{Arr: arr, Reason: SkipWalkFailed, Failure: class, Began: failures[i].Began})
 			s.lacks(true, passes.MissingLibrary(arr))
 			s.log.Warn("library.walk.failed", append(walkFailureAttrs(arr, failures[i].Err), "detail", "that arr's library stays as last read")...)
 		case counts[arr] == 0:
@@ -470,7 +470,7 @@ func observeWalks(st *State, snap *library.Snapshot, enabled []string, skipped [
 		switch {
 		case !f.Configured:
 		case i >= 0 && skipped[i].Reason == SkipWalkFailed:
-			f.Walk, failure = healthstate.WalkFailed, &skipped[i].Failure
+			f.Walk, f.WalkBegan, failure = healthstate.WalkFailed, skipped[i].Began, &skipped[i].Failure
 		case i >= 0:
 			f.Walk, f.EmptyStreak = healthstate.WalkEmpty, prior.EmptyStreak+1
 		case partial[arr]:

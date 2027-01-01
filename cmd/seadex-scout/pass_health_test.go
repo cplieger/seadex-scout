@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
@@ -278,6 +279,100 @@ func TestAnArrThatAnswersAgainIsNoFaultAnyMore(t *testing.T) {
 	p.runExecuted(t, passes.KindFull)
 	if got := p.condition(t, "arr:sonarr").Verdict.State; got != healthstate.OK {
 		t.Errorf("after a full check sonarr is %s, want it ok", got)
+	}
+}
+
+// TestAnArrThatAnswersAndGivesNoLibraryIsToldAtOnce: the small questions of each minute get their
+// answer and the list of the whole library takes too long, at three full checks in a row. The first
+// look after the first check says so, with the cause, and it stands until a check has read the list.
+func TestAnArrThatAnswersAndGivesNoLibraryIsToldAtOnce(t *testing.T) {
+	t.Parallel()
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{})
+	f := libraryFixture{entries: map[int]int64{1: gib}, copies: []fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}}}
+	f.serve(t, up, p.clock.now())
+	p.watchRound(t)
+	p.clock.advance(time.Second)
+	up.failLists(0, http.StatusGatewayTimeout, 0)
+	ofSonarr := func() []health.Condition {
+		wrong, _ := p.c.reads.Wrong(t.Context())
+		return slices.DeleteFunc(wrong, func(c health.Condition) bool { return c.ID != "sonarr" })
+	}
+	var began time.Time
+	for check := 1; check <= 3; check++ {
+		p.runExecuted(t, passes.KindFull)
+		for _, when := range []string{"right after", "a minute after"} {
+			wrong := ofSonarr()
+			if len(wrong) != 1 {
+				t.Fatalf("%s check %d the conditions = %+v, want one", when, check, wrong)
+			}
+			c, want := wrong[0], "walk_failed"
+			if check == 1 && when == "right after" {
+				want = "arr_unavailable"
+			}
+			why, _ := c.Facts.Text("failure")
+			if status, _ := c.Facts.Text("http_status"); c.Code != want || why != "arr_status" || status != "504" {
+				t.Errorf("%s check %d the condition = %+v, want %s for the status 504", when, check, c, want)
+			}
+			if want == "walk_failed" {
+				if began.IsZero() {
+					began = c.Since
+				}
+				if !c.Since.Equal(began) {
+					t.Errorf("%s check %d it stands since %v, want %v: nothing has ended", when, check, c.Since, began)
+				}
+			}
+			p.clock.advance(time.Minute)
+			p.watchRound(t)
+		}
+		p.clock.advance(15 * time.Minute)
+		p.watchRound(t)
+	}
+	up.failLists(0, 0, 0)
+	p.runExecuted(t, passes.KindFull)
+	if wrong := ofSonarr(); len(wrong) != 0 {
+		t.Errorf("once the list came the conditions = %+v, want none", wrong)
+	}
+}
+
+// TestAnArrThatWasAwayIsNotToldAsPresent: a look that got no answer around the full check, or none
+// before it, leaves open whether the arr was there, so the fault ends with the first answer.
+func TestAnArrThatWasAwayIsNotToldAsPresent(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ before, after func(p *passHarness) }{
+		"it was away after the check": {
+			before: func(p *passHarness) { p.watchRound(t) },
+			after: func(p *passHarness) {
+				p.up.goesAway("sonarr")
+				p.watchRound(t)
+				p.up.goesAway("")
+			},
+		},
+		"the app has looked before its restart alone": {
+			before: func(p *passHarness) {
+				p.watchRound(t)
+				p.reopen(t, harnessOptions{})
+			},
+			after: func(*passHarness) {},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+			f := libraryFixture{entries: map[int]int64{1: gib}, copies: []fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}}}
+			f.serve(t, p.up, p.clock.now())
+			tc.before(p)
+			p.clock.advance(time.Second)
+			p.up.failLists(0, http.StatusGatewayTimeout, 0)
+			p.runExecuted(t, passes.KindFull)
+			p.clock.advance(time.Minute)
+			tc.after(p)
+			p.clock.advance(time.Minute)
+			p.watchRound(t)
+			wrong, _ := p.c.reads.Wrong(t.Context())
+			if i := slices.IndexFunc(wrong, func(c health.Condition) bool { return c.ID == "sonarr" }); i >= 0 {
+				t.Errorf("once Sonarr answers the condition = %+v, want none", wrong[i])
+			}
+		})
 	}
 }
 

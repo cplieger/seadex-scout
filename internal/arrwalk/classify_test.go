@@ -131,13 +131,13 @@ func TestClassifyCancelIsNoFailure(t *testing.T) {
 // call: the key's rejection and access refusal.
 var keyedStatuses = map[int]bool{http.StatusUnauthorized: true, http.StatusForbidden: true}
 
-// gateStatuses are the rows of the arr gate's switch, which GateAnswer and the function away
-// that it calls may name beside keyedStatuses.
+// gateStatuses are the rows of the arr gate's switch, which GateAnswer and the functions away and
+// late may name beside keyedStatuses.
 var gateStatuses = map[int]bool{http.StatusTooManyRequests: true, http.StatusBadGateway: true, http.StatusServiceUnavailable: true, http.StatusGatewayTimeout: true}
 
 // TestNoArrStatusList fails when a non-test file that imports arrapi names
 // an HTTP status other than 401 and 403, as a literal or an http constant,
-// outside GateAnswer and away: whether an arr status is temporary is
+// outside GateAnswer, away and late: whether an arr status is temporary is
 // arrapi's IsTransient alone.
 func TestNoArrStatusList(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
@@ -216,7 +216,7 @@ func statusNames(f *ast.File, fset *token.FileSet) []statusFinding {
 	var out []statusFinding
 	for _, decl := range f.Decls {
 		allowed := func(code int) bool { return keyedStatuses[code] }
-		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && (fn.Name.Name == "GateAnswer" || fn.Name.Name == "away") {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && slices.Contains([]string{"GateAnswer", "away", "late"}, fn.Name.Name) {
 			allowed = func(code int) bool { return keyedStatuses[code] || gateStatuses[code] }
 		}
 		ast.Inspect(decl, func(n ast.Node) bool {

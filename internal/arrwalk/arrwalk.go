@@ -221,10 +221,12 @@ func (t *walkTotals) add(arr string, side *sideResult) {
 	t.fetchFailures = append(t.fetchFailures, side.fetchFailures...)
 }
 
-// SideFailure is one enabled arr whose walk failed.
+// SideFailure is one enabled arr whose walk failed, and when that walk began, zero for one that
+// has no usable API key.
 type SideFailure struct {
-	Err error
-	Arr string
+	Began time.Time
+	Err   error
+	Arr   string
 }
 
 // WalkSides walks each enabled arr on its own: the snapshot holds the items
@@ -241,18 +243,20 @@ func (w *Walker) WalkSides(ctx context.Context, starting func(arr string)) (snap
 	}
 	if w.sonarr != nil {
 		starting(library.ArrSonarr)
+		began := w.now()
 		side, err := w.walkSonarr(ctx)
 		if err == nil {
 			totals.add(library.ArrSonarr, &side)
 		} else {
-			failures = append(failures, SideFailure{Arr: library.ArrSonarr, Err: err})
+			failures = append(failures, SideFailure{Arr: library.ArrSonarr, Began: began, Err: err})
 		}
 	}
 	if w.radarr != nil {
 		starting(library.ArrRadarr)
+		began := w.now()
 		side, err := w.walkRadarr(ctx)
 		if err != nil {
-			failures = append(failures, SideFailure{Arr: library.ArrRadarr, Err: err})
+			failures = append(failures, SideFailure{Arr: library.ArrRadarr, Began: began, Err: err})
 		} else {
 			totals.add(library.ArrRadarr, &side)
 		}

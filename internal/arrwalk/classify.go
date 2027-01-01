@@ -78,6 +78,16 @@ func (f *ArrFailure) Unanswered() bool {
 	return false
 }
 
+// Late reports an answer that took longer than somebody waits, which an arr that is there all the
+// time gives too, such as for a long list. Any other Unanswered failure means that the arr was away
+// for a moment, which can be shorter than anybody looks.
+func (f *ArrFailure) Late() bool {
+	return f.Code == FailureTimeout || f.Code == FailureStatus && late(f.Status)
+}
+
+// late reports the status of a proxy whose arr took too long.
+func late(status int) bool { return status == http.StatusGatewayTimeout }
+
 // away reports a status of an arr that starts, or of a proxy whose arr does not answer.
 func away(status int) bool {
 	return status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout

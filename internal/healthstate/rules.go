@@ -95,23 +95,43 @@ const (
 // and the consecutive full checks that ended walk_empty and partial. Unread
 // are the series that walk could not fetch episodes for; the stored facts
 // keep the unreadKept lowest item ids and count the rest in UnreadMore.
-// Failure is a failed walk's own class, FailedAt when that was stored, and Heard that the arr has
-// answered its watch since.
+// Failure is a failed walk's own class, WalkBegan when that walk began, FailedAt when its failure
+// was stored, and Heard that the arr has answered its watch since. FailedRow counts the failed
+// walks in a row after each of which but the last it has, and Present says that waiting does not
+// help: the arr answers and does not give its library.
 type ArrFacts struct {
 	FailedAt      time.Time           `json:"failed_at,omitzero"`
+	WalkBegan     time.Time           `json:"walk_began,omitzero"`
 	Failure       *arrwalk.ArrFailure `json:"failure,omitempty"`
 	Walk          WalkOutcome         `json:"walk,omitempty"`
 	Unread        []SeriesFailure     `json:"unread,omitempty"`
 	EmptyStreak   int                 `json:"empty_streak,omitempty"`
 	PartialStreak int                 `json:"partial_streak,omitempty"`
 	UnreadMore    int                 `json:"unread_more,omitempty"`
+	FailedRow     int                 `json:"failed_row,omitempty"`
 	Configured    bool                `json:"configured,omitempty"`
 	Heard         bool                `json:"heard,omitempty"`
+	Present       bool                `json:"present,omitempty"`
 }
 
-// ends reports that an answer of the arr at the time at ends the fault of its walk.
-func (f *ArrFacts) ends(at time.Time) bool {
+// unheard reports that an answer of the arr at the time at is the first since its walk failed
+// without one.
+func (f *ArrFacts) unheard(at time.Time) bool {
 	return f.Walk == WalkFailed && !f.Heard && f.Failure != nil && f.Failure.Unanswered() && !at.Before(f.FailedAt)
+}
+
+// rowPresent is how many walks in a row an arr fails that answers after each of them until that
+// counts as Present although its watch missed it around each: the walk itself can be what
+// silences it.
+const rowPresent = 3
+
+// present is Present once the arr has answered its watch, which it has done at each look since the
+// time since. One that was there all the time was only slow where the failure is Late. Any other
+// failure means that it was away for a moment that no look has met, as at a restart, and waiting
+// helped unless the next walk fails as well.
+func (f *ArrFacts) present(since time.Time) bool {
+	there := !f.WalkBegan.IsZero() && !since.After(f.WalkBegan)
+	return there && (f.Failure.Late() || f.FailedRow > 1) || f.FailedRow >= rowPresent
 }
 
 // SeriesFailure is one series whose episode fetch failed: its arr item id
@@ -133,6 +153,8 @@ func Arr(f *ArrFacts) Verdict {
 		return Verdict{State: NotConfigured}
 	case f.Walk == WalkComplete:
 		return Verdict{State: OK}
+	case f.Walk == WalkFailed && f.Present:
+		return Verdict{State: Failing, Reason: reasonWalkFailed}
 	case f.Walk == WalkFailed && f.Heard: // its library is that of before, until a check reads it
 		return Verdict{State: Degraded, Reason: reasonArrUnavailable}
 	case f.Walk == WalkFailed && f.Failure != nil && f.Failure.Unanswered():

@@ -43,7 +43,7 @@ type Sources struct {
 	Recheck  func(aniListIDs []int) bool
 
 	ReadTimes func(r *store.ReadTx, arr string, ids []int) (map[int]time.Time, error)
-	// Back, when set, hears that an arr answers again that a full check could not read.
+	// Back, when set, hears that an arr answers that a full check could not read.
 	Back func()
 }
 
@@ -54,19 +54,21 @@ type Watch struct {
 	// episodes is each arr's episode ids as readEpisodes learned them, queues
 	// the queue of each arr that answered its last tick, unknownTold the arrs
 	// warnUnknown told of, asked each arr's checks asked for, by item, and tags those
-	// of the settings these were learned under; mu guards them.
+	// of the settings these were learned under. answers is since when each arr has answered every
+	// tick of this process. mu guards them.
 	episodes    map[string]map[int]view.Episode
 	queues      map[string]heardQueue
 	unknownTold map[string]bool
 	asked       map[string]map[int]ask
 	tags        map[string]string
+	answers     map[string]time.Time
 	src         Sources
 	mu          sync.Mutex
 }
 
 // New is the watch over st; now is the clock each tick's start is read from.
 func New(st *store.Store, src Sources, now func() time.Time) *Watch {
-	return &Watch{st: st, src: src, now: now, episodes: map[string]map[int]view.Episode{}, queues: map[string]heardQueue{}, unknownTold: map[string]bool{}, asked: map[string]map[int]ask{}, tags: map[string]string{}}
+	return &Watch{st: st, src: src, now: now, episodes: map[string]map[int]view.Episode{}, queues: map[string]heardQueue{}, unknownTold: map[string]bool{}, asked: map[string]map[int]ask{}, tags: map[string]string{}, answers: map[string]time.Time{}}
 }
 
 // Tick reads tg, the queue, then the week's history, calling beat
@@ -124,6 +126,7 @@ func (w *Watch) meet(tg Target) {
 	if w.tags[tg.Name] != tg.Tag {
 		delete(w.episodes, tg.Name)
 		delete(w.asked, tg.Name)
+		delete(w.answers, tg.Name)
 		w.tags[tg.Name] = tg.Tag
 	}
 }
@@ -177,16 +180,29 @@ func failureOf(err error, prev *arrwalk.ArrFailure) (arrwalk.ArrFailure, bool) {
 	return f, ok
 }
 
+// answered notes that arr has answered the tick from start or not, and answers since when it has
+// answered each.
+func (w *Watch) answered(arr string, start time.Time, good bool) (since time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !good {
+		delete(w.answers, arr)
+	} else if _, before := w.answers[arr]; !before {
+		w.answers[arr] = start
+	}
+	return w.answers[arr]
+}
+
 // before is what the store has of arr's watch, if anything, and whether a good tick from start
-// ends the fault of a full check.
-func (w *Watch) before(ctx context.Context, arr string, start time.Time, good bool) (prev healthstate.ArrWatchFacts, known, ends bool, err error) {
+// is the first after a full check that arr did not answer.
+func (w *Watch) before(ctx context.Context, arr string, start time.Time, good bool) (prev healthstate.ArrWatchFacts, known, first bool, err error) {
 	err = w.st.View(ctx, func(r *store.ReadTx) (err error) {
 		if prev, known, err = w.src.Health.ArrWatchFacts(r, arr); err == nil && good {
-			ends, err = w.src.Health.ArrFaultEnds(r, arr, start)
+			first, err = w.src.Health.ArrUnheard(r, arr, start)
 		}
 		return err
 	})
-	return prev, known, ends, err
+	return prev, known, first, err
 }
 
 // turnOf is what a tick from start, failed for err or good for nil, makes of prev, with the line
@@ -216,15 +232,17 @@ func turnOf(arr string, prev *healthstate.ArrWatchFacts, start time.Time, err er
 // the reason err or good for nil, changes it: a run of failures begins, its
 // failure's class changes, it reaches failedTicks, or it ends. Both ends of
 // the run are tick start times, so how long a read takes never moves the
-// boundary. A good tick also ends the fault of a full check that arr did not answer.
+// boundary. A good tick also ends the fault of a full check that arr did not answer, or says that
+// arr was there all the time.
 func (w *Watch) observe(ctx context.Context, tg Target, start time.Time, err error) error {
 	arr := tg.Name
-	prev, known, ends, verr := w.before(ctx, arr, start, err == nil)
+	since := w.answered(arr, start, err == nil)
+	prev, known, first, verr := w.before(ctx, arr, start, err == nil)
 	if verr != nil {
 		return verr
 	}
 	next, line, changed := turnOf(arr, &prev, start, err)
-	if known && !changed && !ends {
+	if known && !changed && !first {
 		return nil
 	}
 	return w.st.Write(ctx, opTick, func(tx *store.Tx) error {
@@ -235,12 +253,12 @@ func (w *Watch) observe(ctx context.Context, tg Target, start time.Time, err err
 		if line != nil {
 			line(tx)
 		}
-		if err := w.src.Health.ObserveArrWatch(tx, arr, next, start); err != nil || !ends {
+		if err := w.src.Health.ObserveArrWatch(tx, arr, next, start); err != nil || !first {
 			return err
 		}
 		if w.src.Back != nil {
 			tx.AfterCommit(w.src.Back)
 		}
-		return w.src.Health.ArrHeard(tx, arr, start)
+		return w.src.Health.ArrHeard(tx, arr, since, start)
 	})
 }

@@ -2,6 +2,7 @@ package healthstate_test
 
 import (
 	"errors"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
@@ -337,7 +338,7 @@ func TestAnArrThatAnswersAgain(t *testing.T) {
 			observe := func(fn func(*store.Tx) error) { t.Helper(); storetest.Write(t, f.st, fn) }
 			observe(func(tx *store.Tx) error { return f.h.ObserveArr(tx, "sonarr", &walk, &tc.failure, t0) })
 			at := t0.Add(tc.heard)
-			observe(func(tx *store.Tx) error { return f.h.ArrHeard(tx, "sonarr", at) })
+			observe(func(tx *store.Tx) error { return f.h.ArrHeard(tx, "sonarr", at, at) })
 			if c, _ := f.condition(t, sonarrWalk, t0.Add(time.Hour)); c.Verdict != tc.want || c.Failure != tc.failure {
 				t.Errorf("= %+v, want %+v with its failure", c, tc.want)
 			}
@@ -346,6 +347,87 @@ func TestAnArrThatAnswersAgain(t *testing.T) {
 				t.Errorf("after the next full check that it did not answer = %+v, want it failing again", c)
 			}
 		})
+	}
+}
+
+// TestAnArrThatAnswersAndGivesNoLibrary: waiting does not help where the watch hears the arr all
+// the time and its library does not come, so that is walk_failed, and needs somebody at once. A
+// failure that only an arr gives that was away for a moment needs a second one for that. An arr that
+// the watch has missed around the walk was away, unless three walks in a row fail.
+func TestAnArrThatAnswersAndGivesNoLibrary(t *testing.T) {
+	slow, gateway := arrwalk.ArrFailure{Code: arrwalk.FailureTimeout}, arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: http.StatusGatewayTimeout, Transient: true}
+	away := map[string]arrwalk.ArrFailure{
+		"refused":         {Code: arrwalk.FailureUnreachable, Cause: "refused"},
+		"reset":           {Code: arrwalk.FailureUnreachable, Cause: "reset"},
+		"no such name":    {Code: arrwalk.FailureUnreachable, Cause: "dns"},
+		"bad gateway":     {Code: arrwalk.FailureStatus, Status: http.StatusBadGateway, Transient: true},
+		"unavailable":     {Code: arrwalk.FailureStatus, Status: http.StatusServiceUnavailable, Transient: true},
+		"another version": {Code: arrwalk.FailureChanged},
+	}
+	ended, told := v(healthstate.Degraded, "arr_unavailable"), v(healthstate.Failing, "walk_failed")
+	// each walk takes 6 minutes, one an hour, and the watch hears the arr a minute after it, for the
+	// first time since
+	const before, during = -time.Minute, time.Minute
+	type run struct {
+		failure arrwalk.ArrFailure
+		missed  []time.Duration // by walk, since when the watch hears it, from the walk's beginning
+		want    []healthstate.Verdict
+	}
+	cases := map[string]run{
+		"a list that takes too long":                       {slow, []time.Duration{before}, []healthstate.Verdict{told}},
+		"a proxy that does not wait for the list":          {gateway, []time.Duration{before}, []healthstate.Verdict{told}},
+		"the watch has missed it during each walk":         {slow, []time.Duration{during, during, during}, []healthstate.Verdict{ended, ended, told}},
+		"the watch has missed it during the first alone":   {slow, []time.Duration{during, before}, []healthstate.Verdict{ended, told}},
+		"at a first start, which has no look from before":  {slow, []time.Duration{0}, []healthstate.Verdict{told}},
+		"at a first start, whose first look came later on": {slow, []time.Duration{during, before}, []healthstate.Verdict{ended, told}},
+	}
+	for name, failure := range away {
+		cases[name] = run{failure, []time.Duration{before, before, before}, []healthstate.Verdict{ended, told, told}}
+		cases[name+", missed by the watch"] = run{failure, []time.Duration{during, during, during}, []healthstate.Verdict{ended, ended, told}}
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := openStore(t)
+			for i, want := range tc.want {
+				began := t0.Add(time.Duration(i) * time.Hour)
+				failed, heard := began.Add(6*time.Minute), began.Add(7*time.Minute)
+				walk := healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed, WalkBegan: began}
+				storetest.Write(t, f.st, func(tx *store.Tx) error { return f.h.ObserveArr(tx, "sonarr", &walk, &tc.failure, failed) })
+				was, _ := f.condition(t, sonarrWalk, failed)
+				if stands := i > 0 && tc.want[i-1] == told; stands != (was.Verdict == told) {
+					t.Errorf("right after walk %d = %+v, want walk_failed to go on: %t", i+1, was.Verdict, stands)
+				}
+				storetest.Write(t, f.st, func(tx *store.Tx) error { return f.h.ArrHeard(tx, "sonarr", began.Add(tc.missed[i]), heard) })
+				if c, _ := f.condition(t, sonarrWalk, heard); c.Verdict != want || c.Failure != tc.failure {
+					t.Errorf("once it answers after walk %d = %+v, want %+v with its failure", i+1, c, want)
+				}
+			}
+		})
+	}
+}
+
+// TestAnArrThatGaveNoLibraryAndThenGoesAway: what it has now is another trouble, which ends by
+// itself, and a walk that reads it ends both.
+func TestAnArrThatGaveNoLibraryAndThenGoesAway(t *testing.T) {
+	f := openStore(t)
+	slow, refused := arrwalk.ArrFailure{Code: arrwalk.FailureTimeout}, arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "refused"}
+	walk := healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed, WalkBegan: t0}
+	storetest.Write(t, f.st, func(tx *store.Tx) error {
+		return errors.Join(
+			f.h.ObserveArr(tx, "sonarr", &walk, &slow, t0.Add(time.Minute)),
+			f.h.ArrHeard(tx, "sonarr", t0, t0.Add(2*time.Minute)),
+			f.h.ObserveArrWatch(tx, "sonarr", healthstate.ArrWatchFacts{FailingSince: t0.Add(time.Hour), Failure: &refused}, t0.Add(time.Hour)),
+			f.h.ObserveArr(tx, "sonarr", &walk, &refused, t0.Add(time.Hour)),
+		)
+	})
+	if c, _ := f.condition(t, sonarrWalk, t0.Add(time.Hour)); c.Verdict != v(healthstate.Failing, "arr_unavailable") {
+		t.Errorf("an arr that is away now = %+v, want arr_unavailable", c)
+	}
+	storetest.Write(t, f.st, func(tx *store.Tx) error {
+		return f.h.ObserveArr(tx, "sonarr", &healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkComplete}, nil, t0.Add(2*time.Hour))
+	})
+	if c, _ := f.condition(t, sonarrWalk, t0.Add(2*time.Hour)); c.Verdict.State != healthstate.OK {
+		t.Errorf("an arr that was read = %+v, want it ok", c)
 	}
 }
 

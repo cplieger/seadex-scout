@@ -53,10 +53,10 @@ groups:
             the previous check left them. The Checks status block in the web
             UI names the cause. It resolves when a check succeeds.
             {{- else if eq $labels.code "walk_failed" -}}
-            {{ $labels.id }} refuses the key, has a certificate that nobody
-            trusts, or gives an answer that seadex-scout cannot use. Its library
-            stays as last read. The {{ $labels.id }} status block in the web
-            UI's Connections settings names the failure.
+            {{ $labels.id }} answers, but not with its library: it refuses the
+            key, its certificate is not trusted, or the list is an error or
+            takes too long. Its library stays as last read. The
+            {{ $labels.id }} status block in Connections names it.
             {{- else if eq $labels.code "no_feed_key" -}}
             A Prowlarr Torznab URL is set but no feed key exists, so the feed
             answers every request with an "API Disabled" error. Create a feed

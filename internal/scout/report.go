@@ -20,8 +20,9 @@ const (
 )
 
 // skippedArr is one arr a pass skipped: its stored library rows and its
-// copies stand. Failure is set for SkipWalkFailed.
+// copies stand. Failure and Began, when that walk began, are set for SkipWalkFailed.
 type skippedArr struct {
+	Began   time.Time
 	Arr     string
 	Reason  SkipReason
 	Failure arrwalk.ArrFailure
