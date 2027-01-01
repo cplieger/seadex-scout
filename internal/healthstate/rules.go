@@ -95,8 +95,10 @@ const (
 // and the consecutive full checks that ended walk-empty and partial. Unread
 // are the series that walk could not fetch episodes for; the stored facts
 // keep the unreadKept lowest item ids and count the rest in UnreadMore.
-// Failure is a failed walk's own class.
+// Failure is a failed walk's own class, FailedAt when that was stored, and Heard that the arr has
+// answered its watch since.
 type ArrFacts struct {
+	FailedAt      time.Time           `json:"failed_at,omitzero"`
 	Failure       *arrwalk.ArrFailure `json:"failure,omitempty"`
 	Walk          WalkOutcome         `json:"walk,omitempty"`
 	Unread        []SeriesFailure     `json:"unread,omitempty"`
@@ -104,6 +106,12 @@ type ArrFacts struct {
 	PartialStreak int                 `json:"partial_streak,omitempty"`
 	UnreadMore    int                 `json:"unread_more,omitempty"`
 	Configured    bool                `json:"configured,omitempty"`
+	Heard         bool                `json:"heard,omitempty"`
+}
+
+// ends reports that an answer of the arr at the time at ends the fault of its walk.
+func (f *ArrFacts) ends(at time.Time) bool {
+	return f.Walk == WalkFailed && !f.Heard && f.Failure != nil && f.Failure.Unanswered() && !at.Before(f.FailedAt)
 }
 
 // SeriesFailure is one series whose episode fetch failed: its arr item id
@@ -125,6 +133,8 @@ func Arr(f *ArrFacts) Verdict {
 		return Verdict{State: NotConfigured}
 	case f.Walk == WalkComplete:
 		return Verdict{State: OK}
+	case f.Walk == WalkFailed && f.Heard: // its library is that of before, until a check reads it
+		return Verdict{State: Degraded, Reason: reasonArrUnavailable}
 	case f.Walk == WalkFailed && f.Failure != nil && f.Failure.Unanswered():
 		return Verdict{State: Failing, Reason: reasonArrUnavailable}
 	case f.Walk == WalkFailed:

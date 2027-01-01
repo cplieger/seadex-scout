@@ -57,7 +57,7 @@ tests:
           - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: walk_failed, id: sonarr}
             exp_annotations:
               summary: "seadex-scout could not read the sonarr library"
-              description: "sonarr refuses the key or gives an answer that seadex-scout cannot use, so its library stays as last read. The sonarr status block in the web UI's Connections settings names the failure."
+              description: "sonarr refuses the key, has a certificate that nobody trusts, or gives an answer that seadex-scout cannot use. Its library stays as last read. The sonarr status block in the web UI's Connections settings names the failure."
           - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: secret_rejected, id: sonarr_api_key}
             exp_annotations:
               summary: "An upstream rejected seadex-scout's sonarr_api_key"
@@ -85,7 +85,7 @@ tests:
           - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: arr_unavailable, id: sonarr}
             exp_annotations:
               summary: "sonarr does not give seadex-scout its library"
-              description: "sonarr has not answered for 5 minutes, or only with an error of its own, so its library stays as last read. seadex-scout asks again each minute. The sonarr status block in the web UI's Connections settings names the failure."
+              description: "sonarr has not answered for 5 minutes, or only as one that starts, so its library stays as last read. seadex-scout asks again each minute. The sonarr status block in the web UI's Connections settings names the failure."
       - eval_time: 5m
         alertname: SeadexScoutFault
         exp_alerts: []
@@ -240,6 +240,8 @@ tests:
         values: "1x5"
       - series: 'seadex_scout_condition{instance="i:8119",code="settings_invalid",id="factors"}'
         values: "1x5"
+      - series: 'seadex_scout_condition{instance="k:8119",code="settings_invalid",id="indexer"}'
+        values: "1x5"
       - series: 'seadex_scout_condition{instance="j:8119",code="host_list_refused"}'
         values: "1x5"
       - series: 'seadex_scout_condition{instance="k:8119",code="trusted_proxies_refused"}'
@@ -276,6 +278,10 @@ tests:
             exp_annotations:
               summary: "seadex-scout has a key file from before"
               description: "The store has had a later key since, so none of its keys open, and no authenticator app is accepted. Stop it, put the later file back at the path in the log, and start it, or run `admin new-key`."
+          - exp_labels: {severity: warning, instance: "k:8119", code: settings_invalid, id: indexer}
+            exp_annotations:
+              summary: "seadex-scout serves no Torznab feed until you save a setting"
+              description: "A setting of the section indexer is not valid any more, such as after an update. Sonarr and Radarr get nothing from the feed, and the checks fail. Save the section again in Settings."
           - exp_labels: {severity: warning, instance: "i:8119", code: settings_invalid, id: factors}
             exp_annotations:
               summary: "seadex-scout cannot use a setting of the sign-in"

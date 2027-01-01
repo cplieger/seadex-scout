@@ -13,6 +13,8 @@ import (
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
+	"github.com/cplieger/seadex-scout/internal/library"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -67,8 +69,8 @@ func OfComponents() health.Codes {
 		of(passFailed, "", "The last check failed."),
 		of(DeadlinePassed, "", "No check has finished by the time that the schedule sets."),
 		of(FullCheckStale, "", "No full check has finished for three days."),
-		of(WalkFailed, SubjectArr, "The last full check could not read the library of the app in the id, and waiting does not help."),
-		of(arrUnavailable, SubjectArr, "The app in the id did not answer, or only with an error of its own, when the last full check wanted its library. It is asked again each minute."),
+		of(WalkFailed, SubjectArr, "The last full check could not read the library of the app in the id, and waiting does not help, such as with a key that it refuses."),
+		of(arrUnavailable, SubjectArr, "The app in the id did not answer, or only as one that starts or was just updated, when the last full check wanted its library. It is asked again each minute, and this ends when it answers."),
 		lasting(degradation.LibraryWalkPartial, SubjectArr, "The app in the id did not return all of its library at two full checks in a row."),
 		lasting(degradation.LibraryWalkEmpty, SubjectArr, "The app in the id listed nothing at two full checks in a row."),
 		of(healthstate.ProwlarrKeyMissing, "", "Prowlarr wants an API key, and none is stored that can be sent, so every search fails. Enter it in the settings of the indexer."),
@@ -104,19 +106,29 @@ type Inputs struct {
 
 // Conditions are the conditions that hold over in, the problems first. One that nobody knows
 // the beginning of has begun at now. A component that is only Degraded has none: it says so
-// itself.
+// itself. A key that an arr refuses is told once: by the check that needed it, or by the key that
+// is sent no more, whichever began first.
 func Conditions(in *Inputs, now time.Time) []health.Condition {
 	all := slices.Concat(in.Store, in.Access)
 	add := func(code, id string, since time.Time) {
 		all = append(all, health.Condition{Code: code, ID: id, Level: health.LevelProblem, Since: cmp.Or(since, now).UTC().Truncate(time.Second)})
 	}
+	off := slices.Clone(in.KeysOff)
 	for i := range in.Components {
 		c := &in.Components[i]
-		if kind, key, err := healthstate.ParseComponentID(c.ID); err == nil && c.Verdict.State == healthstate.Failing && !named(kind, &c.Verdict) {
-			add(cmp.Or(string(c.Verdict.Condition), c.Verdict.Reason), key, c.Since)
+		kind, key, err := healthstate.ParseComponentID(c.ID)
+		if err != nil || c.Verdict.State != healthstate.Failing || named(kind, &c.Verdict) {
+			continue
 		}
+		if k := slices.IndexFunc(off, func(k healthstate.KeyOff) bool { return kind == healthstate.KindArr && k.Name == arrKeys[key] }); k >= 0 && c.Failure.OfKey() {
+			if at := off[k].At; !at.IsZero() && at.Before(c.Since) {
+				continue
+			}
+			off = slices.Delete(off, k, k+1)
+		}
+		add(cmp.Or(string(c.Verdict.Condition), c.Verdict.Reason), key, c.Since)
 	}
-	for _, k := range in.KeysOff {
+	for _, k := range off {
 		add(secretRejected, k.Name, k.At)
 	}
 	slices.SortStableFunc(all, func(a, b health.Condition) int { return cmp.Compare(rank(a.Level), rank(b.Level)) })
@@ -128,6 +140,11 @@ func rank(l health.Level) int {
 		return 0
 	}
 	return 1
+}
+
+// arrKeys are the settings with the API key of each arr.
+var arrKeys = map[string]string{
+	library.ArrSonarr: string(settings.SecretSonarrAPIKey), library.ArrRadarr: string(settings.SecretRadarrAPIKey),
 }
 
 // named says that another condition tells why a component of kind is failing with v: the store

@@ -231,6 +231,45 @@ func TestEveryArrWalkFailingIsDegraded(t *testing.T) {
 	}
 }
 
+// TestAnArrThatAnswersAgainIsNoFaultAnyMore: after a start of the host Sonarr and Radarr come back
+// one after the other. The fault of each ends with the round of the watch that hears it, though no
+// check has read its library yet.
+func TestAnArrThatAnswersAgainIsNoFaultAnyMore(t *testing.T) {
+	t.Parallel()
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{})
+	f := libraryFixture{entries: map[int]int64{1: gib}, copies: []fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}}}
+	f.serve(t, up, p.clock.now())
+	up.failLists(0, http.StatusServiceUnavailable, http.StatusServiceUnavailable)
+	p.runExecuted(t, passes.KindFull)
+	want := func(when string, sonarr, radarr float64) {
+		t.Helper()
+		page := p.scrape(t)
+		for arr, value := range map[string]float64{"sonarr": sonarr, "radarr": radarr} {
+			page.want(t, when, seriesCondition, map[string]string{"code": "arr_unavailable", "id": arr}, value)
+			page.want(t, when, seriesCondition, map[string]string{"code": "walk_failed", "id": arr}, 0)
+		}
+	}
+	want("after the check", 1, 1)
+	up.goesAway("radarr")
+	p.clock.advance(time.Minute)
+	p.watchRound(t)
+	want("once Sonarr answers", 0, 1)
+	up.goesAway("")
+	p.clock.advance(time.Minute)
+	p.watchRound(t)
+	want("once Radarr answers too", 0, 0)
+	if got := p.condition(t, "arr:radarr").Verdict; got != (healthstate.Verdict{State: healthstate.Degraded, Reason: "arr_unavailable"}) {
+		t.Errorf("radarr = %+v, want it degraded until a full check has read it", got)
+	}
+	up.failLists(0, 0, 0)
+	p.clock.advance(time.Minute)
+	p.runExecuted(t, passes.KindFull)
+	if got := p.condition(t, "arr:sonarr").Verdict.State; got != healthstate.OK {
+		t.Errorf("after a full check sonarr is %s, want it ok", got)
+	}
+}
+
 // TestUnstoredFinishesCarryTheirOutcome reads the run rows the executor
 // writes for passes whose finish the publish did not store: a
 // quick check whose probe fails finishes degraded probe-failed and

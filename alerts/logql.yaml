@@ -20,7 +20,7 @@ groups:
         expr: |
           (
             sum by (msg) (count_over_time(
-              {service_name="seadex-scout"} |~ `"level":\s*"ERROR"` | json
+              {service_name="seadex-scout"} |~ `"level"\s*:\s*"ERROR"` | json
                 | msg!~`condition\.state\.began|condition\.state\.changed|condition\.state\.stands`
                 | msg!~`arr\.client\.refused|arr\.gate\.code_unknown|arr\.key\.missing|arr\.key\.unopened|callgate\.credential\.disabled|connection\.address\.unchanged`
                 | msg!~`feed\.request\.refused|scan\.pass\.finished|scan\.pass\.panicked|settings\.section\.unread|settings\.store\.unread`
@@ -61,7 +61,7 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |~ `"msg":\s*"condition\.state\.`
+              {service_name="seadex-scout"} |~ `"msg"\s*:\s*"condition\.state\.`
                 | json | code=~`pass_failed|walk_failed|no_feed_key|prowlarr_key_missing|secret_rejected` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
             or
@@ -73,7 +73,7 @@ groups:
           or
           (
             sum by (code, id) (count_over_time(
-              {service_name="seadex-scout"} |~ `"msg":\s*"condition\.state\.began` | json | code=`pass_failed` [5m]
+              {service_name="seadex-scout"} |~ `"msg"\s*:\s*"condition\.state\.began` | json | code=`pass_failed` [5m]
             ))
             or
             sum by (code, id) (count_over_time(
@@ -104,10 +104,10 @@ groups:
             the previous check left them. The Checks status block in the web
             UI names the cause. It resolves when a check succeeds.
             {{- else if eq $labels.code "walk_failed" -}}
-            {{ $labels.id }} refuses the key or gives an answer that
-            seadex-scout cannot use, so its library stays as last read. The
-            {{ $labels.id }} status block in the web UI's Connections settings
-            names the failure.
+            {{ $labels.id }} refuses the key, has a certificate that nobody
+            trusts, or gives an answer that seadex-scout cannot use. Its library
+            stays as last read. The {{ $labels.id }} status block in the web
+            UI's Connections settings names the failure.
             {{- else if eq $labels.code "no_feed_key" -}}
             A Prowlarr Torznab URL is set but no feed key exists, so the feed
             answers every request with an "API Disabled" error. Create a feed
@@ -132,7 +132,7 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |~ `"msg":\s*"condition\.state\.`
+              {service_name="seadex-scout"} |~ `"msg"\s*:\s*"condition\.state\.`
                 | json | code=~`arr_unavailable` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
             or
@@ -147,17 +147,17 @@ groups:
         annotations:
           summary: "{{ $labels.id }} does not give seadex-scout its library"
           description: >-
-            {{ $labels.id }} has not answered for 5 minutes, or only with an
-            error of its own, so its library stays as last read. seadex-scout
-            asks again each minute. The {{ $labels.id }} status block in the web
-            UI's Connections settings names the failure.
+            {{ $labels.id }} has not answered for 5 minutes, or only as one that
+            starts, so its library stays as last read. seadex-scout asks again
+            each minute. The {{ $labels.id }} status block in the web UI's
+            Connections settings names the failure.
 
       # The files of the store and their backups.
       - alert: SeadexScoutStoreFault
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |~ `"msg":\s*"condition\.state\.`
+              {service_name="seadex-scout"} |~ `"msg"\s*:\s*"condition\.state\.`
                 | json | code=~`store_lost|store_gone|store_end_unknown|store_damaged|store_saves_failing|store_limit_reached|store_limit_near|store_disk_low|store_log_long|backup_late|backup_folder_gone|backup_old_stay` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
             or
@@ -243,7 +243,7 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |~ `"msg":\s*"condition\.state\.`
+              {service_name="seadex-scout"} |~ `"msg"\s*:\s*"condition\.state\.`
                 | json | code=~`backup_failed` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
             or
@@ -263,19 +263,19 @@ groups:
             every 15 minutes, and the alert resolves with the next good backup.
 
       # What lets people and programs in: the file of the accounts, the key file, the
-      # settings of the sign-in, and the names and proxies they come by. The checks go on
-      # meanwhile, as far as their keys open.
+      # settings of the sign-in and of the feed, and the names and proxies they come by. The
+      # checks go on meanwhile, as far as their keys open.
       - alert: SeadexScoutAccessFault
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |~ `"msg":\s*"condition\.state\.`
-                | json | code=~`accounts_unavailable|key_file_missing|key_file_foreign|key_file_older|key_file_unusable|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused` or code=`settings_invalid` and id=~`address|factors|stay` | unwrap standing | __error__=`` [1h]
+              {service_name="seadex-scout"} |~ `"msg"\s*:\s*"condition\.state\.`
+                | json | code=~`accounts_unavailable|key_file_missing|key_file_foreign|key_file_older|key_file_unusable|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused` or (code=`settings_invalid` and id=~`address|factors|stay|indexer`) | unwrap standing | __error__=`` [1h]
             ) by (code, id)
             or
             last_over_time(
               {service_name="seadex-scout"} |~ `^time=\S+ level=[A-Z]+ msg=condition\.state\.`
-                | logfmt | code=~`accounts_unavailable|key_file_missing|key_file_foreign|key_file_older|key_file_unusable|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused` or code=`settings_invalid` and id=~`address|factors|stay` | unwrap standing | __error__=`` [1h]
+                | logfmt | code=~`accounts_unavailable|key_file_missing|key_file_foreign|key_file_older|key_file_unusable|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused` or (code=`settings_invalid` and id=~`address|factors|stay|indexer`) | unwrap standing | __error__=`` [1h]
             ) by (code, id)
           ) > 0
         for: 5m
@@ -293,6 +293,8 @@ groups:
             seadex-scout has a key file from before
             {{- else if eq $labels.code "key_file_unusable" -}}
             seadex-scout cannot use its key file
+            {{- else if eq $labels.id "indexer" -}}
+            seadex-scout serves no Torznab feed until you save a setting
             {{- else if eq $labels.code "settings_invalid" -}}
             seadex-scout cannot use a setting of the sign-in
             {{- else if eq $labels.code "trusted_proxies_refused" -}}
@@ -320,6 +322,10 @@ groups:
             The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and
             no authenticator app is accepted. The file holds no key, or belongs
             to another user. `store.key.unread` in the log says what helps.
+            {{- else if eq $labels.id "indexer" -}}
+            A setting of the section indexer is not valid any more, such as
+            after an update. Sonarr and Radarr get nothing from the feed, and
+            the checks fail. Save the section again in Settings.
             {{- else if eq $labels.code "settings_invalid" -}}
             The section {{ $labels.id }} is not valid any more, such as after an
             update. Save it again in Settings. A second factor that cannot be
@@ -344,13 +350,13 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |~ `"msg":\s*"condition\.state\.`
-                | json | code=~`settings_unconfirmed|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid` or code=`settings_invalid` and id!~`address|factors|stay` | unwrap standing | __error__=`` [1h]
+              {service_name="seadex-scout"} |~ `"msg"\s*:\s*"condition\.state\.`
+                | json | code=~`settings_unconfirmed|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid` or (code=`settings_invalid` and id!~`address|factors|stay|indexer`) | unwrap standing | __error__=`` [1h]
             ) by (code, id)
             or
             last_over_time(
               {service_name="seadex-scout"} |~ `^time=\S+ level=[A-Z]+ msg=condition\.state\.`
-                | logfmt | code=~`settings_unconfirmed|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid` or code=`settings_invalid` and id!~`address|factors|stay` | unwrap standing | __error__=`` [1h]
+                | logfmt | code=~`settings_unconfirmed|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid` or (code=`settings_invalid` and id!~`address|factors|stay|indexer`) | unwrap standing | __error__=`` [1h]
             ) by (code, id)
           ) > 0
         for: 1h
@@ -392,7 +398,7 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |~ `"msg":\s*"condition\.state\.`
+              {service_name="seadex-scout"} |~ `"msg"\s*:\s*"condition\.state\.`
                 | json | code=~`seadex_unreachable|seadex_catalogue_fetch_failing|seadex_window_oversize|anilist_lookups_failing|mapping_stale` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
             or
@@ -454,7 +460,7 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |~ `"msg":\s*"condition\.state\.`
+              {service_name="seadex-scout"} |~ `"msg"\s*:\s*"condition\.state\.`
                 | json | code=~`library_walk_partial|library_walk_empty` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
             or
@@ -497,7 +503,7 @@ groups:
       - alert: SeadexScoutScanStalled
         expr: |
           absent_over_time(
-            {service_name="seadex-scout"} |~ `("msg":\s*"|^time=\S+ level=[A-Z]+ msg=)(scan\.pass\.(started|finished)|store\.file\.open_failed)[" ]` [3h]
+            {service_name="seadex-scout"} |~ `("msg"\s*:\s*"|^time=\S+ level=[A-Z]+ msg=)(scan\.pass\.(started|finished)|store\.file\.open_failed)[" ]` [3h]
           )
         for: 15m
         labels:
@@ -514,8 +520,8 @@ groups:
       - alert: SeadexScoutReconcileStalled
         expr: |
           absent_over_time(
-            {service_name="seadex-scout"} |~ `("msg":\s*"|^time=\S+ level=[A-Z]+ msg=)scan\.pass\.finished[" ]`
-              |~ `("kind":\s*"?full\b|^time=.*\bkind=full\b)` |~ `("outcome":\s*"?(ok|degraded)\b|^time=.*\boutcome=(ok|degraded)\b)` |~ `("judged":\s*"?[0-9]|^time=.*\bjudged=[0-9])` [72h]
+            {service_name="seadex-scout"} |~ `("msg"\s*:\s*"|^time=\S+ level=[A-Z]+ msg=)scan\.pass\.finished[" ]`
+              |~ `("kind"\s*:\s*"?full\b|^time=.*\bkind=full\b)` |~ `("outcome"\s*:\s*"?(ok|degraded)\b|^time=.*\boutcome=(ok|degraded)\b)` |~ `("judged"\s*:\s*"?[0-9]|^time=.*\bjudged=[0-9])` [72h]
           )
         for: 1h
         labels:
@@ -532,7 +538,7 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |~ `"msg":\s*"condition\.state\.`
+              {service_name="seadex-scout"} |~ `"msg"\s*:\s*"condition\.state\.`
                 | json | code=~`store_unreadable|store_format|store_update_failed` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
             or
@@ -567,7 +573,7 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |~ `"msg":\s*"finding\.release\.`
+              {service_name="seadex-scout"} |~ `"msg"\s*:\s*"finding\.release\.`
                 | json | class=`better_release` | unwrap standing | __error__=`` [12h]
             ) by (ab_tracker, ab_url, al_id, arr, arr_url, entry_url, finding, info_hash, nyaa_url, public_tracker, public_url, recommended_group, seadex_tags, seadex_url, season, title)
             or
@@ -596,7 +602,7 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |~ `"msg":\s*"finding\.release\.`
+              {service_name="seadex-scout"} |~ `"msg"\s*:\s*"finding\.release\.`
                 | json | class=`mixed_group` | unwrap standing | __error__=`` [12h]
             ) by (al_id, arr, arr_url, entry_url, finding, recommended_group, seadex_tags, seadex_url, season, title)
             or
@@ -624,7 +630,7 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |~ `"msg":\s*"finding\.release\.`
+              {service_name="seadex-scout"} |~ `"msg"\s*:\s*"finding\.release\.`
                 | json | class=`unverifiable` | unwrap standing | __error__=`` [12h]
             ) by (al_id, arr, arr_url, cause, entry_url, finding, order, recommended_group, seadex_url, season, title)
             or

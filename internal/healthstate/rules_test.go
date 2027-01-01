@@ -87,17 +87,29 @@ func TestArrRule(t *testing.T) {
 		return healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed, Failure: &f}
 	}
 	runRule(t, healthstate.Arr, map[string]ruleCase[healthstate.ArrFacts]{
-		"not configured":                              {healthstate.ArrFacts{Walk: healthstate.WalkComplete}, v(healthstate.NotConfigured, "")},
-		"unknown before the first full check":         {arr("", 0, 0), v(healthstate.Unknown, "")},
-		"ok after a complete walk":                    {arr(healthstate.WalkComplete, 0, 0), v(healthstate.OK, "")},
-		"failing on a failed walk":                    {arr(healthstate.WalkFailed, 0, 0), v(healthstate.Failing, "walk_failed")},
-		"failing on one that a refused key ended":     {walk(arrwalk.ArrFailure{Code: arrwalk.FailureUnauthorized, Status: 401}), v(healthstate.Failing, "walk_failed")},
-		"failing on one whose key waits":              {walk(arrwalk.ArrFailure{Code: arrwalk.FailureNotSent, Reason: "credential_wait"}), v(healthstate.Failing, "walk_failed")},
-		"failing on an arr of another version":        {walk(arrwalk.ArrFailure{Code: arrwalk.FailureUnsupported}), v(healthstate.Failing, "walk_failed")},
-		"failing on a page in front of the arr":       {walk(arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "redirect"}), v(healthstate.Failing, "walk_failed")},
-		"failing on an arr nobody reaches":            {walk(arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "refused"}), v(healthstate.Failing, "arr_unavailable")},
-		"failing on an arr that takes too long":       {walk(arrwalk.ArrFailure{Code: arrwalk.FailureTimeout}), v(healthstate.Failing, "arr_unavailable")},
-		"failing on an arr that is starting":          {walk(arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: 503, Transient: true}), v(healthstate.Failing, "arr_unavailable")},
+		"not configured":                             {healthstate.ArrFacts{Walk: healthstate.WalkComplete}, v(healthstate.NotConfigured, "")},
+		"unknown before the first full check":        {arr("", 0, 0), v(healthstate.Unknown, "")},
+		"ok after a complete walk":                   {arr(healthstate.WalkComplete, 0, 0), v(healthstate.OK, "")},
+		"failing on a failed walk":                   {arr(healthstate.WalkFailed, 0, 0), v(healthstate.Failing, "walk_failed")},
+		"failing on one that a refused key ended":    {walk(arrwalk.ArrFailure{Code: arrwalk.FailureUnauthorized, Status: 401}), v(healthstate.Failing, "walk_failed")},
+		"failing on one whose key waits":             {walk(arrwalk.ArrFailure{Code: arrwalk.FailureNotSent, Reason: "credential_wait"}), v(healthstate.Failing, "walk_failed")},
+		"failing on an arr of another version":       {walk(arrwalk.ArrFailure{Code: arrwalk.FailureUnsupported}), v(healthstate.Failing, "walk_failed")},
+		"failing on a page in front of the arr":      {walk(arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "redirect"}), v(healthstate.Failing, "walk_failed")},
+		"failing on an arr nobody reaches":           {walk(arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "refused"}), v(healthstate.Failing, "arr_unavailable")},
+		"failing on an arr that takes too long":      {walk(arrwalk.ArrFailure{Code: arrwalk.FailureTimeout}), v(healthstate.Failing, "arr_unavailable")},
+		"failing on an arr that is starting":         {walk(arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: 503, Transient: true}), v(healthstate.Failing, "arr_unavailable")},
+		"failing on a proxy whose arr is away":       {walk(arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: 502, Transient: true}), v(healthstate.Failing, "arr_unavailable")},
+		"failing on a name nobody knows":             {walk(arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "dns"}), v(healthstate.Failing, "arr_unavailable")},
+		"failing on an arr that hangs up":            {walk(arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "reset"}), v(healthstate.Failing, "arr_unavailable")},
+		"failing on an arr that was just updated":    {walk(arrwalk.ArrFailure{Code: arrwalk.FailureChanged}), v(healthstate.Failing, "arr_unavailable")},
+		"failing on a certificate that is not right": {walk(arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "tls"}), v(healthstate.Failing, "walk_failed")},
+		"failing on what has no name":                {walk(arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "unknown"}), v(healthstate.Failing, "walk_failed")},
+		"failing on an error of its own":             {walk(arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: 500, Transient: true}), v(healthstate.Failing, "walk_failed")},
+		"degraded once the arr answers again": {func() healthstate.ArrFacts {
+			f := walk(arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "refused"})
+			f.Heard = true
+			return f
+		}(), v(healthstate.Degraded, "arr_unavailable")},
 		"failing on an arr that is left alone":        {walk(arrwalk.ArrFailure{Code: arrwalk.FailureNotSent, Reason: "upstream_held"}), v(healthstate.Failing, "arr_unavailable")},
 		"failing on an answer that waiting leaves":    {walk(arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: 404}), v(healthstate.Failing, "walk_failed")},
 		"degraded on a first empty list":              {arr(healthstate.WalkEmpty, esc-1, 0), v(healthstate.Degraded, "walk_empty")},

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/cplieger/arrapi/v4"
@@ -57,21 +58,48 @@ type ArrFailure struct {
 	Transient  bool   `json:"transient,omitempty"`
 }
 
-// Unanswered reports that the arr only does not answer now, as while it starts, so that nobody
-// has to do anything yet.
+// passing are the causes that an arr most often gives for some minutes only.
+var passing = []string{httpclient.CauseDNS.String(), httpclient.CauseRefused.String(), httpclient.CauseReset.String()}
+
+// Unanswered reports a failure that passes by itself most often, as while the arr starts or was
+// just updated, so that nobody has to do anything yet. Any other one needs somebody at once.
 func (f *ArrFailure) Unanswered() bool {
 	switch f.Code {
-	case FailureTimeout:
+	case FailureTimeout, FailureChanged:
 		return true
 	case FailureUnreachable:
-		return f.Cause != causeRedirect
+		return slices.Contains(passing, f.Cause)
 	case FailureStatus:
-		return f.Transient
+		return away(f.Status)
 	case FailureNotSent:
-		return f.Reason == string(callgate.CodeHeld) || f.Reason == string(callgate.CodeCooling)
-	case FailureChanged, FailureUnsupported, FailureUnauthorized, FailureBadAnswer, FailureEpisodesFailed:
+		return f.heldBack()
+	case FailureUnsupported, FailureUnauthorized, FailureBadAnswer, FailureEpisodesFailed:
 	}
 	return false
+}
+
+// away reports a status of an arr that starts, or of a proxy whose arr does not answer.
+func away(status int) bool {
+	return status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout
+}
+
+// heldBack reports that the arr's gate did not send the call because those before it failed.
+func (f *ArrFailure) heldBack() bool {
+	return f.Code == FailureNotSent && (f.Reason == string(callgate.CodeHeld) || f.Reason == string(callgate.CodeCooling))
+}
+
+// Because is f, or last, why the calls before it failed, for one that was only held back.
+func (f *ArrFailure) Because(last *ArrFailure) *ArrFailure {
+	if last != nil && f.heldBack() {
+		return last
+	}
+	return f
+}
+
+// OfKey reports that the arr refuses the API key, or that it is sent no more for that.
+func (f *ArrFailure) OfKey() bool {
+	return f.Code == FailureUnauthorized ||
+		f.Code == FailureNotSent && (f.Reason == string(callgate.CodeCredentialWait) || f.Reason == string(callgate.CodeCredentialDisabled))
 }
 
 // Redact makes arr-written text fit to store. The composition root hands
@@ -327,7 +355,7 @@ func GateAnswer(err error) callgate.Answer {
 		a.Kind = callgate.Refused
 	case a.Status == http.StatusTooManyRequests, a.Status == http.StatusServiceUnavailable && retryAfter > 0:
 		a.Kind, a.RetryAfter = callgate.Limited, retryAfter
-	case a.Status == http.StatusBadGateway, a.Status == http.StatusServiceUnavailable, a.Status == http.StatusGatewayTimeout:
+	case away(a.Status):
 		a.Kind, a.Attributed = callgate.Transient, attributed
 	default:
 		a.Kind = callgate.OK

@@ -240,8 +240,10 @@ func TestNoTextOfOthersMovesALogRule(t *testing.T) {
 				t.Fatalf("%s reads no line; in JSON: %t", r.Alert, asJSON)
 			}
 			own := strings.TrimSpace(lines[i])
-			if anew := writtenAnew(t, own); asJSON && !alertrules.Matches(t, path, r.Alert, anew) {
-				t.Errorf("%s does not take its own line from a collector that drops the time and orders the fields:\n%s", r.Alert, anew)
+			for _, form := range []string{writtenAnew(t, own), strings.ReplaceAll(own, `":`, `" : `)} {
+				if asJSON && !alertrules.Matches(t, path, r.Alert, form) {
+					t.Errorf("%s does not take its own line as a collector has written it anew:\n%s", r.Alert, form)
+				}
 			}
 			like = append(like, own)
 		}

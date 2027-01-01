@@ -90,11 +90,14 @@ const (
 	otherwise                 // yes: the copy was at its best, had another finding, or is ignored
 )
 
-// since is what c means for every finding but the one it fires, if it fires one.
-func (c *judged) since(fires bool) comeback {
+// since is what c means for every finding but the one it fires, if it fires one. Only one that
+// was told takes the place of the others: one that is no news says nothing new of them.
+func (c *judged) since(fires, told bool) comeback {
 	switch a := wire.Action(c.Release.Action); {
-	case fires, c.Ignored, a == wire.ActionNoneAtBest:
+	case told, c.Ignored, a == wire.ActionNoneAtBest:
 		return otherwise
+	case fires:
+		return asBefore
 	case a == "", c.NoFile:
 		return replaced
 	}
@@ -104,7 +107,7 @@ func (c *judged) since(fires bool) comeback {
 // gateCopy tells c's finding when it fires and resolves every other open
 // one of c. It reports whether it forfeited a new one.
 func (t *Tables) gateCopy(tx *store.Tx, c *judged, now store.Millis) (forfeit bool, err error) {
-	firing := ""
+	firing, told := "", false
 	if class, ok := classOf(&c.Release); ok && !c.Ignored {
 		rel := c.Release
 		rel.Class = class
@@ -113,7 +116,7 @@ func (t *Tables) gateCopy(tx *store.Tx, c *judged, now store.Millis) (forfeit bo
 		if aerr != nil {
 			return false, aerr
 		}
-		forfeit = wrote && c.Baseline
+		forfeit, told = wrote && c.Baseline, wrote && !c.Baseline
 	}
 	resolved, err := store.All(tx.Read(), scanTold, `update alerts set resolved_at = ?
 		where al_id = ? and arr = ? and finding <> ? and resolved_at = 0 and not forfeited
@@ -122,7 +125,7 @@ func (t *Tables) gateCopy(tx *store.Tx, c *judged, now store.Millis) (forfeit bo
 	if len(resolved) > 0 {
 		tx.Changed(store.TopicFinding)
 	}
-	if next := c.since(firing != ""); err == nil && next > asBefore {
+	if next := c.since(firing != "", told); err == nil && next > asBefore {
 		_, err = tx.Exec("update alerts set again = ? where al_id = ? and arr = ? and finding <> ? and again < ?", next, c.Release.AniListID, c.Release.Arr, firing, next)
 	}
 	for i := range resolved {

@@ -131,7 +131,7 @@ func TestABackupByCommandRemovesNone(t *testing.T) {
 	if err := files.Backups.SetKeep(allStay(files.Config().Files)); err != nil {
 		t.Fatal(err)
 	}
-	for range 8 { // one more than the first number of them keeps
+	for range 10 { // more than any number that counts at the first start
 		storetest.Backup(t, p.c.db.db)
 	}
 	before := p.backupFiles(t)
@@ -140,8 +140,8 @@ func TestABackupByCommandRemovesNone(t *testing.T) {
 		t.Fatalf("store backup exits %d", code)
 	}
 	after := p.backupFiles(t)
-	if len(before) != 16 || len(after) != 18 {
-		t.Errorf("%d files of backups before the command and %d after it, want the 16 of eight and the 18 of nine", len(before), len(after))
+	if len(before) != 20 || len(after) != 22 {
+		t.Errorf("%d files of backups before the command and %d after it, want the 20 of ten and the 22 of eleven", len(before), len(after))
 	}
 	for _, f := range before {
 		if !slices.Contains(after, f) {

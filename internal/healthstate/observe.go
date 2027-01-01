@@ -110,10 +110,17 @@ func (*Tables) ObserveScout(tx *store.Tx, f *ScoutFacts, now time.Time) error {
 }
 
 // ObserveArr writes arr's walk component from f at now; failure is the
-// failed walk's class, nil when the walk did not fail.
+// failed walk's class, nil when the walk did not fail. One that says only that nothing was sent
+// takes its cause from the watch.
 func (t *Tables) ObserveArr(tx *store.Tx, arr string, f *ArrFacts, failure *arrwalk.ArrFailure, now time.Time) error {
 	kept := *f
-	kept.Failure = t.redacted(failure)
+	if failure != nil {
+		watch, _, err := t.ArrWatchFacts(tx.Read(), arr)
+		if err != nil {
+			return err
+		}
+		kept.Failure, kept.FailedAt = t.redacted(failure.Because(watch.Failure)), now
+	}
 	kept.Unread = make([]SeriesFailure, len(f.Unread))
 	for i := range f.Unread {
 		kept.Unread[i] = SeriesFailure{ArrID: f.Unread[i].ArrID, Failure: *t.redacted(&f.Unread[i].Failure)}
@@ -132,6 +139,23 @@ func (t *Tables) redacted(f *arrwalk.ArrFailure) *arrwalk.ArrFailure {
 		return nil
 	}
 	return new(f.Redacted(t.redact))
+}
+
+// ArrHeard notes that arr has answered its watch in the round that began at the time at, which
+// ends the fault of a full check that arr did not answer before.
+func (t *Tables) ArrHeard(tx *store.Tx, arr string, at time.Time) error {
+	f, err := t.ArrFacts(tx.Read(), arr)
+	if err != nil || !f.ends(at) {
+		return err
+	}
+	f.Heard = true
+	return observe(tx, ComponentID(KindArr, arr), &f, at)
+}
+
+// ArrFaultEnds reports that ArrHeard at the time at would end a fault.
+func (t *Tables) ArrFaultEnds(r *store.ReadTx, arr string, at time.Time) (bool, error) {
+	f, err := t.ArrFacts(r, arr)
+	return err == nil && f.ends(at), err
 }
 
 // ObserveArrWatch writes arr's watch component from f at now.

@@ -53,10 +53,10 @@ groups:
             the previous check left them. The Checks status block in the web
             UI names the cause. It resolves when a check succeeds.
             {{- else if eq $labels.code "walk_failed" -}}
-            {{ $labels.id }} refuses the key or gives an answer that
-            seadex-scout cannot use, so its library stays as last read. The
-            {{ $labels.id }} status block in the web UI's Connections settings
-            names the failure.
+            {{ $labels.id }} refuses the key, has a certificate that nobody
+            trusts, or gives an answer that seadex-scout cannot use. Its library
+            stays as last read. The {{ $labels.id }} status block in the web
+            UI's Connections settings names the failure.
             {{- else if eq $labels.code "no_feed_key" -}}
             A Prowlarr Torznab URL is set but no feed key exists, so the feed
             answers every request with an "API Disabled" error. Create a feed
@@ -85,10 +85,10 @@ groups:
         annotations:
           summary: "{{ $labels.id }} does not give seadex-scout its library"
           description: >-
-            {{ $labels.id }} has not answered for 5 minutes, or only with an
-            error of its own, so its library stays as last read. seadex-scout
-            asks again each minute. The {{ $labels.id }} status block in the web
-            UI's Connections settings names the failure.
+            {{ $labels.id }} has not answered for 5 minutes, or only as one that
+            starts, so its library stays as last read. seadex-scout asks again
+            each minute. The {{ $labels.id }} status block in the web UI's
+            Connections settings names the failure.
 
       # The files of the store and their backups. The Store
       # component of the web UI shows the same codes, with the file in id.
@@ -181,12 +181,12 @@ groups:
             every 15 minutes, and the alert resolves with the next good backup.
 
       # What lets people and programs in: the file of the accounts, the key file, the
-      # settings of the sign-in, and the names and proxies they come by. The checks go on
-      # meanwhile, as far as their keys open.
+      # settings of the sign-in and of the feed, and the names and proxies they come by. The
+      # checks go on meanwhile, as far as their keys open.
       - alert: SeadexScoutAccessFault
         expr: >-
           seadex_scout_condition{code=~"accounts_unavailable|key_file_missing|key_file_foreign|key_file_older|key_file_unusable|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused"} == 1
-          or seadex_scout_condition{code="settings_invalid",id=~"address|factors|stay"} == 1
+          or seadex_scout_condition{code="settings_invalid",id=~"address|factors|stay|indexer"} == 1
         for: 5m
         labels:
           severity: warning
@@ -202,6 +202,8 @@ groups:
             seadex-scout has a key file from before
             {{- else if eq $labels.code "key_file_unusable" -}}
             seadex-scout cannot use its key file
+            {{- else if eq $labels.id "indexer" -}}
+            seadex-scout serves no Torznab feed until you save a setting
             {{- else if eq $labels.code "settings_invalid" -}}
             seadex-scout cannot use a setting of the sign-in
             {{- else if eq $labels.code "trusted_proxies_refused" -}}
@@ -229,6 +231,10 @@ groups:
             The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and
             no authenticator app is accepted. The file holds no key, or belongs
             to another user. `store.key.unread` in the log says what helps.
+            {{- else if eq $labels.id "indexer" -}}
+            A setting of the section indexer is not valid any more, such as
+            after an update. Sonarr and Radarr get nothing from the feed, and
+            the checks fail. Save the section again in Settings.
             {{- else if eq $labels.code "settings_invalid" -}}
             The section {{ $labels.id }} is not valid any more, such as after an
             update. Save it again in Settings. A second factor that cannot be
@@ -252,7 +258,7 @@ groups:
       - alert: SeadexScoutNeedsYou
         expr: >-
           seadex_scout_condition{code=~"settings_unconfirmed|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid"} == 1
-          or seadex_scout_condition{code="settings_invalid",id!~"address|factors|stay"} == 1
+          or seadex_scout_condition{code="settings_invalid",id!~"address|factors|stay|indexer"} == 1
         for: 1h
         labels:
           severity: warning

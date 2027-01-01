@@ -316,6 +316,11 @@ func TestAFindingThatReturns(t *testing.T) {
 			c.Release.Cause = "order_not_in_order"
 			return c
 		}, always},
+		"in such an order, with what was known": {func(c judged) judged {
+			c = another(wire.ActionNoneNotJudged)(c)
+			c.Release.Cause, c.Baseline = "order_not_in_order", true
+			return c
+		}, never},
 		"its file deleted": {func(c judged) judged {
 			c.NoFile, c.Release.HeldGroups = true, nil
 			return as(wire.ActionNoneNotJudged)(c)

@@ -81,7 +81,7 @@ func TestHealthRead(t *testing.T) {
 		if c == nil {
 			t.Fatal("no arr:sonarr")
 		}
-		if c.Kind != wire.ComponentArr || c.Arr != wire.ArrSonarr || c.State != wire.HealthFailing || c.Reason != "arr_unavailable" {
+		if c.Kind != wire.ComponentArr || c.Arr != wire.ArrSonarr || c.State != wire.HealthFailing || c.Reason != "walk_failed" {
 			t.Errorf("component = %+v", c)
 		}
 		if c.Failure == nil || c.Failure.Detail != cutDetail {
@@ -338,7 +338,7 @@ func TestHealthGates(t *testing.T) {
 		son.Gate.Until == nil || !son.Gate.Until.Equal(until) || son.Gate.Pool != nil {
 		t.Fatalf("arr:sonarr = %+v, want its gate slowed until %v", son, until)
 	}
-	if son.State != wire.HealthFailing || son.Reason != "arr_unavailable" {
+	if son.State != wire.HealthFailing || son.Reason != "walk_failed" {
 		t.Errorf("arr:sonarr = %s %s, want its walk's verdict: the gate never judges an arr", son.State, son.Reason)
 	}
 	if rad := componentByID(h.Components, "arr:radarr"); rad == nil || rad.Gate == nil || rad.Gate.Health != wire.GateOK || rad.Gate.Until != nil || rad.Gate.Code != "" {

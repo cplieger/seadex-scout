@@ -179,14 +179,16 @@ func failureOf(err error, prev *arrwalk.ArrFailure) (arrwalk.ArrFailure, bool) {
 // the reason err or good for nil, changes it: a run of failures begins, its
 // failure's class changes, it reaches failedTicks, or it ends. Both ends of
 // the run are tick start times, so how long a read takes never moves the
-// boundary.
+// boundary. A good tick also ends the fault of a full check that arr did not answer.
 func (w *Watch) observe(ctx context.Context, tg Target, start time.Time, err error) error {
 	arr := tg.Name
 	var prev healthstate.ArrWatchFacts
-	var known bool
-	if verr := w.st.View(ctx, func(r *store.ReadTx) (err error) {
-		prev, known, err = w.src.Health.ArrWatchFacts(r, arr)
-		return err
+	var known, ends bool
+	if verr := w.st.View(ctx, func(r *store.ReadTx) (verr error) {
+		if prev, known, verr = w.src.Health.ArrWatchFacts(r, arr); verr == nil && err == nil {
+			ends, verr = w.src.Health.ArrFaultEnds(r, arr, start)
+		}
+		return verr
 	}); verr != nil {
 		return verr
 	}
@@ -207,8 +209,10 @@ func (w *Watch) observe(ctx context.Context, tg Target, start time.Time, err err
 		} else if prev.Failing == next.Failing {
 			return nil
 		}
-	case known && prev.Failure == nil:
+	case known && prev.Failure == nil && !ends:
 		return nil
+	case known && prev.Failure == nil:
+		next = prev
 	case known:
 		next = healthstate.ArrWatchFacts{AnswersSince: start}
 		line = func(tx *store.Tx) { tx.Log().Info("arr.status.recovered", "arr", arr) }
@@ -220,6 +224,11 @@ func (w *Watch) observe(ctx context.Context, tg Target, start time.Time, err err
 		}
 		if line != nil {
 			line(tx)
+		}
+		if ends {
+			if err := w.src.Health.ArrHeard(tx, arr, start); err != nil {
+				return err
+			}
 		}
 		return w.src.Health.ObserveArrWatch(tx, arr, next, start)
 	})

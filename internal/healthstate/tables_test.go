@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
@@ -139,9 +140,11 @@ func TestCondition(t *testing.T) {
 	t.Run("a standing failure keeps its since and shows the newest words", func(t *testing.T) {
 		f := openStore(t)
 		f.observeArr(t, "sonarr", walkFailed, &refused, t0)
-		again := status500
+		starting := status500
+		starting.Status = 503
+		again := starting
 		again.Detail = "a different message"
-		for i, fail := range []arrwalk.ArrFailure{status500, again} {
+		for i, fail := range []arrwalk.ArrFailure{starting, again} {
 			at := t0.Add(time.Duration(i+1) * time.Hour)
 			f.observeArr(t, "sonarr", walkFailed, &fail, at)
 			if c, _ := f.condition(t, sonarrWalk, at); c.Failure != fail || !c.Since.Equal(t0) {
@@ -309,6 +312,56 @@ func TestArrWatchReadsFromItsFirstFailedTick(t *testing.T) {
 	observe(healthstate.ArrWatchFacts{}, eighth.Add(time.Minute))
 	if c, _ := f.condition(t, sonarrWatch, eighth.Add(time.Minute)); c.Verdict != v(healthstate.OK, "") || !c.Since.Equal(eighth.Add(time.Minute)) {
 		t.Errorf("after a good tick = %+v, want OK since then", c)
+	}
+}
+
+// TestAnArrThatAnswersAgain: what the watch hears ends the fault of a full check that the arr did
+// not answer, and no other one. A round that began before that check knows nothing of it.
+func TestAnArrThatAnswersAgain(t *testing.T) {
+	refused := arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "refused"}
+	certificate := arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "tls"}
+	key := arrwalk.ArrFailure{Code: arrwalk.FailureUnauthorized, Status: 401}
+	for name, tc := range map[string]struct {
+		failure arrwalk.ArrFailure
+		heard   time.Duration
+		want    healthstate.Verdict
+	}{
+		"away":                       {refused, time.Minute, v(healthstate.Degraded, "arr_unavailable")},
+		"away, heard before":         {refused, -time.Minute, v(healthstate.Failing, "arr_unavailable")},
+		"with a certificate":         {certificate, time.Minute, v(healthstate.Failing, "walk_failed")},
+		"with a key that it refuses": {key, time.Minute, v(healthstate.Failing, "walk_failed")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := openStore(t)
+			walk := healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed}
+			observe := func(fn func(*store.Tx) error) { t.Helper(); storetest.Write(t, f.st, fn) }
+			observe(func(tx *store.Tx) error { return f.h.ObserveArr(tx, "sonarr", &walk, &tc.failure, t0) })
+			at := t0.Add(tc.heard)
+			observe(func(tx *store.Tx) error { return f.h.ArrHeard(tx, "sonarr", at) })
+			if c, _ := f.condition(t, sonarrWalk, t0.Add(time.Hour)); c.Verdict != tc.want || c.Failure != tc.failure {
+				t.Errorf("= %+v, want %+v with its failure", c, tc.want)
+			}
+			observe(func(tx *store.Tx) error { return f.h.ObserveArr(tx, "sonarr", &walk, &refused, t0.Add(time.Hour)) })
+			if c, _ := f.condition(t, sonarrWalk, t0.Add(time.Hour)); c.Verdict != v(healthstate.Failing, "arr_unavailable") {
+				t.Errorf("after the next full check that it did not answer = %+v, want it failing again", c)
+			}
+		})
+	}
+}
+
+// TestACallThatIsNotSentHasTheCauseOfThoseBefore: the gate stops asking an arr that fails, so a
+// full check can hear only that. What the watch was told last says why.
+func TestACallThatIsNotSentHasTheCauseOfThoseBefore(t *testing.T) {
+	f := openStore(t)
+	certificate := arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "tls"}
+	storetest.Write(t, f.st, func(tx *store.Tx) error {
+		return errors.Join(
+			f.h.ObserveArrWatch(tx, "sonarr", healthstate.ArrWatchFacts{FailingSince: t0, Failure: &certificate}, t0),
+			f.h.ObserveArr(tx, "sonarr", &healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed},
+				&arrwalk.ArrFailure{Code: arrwalk.FailureNotSent, Reason: string(callgate.CodeCooling), Until: t0.Add(time.Minute)}, t0))
+	})
+	if c, _ := f.condition(t, sonarrWalk, t0); c.Verdict != v(healthstate.Failing, "walk_failed") || c.Failure != certificate {
+		t.Errorf("= %+v, want it failing for the certificate", c)
 	}
 }
 

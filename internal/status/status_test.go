@@ -14,7 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/status"
@@ -88,6 +90,39 @@ func TestConditions(t *testing.T) {
 	}
 	if none := status.Conditions(&status.Inputs{}, now); len(none) != 0 {
 		t.Errorf("with nothing wrong = %v, want none", none)
+	}
+}
+
+// TestARefusedKeyIsToldOnce: a full check that could not use the key and the key that is turned
+// off are one thing that somebody has to do. The one that was told first stays.
+func TestARefusedKeyIsToldOnce(t *testing.T) {
+	refused := arrwalk.ArrFailure{Code: arrwalk.FailureUnauthorized, Status: 401}
+	unsent := arrwalk.ArrFailure{Code: arrwalk.FailureNotSent, Reason: string(callgate.CodeCredentialDisabled)}
+	other := arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "redirect"}
+	for name, tc := range map[string]struct {
+		failure arrwalk.ArrFailure
+		off     healthstate.KeyOff
+		want    []string
+	}{
+		"the check first":              {refused, healthstate.KeyOff{Name: "sonarr_api_key", At: at.Add(35 * time.Minute)}, []string{"walk_failed"}},
+		"the key first":                {unsent, healthstate.KeyOff{Name: "sonarr_api_key", At: at.Add(-time.Hour)}, []string{"secret_rejected"}},
+		"a check that failed for more": {other, healthstate.KeyOff{Name: "sonarr_api_key", At: at.Add(-time.Hour)}, []string{"walk_failed", "secret_rejected"}},
+		"the key of the other app":     {refused, healthstate.KeyOff{Name: "radarr_api_key", At: at.Add(time.Hour)}, []string{"walk_failed", "secret_rejected"}},
+	} {
+		in := &status.Inputs{
+			Components: []healthstate.Condition{{
+				ID: "arr:sonarr", Arr: "sonarr", Since: at, Failure: tc.failure,
+				Verdict: healthstate.Verdict{State: healthstate.Failing, Reason: "walk_failed"},
+			}},
+			KeysOff: []healthstate.KeyOff{tc.off},
+		}
+		var got []string
+		for _, c := range status.Conditions(in, now) {
+			got = append(got, c.Code)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
 	}
 }
 
