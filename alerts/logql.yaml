@@ -504,23 +504,6 @@ groups:
             seadex-scout store check`, which says what is wrong and what to do.
             {{- end }}
 
-      # Each start tells that the last run ended though nobody had stopped it. The
-      # restart policy starts it again, so the third time in an hour is a loop. One
-      # that dies in each full check is slower, since these come ever later.
-      - alert: SeadexScoutCrashing
-        expr: |
-          sum(count_over_time({service_name="seadex-scout"} |~ `^(\{"time":"[^"]*","level":"[A-Z]+","msg":"|time=\S+ level=[A-Z]+ msg=)app\.last_run\.cut_off[" ]` [1h])) > 2.5
-          or sum(count_over_time({service_name="seadex-scout"} |~ `^(\{"time":"[^"]*","level":"[A-Z]+","msg":"|time=\S+ level=[A-Z]+ msg=)app\.last_run\.cut_off[" ]` [24h])) > 3.5
-        for: 0m
-        labels:
-          severity: warning
-        annotations:
-          summary: "seadex-scout keeps ending though nobody stopped it"
-          description: >-
-            It ended 3 times within an hour or 4 within a day. Usually its
-            container has too little memory, which leaves no log line. A power
-            cut or a hard kill counts too. Else the last log lines say why.
-
       # A finding is told once, again every 5 hours and at each start while it is
       # open, and when it is over, with the same fields each time and `standing` at 1
       # or 0. So it rings once and stays. reReplaceAll escapes Markdown in the texts

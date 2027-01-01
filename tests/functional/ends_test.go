@@ -12,7 +12,7 @@ import (
 	"github.com/cplieger/go/storewire/backupapi"
 )
 
-// TestEndsNobodyAskedFor: the counter behind the alert SeadexScoutCrashing counts a kill and an
+// TestEndsNobodyAskedFor: seadex_scout_unclean_ends_total counts a kill and an
 // end by the app itself over a save that the disk failed, and no end that somebody asked for. A
 // backup that comes back begins it anew.
 func TestEndsNobodyAskedFor(t *testing.T) {

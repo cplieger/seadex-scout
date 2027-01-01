@@ -13,7 +13,7 @@ import (
 )
 
 // ends says of an ERROR line that the program, or the command somebody typed, ends with it.
-// One that ends so again and again is SeadexScoutCrashing's.
+// One that ends so again and again is for a rule over every container of the host.
 const ends = "ends the program"
 
 // unhealthy says that /healthz answers 503 from then on, which an outside probe hears.

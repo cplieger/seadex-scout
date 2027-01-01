@@ -30,7 +30,6 @@ var shippedAlerts = map[string]string{
 	"SeadexScoutScanStalled":         "",
 	"SeadexScoutReconcileStalled":    "",
 	"SeadexScoutStoreUnavailable":    "",
-	"SeadexScoutCrashing":            "",
 	"SeadexScoutBetterReleaseFound":  "",
 	"SeadexScoutMixedGroupManual":    "",
 	"SeadexScoutReleaseUnverifiable": "",
@@ -40,7 +39,7 @@ var shippedAlerts = map[string]string{
 	"SeadexScoutFeedNotPolled":       "SeadexScoutFeedNotRead",
 	"SeadexScoutReportWritten":       "removed: the report command is gone",
 	"SeadexScoutRecoveryMode":        "SeadexScoutStoreUnavailable",
-	"SeadexScoutRestarting":          "SeadexScoutCrashing",
+	"SeadexScoutRestarting":          "removed: a restart loop looks alike in every container, so the public guide on monitoring has one rule for all",
 }
 
 func TestAlertsReadExportedFamilies(t *testing.T) {

@@ -414,23 +414,6 @@ groups:
             seadex-scout store check`, which says what is wrong and what to do.
             {{- end }}
 
-      # Each start counts that the last run ended though nobody had stopped it. The
-      # restart policy starts it again, so the third time in an hour is a loop. One
-      # that dies in each full check is slower, since these come ever later.
-      - alert: SeadexScoutCrashing
-        expr: >-
-          increase(seadex_scout_unclean_ends_total[1h]) > 2.5
-          or increase(seadex_scout_unclean_ends_total[24h]) > 3.5
-        for: 0m
-        labels:
-          severity: warning
-        annotations:
-          summary: "seadex-scout keeps ending though nobody stopped it"
-          description: >-
-            It ended 3 times within an hour or 4 within a day. Usually its
-            container has too little memory, which leaves no log line. A power
-            cut or a hard kill counts too. Else the last log lines say why.
-
       # The release rules read the last value of the past 12h. A restart or
       # a dead app keeps an open finding firing; the app exports 0 for 12h
       # after a real resolution, which resolves at the next evaluation.
