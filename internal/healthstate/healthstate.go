@@ -87,15 +87,3 @@ type Verdict struct {
 	Reason    string
 	Condition degradation.Condition
 }
-
-// rank orders the states by how bad they are.
-func (s State) rank() int {
-	switch s {
-	case Failing:
-		return 2
-	case Degraded:
-		return 1
-	default:
-		return 0
-	}
-}
