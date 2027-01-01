@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/finding"
 	"github.com/cplieger/seadex-scout/internal/inputs"
 	"github.com/cplieger/seadex-scout/internal/library"
+	"github.com/cplieger/seadex-scout/internal/logattr"
 	parse "github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -135,7 +136,7 @@ func releaseOf(k view.Key, c *view.Copy, arrURL, publicURL string) Release {
 func matchOf(jd *view.Judged) Match {
 	h, eps := &jd.Headline, jd.Scope.Episodes
 	m := Match{
-		Scope: jd.Scope.Kind, Episodes: view.EpisodeLabel(len(eps), func(i int) view.Episode { return eps[i] }),
+		Scope: jd.Scope.Kind, Episodes: logattr.Text(view.EpisodeLabel(len(eps), func(i int) view.Episode { return eps[i] })), EpisodesCount: len(eps),
 		MatchedBy: jd.MatchedBy, Approx: jd.Approx, Tier: jd.Tier, Revision: jd.Holds.Revision, RecommendedRevision: h.Revision,
 		Tracker: h.Tracker, URL: h.Link, Resolution: h.Resolution, Kind: h.Kind, Bytes: h.Bytes, CurrentBytes: h.CurrentBytes,
 	}
@@ -155,13 +156,13 @@ func matchOf(jd *view.Judged) Match {
 	return m
 }
 
-// recommended digests the release that jd's finding recommends, with each link where a best
-// can be had.
+// recommended digests the releases that jd's finding recommends: its headline, and each best
+// that can be had.
 func recommended(jd *view.Judged) string {
 	parts := []string{jd.Headline.Release}
 	for i := range jd.Offers {
 		if o := &jd.Offers[i]; o.Best && o.URL != "" {
-			parts = append(parts, o.URL)
+			parts = append(parts, o.Release)
 		}
 	}
 	return finding.ReleaseKey(parts)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/seadex-scout/internal/finding"
 	"github.com/cplieger/seadex-scout/internal/library"
+	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
@@ -27,9 +28,9 @@ func storedCopy(action wire.Action) view.Copy {
 			Verdict: "alt", Action: string(action), Finding: "f1", ReleaseKey: "rk1",
 			Scope: view.Scope{Kind: "season", Season: 2},
 			Offers: []view.Offer{
-				{Group: "Alt", Tracker: "Nyaa", URL: "https://nyaa.si/view/3", Pos: 0},
-				{Group: "Group", Tracker: "Nyaa", URL: "https://nyaa.si/view/1", Pos: 1, Best: true},
-				{Group: "Group", Tracker: "AB", URL: "https://animebytes.tv/torrent/2/group", Pos: 2, Best: true},
+				{Release: "r3", Group: "Alt", Tracker: "Nyaa", URL: "https://nyaa.si/view/3", Pos: 0},
+				{Release: "r1", Group: "Group", Tracker: "Nyaa", URL: "https://nyaa.si/view/1", Pos: 1, Best: true},
+				{Release: "r2", Group: "Group", Tracker: "AB", URL: "https://animebytes.tv/torrent/2/group", Pos: 2, Best: true},
 			},
 			Releases: []view.FeedRelease{{Release: "r1", Best: true}, {Release: "r2", Best: true}, {Release: "r3"}},
 		},
@@ -80,7 +81,7 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 			ABTracker: "AB", ABURL: "https://animebytes.tv/torrent/2/group",
 			SeadexURL: "https://seadex.moe/21/", ArrURL: "http://sonarr:8989/series/one-piece",
 			EntryURL: "https://scout.example/entry/21#sonarr", Action: "better_release",
-			ReleaseKey: finding.ReleaseKey([]string{"", "https://nyaa.si/view/1", "https://animebytes.tv/torrent/2/group"}),
+			ReleaseKey: finding.ReleaseKey([]string{"", "r1", "r2"}),
 		}
 		if r.Labels != want.labels(want.Finding()) {
 			t.Errorf("labels\n%+v\nwant\n%+v", r.Labels, want.labels(want.Finding()))
@@ -107,7 +108,7 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 		f.gateKeys(t, t0, sonarr21)
 		_, r := one(t, f)
 		want := Match{
-			Scope: "episodes", Episodes: "S01E11-E12, S02E01", MatchedBy: "anilist", Tier: "alt", Approx: true, Revision: "v1", RecommendedRevision: "v2",
+			Scope: "episodes", Episodes: "S01E11-E12, S02E01", EpisodesCount: 3, MatchedBy: "anilist", Tier: "alt", Approx: true, Revision: "v1", RecommendedRevision: "v2",
 			Tracker: "Nyaa", URL: "https://nyaa.si/view/1", Resolution: "1080p", Kind: "remux", Groups: []string{"Group"}, AltGroups: []string{"Alt"},
 			URLs: []string{"https://nyaa.si/view/1", "https://animebytes.tv/torrent/2/group"}, Bytes: 30, CurrentBytes: 10,
 		}
@@ -116,6 +117,35 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 		}
 		if args := want.lineArgs("newer_revision"); !slices.Contains(args, any("size_change_bytes")) || !slices.Contains(args, any(int64(20))) {
 			t.Errorf("the line has %v, want a change of size of 20 bytes", args)
+		}
+	})
+
+	t.Run("a list of episodes has an end, and the line says how many there are", func(t *testing.T) {
+		f := newLedger(t)
+		c := storedCopy(wire.ActionBetterRelease)
+		c.Judged.Scope = view.Scope{Kind: "episodes"}
+		for i := range 600 { // every other one, so no two are a range
+			c.Judged.Scope.Episodes = append(c.Judged.Scope.Episodes, view.Episode{Season: 1, Episode: 2 * i})
+		}
+		f.putCopy(t, sonarr21, &c, false)
+		f.gateKeys(t, t0, sonarr21)
+		_, r := one(t, f)
+		if m := r.Facts.Match; len(m.Episodes) > logattr.MaxTextBytes+len(logattr.TruncMarker) || !strings.HasSuffix(m.Episodes, logattr.TruncMarker) || !slices.Contains(m.lineArgs("better_release"), any(600)) {
+			t.Errorf("%d bytes of episodes, %d of them: %.60s", len(m.Episodes), m.EpisodesCount, m.Episodes)
+		}
+	})
+
+	t.Run("another address of the same release is no news", func(t *testing.T) {
+		f := newLedger(t)
+		c := storedCopy(wire.ActionBetterRelease)
+		f.putCopy(t, sonarr21, &c, false)
+		f.gateKeys(t, t0, sonarr21)
+		k, first := one(t, f)
+		c.Judged.Offers[2].URL = "https://animebytes.tv/torrents.php?id=1&torrentid=2"
+		f.putCopy(t, sonarr21, &c, false)
+		f.gateKeys(t, t0.Add(time.Hour), sonarr21)
+		if again, r := one(t, f); again != k || r.AnnouncedAt != first.AnnouncedAt {
+			t.Errorf("the row %+v under %v, want the one of before: %+v under %v", r, again, first, k)
 		}
 	})
 

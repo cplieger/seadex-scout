@@ -362,7 +362,8 @@ func offers(options []compare.Option) []view.Offer {
 	for i := range options {
 		o := &options[i]
 		out = append(out, view.Offer{
-			Group: o.Group, Tracker: o.Tracker, URL: o.URL, Bytes: o.Bytes, CurrentBytes: o.CurrentBytes, Pos: i, Best: o.Best, Notes: releaseNotes(o),
+			Release: finding.ReleaseIdentity(o.Torrent.InfoHash, o.Torrent.URL),
+			Group:   o.Group, Tracker: o.Tracker, URL: o.URL, Bytes: o.Bytes, CurrentBytes: o.CurrentBytes, Pos: i, Best: o.Best, Notes: releaseNotes(o),
 		})
 	}
 	return out

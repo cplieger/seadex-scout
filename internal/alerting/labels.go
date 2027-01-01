@@ -84,7 +84,7 @@ type Release struct {
 	EntryURL         string `json:"entry_url,omitempty"`
 	Cause            string `json:"cause,omitempty"`
 	Order            string `json:"order,omitempty"`
-	// ReleaseKey digests what the finding recommends and where that can be had, "" for none.
+	// ReleaseKey digests the releases that the finding recommends, "" for none.
 	ReleaseKey string   `json:"-"`
 	Tags       []string `json:"tags,omitempty"`
 	// HeldGroups are the groups of the files the copy held.
@@ -120,6 +120,7 @@ type Match struct {
 	URLs                []string `json:"urls,omitempty"`
 	Bytes               int64    `json:"bytes,omitempty"`
 	CurrentBytes        int64    `json:"current_bytes,omitempty"`
+	EpisodesCount       int      `json:"episodes_count,omitempty"`
 	Approx              bool     `json:"approx,omitempty"`
 }
 
@@ -131,6 +132,9 @@ func (m *Match) lineArgs(action string) []any {
 		"recommended_groups", logattr.Texts(m.Groups), "alt_groups", logattr.Texts(m.AltGroups), "tracker", logattr.Text(m.Tracker),
 		"resolution", m.Resolution, "kind", m.Kind, "codec", m.Codec, "classification_reason", logattr.Text(m.Reason),
 		"release_url", alertURL(m.URL), "release_urls", logattr.Texts(m.URLs),
+	}
+	if m.EpisodesCount > 0 {
+		out = append(out, "episodes_count", m.EpisodesCount)
 	}
 	if m.Bytes > 0 {
 		out = append(out, "recommended_bytes", m.Bytes)

@@ -99,11 +99,12 @@ type Holds struct {
 	SpecialsKnown  bool     `json:"specials_known,omitempty"`
 }
 
-// Offer is one best or alt SeaDex lists for the copy's entry. URL is its
-// tracker link when the link passed the display rule. Pos keeps SeaDex's
+// Offer is one best or alt SeaDex lists for the copy's entry. Release is its identity, in
+// FeedRelease's form, and URL its tracker link when the link passed the display rule. Pos keeps SeaDex's
 // order.
 type Offer struct {
 	Notes        []wire.ReleaseNote `json:"notes,omitempty"`
+	Release      string             `json:"release,omitempty"`
 	Group        string             `json:"group,omitempty"`
 	Tracker      string             `json:"tracker,omitempty"`
 	URL          string             `json:"url,omitempty"`
