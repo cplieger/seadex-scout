@@ -139,16 +139,16 @@ func TestHealthzFollowsReadyAndClose(t *testing.T) {
 	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	const starting = "seadex-scout is starting or stopping"
-	if code, body := getHealthz(t, p.deps.marks); code != http.StatusServiceUnavailable || !strings.Contains(body, starting) {
+	if code, body := getHealthz(t, p.c.checks); code != http.StatusServiceUnavailable || !strings.Contains(body, starting) {
 		t.Errorf("/healthz before Ready = %d %s, want 503 naming %q", code, body, starting)
 	}
 	ownHealth(t.Context(), p.deps.marks)
 	p.deps.marks.Ready()
-	if code, body := waitHealthz(t, p.deps.marks, http.StatusOK); code != http.StatusOK || body != `{"status":"ok"}` {
+	if code, body := waitHealthz(t, p.c.checks, http.StatusOK); code != http.StatusOK || body != `{"status":"ok"}` {
 		t.Errorf("/healthz after Ready = %d %s, want 200 {\"status\":\"ok\"}", code, body)
 	}
 	p.deps.marks.Close()
-	if code, body := getHealthz(t, p.deps.marks); code != http.StatusServiceUnavailable || !strings.Contains(body, starting) {
+	if code, body := getHealthz(t, p.c.checks); code != http.StatusServiceUnavailable || !strings.Contains(body, starting) {
 		t.Errorf("/healthz after Close = %d %s, want 503 naming %q", code, body, starting)
 	}
 }
@@ -1179,22 +1179,22 @@ func invalidInvocationLine(t *testing.T, line string) (rec struct {
 	return rec
 }
 
-// getHealthz is the answer to GET /healthz on marks: the status and the trimmed
+// getHealthz is the answer to GET /healthz on checks: the status and the trimmed
 // body.
-func getHealthz(t *testing.T, marks *healthmark.Status) (int, string) {
+func getHealthz(t *testing.T, checks []health.Check) (int, string) {
 	t.Helper()
 	w := httptest.NewRecorder()
-	health.CheckHandler(marks.Checks()...).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:8119/healthz", nil))
+	health.CheckHandler(checks...).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:8119/healthz", nil))
 	return w.Code, strings.TrimSpace(w.Body.String())
 }
 
-// waitHealthz polls marks's /healthz until it answers want, the owner having
+// waitHealthz polls /healthz on checks until it answers want, the owner having
 // set the verdict, failing after 10 seconds; it returns the last answer.
-func waitHealthz(t *testing.T, marks *healthmark.Status, want int) (int, string) {
+func waitHealthz(t *testing.T, checks []health.Check, want int) (int, string) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		code, body := getHealthz(t, marks)
+		code, body := getHealthz(t, checks)
 		if code == want || time.Now().After(deadline) {
 			return code, body
 		}

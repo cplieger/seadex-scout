@@ -42,6 +42,9 @@ func meaningOf(codes health.Codes) func(code string) string {
 // the server can have been off, and the first check is under way.
 func (c *composed) tell(ctx context.Context) {
 	wrong, unknown := c.reads.Wrong(ctx)
+	for i := range wrong {
+		wrong[i].Unhealthy = wrong[i].Unhealthy || wrong[i].Code == status.DeadlinePassed
+	}
 	if !c.ex.Overdue(c.cadence, c.clock.Now()) {
 		wrong = slices.DeleteFunc(wrong, func(w health.Condition) bool {
 			return w.Code == status.DeadlinePassed || w.Code == status.FullCheckStale

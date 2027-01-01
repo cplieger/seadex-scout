@@ -358,6 +358,7 @@ func run(dir string) (err error) {
 
 	// Healthy on boot: the first pass runs as the timer's first wake, so a slow
 	// first pass never gates startup health.
+	c.tell(ctx) // the health checks go by what it sees
 	marks.Ready()
 	slog.Info("app.server.started", "cadence", cadenceLabel(cadence.Load()), "indexer", c.fetch.upstream().Configured())
 	c.sayInForce(ctx)
@@ -482,7 +483,8 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 		}
 	}()
 	sockets.tell()
-	srv, err := holdServer(deps, held, re)
+	said := newConditionLog()
+	srv, err := holdServer(deps, held, re, said)
 	if err != nil {
 		sockets.close()
 		return err
@@ -498,7 +500,7 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 	adminDone := serveAdmin(ctx, sockets.admin, re)
 	stopListener := startListener(ctx, listeners)
 	re.sayHowToSetUp(ctx)
-	serveHold(ctx, deps, held, heldConditions(held, re))
+	serveHold(ctx, deps, held, said, heldConditions(held, re))
 	stopListener()
 	<-adminDone
 	return nil

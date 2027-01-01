@@ -158,11 +158,6 @@ var (
 // passesSentence is the pass executor loop's /healthz sentence.
 const passesSentence = "the pass executor has stopped finishing passes"
 
-// unreadableSentence is /healthz's sentence for a store that cannot open as
-// store_unreadable.
-const unreadableSentence = "the store cannot be opened (store_unreadable); stop the container and run " +
-	"seadex-scout store restore <backup> or seadex-scout store reset seadex-scout"
-
 func startDaemon(t *testing.T, c passes.Cadence, passTime map[passes.Kind]time.Duration, fullDue func(passes.Next) bool, out passes.Outcome) *daemon {
 	t.Helper()
 	d := &daemon{log: &runLog{}, cadence: passes.NewCadenceSource(c, time.Time{})}
@@ -286,9 +281,8 @@ func TestTriggerOnly_AWithheldFullCheckMarksUnhealthyAt27Hours(t *testing.T) {
 	})
 }
 
-// A finished pass clears only the executor loop's sentence: a reason
-// another owner set still stands.
-func TestPassesLoop_ClearsOnlyItsOwnSentence(t *testing.T) {
+// A finished pass clears the executor loop's sentence.
+func TestPassesLoop_ClearsItsSentence(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		capture.Default(t)
 		const fullTime = time.Minute
@@ -299,16 +293,12 @@ func TestPassesLoop_ClearsOnlyItsOwnSentence(t *testing.T) {
 			t.Fatalf("failing checks 27h2m into a trigger-only run with no pass finished = %v, want %v", got, want)
 		}
 
-		d.marks.SetStoreUnavailable(healthmark.ClassUnreadable)
 		if _, err := d.ex.Submit(passes.Request{Kind: passes.KindFull, Source: passes.SourcePoll}); err != nil {
 			t.Fatalf("Submit(full) = %v", err)
 		}
 		time.Sleep(fullTime + 2*time.Minute)
-		if got, want := d.failing(), []string{unreadableSentence}; !slices.Equal(got, want) {
-			t.Errorf("failing checks after a full check beat the loop = %v, want %v", got, want)
-		}
-		if d.healthy() {
-			t.Error("container healthy while store_unreadable stands")
+		if got := d.failing(); len(got) != 0 || !d.healthy() {
+			t.Errorf("failing checks after a full check beat the loop = %v, want none", got)
 		}
 		d.stop()
 	})

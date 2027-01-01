@@ -69,7 +69,7 @@ type OpenError struct {
 // Conditions are what is wrong, for the health and the figures of the hold state: that the
 // store does not open, and what its backups say by themselves.
 func (e *OpenError) Conditions() []health.Condition {
-	own := health.Condition{Code: string(e.Reason), ID: FileName, Level: health.LevelProblem, Since: e.At.UTC().Truncate(time.Second)}
+	own := health.Condition{Code: string(e.Reason), ID: FileName, Level: health.LevelProblem, Since: e.At.UTC().Truncate(time.Second), Unhealthy: true}
 	return append([]health.Condition{own}, e.Files.Backups.State(time.Now()).Conditions...)
 }
 

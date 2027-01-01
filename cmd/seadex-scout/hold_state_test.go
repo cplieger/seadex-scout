@@ -67,7 +67,7 @@ func heldServer(t *testing.T, d *composeDeps, held *store.OpenError) *server.Ser
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = re.close() })
-	srv, err := holdServer(d, held, re)
+	srv, err := holdServer(d, held, re, newConditionLog())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,10 +270,8 @@ func TestHoldState(t *testing.T) {
 				t.Fatalf("open = hold %v, error %v; want the hold state with %s", held, err, tc.class)
 			}
 			t.Cleanup(func() { _ = held.Release() })
-			sentence := "the store cannot be opened (" + string(tc.class) + "); stop the container and run " +
-				"seadex-scout store restore <backup> or seadex-scout store reset seadex-scout"
-			if got := failingHealth(marks); !slices.Equal(got, []string{"seadex-scout is starting or stopping", sentence}) {
-				t.Errorf("failing health checks before Ready = %v, want the status's sentence and %q", got, sentence)
+			if got := failingHealth(marks); !slices.Equal(got, []string{"seadex-scout is starting or stopping", "the loop that looks after the closed store has stopped"}) {
+				t.Errorf("failing health checks before anything runs = %v, want the status's sentence and the loop's", got)
 			}
 
 			srv := heldServer(t, &d, held)
@@ -297,21 +295,27 @@ func TestHoldState(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				rec := capture.Default(t)
 				ctx, cancel := context.WithCancel(t.Context())
-				done := make(chan struct{})
+				done, said := make(chan struct{}), newConditionLog()
 				ownHealth(ctx, marks)
 				go func() {
 					defer close(done)
-					serveHold(ctx, &d, held, func(context.Context) (stored, access []health.Condition) { return held.Conditions(), nil })
+					serveHold(ctx, &d, held, said, func(context.Context) (stored, access []health.Condition) { return held.Conditions(), nil })
 				}()
 				synctest.Wait()
-				code, body := getHealthz(t, marks)
+				time.Sleep(10 * time.Second) // the verdict is set each 5 seconds
+				code, body := getHealthz(t, checksOf(marks, said))
 				var got struct {
 					Status  string   `json:"status"`
 					Reasons []string `json:"reasons"`
 				}
 				if err := json.Unmarshal([]byte(body), &got); err != nil || code != http.StatusServiceUnavailable ||
-					got.Status != "unhealthy" || !slices.Equal(got.Reasons, []string{sentence}) || strings.Contains(body, dir) {
-					t.Errorf("/healthz in the hold state = %d %s, want 503 naming only %q", code, body, sentence)
+					got.Status != "unhealthy" || len(got.Reasons) != 1 || !strings.HasPrefix(got.Reasons[0], string(tc.class)+": ") || strings.Contains(body, dir) {
+					t.Errorf("/healthz in the hold state = %d %s, want 503 naming only %s", code, body, tc.class)
+				}
+				for _, cmd := range holdCommands {
+					if len(got.Reasons) == 1 && !strings.Contains(got.Reasons[0], cmd) {
+						t.Errorf("/healthz in the hold state does not name %q: %s", cmd, body)
+					}
 				}
 				errorLine := func(when string, want int) {
 					t.Helper()
@@ -331,7 +335,7 @@ func TestHoldState(t *testing.T) {
 					}
 				}
 				errorLine("at start", 1)
-				time.Sleep(holdLook * holdLogLooks)
+				time.Sleep(holdLook*holdLogLooks - 10*time.Second)
 				synctest.Wait()
 				errorLine("after 10 minutes", 2)
 				if n := rec.CountLevel(slog.LevelError, "condition.state.began"); n != 1 || !rec.HasAttr("condition.state.began", "code", string(tc.class)) {

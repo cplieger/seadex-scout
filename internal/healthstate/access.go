@@ -26,7 +26,7 @@ func AccessCodes() health.Codes {
 	})
 	return append(codes, health.KeyFileMissing(), health.KeyFileForeign(), health.KeyFileOlder(), health.KeyFileUnusable(), health.Code{
 		Name: CodeAccountsUnavailable, Level: health.LevelProblem,
-		Meaning: "The accounts are gone, cannot be read or are damaged, or no key file could be made for them, so nobody can sign in and API keys do not work. The checks and the feed go on.",
+		Meaning: "The accounts are gone, cannot be read or are damaged, or no key file could be made for them, so nobody can sign in and API keys do not work. The checks and the feed go on. The log says what helps.",
 	})
 }
 
@@ -54,7 +54,7 @@ func (f *AccessFacts) Conditions() []health.Condition {
 		return &out[len(out)-1]
 	}
 	if !f.AccountsSince.IsZero() {
-		add(CodeAccountsUnavailable, "", f.AccountsSince)
+		add(CodeAccountsUnavailable, "", f.AccountsSince).Unhealthy = true
 	}
 	if c := f.Certs; c != nil {
 		if !c.RootFinalWindowSince.IsZero() {

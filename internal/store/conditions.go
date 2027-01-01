@@ -15,6 +15,9 @@ import (
 	"github.com/cplieger/go/storewire/settingsapi"
 )
 
+// holdHelps is what somebody does whose store does not open.
+const holdHelps = " Stop the container, then run `docker compose run --rm seadex-scout store restore <backup>` or `docker compose run --rm seadex-scout store reset seadex-scout`."
+
 // ConditionCodes are what can be wrong with the store's files, with their backups and with
 // the settings in them.
 func ConditionCodes() health.Codes {
@@ -22,9 +25,9 @@ func ConditionCodes() health.Codes {
 		return health.Code{Name: name, Level: health.LevelProblem, Urgent: true, Meaning: meaning}
 	}
 	return slices.Concat(health.Codes{
-		own(string(ReasonUnreadable), "the store could not be opened, because its file is gone, damaged or not readable"),
-		own(string(ReasonFormat), "the store could not be opened, because another version wrote it"),
-		own(string(ReasonUpdateFailed), "the store could not be opened, because an update of it did not go through"),
+		own(string(ReasonUnreadable), "The store could not be opened, because its file is gone, damaged or not readable."+holdHelps),
+		own(string(ReasonFormat), "The store could not be opened, because another version wrote it."+holdHelps),
+		own(string(ReasonUpdateFailed), "The store could not be opened, because an update of it did not go through."+holdHelps),
 	}, sqlitestore.ConditionCodes(), backup.ConditionCodes(), settingsCodes())
 }
 

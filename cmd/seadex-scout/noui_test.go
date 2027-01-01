@@ -31,7 +31,7 @@ func TestNoUIDaemonServesNoPage(t *testing.T) {
 		t.Errorf("GET /api/openapi.json = %d, want 200", w.Code)
 	}
 	p.scrape(t)
-	if code, body := getHealthz(t, p.deps.marks); code != http.StatusOK && code != http.StatusServiceUnavailable {
+	if code, body := getHealthz(t, p.c.checks); code != http.StatusOK && code != http.StatusServiceUnavailable {
 		t.Errorf("GET /healthz on the ops listener = %d %s, want the health answer", code, body)
 	}
 }

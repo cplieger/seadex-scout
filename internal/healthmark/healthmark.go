@@ -1,25 +1,15 @@
 // Package healthmark owns the daemon's health verdict, which GET /healthz
 // answers and the image HEALTHCHECK probes. One health.Loops sets it: healthy
-// while the daemon is ready, every work loop holds its lease and the store
-// is open.
+// while the daemon is ready and every work loop holds its lease. What is wrong
+// with the store, the accounts or the key file is a condition, whose checks
+// stand beside these.
 package healthmark
 
 import (
 	"context"
-	"slices"
 	"sync"
 
 	"github.com/cplieger/go/health/v2"
-)
-
-// OpenClass is why the store could not open, the hold state's class.
-type OpenClass string
-
-// The open classes, store.classifyOpen's reasons.
-const (
-	ClassUnreadable   OpenClass = "store_unreadable"
-	ClassFormat       OpenClass = "store_format"
-	ClassUpdateFailed OpenClass = "store_update_failed"
 )
 
 // LoopID names one work loop; health.loop.stalled logs it as loop_id.
@@ -31,6 +21,8 @@ const (
 	LoopArrWatch  LoopID = "arr_watch"
 	LoopFeed      LoopID = "feed"
 	LoopStoreCare LoopID = "store_care"
+	// LoopHold is the one of a daemon whose store cannot open.
+	LoopHold LoopID = "hold"
 )
 
 // The phase's and the owner's sentences.
@@ -39,58 +31,37 @@ const (
 	ownerSentence  = "seadex-scout's health check has stopped updating"
 )
 
-// loopSentences, openClasses' unavailableSentence and
-// otherSentence are /healthz's reasons, one fixed plain sentence each, in the
+// loopSentences are /healthz's reasons, one fixed plain sentence each, in the
 // order the body lists them. The endpoint answers without authentication, so
-// none carries a variable part: store_unavailable has one sentence per class,
-// never the file's path or the open's error.
-var (
-	loopSentences = []struct {
-		id       LoopID
-		sentence string
-	}{
-		{LoopPasses, "the pass executor has stopped finishing passes"},
-		{LoopArrWatch, "the arr watch loop has stopped"},
-		{LoopFeed, "the feed watch loop has stopped"},
-		{LoopStoreCare, "the store care loop has stopped"},
-	}
-	openClasses = []OpenClass{ClassUnreadable, ClassFormat, ClassUpdateFailed}
-)
-
-// otherSentence is listed while the class is one openClasses does not name.
-const otherSentence = "the store cannot be opened; stop the container and run " +
-	"seadex-scout store restore <backup> or seadex-scout store reset seadex-scout"
-
-func unavailableSentence(c OpenClass) string {
-	return "the store cannot be opened (" + string(c) + "); stop the container and run " +
-		"seadex-scout store restore <backup> or seadex-scout store reset seadex-scout"
+// none carries a variable part.
+var loopSentences = []struct {
+	id       LoopID
+	sentence string
+}{
+	{LoopPasses, "the pass executor has stopped finishing passes"},
+	{LoopArrWatch, "the arr watch loop has stopped"},
+	{LoopFeed, "the feed watch loop has stopped"},
+	{LoopStoreCare, "the store care loop has stopped"},
+	{LoopHold, "the loop that looks after the closed store has stopped"},
 }
 
 // Status is the daemon's one health verdict. It is unhealthy from New until
 // Ready and for good after Close; between them it is healthy while Run
-// keeps setting it, every registered loop holds its lease and the store is
-// open. Its methods are safe for concurrent use.
+// keeps setting it and every registered loop holds its lease. Its methods are
+// safe for concurrent use.
 type Status struct {
-	st    *health.Status
-	loops *health.Loops
-	loop  map[LoopID]*health.Loop
-	// unavailable is the hold state's class, "" while the store is open.
-	unavailable OpenClass
-	mu          sync.Mutex
-	ready       bool
-	closed      bool
+	st     *health.Status
+	loops  *health.Loops
+	loop   map[LoopID]*health.Loop
+	mu     sync.Mutex
+	ready  bool
+	closed bool
 }
 
 // New returns an unhealthy Status with no loop.
 func New() *Status {
 	s := &Status{st: health.NewStatus(), loop: map[LoopID]*health.Loop{}}
-	also := make([]health.Signal, 0, 2+len(openClasses))
-	also = append(also, health.SignalFunc(s.live))
-	for _, c := range openClasses {
-		also = append(also, openNot{s, c})
-	}
-	also = append(also, openListed{s})
-	loops, err := health.NewLoops(s.st, health.LoopsOptions{Also: also})
+	loops, err := health.NewLoops(s.st, health.LoopsOptions{Also: []health.Signal{health.SignalFunc(s.live)}})
 	if err != nil {
 		// The Status and every Also entry above are non-nil and Tick is zero.
 		panic(err)
@@ -129,22 +100,13 @@ func (s *Status) Run(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// SetStoreUnavailable records that the store could not open with class, for
-// the rest of the process: the hold state ends only with a restart.
-func (s *Status) SetStoreUnavailable(class OpenClass) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.unavailable = class
-}
-
-// Checks are /healthz's checks: the phase, the owner, one per loop, one per
-// open class, then one for any other class. The phase lasts until the owner's
-// first set after Ready, within one tick, and stands aside while another check
-// fails, so each fault gives one sentence. The owner's check fails only once a
-// healthy verdict is older than its lease. A loop not registered in this mode
-// reads healthy.
+// Checks are /healthz's checks of the daemon itself: the phase, the owner and one per
+// loop. The phase lasts until the owner's first set after Ready, within one
+// tick, and stands aside while a loop fails, so each fault gives one sentence.
+// The owner's check fails only once a healthy verdict is older than its lease.
+// A loop not registered in this mode reads healthy.
 func (s *Status) Checks() []health.Check {
-	out := make([]health.Check, 0, 3+len(loopSentences)+len(openClasses))
+	out := make([]health.Check, 0, 2+len(loopSentences))
 	out = append(out,
 		health.Check{Signal: health.SignalFunc(s.settled), Reason: statusSentence},
 		health.Check{Signal: s.st.Fresh(s.loops.Lease().Duration()), Reason: ownerSentence},
@@ -152,15 +114,11 @@ func (s *Status) Checks() []health.Check {
 	for _, l := range loopSentences {
 		out = append(out, health.Check{Signal: loopHolds{s, l.id}, Reason: l.sentence})
 	}
-	for _, c := range openClasses {
-		out = append(out, health.Check{Signal: openNot{s, c}, Reason: unavailableSentence(c)})
-	}
-	out = append(out, health.Check{Signal: openListed{s}, Reason: otherSentence})
 	return out
 }
 
-// settled reports that the daemon runs and its verdict is healthy, or that a loop or the store
-// says why it is not.
+// settled reports that the daemon runs and its verdict is healthy, or that a loop says why it is
+// not.
 func (s *Status) settled() bool {
 	if !s.live() {
 		return false
@@ -170,12 +128,7 @@ func (s *Status) settled() bool {
 			return true
 		}
 	}
-	for _, c := range openClasses {
-		if !(openNot{s, c}).Healthy() {
-			return true
-		}
-	}
-	return !(openListed{s}).Healthy() || s.st.Healthy()
+	return s.st.Healthy()
 }
 
 func (s *Status) live() bool {
@@ -194,27 +147,6 @@ func (c loopHolds) Healthy() bool {
 	lp, ok := c.s.loop[c.id]
 	c.s.mu.Unlock()
 	return !ok || lp.Healthy()
-}
-
-type openNot struct {
-	s     *Status
-	class OpenClass
-}
-
-func (c openNot) Healthy() bool {
-	c.s.mu.Lock()
-	defer c.s.mu.Unlock()
-	return c.s.unavailable != c.class
-}
-
-// openListed fails while the class is set and openClasses does not name it, so
-// a store reason added without a sentence here still fails /healthz.
-type openListed struct{ s *Status }
-
-func (c openListed) Healthy() bool {
-	c.s.mu.Lock()
-	defer c.s.mu.Unlock()
-	return c.s.unavailable == "" || slices.Contains(openClasses, c.s.unavailable)
 }
 
 // Ready ends boot. It is a no-op after Close.

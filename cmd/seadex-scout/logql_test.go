@@ -22,6 +22,7 @@ import (
 	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/seadex-scout/internal/alerting"
+	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -95,7 +96,12 @@ func linesForTheRules(t *testing.T) []string {
 	over, cancel := context.WithCancel(t.Context())
 	cancel()
 	held := &store.OpenError{Reason: store.ReasonUnreadable, Err: errors.New("made-up"), Files: p.c.db.db.Files()}
-	serveHold(over, &p.deps, held, heldConditions(held, p.c.reach))
+	loop, err := healthmark.New().Loop(healthmark.LoopHold, holdLease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.deps.hold = loop
+	serveHold(over, &p.deps, held, newConditionLog(), heldConditions(held, p.c.reach))
 	if code := runPollClient(t.Context(), nil, filepath.Join(t.TempDir(), "nobody.sock")); code == 0 {
 		t.Error("poll exits 0 though nobody listens")
 	}

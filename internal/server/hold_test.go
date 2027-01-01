@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/cplieger/go/health/v2"
-	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -21,16 +20,18 @@ var holdClasses = []store.Reason{store.ReasonUnreadable, store.ReasonFormat, sto
 // file opened, which answers to the name nas.lan too.
 func holdServer(t *testing.T, class store.Reason) (*Server, *credentials) {
 	t.Helper()
-	marks := healthmark.New()
-	marks.SetStoreUnavailable(healthmark.OpenClass(class))
-	marks.Ready()
 	creds := newCredentials(t, storetest.Open(t))
 	wrong := []health.Condition{{Code: string(class), ID: "seadex-scout", Level: health.LevelProblem, Since: readsT0}}
 	s, _ := testServer(t, &Config{
-		Hold: class, Hosts: []string{"nas.lan"}, People: creds.people, Deps: Deps{Health: marks.Checks()}, Version: "v3.0.0-test",
+		Hold: class, Hosts: []string{"nas.lan"}, People: creds.people, Deps: Deps{Health: failing(class)}, Version: "v3.0.0-test",
 		Held: func(context.Context) (stored, access []health.Condition) { return wrong, nil },
 	})
 	return s, creds
+}
+
+// failing is a check of /healthz that gives class as its reason.
+func failing(class store.Reason) []health.Check {
+	return []health.Check{{Name: string(class), Reason: string(class) + ": made-up", Signal: health.SignalFunc(func() bool { return false })}}
 }
 
 func TestHoldAnswersEveryPageAndTheFeedWithOneText(t *testing.T) {

@@ -178,6 +178,6 @@ v3 starts empty. Enter your addresses, keys and choices once in Settings. A matc
 
 The first check of v3 raises no alert for what it finds, so the release alerts that stand today end with the change. The web UI lists everything that is open. If Loki has v2's `alerts/logql.yaml`, put v3's file in its place, because the old one reads lines that are gone.
 
-The container of v2 turned unhealthy when Sonarr or Radarr could not be read. That of v3 does not, because its health is about the program itself. If Docker's health was all that told you, load the [alert rules](monitoring.md#alerting), where `SeadexScoutArrUnavailable` and `SeadexScoutFault` tell it.
+The container of v2 turned unhealthy when Sonarr or Radarr could not be read. That of v3 does not, because its health is about the program itself. It turns unhealthy when seadex-scout cannot save to `/data`, cannot write a backup to the folder you chose, or cannot use its accounts or its key file. If Docker's health was all that told you, load the [alert rules](monitoring.md#alerting), where `SeadexScoutArrUnavailable` and `SeadexScoutFault` tell it.
 
 v3 also writes a key file that v2 did not have. The first start makes it at `/data/keys/seadex-scout.key`, unless [`KEY_PATH`](#environment-variables) moves it ([Security](hardening.md#the-key-file)).

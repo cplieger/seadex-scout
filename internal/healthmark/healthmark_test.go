@@ -100,29 +100,6 @@ func TestPerPassLoopFailsOnceItsLeasePasses(t *testing.T) {
 	})
 }
 
-// A store that cannot open fails the verdict the owner sets, so the image's
-// probe and Fresh read it, not only its own check; nothing clears it.
-func TestMarkerReasons(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s := running(t)
-		if !healthmark.Verdict(s) {
-			t.Fatal("ready with no reason: the verdict is unhealthy")
-		}
-		s.SetStoreUnavailable(healthmark.ClassUnreadable)
-		advance(tick)
-		if healthmark.Verdict(s) {
-			t.Error("store_unreadable standing: the verdict stayed healthy")
-		}
-		if got, want := failing(s), []string{unavailableSentence(healthmark.ClassUnreadable)}; !slices.Equal(got, want) {
-			t.Errorf("failing checks %v, want %v", got, want)
-		}
-		advance(3 * tick)
-		if healthmark.Verdict(s) {
-			t.Error("store_unreadable cleared itself")
-		}
-	})
-}
-
 // /healthz answers 503 from New until Ready and again from Close: the
 // listener binds before Ready, and drains after Close.
 func TestReadyAndClose(t *testing.T) {
@@ -150,10 +127,6 @@ func TestReadyAndClose(t *testing.T) {
 		}
 		if code, _ := healthz(t, s); code != http.StatusServiceUnavailable {
 			t.Errorf("Ready after Close: %d, want 503 (the drain is for good)", code)
-		}
-		s.SetStoreUnavailable(healthmark.ClassUnreadable)
-		if _, b := healthz(t, s); !slices.Equal(b.Reasons, []string{statusSentence, unavailableSentence(healthmark.ClassUnreadable)}) {
-			t.Errorf("a reason set after Close: reasons %v, want the status's sentence then the reason's", b.Reasons)
 		}
 	})
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 // unhealthy are the reasons that /healthz gives now, but that the test's daemon never says
 // that its start is over.
 func (p *passHarness) unhealthy() (reasons []string) {
+	p.c.tell(context.Background())
 	for _, c := range p.c.checks {
 		if !c.Signal.Healthy() && c.Reason != "seadex-scout is starting or stopping" {
 			reasons = append(reasons, c.Reason)
@@ -83,7 +85,7 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 				p.compose(t, harnessOptions{noSeed: true})
 			}
 
-			reason := func(r string) bool { return strings.HasPrefix(r, "the accounts cannot be read") }
+			reason := func(r string) bool { return strings.HasPrefix(r, "accounts_unavailable: ") }
 			if got := p.unhealthy(); slices.ContainsFunc(got, reason) != lost {
 				t.Errorf("/healthz says %q, want the accounts among it: %t", got, lost)
 			}
@@ -157,7 +159,7 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 // unhealthy. A start counts them anew, since the server can have been off.
 func TestUnhealthyPastTheDeadline(t *testing.T) {
 	t.Parallel()
-	const overdue = "no check has finished by its deadline"
+	overdue := func(r string) bool { return strings.HasPrefix(r, "deadline_passed: ") }
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	p.runExecuted(t, passes.KindFull)
 	for _, step := range []struct {
@@ -165,13 +167,13 @@ func TestUnhealthyPastTheDeadline(t *testing.T) {
 		want  bool
 	}{{2*time.Hour + 59*time.Minute, false}, {2 * time.Minute, true}} {
 		p.clock.advance(step.after)
-		if got := p.unhealthy(); slices.Contains(got, overdue) != step.want {
+		if got := p.unhealthy(); slices.ContainsFunc(got, overdue) != step.want {
 			t.Errorf("%v later /healthz says %q, want the deadline among it: %t", step.after, got, step.want)
 		}
 	}
 	p.clock.advance(12 * time.Hour)
 	p.reopen(t, harnessOptions{noSeed: true})
-	if got := p.unhealthy(); slices.Contains(got, overdue) {
+	if got := p.unhealthy(); slices.ContainsFunc(got, overdue) {
 		t.Errorf("right after a start /healthz says %q", got)
 	}
 }

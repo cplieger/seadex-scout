@@ -208,6 +208,8 @@ type upstreams struct {
 // for the daemon.
 type composeDeps struct {
 	marks *healthmark.Status
+	// hold is the hold state's loop, nil while the store is open.
+	hold *health.Loop
 	// wrapFeed, when set, wraps a configured feed writer before the scout
 	// drives it.
 	wrapFeed func(scout.FeedWriter) scout.FeedWriter
@@ -577,7 +579,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	c.copies.begin(ctx, db.db, re, inForce.general.TimeZone)
 	db.db.Retain("runs", passes.Prune(oldChecks(d.schema.settings, c.copies.allStay)))
 	c.reach, reads.Access, tables.Access, tables.PublicURL = re, re.conditions, re.conditions, re.openedAt
-	c.checks = c.checksOver(d)
+	c.checks = checksOf(d.marks, c.conditions)
 	c.cleanup = func() {
 		if cerr := c.reach.close(); cerr != nil {
 			slog.Error("app.sign_in.stop_failed", "detail", "the sign-in did not stop cleanly", "error", cerr)
@@ -1142,27 +1144,12 @@ func listenerConfig(d *composeDeps, re *reach) server.Config {
 		Addr: d.listen.addr, PlainAddr: d.listen.plain, OpsAddr: d.listen.ops, Hosts: d.listen.hosts,
 		People: re.people, Keys: re.key.cursors(), Sections: d.schema.settings, Certs: re.certs, Trusted: re.trusted, Version: d.open.Build,
 		TorznabWriteTimeout: indexer.WriteTimeout(),
-		Deps:                server.Deps{Health: checksOf(d, re)},
 	}
 }
 
-// checksOf are /healthz's checks in both modes.
-func checksOf(d *composeDeps, re *reach) []health.Check {
-	return append(d.marks.Checks(), health.Check{
-		Signal: health.SignalFunc(func() bool { return !re.accountsLost() }), Reason: "the accounts cannot be read, so nobody can sign in; the log says what helps",
-	}, health.Check{
-		Signal: health.SignalFunc(func() bool { return re.key.lost == "" }), Reason: "the key file is missing, another one or of no use, so the stored keys do not open; the log says what helps",
-	})
-}
-
-// checksOver are those over the open store of c.
-func (c *composed) checksOver(d *composeDeps) []health.Check {
-	return append(checksOf(d, c.reach), health.Check{
-		Signal: health.SignalFunc(func() bool { return !c.db.db.Lost() }),
-		Reason: "the data is gone, and a backup or the key file of it is still here; bring the backup back, or set seadex-scout up anew",
-	}, health.Check{
-		Signal: health.SignalFunc(func() bool { return !c.ex.Overdue(c.cadence, c.clock.Now()) }), Reason: "no check has finished by its deadline",
-	})
+// checksOf are /healthz's checks: of the daemon itself, and of what said saw last.
+func checksOf(marks *healthmark.Status, said *health.ConditionLog) []health.Check {
+	return append(marks.Checks(), said.Checks()...)
 }
 
 // reportArrs detects each enabled arr at startup and logs its version, API and
@@ -1601,8 +1588,11 @@ const (
 	holdLogLooks = 10
 )
 
+// holdLease is that loop's health lease. A look can wait for a share with the backups.
+var holdLease = health.Lease{Interval: holdLook, Cycles: 1, Timeout: time.Minute, Attempts: 3}
+
 // openOrHold opens d's store. An *OpenError is answered with the hold state:
-// its class is set on d.marks and the error, which keeps the file's lock, is
+// its loop is registered on d.marks and the error, which keeps the file's lock, is
 // returned with a nil error. Any other error is the daemon's exit: another process
 // has the store, or nobody mounted the data folder, which would hold for nothing.
 func openOrHold(ctx context.Context, d *composeDeps) (openedStore, *store.OpenError, error) {
@@ -1611,8 +1601,8 @@ func openOrHold(ctx context.Context, d *composeDeps) (openedStore, *store.OpenEr
 		return db, nil, nil
 	}
 	if oerr, ok := errors.AsType[*store.OpenError](err); ok {
-		d.marks.SetStoreUnavailable(healthmark.OpenClass(oerr.Reason))
-		return openedStore{}, oerr, nil
+		d.hold, err = d.marks.Loop(healthmark.LoopHold, holdLease)
+		return openedStore{}, oerr, err
 	}
 	return openedStore{}, nil, err
 }
@@ -1640,14 +1630,14 @@ func heldConditions(oerr *store.OpenError, re *reach) func(context.Context) (sto
 }
 
 // holdServer is the listeners in the hold state for oerr.
-func holdServer(d *composeDeps, oerr *store.OpenError, re *reach) (*server.Server, error) {
+func holdServer(d *composeDeps, oerr *store.OpenError, re *reach, said *health.ConditionLog) (*server.Server, error) {
 	c, err := newCopies(d, oerr.Files)
 	if err != nil {
 		return nil, err
 	}
 	c.people.Store(re.people)
 	cfg := listenerConfig(d, re)
-	cfg.Hold, cfg.Backups = oerr.Reason, c.calls
+	cfg.Hold, cfg.Backups, cfg.Deps.Health = oerr.Reason, c.calls, checksOf(d.marks, said)
 	cfg.Held = heldConditions(oerr, re)
 	cfg.Deps.Metrics = obs.NewHold(d.open.Build, func() []health.Condition { return slices.Concat(cfg.Held(context.Background())) }).Handler()
 	return server.New(&cfg)
@@ -1663,15 +1653,13 @@ func lookAtBackups(ctx context.Context, files *store.Files) {
 // writes, the health reason standing, and one ERROR line at start and every 10
 // minutes naming the newest backup this build can take back. What is wrong goes into the log
 // as it does over an open store.
-func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError, wrong func(context.Context) (stored, access []health.Condition)) {
-	d.marks.Ready()
+func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError, said *health.ConditionLog, wrong func(context.Context) (stored, access []health.Condition)) {
 	logHold := func() {
 		lookAtBackups(ctx, oerr.Files)
 		slog.Error("store.file.open_failed", "detail", "the store cannot be opened; stop the container, then run `docker compose run --rm seadex-scout store restore <backup>` "+
 			"or `docker compose run --rm seadex-scout store reset seadex-scout` and start it again",
 			"reason", string(oerr.Reason), "error", oerr.Err, "newest_backup", newestBackup(ctx, oerr.Files))
 	}
-	said := newConditionLog()
 	t := time.NewTicker(holdLook)
 	defer t.Stop()
 	for look := 0; ; look++ {
@@ -1679,6 +1667,8 @@ func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError, wrong
 			logHold()
 		}
 		said.Record(slices.Concat(wrong(ctx)))
+		d.marks.Ready() // not before the first look, since the checks go by it
+		d.hold.Beat()
 		select {
 		case <-ctx.Done():
 			return

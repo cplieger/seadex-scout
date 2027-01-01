@@ -48,24 +48,13 @@ const statusSentence = "seadex-scout is starting or stopping"
 // ownerSentence is listed while the owner of the verdict has stopped setting it.
 const ownerSentence = "seadex-scout's health check has stopped updating"
 
-// openClasses are the hold state's classes, each with its own sentence.
-var openClasses = []healthmark.OpenClass{healthmark.ClassUnreadable, healthmark.ClassFormat, healthmark.ClassUpdateFailed}
-
-func unavailableSentence(c healthmark.OpenClass) string {
-	return "the store cannot be opened (" + string(c) + "); stop the container and run " +
-		"seadex-scout store restore <backup> or seadex-scout store reset seadex-scout"
-}
-
-// otherSentence is listed for a class outside openClasses.
-const otherSentence = "the store cannot be opened; stop the container and run " +
-	"seadex-scout store restore <backup> or seadex-scout store reset seadex-scout"
-
 // loopSentences is each work loop's one fixed plain sentence.
 var loopSentences = map[healthmark.LoopID]string{
 	healthmark.LoopPasses:    "the pass executor has stopped finishing passes",
 	healthmark.LoopArrWatch:  "the arr watch loop has stopped",
 	healthmark.LoopFeed:      "the feed watch loop has stopped",
 	healthmark.LoopStoreCare: "the store care loop has stopped",
+	healthmark.LoopHold:      "the loop that looks after the closed store has stopped",
 }
 
 // tick is how often the owner sets the verdict.
@@ -101,18 +90,6 @@ func running(t *testing.T) *healthmark.Status {
 	return s
 }
 
-func TestReasonCodes(t *testing.T) {
-	for c, code := range map[healthmark.OpenClass]string{
-		healthmark.ClassUnreadable:   "store_unreadable",
-		healthmark.ClassFormat:       "store_format",
-		healthmark.ClassUpdateFailed: "store_update_failed",
-	} {
-		if string(c) != code {
-			t.Errorf("open class %q, want %q", c, code)
-		}
-	}
-}
-
 // A loop's id is logged as loop_id by health.loop.stalled, which an alert
 // may key on.
 func TestLoopIDs(t *testing.T) {
@@ -121,6 +98,7 @@ func TestLoopIDs(t *testing.T) {
 		healthmark.LoopArrWatch:  "arr_watch",
 		healthmark.LoopFeed:      "feed",
 		healthmark.LoopStoreCare: "store_care",
+		healthmark.LoopHold:      "hold",
 	}
 	for id, code := range want {
 		if string(id) != code {
@@ -132,41 +110,35 @@ func TestLoopIDs(t *testing.T) {
 // Two failing checks answer in check order.
 func TestChecksAnswerInOrder(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s := running(t)
+		s := healthmark.New()
+		mustLoop(t, s, healthmark.LoopHold, health.Lease{Interval: time.Minute, Cycles: 3})
+		start(t, s)
+		s.Ready()
+		advance(tick)
 		if code, b := healthz(t, s); code != http.StatusOK || b.Status != "ok" || len(b.Reasons) != 0 {
 			t.Fatalf("with no reason: %d %+v, want 200 {status: ok}", code, b)
 		}
-		s.SetStoreUnavailable(healthmark.ClassFormat)
+		advance(4 * time.Minute)
 		s.Close()
 		_, b := healthz(t, s)
-		if want := []string{statusSentence, unavailableSentence(healthmark.ClassFormat)}; !slices.Equal(b.Reasons, want) {
+		if want := []string{statusSentence, loopSentences[healthmark.LoopHold]}; !slices.Equal(b.Reasons, want) {
 			t.Errorf("two reasons: %v, want %v in check order", b.Reasons, want)
 		}
 	})
 }
 
-// Checks is the phase's check, the owner's, one per loop, one per open
-// class, then one for any other class, each a fixed sentence. An unknown
-// commit has no check: the process exits.
+// Checks is the phase's check, the owner's and one per loop, each a fixed
+// sentence. An unknown commit has no check: the process exits.
 func TestChecksCarryNoCode(t *testing.T) {
-	s := healthmark.New()
-	checks := s.Checks()
-	if want := 3 + len(loopSentences) + len(openClasses); len(checks) != want {
-		t.Fatalf("%d checks, want the phase's, the owner's, one per loop and open class, and the other class's (%d)", len(checks), want)
+	checks := healthmark.New().Checks()
+	if want := 2 + len(loopSentences); len(checks) != want {
+		t.Fatalf("%d checks, want the phase's, the owner's and one per loop (%d)", len(checks), want)
 	}
 	if checks[0].Reason != statusSentence || checks[1].Reason != ownerSentence {
 		t.Errorf("first checks' sentences %q, %q, want %q, %q", checks[0].Reason, checks[1].Reason, statusSentence, ownerSentence)
 	}
 	for _, c := range checks {
-		if strings.Contains(c.Reason, "commit") || strings.Contains(c.Reason, "unwritable") {
-			t.Errorf("a check names write health: %q", c.Reason)
-		}
-		for _, c2 := range openClasses {
-			if c.Reason == string(c2) {
-				t.Errorf("a check's sentence is the code %q", c2)
-			}
-		}
-		if strings.Contains(c.Reason, "/data") {
+		if strings.Contains(c.Reason, "/") {
 			t.Errorf("a check's sentence %q names a path", c.Reason)
 		}
 		for id := range loopSentences {
@@ -175,45 +147,4 @@ func TestChecksCarryNoCode(t *testing.T) {
 			}
 		}
 	}
-}
-
-// While the store cannot open, /healthz names store_unavailable through one
-// fixed sentence per open class, naming the class and both commands and
-// never the file's path.
-func TestStoreUnavailableNamesTheClassAndTheCommands(t *testing.T) {
-	for _, class := range openClasses {
-		t.Run(string(class), func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				s := running(t)
-				s.SetStoreUnavailable(class)
-				advance(tick)
-				want := unavailableSentence(class)
-				code, b := healthz(t, s)
-				if code != http.StatusServiceUnavailable || !slices.Equal(b.Reasons, []string{want}) {
-					t.Errorf("/healthz = %d %v, want 503 [%q]", code, b.Reasons, want)
-				}
-				if healthmark.Verdict(s) {
-					t.Error("the verdict stayed healthy")
-				}
-			})
-		})
-	}
-}
-
-// A class outside the open classes still fails /healthz, with the one
-// catch-all sentence, so a store reason healthmark does not list never leaves
-// a held daemon reading healthy.
-func TestStoreUnavailableOtherClassFails(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s := running(t)
-		s.SetStoreUnavailable("store_other")
-		advance(tick)
-		code, b := healthz(t, s)
-		if code != http.StatusServiceUnavailable || !slices.Equal(b.Reasons, []string{otherSentence}) {
-			t.Errorf("/healthz = %d %v, want 503 [%q]", code, b.Reasons, otherSentence)
-		}
-		if healthmark.Verdict(s) {
-			t.Error("the verdict stayed healthy")
-		}
-	})
 }

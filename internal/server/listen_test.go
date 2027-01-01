@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -195,14 +194,11 @@ func TestThreePorts(t *testing.T) {
 // TestOpsListenerInTheHoldState: with the store unable to open the ops
 // listener still answers, and /healthz names the class.
 func TestOpsListenerInTheHoldState(t *testing.T) {
-	marks := healthmark.New()
-	marks.SetStoreUnavailable(healthmark.ClassFormat)
-	marks.Ready()
-	_, _, ops, _ := serveListeners(t, &Config{Hold: store.ReasonFormat, Deps: Deps{Health: marks.Checks()}})
+	_, _, ops, _ := serveListeners(t, &Config{Hold: store.ReasonFormat, Deps: Deps{Health: failing(store.ReasonFormat)}})
 	for _, host := range []string{"127.0.0.1:8119", "192.0.2.10:8119"} {
 		t.Run("healthz for "+host, func(t *testing.T) {
 			a := overTCP(t, ops, host, http.MethodGet, "/healthz")
-			if a.code != http.StatusServiceUnavailable || !strings.Contains(string(a.body), "the store cannot be opened (store_format)") {
+			if a.code != http.StatusServiceUnavailable || !strings.Contains(string(a.body), "store_format: made-up") {
 				t.Errorf("GET /healthz = %d %s, want 503 naming the class", a.code, a.body)
 			}
 			checkPolicy(t, "GET /healthz in the hold state", a.header, wantCSP)

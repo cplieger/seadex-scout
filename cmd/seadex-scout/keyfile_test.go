@@ -126,7 +126,7 @@ func TestAStartWithoutItsKeyFile(t *testing.T) {
 			} else if err := status.Codes().Check(got[0]); err != nil {
 				t.Error(err)
 			}
-			if got := p.unhealthy(); !slices.ContainsFunc(got, func(r string) bool { return strings.HasPrefix(r, "the key file is missing") }) {
+			if got := p.unhealthy(); !slices.ContainsFunc(got, func(r string) bool { return strings.HasPrefix(r, "key_file_") }) {
 				t.Errorf("/healthz says %q, want the key file", got)
 			}
 			if !p.c.reach.lockedOut() {
