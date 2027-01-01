@@ -43,7 +43,7 @@ func askSetup(t *testing.T, b *browser, code, method, call, body string) *httpte
 // the app up. Nobody else sees that there are any, and with an owner these calls are over.
 func TestABackupComesBackInTheFirstSetup(t *testing.T) {
 	t.Parallel()
-	old := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+	old := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true, emptyFolder: true})
 	old.atHomeBrowser().setUp(t, "")
 	old.saveOverride(t, 1, movieOverride(1, 11))
 	run := old.madeByCall(t, old.ownerSession(t, time.Now()))
@@ -53,9 +53,12 @@ func TestABackupComesBackInTheFirstSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	o := harnessOptions{noSeed: true, place: place}
+	o := harnessOptions{noSeed: true, emptyFolder: true, place: place}
 	p := openPassHarness(t, t.TempDir(), newUpstreamFakes(t), o)
 	b := p.atHomeBrowser()
+	if !asksForTheCode(t, b) {
+		t.Error("beside a backup somebody at home is not asked for the code")
+	}
 	code := p.setupCode(t)
 	restore := `{"run":"` + run + `","agreed":["other_store"],"wish":"made-up-wish-0123456789"}`
 	for _, c := range [][3]string{
@@ -97,6 +100,15 @@ func TestABackupComesBackInTheFirstSetup(t *testing.T) {
 	ask(http.MethodGet, "runs", "", http.StatusOK, &runs)
 	if len(runs.Runs) != 1 || string(runs.Runs[0].Run) != run {
 		t.Fatalf("the backups = %+v, want %s alone", runs, run)
+	}
+	if want := []backupapi.Agreement{"other_store"}; !slices.Equal(runs.Runs[0].Asks, want) {
+		t.Errorf("the backup of another server asks %q, want %q", runs.Runs[0].Asks, want)
+	}
+	if w := askSetup(t, b, code, http.MethodPost, "restore", `{"run":"`+run+`","wish":"made-up-wish-0000000001"}`); w.Code != http.StatusConflict || envelopeOf(w).Code != "backup_not_agreed" {
+		t.Errorf("a restore without agreeing = %d %s, want 409 backup_not_agreed", w.Code, w.Body)
+	}
+	if n := p.again.Load(); n != 0 {
+		t.Errorf("the app begins to end %d times before anybody has agreed", n)
 	}
 	var asked backupapi.Asked
 	ask(http.MethodPost, "restore", restore, http.StatusAccepted, &asked)

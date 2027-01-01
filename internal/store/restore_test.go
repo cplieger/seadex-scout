@@ -1,6 +1,8 @@
 package store_test
 
 import (
+	"bytes"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"os"
@@ -55,16 +57,44 @@ func (*restoring) close(t *testing.T, st *store.Store) {
 	}
 }
 
-func (r *restoring) restore(t *testing.T, withoutToday ...string) *store.Store {
+func (r *restoring) bringBack(t *testing.T, withoutToday ...string) error {
 	t.Helper()
 	b, err := backup.New(store.BackupConfig(r.dir, &r.o))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Restore(t.Context(), backup.Choice{Names: []string{r.backup}, WithoutToday: withoutToday}); err != nil {
+	return b.Restore(t.Context(), backup.Choice{Names: []string{r.backup}, WithoutToday: withoutToday})
+}
+
+func (r *restoring) restore(t *testing.T, withoutToday ...string) *store.Store {
+	t.Helper()
+	if err := r.bringBack(t, withoutToday...); err != nil {
 		t.Fatal(err)
 	}
 	return r.open(t)
+}
+
+// damageTable writes over the first page of a table in the file of today, whose other tables
+// stay readable.
+func (r *restoring) damageTable(t *testing.T, table string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", live(r.dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var page, size int64
+	err = errors.Join(db.QueryRowContext(t.Context(), "select rootpage, (select page_size from pragma_page_size) from sqlite_schema where name = ?", table).Scan(&page, &size), db.Close())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(live(r.dir), os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteAt(bytes.Repeat([]byte{0xff}, int(size)), (page-1)*size)
+	if err = errors.Join(err, f.Close()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // wantKeys fails t unless st holds the usable feed keys named and secrets
@@ -126,6 +156,18 @@ func TestRestore(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantKeys(t, r.restore(t, "seadex-scout"), 0)
+	})
+	t.Run("a store of today whose feed keys alone are damaged asks first, and then those of the backup are off", func(t *testing.T) {
+		r := newRestoring(t)
+		r.damageTable(t, "feed_keys")
+		if err := r.bringBack(t); !errors.Is(err, sqlitestore.ErrToday) {
+			t.Fatalf("Restore = %v, want ErrToday until somebody agrees", err)
+		}
+		st := r.restore(t, "seadex-scout")
+		wantKeys(t, st, 0)
+		if !st.Restored().FeedKeysOff {
+			t.Errorf("told as %+v, want the feed keys off", st.Restored())
+		}
 	})
 	t.Run("after a reset the backup's feed keys come back revoked, and it is told", func(t *testing.T) {
 		r := newRestoring(t)
