@@ -132,6 +132,29 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 
 `msg` is the name of a line and never changes with the case, so search for it. `detail` says more where the name does not. These are the lines of seadex-scout itself. A name that is not here comes from one of [the libraries it is built on](https://github.com/cplieger/go), such as `httpserver.request.answered`.
 
+#### Parts that are degraded
+
+`reason` in `component.health.degraded`, and of a component at [`GET /api/status`](api.md#what-is-wrong-now), is one of these. None of them raises an alert by itself. The last column says what happens when it lasts.
+
+| Reason | Component | What it says | When it lasts |
+| --- | --- | --- | --- |
+| `pass_degraded` | `scout` | The last check left something out | What it left out has a reason of its own below |
+| `pass_interrupted` | `scout` | The last check was cut short, as by a restart | The next check begins again. Without one in time the alert is `SeadexScoutScanStalled` |
+| `walk_empty` | `arr:sonarr`, `arr:radarr` | The app listed nothing at one full check | The condition `library_walk_empty` at the second |
+| `walk_partial` | `arr:sonarr`, `arr:radarr` | The app did not return all of its library at one full check | The condition `library_walk_partial` at the second |
+| `watch_failed` | `arr_watch:sonarr`, `arr_watch:radarr` | The app does not say what it downloads, so what is on its way shows late | The next full check cannot read it either: the condition `walk_failed` |
+| `unreachable` | `seadex` | SeaDex did not answer a quick check | The condition `seadex_unreachable` after about two hours |
+| `window_oversize` | `seadex` | SeaDex had more changes than a quick check reads | The condition `seadex_window_oversize` after about two hours |
+| `fetch_failed` | `seadex` | The list of SeaDex could not be read | The condition `seadex_catalogue_fetch_failing` at the second full check |
+| `lookups_incomplete` | `anilist` | AniList left questions open at one full check | The condition `anilist_lookups_failing` at the second |
+| `rate_limited` | `anilist` | AniList asked for a pause | It ends by itself. What stays open is `lookups_incomplete` |
+| `mapping_stale` | `mapping` | The ID map could not be refreshed, and the one that is there goes on being used | The condition `mapping_stale` after the time of eight checks |
+| `request_failed` | `prowlarr:nyaa`, `prowlarr:ab` | The last search through Prowlarr failed | Sonarr and Radarr get an error for each search and show the indexer as failing. A key that is refused or missing is a condition |
+| `harvest_latched` | `prowlarr:nyaa`, `prowlarr:ab` | The last check gave up looking for the titles that this tracker has for some releases | The next check asks again. Until then such a release is offered under the title that seadex-scout writes |
+| `bad_apikey` | `indexer` | Somebody asked the feed with a key it does not know, in the last 24 hours | It is whoever asks that has the wrong key. When Sonarr or Radarr does, it reads the feed no more: the alert `SeadexScoutFeedNotRead` |
+| `truncation` | `indexer` | An answer of the feed was too large and left releases out, in the last 24 hours | Only the largest answers are cut, and the log says so each time in `feed.answer.cut` |
+| `feed_key_rejected` | `credentials` | The same as `bad_apikey` | The same |
+
 #### The start, the ports and the end
 
 | Line | Level | What it says |
@@ -434,7 +457,7 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
 
 ### Notes on each alert
 
-- `SeadexScoutFault` fires once per `code` and `id`. The codes are `pass_failed`, `walk_failed`, `no_feed_key` and `secret_rejected`. `walk_failed` names the arr in `id`. `secret_rejected` fires once per key seadex-scout has turned off, named in `id`: a turned-off `prowlarr_key` fires once, not once per tracker. A key that is refused with `401` waits: nothing is sent with it for 5 minutes, then for 30 minutes after a second refusal, and the third refusal in a row turns it off. The log then has one ERROR line, `callgate.credential.disabled`. seadex-scout reads each enabled arr's download queue every minute, so a rotated Sonarr or Radarr key is turned off about 35 minutes after its first refusal. A waiting key shows as Degraded in the web UI's Credentials status and fires no alert. A `403` never touches the key, because a reverse proxy's access rule answers it too. A turned-off key is never sent again, across restarts too, and every call that would use it fails at once with nothing sent. The alert resolves when Test connection passes, or when a save replaces or clears the key in Settings: Connections for Sonarr and Radarr, from the next check; Indexer for Prowlarr, at once. It also resolves when you turn that Sonarr or Radarr off, and fires again when you turn it back on with the same key. The container stays healthy through these.
+- `SeadexScoutFault` fires once per `code` and `id`. The codes are `pass_failed`, `walk_failed`, `no_feed_key`, `prowlarr_key_missing` and `secret_rejected`. `prowlarr_key_missing` says that Prowlarr refused a search while no API key is saved that seadex-scout can send: none was entered, or it has to be typed again after a restore. `walk_failed` names the arr in `id`. `secret_rejected` fires once per key seadex-scout has turned off, named in `id`: a turned-off `prowlarr_key` fires once, not once per tracker. A key that is refused with `401` waits: nothing is sent with it for 5 minutes, then for 30 minutes after a second refusal, and the third refusal in a row turns it off. The log then has one ERROR line, `callgate.credential.disabled`. seadex-scout reads each enabled arr's download queue every minute, so a rotated Sonarr or Radarr key is turned off about 35 minutes after its first refusal. A waiting key shows as Degraded in the web UI's Credentials status and fires no alert. A `403` never touches the key, because a reverse proxy's access rule answers it too. A turned-off key is never sent again, across restarts too, and every call that would use it fails at once with nothing sent. The alert resolves when Test connection passes, or when a save replaces or clears the key in Settings: Connections for Sonarr and Radarr, from the next check; Indexer for Prowlarr, at once. It also resolves when you turn that Sonarr or Radarr off, and fires again when you turn it back on with the same key. The container stays healthy through these.
 - `SeadexScoutStoreFault` tells you what is wrong with the store, its [backups](../README.md#backups) and the settings in it. It fires once per `code`. The Store component in the web UI has the same code, and `GET /api/status` says which file it is, since when, and how much room is left. The container stays healthy but for `store_lost`, and the checks and the feed go on as far as they can.
   - `store_lost`: seadex-scout started without its store, and a backup or the key file of it is still there. Another disk is mounted at `/data`, or the store was deleted. [Bring a backup back](../README.md#move-to-a-new-server), or set seadex-scout up anew. Until then it makes no backup and deletes none.
   - `store_gone`: the file of the store was deleted or replaced while seadex-scout runs, or its disk is gone. seadex-scout goes on with what it has read and saves nothing. When the same folder is back in its place, such as after a cable was loose, saves go on by themselves. A folder that was deleted and made again, or a disk that was mounted anew, is another one: Docker shows it to the container only after a restart. If the store is lost, restart the container and take a backup back.

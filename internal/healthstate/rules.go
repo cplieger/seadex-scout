@@ -26,6 +26,9 @@ const (
 	reasonMappingStale      = "mapping_stale"
 )
 
+// ProwlarrKeyMissing is an indexer whose Prowlarr wants a key that the app does not have.
+const ProwlarrKeyMissing = "prowlarr_key_missing"
+
 // RunResult is how the last finished pass ended, as the scout's rule reads
 // it; "" is no pass yet.
 type RunResult string
@@ -242,13 +245,15 @@ func Mapping(f *MappingFacts, now time.Time) (Verdict, time.Time) {
 }
 
 // IndexerFacts are the facts of an indexer with a Prowlarr Torznab URL set:
-// whether no feed key exists, and whether, in the last 24 hours, a request
+// whether no feed key exists, whether Prowlarr refused the last call of a tracker
+// while the app has no key to send, and whether, in the last 24 hours, a request
 // presented no known key or an answer left items out.
 type IndexerFacts struct {
 	// Hint is what is set by half, one of the Hint words, "" for nothing. The feed works
 	// all the same.
 	Hint      string `json:"hint,omitempty"`
 	NoFeedKey bool   `json:"no_feed_key,omitempty"`
+	KeyWanted bool   `json:"key_wanted,omitempty"`
 	Refused   bool   `json:"refused,omitempty"`
 	Cut       bool   `json:"cut,omitempty"`
 }
@@ -267,6 +272,8 @@ func Indexer(f *IndexerFacts) Verdict {
 	switch {
 	case f.NoFeedKey:
 		return Verdict{State: Failing, Reason: "no_feed_key"}
+	case f.KeyWanted:
+		return Verdict{State: Failing, Reason: ProwlarrKeyMissing}
 	case f.Refused:
 		return Verdict{State: Degraded, Reason: "bad_apikey"}
 	case f.Cut:

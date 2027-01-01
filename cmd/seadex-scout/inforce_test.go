@@ -73,7 +73,7 @@ func TestTheIndexersHints(t *testing.T) {
 			p := newPassHarness(t, up, harnessOptions{keys: &tc.keys})
 			p.saveSettings(t, &tc.ix)
 			p.saveSettings(t, &settings.Filters{AnimeBytes: tc.ab})
-			if err := observeFeed(t.Context(), &p.c.schema, p.c.db.db, p.c.indexer.facts, p.clock.now()); err != nil {
+			if err := observeFeed(t.Context(), &p.c.schema, p.c.db.db, p.c.indexer.facts, p.c.fetch.calls, p.clock.now()); err != nil {
 				t.Fatal(err)
 			}
 			c, found := p.component(t, healthstate.ComponentID(healthstate.KindIndexer, ""))

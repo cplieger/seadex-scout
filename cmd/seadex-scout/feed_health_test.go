@@ -86,7 +86,7 @@ func (f *feedFixture) get(t *testing.T, target string) {
 // zero for none.
 func (f *feedFixture) judged(t *testing.T, kind healthstate.Kind) healthstate.Verdict {
 	t.Helper()
-	if err := observeFeed(t.Context(), &f.ss, f.db.db, f.feed.facts, time.Now()); err != nil {
+	if err := observeFeed(t.Context(), &f.ss, f.db.db, f.feed.facts, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return f.condition(t, kind)
@@ -193,5 +193,42 @@ func TestFeedReadOnMetrics(t *testing.T) {
 	p.reopen(t, o)
 	if got := reads(); len(got) != 0 {
 		t.Errorf("a new process serves %v before any read, want none", got)
+	}
+}
+
+// TestProwlarrWantsAKey: a Prowlarr that refuses a call while no key is stored is a condition,
+// and not only a part that is degraded: every search fails until somebody enters the key. A
+// restart does not forget it, and the key ends it.
+func TestProwlarrWantsAKey(t *testing.T) {
+	keys := harnessKeys
+	keys.feedKey, keys.prowlarrKey = "test-key", ""
+	o := harnessOptions{feed: true, keys: &keys}
+	p := newPassHarness(t, newUpstreamFakes(t), o)
+	owner := p.ownerSession(t, time.Now())
+	search := func(want healthstate.State, what string) {
+		t.Helper()
+		p.torznab(t, "/nyaa/api?t=search&q=show&cat=5070", keys.feedKey)
+		p.c.feedRound(t.Context())
+		if got := p.condition(t, "indexer").Verdict; got.State != want {
+			t.Errorf("%s: the indexer = %+v, want %s", what, got, want)
+		}
+		p.wantAgreement(t, owner, what)
+	}
+	search(healthstate.OK, "a Prowlarr that asks for no key")
+	p.up.failProwlarr(http.StatusUnauthorized)
+	search(healthstate.Failing, "one that wants a key")
+	p.failingIn(t, owner, "indexer", "prowlarr_key_missing")
+
+	o.noSeed = true
+	p.reopen(t, o)
+	owner = p.ownerSession(t, time.Now())
+	p.c.feedRound(t.Context())
+	p.failingIn(t, owner, "indexer", "prowlarr_key_missing")
+
+	p.up.failProwlarr(0)
+	p.saveIndexer(t, owner, func(e *indexerEdit) { e.prowlarr = "made-up-prowlarr-key" })
+	p.c.feedRound(t.Context())
+	if got := p.condition(t, "indexer").Verdict; got.State != healthstate.OK {
+		t.Errorf("with a key stored the indexer = %+v, want ok", got)
 	}
 }

@@ -5,7 +5,9 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -94,11 +96,11 @@ func TestConditions(t *testing.T) {
 // whose callers are read too, twice the state of a key that is off, which the condition of the
 // key names, and the code of a condition of the store or of access.
 func TestEachFailingComponentHasACondition(t *testing.T) {
-	ways, workedOut := failingWays(t)
+	ways, workedOut := waysInto(t, healthstate.Failing)
 	if want := []string{"all[i].Code", "reason", "string(k.Code)", "string(s.Code)"}; !slices.Equal(workedOut, want) {
 		t.Errorf("the rules work out the reasons %q, want %q: look what stands in the new one", workedOut, want)
 	}
-	if len(ways) < 12 {
+	if len(ways) < 13 {
 		t.Errorf("%d ways to fail found, %+v; want all of them", len(ways), ways)
 	}
 	for _, v := range ways {
@@ -109,9 +111,39 @@ func TestEachFailingComponentHasACondition(t *testing.T) {
 	}
 }
 
-// failingWays are the failing verdicts that the source of the rules has, and the reasons in it
-// that are no constant.
-func failingWays(t *testing.T) (ways []healthstate.Verdict, workedOut []string) {
+// TestEachDegradedComponentSaysWhatComesOfIt: a component can be degraded for hours and no alert
+// tells of it. So the page lists each way, with what happens when it lasts. What a gate says is
+// left out: its hold ends by itself, and GET /api/status has until when.
+func TestEachDegradedComponentSaysWhatComesOfIt(t *testing.T) {
+	ways, workedOut := waysInto(t, healthstate.Degraded)
+	if want := []string{"all[0].Code", "gateReason(s.Code)", "reason", "string(callgate.StateCredentialWait)"}; !slices.Equal(workedOut, want) {
+		t.Errorf("the rules work out the reasons %q, want %q: look what stands in the new one", workedOut, want)
+	}
+	page, err := os.ReadFile("../../docs/monitoring.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, table, _ := strings.Cut(string(page), "\n#### Parts that are degraded\n")
+	table, _, _ = strings.Cut(table, "\n#### ")
+	listed := map[string]bool{}
+	for _, row := range regexp.MustCompile("(?m)^\\| `([a-z_]+)` \\|[^|]+\\|[^|]+\\| ([^|]*) \\|$").FindAllStringSubmatch(table, -1) {
+		listed[row[1]] = strings.TrimSpace(row[2]) != ""
+	}
+	for _, v := range ways {
+		if !listed[v.Reason] {
+			t.Errorf("docs/monitoring.md does not say what happens when a component stays degraded with %s", v.Reason)
+		}
+	}
+	for reason := range listed {
+		if !slices.ContainsFunc(ways, func(v healthstate.Verdict) bool { return v.Reason == reason }) {
+			t.Errorf("docs/monitoring.md lists %s, which no rule gives", reason)
+		}
+	}
+}
+
+// waysInto are the verdicts with this state that the source of the rules has, and the reasons in
+// it that are no constant.
+func waysInto(t *testing.T, state healthstate.State) (ways []healthstate.Verdict, workedOut []string) {
 	t.Helper()
 	words := map[string]string{}
 	word := func(e ast.Expr) string {
@@ -127,7 +159,7 @@ func failingWays(t *testing.T) (ways []healthstate.Verdict, workedOut []string) 
 		return ""
 	}
 	add := func(reason, condition ast.Expr) {
-		v := healthstate.Verdict{State: healthstate.Failing, Reason: word(reason), Condition: degradation.Condition(word(condition))}
+		v := healthstate.Verdict{State: state, Reason: word(reason), Condition: degradation.Condition(word(condition))}
 		if v.Reason == "" {
 			workedOut = append(workedOut, types.ExprString(reason))
 			return
@@ -173,11 +205,11 @@ func failingWays(t *testing.T) (ways []healthstate.Verdict, workedOut []string) 
 					fields[types.ExprString(kv.Key)] = kv.Value
 				}
 			}
-			if s, ok := fields["State"].(*ast.Ident); ok && s.Name == "Failing" {
+			if s, ok := fields["State"].(*ast.Ident); ok && strings.EqualFold(s.Name, string(state)) {
 				add(fields["Reason"], fields["Condition"])
 			}
 		}
 	})
 	slices.Sort(workedOut)
-	return ways, workedOut
+	return ways, slices.Compact(workedOut)
 }

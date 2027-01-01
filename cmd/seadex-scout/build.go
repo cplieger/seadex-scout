@@ -1309,7 +1309,7 @@ type feedNews struct {
 // feedRound judges the feed and tells the open pages what of feedNews is not as
 // it was at the round before.
 func (c *composed) feedRound(ctx context.Context) {
-	if err := observeFeed(ctx, &c.schema, c.db.db, c.indexer.facts, c.clock.Now()); err != nil && ctx.Err() == nil && !store.NoSaves(err) {
+	if err := observeFeed(ctx, &c.schema, c.db.db, c.indexer.facts, c.fetch.calls, c.clock.Now()); err != nil && ctx.Err() == nil && !store.NoSaves(err) {
 		slog.Warn("feed.health.unsaved", "detail", "the next minute tries again", "error", err)
 	}
 	shown, err := c.reads.StatusShown(ctx)
@@ -1331,7 +1331,7 @@ func (c *composed) feedRound(ctx context.Context) {
 // told. The settings are read inside the write, so a save that unconfigured
 // the indexer meanwhile is the one observed: with no scope on there is no
 // feed, and what was noted of a refused key ends.
-func observeFeed(ctx context.Context, s *storeSchema, db *store.Store, facts *indexer.Facts, now time.Time) error {
+func observeFeed(ctx context.Context, s *storeSchema, db *store.Store, facts *indexer.Facts, calls *indexer.ScopeCalls, now time.Time) error {
 	return db.Write(ctx, opObserveFeed, func(tx *store.Tx) error {
 		st, err := s.settings.IndexerInUse(tx.Read().SQL())
 		if err != nil {
@@ -1349,11 +1349,35 @@ func observeFeed(ctx context.Context, s *storeSchema, db *store.Store, facts *in
 		if oerr := s.health.ObserveFeedRefusals(tx, refused, now); oerr != nil {
 			return oerr
 		}
+		wanted, err := keyWanted(tx.Read(), s.health, &part, st.Secrets, calls.Snapshot(), now)
+		if err != nil {
+			return err
+		}
 		filters, unread := s.settings.FiltersInUse(tx.Read().SQL()) // each check fails for one that is unread
 		return s.health.ObserveIndexer(tx, healthstate.IndexerFacts{
-			NoFeedKey: noKey, Refused: refused, Cut: facts.CutLately(now), Hint: halfSet(&part, st.Secrets, unread != nil || filters.Value.AnimeBytes),
+			NoFeedKey: noKey, KeyWanted: wanted, Refused: refused, Cut: facts.CutLately(now), Hint: halfSet(&part, st.Secrets, unread != nil || filters.Value.AnimeBytes),
 		}, now)
 	})
+}
+
+// keyWanted reports that Prowlarr refused the last call of a tracker while there is no key to
+// send. A start knows of no call yet, so what was so before it stays until the first one.
+func keyWanted(r *store.ReadTx, h *healthstate.Tables, ix *settings.Indexer, secrets map[string]libsettings.SecretState, calls map[string]indexer.ScopeFacts, now time.Time) (bool, error) {
+	if secrets["prowlarr_key"] == libsettings.Usable {
+		return false, nil
+	}
+	asked := false
+	for _, scope := range ix.Trackers() {
+		f := calls[scope]
+		if asked = asked || f.Observed; f.LastClass == indexer.ClassCredentials {
+			return true, nil
+		}
+	}
+	if asked {
+		return false, nil
+	}
+	was, _, err := h.Condition(r, healthstate.ComponentID(healthstate.KindIndexer, ""), now)
+	return was.Verdict.Reason == healthstate.ProwlarrKeyMissing, err
 }
 
 // halfSet is the first thing the indexer's section says by half.

@@ -68,6 +68,7 @@ func OfComponents() health.Codes {
 		of(WalkFailed, SubjectArr, "The last full check could not read the library of the app in the id."),
 		lasting(degradation.LibraryWalkPartial, SubjectArr, "The app in the id did not return all of its library at two full checks in a row."),
 		lasting(degradation.LibraryWalkEmpty, SubjectArr, "The app in the id listed nothing at two full checks in a row."),
+		of(healthstate.ProwlarrKeyMissing, "", "Prowlarr wants an API key, and none is stored that can be sent, so every search fails. Enter it in the settings of the indexer."),
 		of(noFeedKey, "", "The Torznab feed is set up and has no key, so it refuses every request."),
 		lasting(degradation.SeaDexUnreachable, "", "SeaDex has not answered for about two hours, or at two quick checks in a row where these are rarer."),
 		lasting(degradation.SeaDexCatalogueFetchFailing, "", "The list of SeaDex could not be read at two full checks in a row."),

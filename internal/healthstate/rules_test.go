@@ -170,6 +170,7 @@ func TestIndexerRule(t *testing.T) {
 	runRule(t, healthstate.Indexer, map[string]ruleCase[healthstate.IndexerFacts]{
 		"ok while nothing stands against it": {healthstate.IndexerFacts{}, v(healthstate.OK, "")},
 		"failing with no feed key":           {healthstate.IndexerFacts{NoFeedKey: true, Refused: true}, v(healthstate.Failing, "no_feed_key")},
+		"failing with a key that is wanted":  {healthstate.IndexerFacts{KeyWanted: true, Refused: true}, v(healthstate.Failing, "prowlarr_key_missing")},
 		"degraded on a refused key":          {healthstate.IndexerFacts{Refused: true, Cut: true}, v(healthstate.Degraded, "bad_apikey")},
 		"degraded on a cut answer":           {healthstate.IndexerFacts{Cut: true}, v(healthstate.Degraded, "truncation")},
 	})

@@ -26,7 +26,7 @@ groups:
       # applies its own thresholds before it sets a series to 1.
       - alert: SeadexScoutFault
         expr: >-
-          seadex_scout_condition{code=~"pass_failed|walk_failed|no_feed_key|secret_rejected"} == 1
+          seadex_scout_condition{code=~"pass_failed|walk_failed|no_feed_key|prowlarr_key_missing|secret_rejected"} == 1
         for: 5m
         labels:
           severity: warning
@@ -38,6 +38,8 @@ groups:
             seadex-scout could not read the {{ $labels.id }} library
             {{- else if eq $labels.code "no_feed_key" -}}
             seadex-scout's Torznab feed has no key, so it refuses every read
+            {{- else if eq $labels.code "prowlarr_key_missing" -}}
+            Prowlarr wants an API key that seadex-scout does not have
             {{- else if eq $labels.code "secret_rejected" -}}
             An upstream rejected seadex-scout's {{ $labels.id }}
             {{- else -}}
@@ -57,6 +59,10 @@ groups:
             answers every request with an "API Disabled" error. Create a feed
             key in the web UI's Indexer settings and give it to the indexer
             that reads the feed.
+            {{- else if eq $labels.code "prowlarr_key_missing" -}}
+            Prowlarr refuses every search, because no API key is saved that
+            seadex-scout can send. Enter it in the web UI's Indexer settings.
+            The RSS feed goes on.
             {{- else if eq $labels.code "secret_rejected" -}}
             The last use of the {{ $labels.id }} setting was rejected, so
             the calls that need it fail. Replace its value. The Credentials

@@ -265,7 +265,7 @@ func TestUIAndAlertsAgree(t *testing.T) {
 		for i := range keys {
 			decodeAnswer[wire.FeedKey](t, "revoke", p.call(t, owner, http.MethodDelete, feedKeyPath(uint64(keys[i].ID)), nil), http.StatusOK)
 		}
-		if err := observeFeed(t.Context(), &p.deps.schema, p.c.db.db, p.c.indexer.facts, p.clock.now()); err != nil {
+		if err := observeFeed(t.Context(), &p.deps.schema, p.c.db.db, p.c.indexer.facts, p.c.fetch.calls, p.clock.now()); err != nil {
 			t.Fatal(err)
 		}
 		p.failingIn(t, owner, "indexer", "no_feed_key")

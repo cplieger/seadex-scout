@@ -45,6 +45,8 @@ tests:
         values: "0x10"
       - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="secret_rejected",id="sonarr_api_key"}'
         values: "0 1x10"
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="prowlarr_key_missing"}'
+        values: "0 1x10"
     alert_rule_test:
       - eval_time: 4m
         alertname: SeadexScoutFault
@@ -67,6 +69,10 @@ tests:
             exp_annotations:
               summary: "An upstream rejected seadex-scout's sonarr_api_key"
               description: "The last use of the sonarr_api_key setting was rejected, so the calls that need it fail. Replace its value. The Credentials status block in the web UI's Security settings names the upstream."
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: prowlarr_key_missing}
+            exp_annotations:
+              summary: "Prowlarr wants an API key that seadex-scout does not have"
+              description: "Prowlarr refuses every search, because no API key is saved that seadex-scout can send. Enter it in the web UI's Indexer settings. The RSS feed goes on."
 
   - name: SeadexScoutStoreFault says what is wrong with the store and its backups
     interval: 1m
