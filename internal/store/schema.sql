@@ -4,8 +4,9 @@
 
 -- meta is one row: the change sequence, whether the newest restore was told, when a save
 -- last gave the quick checks other times and last changed the arr tags, until when the
--- catalogue holds each change of SeaDex, whether the app serves now, and how often it ended
--- while it did though nobody had asked for it.
+-- catalogue holds each change of SeaDex, whether the app serves now, how often it ended
+-- while it did though nobody had asked for it, whether nobody can sign in, and since when
+-- somebody can again.
 create table meta (
   id integer primary key check (id = 1),
   seq integer not null default 0,
@@ -16,7 +17,9 @@ create table meta (
   covered_at integer not null default 0,
   feed_keys_off_at integer not null default 0,
   serving integer not null default 0,
-  unclean_ends integer not null default 0
+  unclean_ends integer not null default 0,
+  shut_out integer not null default 0,
+  let_in_at integer not null default 0
 ) strict;
 insert into meta (id) values (1);
 

@@ -107,6 +107,9 @@ type Options struct {
 	OnUnknown func()
 	// OnFactsChanged runs when Conditions can have changed. It must not write.
 	OnFactsChanged func()
+	// KeepAll is asked before a backup is removed, and while it says true none is. nil
+	// says false.
+	KeepAll func() bool
 	// Refuse, when set, is asked at the end of each write, by its op's name;
 	// its error refuses the write as a full disk does. Tests set it.
 	Refuse func(op string) error
@@ -172,6 +175,8 @@ type Store struct {
 	stopping    atomic.Bool
 	// uncleanEnds is what UncleanEnds answers.
 	uncleanEnds uint64
+	// shut is what ShutOut answers, never nil in an open store.
+	shut atomic.Pointer[shutOut]
 	// cutOff is what CutOff answers.
 	cutOff bool
 	// broughtBack is that one of the files came from a backup.
@@ -259,7 +264,10 @@ func (f *Files) Open(ctx context.Context) (*Store, error) {
 		if off, err = Value[Millis](r, "select feed_keys_off_at from meta"); err != nil {
 			return err
 		}
-		return st.readEnds(r)
+		if err := st.readEnds(r); err != nil {
+			return err
+		}
+		return st.readShutOut(r)
 	}); err != nil {
 		return nil, f.classifyOpen(err)
 	}

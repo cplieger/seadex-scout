@@ -18,7 +18,7 @@ func BackupConfig(dir string, o *Options) backup.Config {
 	return backup.Config{
 		Store: config(dir, o), App: FileName, Dir: BackupsDir(dir),
 		Open:    func() *sqlitestore.Set { return nil },
-		Changed: o.OnFactsChanged,
+		Changed: o.OnFactsChanged, KeepAll: o.KeepAll,
 	}
 }
 

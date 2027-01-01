@@ -352,22 +352,6 @@ type composed struct {
 	// open tells the open pages, and told is what feedRound told them last.
 	open *pages
 	told feedNews
-	// keptAll is that every backup stays since the accounts are lost. runFeedWatch alone
-	// touches it.
-	keptAll bool
-}
-
-// lookAtAccounts has every backup stay from when the accounts are lost while the app runs, and
-// as many as the settings say once they are back.
-func (c *composed) lookAtAccounts(ctx context.Context) {
-	lost := c.reach.lockedOut()
-	if lost == c.keptAll {
-		return
-	}
-	if err := c.copies.keep(ctx, lost); err != nil {
-		return // the hourly care says so
-	}
-	c.keptAll = lost
 }
 
 // workLoops are the daemon's work loops on /healthz.
@@ -591,7 +575,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 		return fail(err)
 	}
 	c.copies.begin(ctx, db.db, re, inForce.general.TimeZone)
-	db.db.Retain("runs", passes.Prune(oldChecks(d.schema.settings, func() bool { return !c.copies.begun || re.lockedOut() })))
+	db.db.Retain("runs", passes.Prune(oldChecks(d.schema.settings, c.copies.allStay)))
 	c.reach, reads.Access, tables.Access, tables.PublicURL = re, re.conditions, re.conditions, re.openedAt
 	c.checks = c.checksOver(d)
 	c.cleanup = func() {
@@ -1267,8 +1251,8 @@ const writeAllowance = 30 * time.Second
 var careLease = health.Lease{Interval: time.Hour, Cycles: 1, Timeout: writeAllowance, Attempts: 1}
 
 // runCare deletes what is kept long enough on each tick of c's care loop
-// until ctx ends, beating that loop after the wake and after each write. It also looks whether
-// the accounts were lost meanwhile, for the backups.
+// until ctx ends, beating that loop after the wake and after each write. It also takes over
+// how many backups stay, which a start cannot always read.
 func runCare(ctx context.Context, c *composed) {
 	lp := c.loops.care
 	for {
@@ -1278,7 +1262,7 @@ func runCare(ctx context.Context, c *composed) {
 		case now := <-lp.C():
 			lp.Beat()
 			c.db.db.RunCare(ctx, now, lp.Beat)
-			if err := c.copies.keep(ctx, c.reach.lockedOut()); err != nil && ctx.Err() == nil {
+			if err := c.copies.calls.Apply(ctx); err != nil && ctx.Err() == nil {
 				slog.Warn("backup.settings.unread", "detail", "as many backups stay as before", "error", err)
 			}
 		}
@@ -1299,7 +1283,7 @@ func runFeedWatch(ctx context.Context, c *composed) {
 	lp := c.loops.feed
 	for {
 		c.takeOwed(ctx)
-		c.lookAtAccounts(ctx)
+		c.copies.noteSignIn(ctx)
 		c.tell(ctx)
 		lp.Beat()
 		c.feedRound(ctx)

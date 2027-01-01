@@ -128,7 +128,11 @@ func TestABackupByCommandRemovesNone(t *testing.T) {
 	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
 	files := p.c.db.db.Files()
-	if err := files.Backups.SetKeep(allStay(files.Config().Files)); err != nil {
+	many := map[string]backup.Keep{}
+	for _, f := range files.Config().Files {
+		many[f.Name] = backup.Keep{Nightly: 50, ByHand: 50, ByKey: 50}
+	}
+	if err := files.Backups.SetKeep(many); err != nil {
 		t.Fatal(err)
 	}
 	for range 10 { // more than any number that counts at the first start

@@ -29,13 +29,15 @@ func (p *passHarness) unhealthy() (reasons []string) {
 
 // TestNothingGoesWhileTheAccountsAreLost: the good accounts are then only in the old backups,
 // and nobody can sign in to change how long something stays. So neither a finished check nor
-// a backup goes, and the container is unhealthy. Nothing goes either after a start that could
-// not look whether somebody has confirmed the settings.
+// a backup goes, and the container is unhealthy. Once somebody can sign in again nothing goes for
+// a day more, also over a restart, since nobody may have had the time to look. Nothing goes either
+// without the key file, which opens the authenticator app, nor after a start that could not look
+// whether somebody has confirmed the settings.
 func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 	t.Parallel()
-	for name, how := range map[string]struct{ lost, running, notLooked bool }{
+	for name, how := range map[string]struct{ lost, running, notLooked, noKey bool }{
 		"with the accounts": {}, "without them": {lost: true}, "taken away while it runs": {lost: true, running: true},
-		"after a start that could not look": {notLooked: true},
+		"after a start that could not look": {notLooked: true}, "without the key file": {noKey: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -67,11 +69,16 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 				if err := os.Rename(peopleFile(p.dir), away); err != nil {
 					t.Fatal(err)
 				}
-				p.c.lookAtAccounts(t.Context())
+				p.c.copies.noteSignIn(t.Context())
 			} else {
 				p.close(t)
 				if lost {
 					losePeopleFile(t, p.dir)
+				}
+				if how.noKey {
+					if err := os.Rename(p.deps.keyPath, away); err != nil {
+						t.Fatal(err)
+					}
 				}
 				p.compose(t, harnessOptions{noSeed: true})
 			}
@@ -94,25 +101,53 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 					backups++
 				}
 			}
-			if want := map[bool][2]int{false: {0, 1}, true: {1, 3}}[lost || how.notLooked]; runs != want[0] || backups != want[1] {
+			if want := map[bool][2]int{false: {0, 1}, true: {1, 3}}[lost || how.notLooked || how.noKey]; runs != want[0] || backups != want[1] {
 				t.Errorf("%d finished checks and %d backups are left, want %v", runs, backups, want)
 			}
 			if hour, _ := p.c.copies.calls.Night(); hour != 4 {
 				t.Errorf("the nightly backup is at %d, want the saved 4", hour)
 			}
-			if !how.running {
+			switch { // and then it is over
+			case how.noKey:
+				p.close(t)
+				if err := os.Rename(away, p.deps.keyPath); err != nil {
+					t.Fatal(err)
+				}
+				p.compose(t, harnessOptions{noSeed: true})
+			case how.running:
+				if err := os.Rename(away, peopleFile(p.dir)); err != nil {
+					t.Fatal(err)
+				}
+				p.c.copies.noteSignIn(t.Context())
+			default:
 				return
 			}
-			if err := os.Rename(away, peopleFile(p.dir)); err != nil {
-				t.Fatal(err)
+			if got := p.unhealthy(); slices.ContainsFunc(got, reason) {
+				t.Errorf("once it is over /healthz says %q", got)
 			}
-			p.c.lookAtAccounts(t.Context())
-			if _, err := p.c.db.db.Files().Backups.Run(t.Context(), backup.ByHand, "anna"); err != nil {
-				t.Errorf("a backup once the file is back: %v", err)
+			care := func() (runs, files int) {
+				t.Helper()
+				time.Sleep(1100 * time.Millisecond)
+				if _, err := p.c.db.db.Files().Backups.Run(t.Context(), backup.ByHand, "anna"); err != nil {
+					t.Errorf("a backup once it is over: %v", err)
+				}
+				p.c.db.db.RunCare(t.Context(), p.clock.now(), func() {})
+				return len(p.runRows(t)), len(p.backupFiles(t))
 			}
-			p.c.db.db.RunCare(t.Context(), p.clock.now(), func() {})
-			if got := p.unhealthy(); slices.ContainsFunc(got, reason) || len(p.runRows(t)) != 0 || len(p.backupFiles(t)) != 2 {
-				t.Errorf("with the file back /healthz says %q, %d finished checks and the backups %v are left; want none, none and one of each file", got, len(p.runRows(t)), p.backupFiles(t))
+			stay := func(when string) {
+				t.Helper()
+				checks, files := len(p.runRows(t)), len(p.backupFiles(t))
+				if r, f := care(); r != checks || f != files+2 {
+					t.Errorf("%s %d finished checks and %d backup files are left, want all: %d and %d", when, r, f, checks, files+2)
+				}
+			}
+			stay("right after it was over")
+			p.clock.advance(23 * time.Hour)
+			p.reopen(t, harnessOptions{noSeed: true})
+			stay("23 hours and a restart later")
+			p.clock.advance(2 * time.Hour)
+			if checks, files := care(); checks != 0 || files != 2 {
+				t.Errorf("a day after it was over %d finished checks and %d backup files are left, want none and one of each file", checks, files)
 			}
 		})
 	}

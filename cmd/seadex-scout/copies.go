@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"github.com/cplieger/access/accesswire"
-	"github.com/cplieger/go/sqlitestore"
-	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/logattr"
@@ -38,11 +36,15 @@ type copies struct {
 	zone atomic.Pointer[time.Location]
 	// begun is that the start could look whether somebody has confirmed the settings.
 	begun bool
+	// reach is how people reach the app, nil before they can, and st the open store.
+	reach atomic.Pointer[reach]
+	st    *store.Store
+	now   func() time.Time
 }
 
 // newCopies answers the backups of files.
 func newCopies(d *composeDeps, files *store.Files) (*copies, error) {
-	c := &copies{files: files}
+	c := &copies{files: files, now: d.clock.Now}
 	var err error
 	c.calls, err = wirespec.Backups(&wirespec.BackupsBehind{
 		Files: files, Section: d.schema.settings.Backups, Place: cmp.Or(d.backupPlace, backupPlace),
@@ -69,6 +71,7 @@ func openCopies(d *composeDeps) (*copies, error) {
 			changed()
 		}
 	}
+	opts.KeepAll = func() bool { return c.allStay() }
 	files, err := store.NewFiles(d.dir, opts)
 	if err != nil {
 		return nil, err
@@ -88,8 +91,11 @@ func (c *copies) carryOut(ctx context.Context) {
 // begin takes over what the open store st and re say, once both are there.
 func (c *copies) begin(ctx context.Context, st *store.Store, re *reach, zone settingsapi.TimeZone) {
 	c.people.Store(re.people)
+	c.st = st
+	c.reach.Store(re)
+	c.noteSignIn(ctx)
 	c.setZone(zone)
-	if err := c.keep(ctx, re.lockedOut()); err != nil {
+	if err := c.calls.Apply(ctx); err != nil {
 		slog.Warn("backup.settings.unread", "detail", "the settings of the backups could not be read; no backup is removed until they can", "error", err)
 	}
 }
@@ -106,9 +112,6 @@ func (c *copies) note(ctx context.Context, a backupapi.Act) error { //nolint:goc
 	return nil
 }
 
-// mostKept is how many backups stay of each kind while none is to be removed.
-const mostKept = 1000
-
 // older reports that something lies beside the store st that its settings could delete and that
 // no finished check tells of: a backup, or what a restore brought back.
 func (c *copies) older(ctx context.Context, st *store.Store) bool {
@@ -119,24 +122,23 @@ func (c *copies) older(ctx context.Context, st *store.Store) bool {
 	return err != nil || len(own.Backups) > 0 || c.calls.Found(ctx)
 }
 
-// keep has as many backups stay as the settings say. While the owner can be locked out all of
-// them stay: nobody can change the number then, and good accounts can be only in the old ones.
-// So they do after a start that is not begun.
-func (c *copies) keep(ctx context.Context, lockedOut bool) error {
-	err := c.calls.Apply(ctx)
-	if !lockedOut && c.begun {
-		return err
+// allStay reports that nothing may go by its age, neither a backup nor a finished check: the
+// start could not look whether somebody has confirmed the settings, or nobody can sign in, or
+// that was so within the last day, in which nobody may have had the time to look.
+func (c *copies) allStay() bool {
+	re := c.reach.Load()
+	if re == nil || !c.begun || re.lockedOut() {
+		return true
 	}
-	return errors.Join(err, c.files.Backups.SetKeep(allStay(c.files.Config().Files)))
+	is, ended := c.st.ShutOut()
+	return is || !ended.IsZero() && c.now().Sub(ended) < settingsapi.SpareTime
 }
 
-// allStay has every backup of files stay, for where nobody can say how many the owner wants.
-func allStay(files []sqlitestore.File) map[string]backup.Keep {
-	all := map[string]backup.Keep{}
-	for _, f := range files {
-		all[f.Name] = backup.Keep{Nightly: mostKept, ByHand: mostKept, ByKey: mostKept}
+// noteSignIn notes in the store whether nobody can sign in, for allStay after the next start.
+func (c *copies) noteSignIn(ctx context.Context) {
+	if err := c.st.NoteShutOut(ctx, c.reach.Load().lockedOut()); err != nil && ctx.Err() == nil && !store.NoSaves(err) {
+		slog.Warn("store.sign_in.unnoted", "detail", "whether nobody can sign in could not be noted for the next start; the next try comes in a minute", "error", err)
 	}
-	return all
 }
 
 // setZone takes over the time zone of the settings.

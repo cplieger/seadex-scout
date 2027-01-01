@@ -226,6 +226,8 @@ If the current store is damaged, `restore` says so and changes nothing. Add `--w
 5. Open the web UI and set up your account with the code, under your old user name if you like. A backup holds no secret, so you choose a new password and a new authenticator app.
 6. In Settings, type the API keys of Sonarr, Radarr and Prowlarr and the AnimeBytes passkey again, make a new feed key and put it into Sonarr and Radarr, and choose the folder for new backups again. Then look at the settings and confirm them.
 
+The backups you brought along stay until you delete them, whatever number of backups you choose in Settings.
+
 If you start seadex-scout beside your backups before you take one back, it waits for you: it asks everybody for the setup code and makes no backup of its own. Stop it, then go on with step 2. With the setup code you can also bring the backup back while it runs, over [the API](docs/api.md#a-backup-in-the-first-setup).
 
 ## Monitoring
