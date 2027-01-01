@@ -53,9 +53,10 @@ groups:
             the previous check left them. The Checks status block in the web
             UI names the cause. It resolves when a check succeeds.
             {{- else if eq $labels.code "walk_failed" -}}
-            The last full check could not read the {{ $labels.id }} list, so
-            it kept that library as last read. The {{ $labels.id }} status
-            block in the web UI's Connections settings names the failure.
+            {{ $labels.id }} refuses the key or gives an answer that
+            seadex-scout cannot use, so its library stays as last read. The
+            {{ $labels.id }} status block in the web UI's Connections settings
+            names the failure.
             {{- else if eq $labels.code "no_feed_key" -}}
             A Prowlarr Torznab URL is set but no feed key exists, so the feed
             answers every request with an "API Disabled" error. Create a feed
@@ -73,6 +74,21 @@ groups:
             seadex-scout reports the fault {{ $labels.code }}. The
             status indicator in the web UI names the component and its cause.
             {{- end }}
+
+      # Sonarr and Radarr take a minute or more to start, so one that is away at the start
+      # of the host is no alarm yet.
+      - alert: SeadexScoutArrUnavailable
+        expr: seadex_scout_condition{code="arr_unavailable"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.id }} does not give seadex-scout its library"
+          description: >-
+            {{ $labels.id }} has not answered for 5 minutes, or only with an
+            error of its own, so its library stays as last read. seadex-scout
+            asks again each minute. The {{ $labels.id }} status block in the web
+            UI's Connections settings names the failure.
 
       # The files of the store and their backups. The Store
       # component of the web UI shows the same codes, with the file in id.
@@ -164,11 +180,13 @@ groups:
             the backups is full or cannot be written. seadex-scout tries again
             every 15 minutes, and the alert resolves with the next good backup.
 
-      # What lets people and programs in: the file of the accounts and the key file.
-      # The checks and the feed go on meanwhile, as far as their keys open.
+      # What lets people and programs in: the file of the accounts, the key file, the
+      # settings of the sign-in, and the names and proxies they come by. The checks go on
+      # meanwhile, as far as their keys open.
       - alert: SeadexScoutAccessFault
         expr: >-
-          seadex_scout_condition{code=~"accounts_unavailable|key_file_missing|key_file_foreign|key_file_unusable"} == 1
+          seadex_scout_condition{code=~"accounts_unavailable|key_file_missing|key_file_foreign|key_file_unusable|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused"} == 1
+          or seadex_scout_condition{code="settings_invalid",id=~"address|factors|stay"} == 1
         for: 5m
         labels:
           severity: warning
@@ -182,8 +200,14 @@ groups:
             seadex-scout has the key file of another installation
             {{- else if eq $labels.code "key_file_unusable" -}}
             seadex-scout cannot use its key file
+            {{- else if eq $labels.code "settings_invalid" -}}
+            seadex-scout cannot use a setting of the sign-in
+            {{- else if eq $labels.code "trusted_proxies_refused" -}}
+            seadex-scout ignores an entry of TRUSTED_PROXIES
+            {{- else if eq $labels.code "host_list_refused" -}}
+            seadex-scout ignores an entry of ALLOWED_HOSTS
             {{- else -}}
-            seadex-scout reports a fault of its accounts: {{ $labels.code }}
+            Not everybody may reach seadex-scout: {{ $labels.code }}
             {{- end }}
           description: >-
             {{ if eq $labels.code "accounts_unavailable" -}}
@@ -199,17 +223,30 @@ groups:
             The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and
             no authenticator app is accepted. The file holds no key, or belongs
             to another user. `store.key.unread` in the log says what helps.
+            {{- else if eq $labels.code "settings_invalid" -}}
+            The section {{ $labels.id }} is not valid any more, such as after an
+            update. Save it again in Settings. A second factor that cannot be
+            read counts as asked for. Who has none gets in with `admin
+            temporary-password <user> --reset-second-factor`.
+            {{- else if eq $labels.code "trusted_proxies_refused" -}}
+            An entry is no address or network, or it names everybody, so that
+            proxy is not trusted. People who come through it may not get in.
+            Correct it and restart the container.
+            {{- else if eq $labels.code "host_list_refused" -}}
+            An entry is no host name, so seadex-scout refuses whoever asks by
+            it, Sonarr and Radarr too. Correct it and restart the container.
             {{- else -}}
             seadex-scout reports the fault {{ $labels.code }}. GET
             /api/status says since when, and the log says why.
             {{- end }}
 
       # What waits for a person and for nothing else: a setting that does not count, or a
-      # certificate that could not be renewed. Nothing is lost while it stands, so
+      # certificate that could not be renewed while the old one serves. Nothing is lost while it stands, so
       # the rule gives an hour to somebody who is at it just now.
       - alert: SeadexScoutNeedsYou
         expr: >-
-          seadex_scout_condition{code=~"settings_unconfirmed|settings_invalid|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused"} == 1
+          seadex_scout_condition{code=~"settings_unconfirmed|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid"} == 1
+          or seadex_scout_condition{code="settings_invalid",id!~"address|factors|stay"} == 1
         for: 1h
         labels:
           severity: warning
@@ -221,10 +258,6 @@ groups:
             seadex-scout cannot use a stored setting
             {{- else if eq $labels.code "tls_root_expiring" -}}
             seadex-scout's own certificate ends within 90 days
-            {{- else if eq $labels.code "trusted_proxies_refused" -}}
-            seadex-scout ignores an entry of TRUSTED_PROXIES
-            {{- else if eq $labels.code "host_list_refused" -}}
-            seadex-scout ignores an entry of ALLOWED_HOSTS
             {{- else -}}
             seadex-scout waits for you: {{ $labels.code }}
             {{- end }}
@@ -234,23 +267,17 @@ groups:
             seadex-scout deletes nothing by its age until somebody has looked at
             them and confirmed them in Settings.
             {{- else if eq $labels.code "settings_invalid" -}}
-            A stored setting is not valid any more, such as after an update. What
-            rests on it waits. The Store status block in the web UI names the
-            section. Save that section again in Settings.
+            A setting of the section {{ $labels.id }} is not valid any more, such
+            as after an update. What rests on it waits. Save that section again
+            in Settings.
             {{- else if eq $labels.code "tls_root_expiring" -}}
             Every device that trusts it needs the next one before then. Make
             one with `docker exec seadex-scout /seadex-scout admin stage-root`,
             trust it, then run `admin activate-root <fingerprint>`.
-            {{- else if eq $labels.code "trusted_proxies_refused" -}}
-            An entry is no address or network, or it names everybody, so that
-            proxy is not trusted. Correct it and restart the container.
-            {{- else if eq $labels.code "host_list_refused" -}}
-            An entry is no host name, so seadex-scout does not answer under
-            it. Correct it and restart the container.
             {{- else -}}
-            A setting of seadex-scout does not count, or its certificate could
-            not be renewed: {{ $labels.code }}. The status page in the web UI
-            says what to do.
+            The certificate of seadex-scout could not be renewed or written:
+            {{ $labels.code }}. The one of before is still in use. The status
+            page in the web UI says what to do.
             {{- end }}
 
       # The app raises a condition only after its own escalation threshold,

@@ -69,7 +69,7 @@ func New(version string) *Metrics {
 
 func conditionDesc() *measure.Desc {
 	return measure.NewGaugeDesc("condition",
-		"1 while the app reports this trouble, else 0; id is the arr or the setting it names.", measure.UnitNone,
+		"1 while the app reports this trouble, else 0; id is the arr, the setting or the section of settings it names.", measure.UnitNone,
 		[]string{"code", "id"},
 		measure.WithValues("code", codesFor(nil).Names()...),
 		measure.WithValues("id", ids()...))

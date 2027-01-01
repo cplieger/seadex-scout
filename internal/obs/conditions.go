@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/signin"
 	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
@@ -20,12 +21,26 @@ var byClock = []string{status.DeadlinePassed, status.FullCheckStale}
 // ids are what a condition can name. A name outside them is dropped at the
 // scrape, so no other text, such as a secret's value, reaches the page.
 func ids() []string {
-	secrets := settings.SecretNames()
-	out := append(make([]string, 0, 3+len(secrets)), "", library.ArrSonarr, library.ArrRadarr)
-	for _, name := range secrets {
-		out = append(out, string(name))
+	out := slices.Concat([]string{"", library.ArrSonarr, library.ArrRadarr}, secretNames(), sectionNames())
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func secretNames() []string {
+	names := settings.SecretNames()
+	out := make([]string, len(names))
+	for i, name := range names {
+		out[i] = string(name)
 	}
 	return out
+}
+
+// sectionNames are the sections of the app's settings and of the sign-in's.
+func sectionNames() []string {
+	return append([]string{
+		settings.SectionSonarr, settings.SectionRadarr, settings.SectionIndexer, settings.SectionChecks, settings.SectionFilters,
+		settings.SectionDisplay, settings.SectionLog, settings.SectionGeneral, settings.SectionBackups,
+	}, signin.SectionNames()...)
 }
 
 // Inputs are the facts the condition family is computed from: Store from the store
@@ -39,15 +54,13 @@ type Inputs struct {
 }
 
 // Conditions is the condition family over in: every known series, with those that hold active.
-// A code of the store or of access has one series: which file or which entry of a list it means
-// is the API's to say.
+// A code of the store or of access has one series, but for a setting that is not valid: which
+// file or which entry of a list it means is the API's to say.
 func Conditions(in *Inputs) []health.Series {
-	arrs, names := knownArrs(in), settings.SecretNames()
-	secrets := make([]string, 0, len(names))
-	for _, name := range names {
-		secrets = append(secrets, string(name))
-	}
-	return codesFor(arrs).Series(status.Conditions(&in.Inputs, time.Time{}), map[string][]string{status.SubjectArr: arrs, status.SubjectSecret: secrets})
+	arrs := knownArrs(in)
+	return codesFor(arrs).Series(status.Conditions(&in.Inputs, time.Time{}), map[string][]string{
+		status.SubjectArr: arrs, status.SubjectSecret: secretNames(), status.SubjectSection: sectionNames(),
+	})
 }
 
 // codesFor are the codes of the family. Those that name an arr have a series for each of arrs,
@@ -55,7 +68,7 @@ func Conditions(in *Inputs) []health.Series {
 func codesFor(arrs []string) health.Codes {
 	all := slices.DeleteFunc(status.Codes(), func(c health.Code) bool { return slices.Contains(byClock, c.Name) })
 	for i := range all {
-		if c := &all[i]; c.Subject != status.SubjectSecret && (c.Subject != status.SubjectArr || len(arrs) == 0) {
+		if c := &all[i]; c.Subject != status.SubjectSecret && c.Subject != status.SubjectSection && (c.Subject != status.SubjectArr || len(arrs) == 0) {
 			c.Subject = ""
 		}
 	}

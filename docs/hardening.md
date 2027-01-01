@@ -26,7 +26,7 @@ A browser does not know this certificate and warns once. To see that it is the r
 docker exec seadex-scout /seadex-scout admin fingerprint
 ```
 
-The certificate is signed by a root of seadex-scout's own, whose fingerprint is the line `root`. A device that trusts `bundle.pem` never warns. The root lasts for years. In its last 90 days the status page and the alert `SeadexScoutAccessFault` say so. `admin stage-root` then makes the next root and prints its fingerprint. `bundle.pem` holds both from then on. Once your devices trust the new one, `admin activate-root <fingerprint>` changes to it.
+The certificate is signed by a root of seadex-scout's own, whose fingerprint is the line `root`. A device that trusts `bundle.pem` never warns. The root lasts for years. In its last 90 days the status page and the alert `SeadexScoutNeedsYou` say so. `admin stage-root` then makes the next root and prints its fingerprint. `bundle.pem` holds both from then on. Once your devices trust the new one, `admin activate-root <fingerprint>` changes to it.
 
 ### Behind a reverse proxy
 

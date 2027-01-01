@@ -217,7 +217,7 @@ func TestMetricsFollowThePasses(t *testing.T) {
 	pg := p.scrape(t)
 	pg.want(t, "after a full check", seriesFullCheck, nil, unixSeconds(l.CompletedFull))
 	pg.want(t, "after a full check", seriesDeadline, nil, unixSeconds(p.c.ex.DeadlineAt(&l, cadence)))
-	walk := map[string]string{"code": "walk_failed", "id": "sonarr"}
+	walk := map[string]string{"code": "arr_unavailable", "id": "sonarr"}
 	pg.want(t, "after a good walk", seriesCondition, walk, 0)
 
 	up.failLists(0, http.StatusServiceUnavailable, 0)
@@ -225,7 +225,7 @@ func TestMetricsFollowThePasses(t *testing.T) {
 	p.runExecutedOn(t, cadence, passes.KindFull)
 	pg = p.scrape(t)
 	pg.want(t, "after a failed walk", seriesCondition, walk, 1)
-	pg.want(t, "while sonarr fails", seriesCondition, map[string]string{"code": "walk_failed", "id": "radarr"}, 0)
+	pg.want(t, "while sonarr fails", seriesCondition, map[string]string{"code": "arr_unavailable", "id": "radarr"}, 0)
 
 	up.failLists(0, 0, 0)
 	p.clock.advance(time.Hour)

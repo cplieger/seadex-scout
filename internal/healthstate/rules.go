@@ -20,6 +20,7 @@ const FullCheckStale = 72 * time.Hour
 // The reasons more than one rule or test names.
 const (
 	reasonWalkFailed        = "walk_failed"
+	reasonArrUnavailable    = "arr_unavailable"
 	reasonWalkEmpty         = "walk_empty"
 	reasonWalkPartial       = "walk_partial"
 	reasonFetchFailed       = "fetch_failed"
@@ -124,6 +125,8 @@ func Arr(f *ArrFacts) Verdict {
 		return Verdict{State: NotConfigured}
 	case f.Walk == WalkComplete:
 		return Verdict{State: OK}
+	case f.Walk == WalkFailed && f.Failure != nil && f.Failure.Unanswered():
+		return Verdict{State: Failing, Reason: reasonArrUnavailable}
 	case f.Walk == WalkFailed:
 		return Verdict{State: Failing, Reason: reasonWalkFailed}
 	case f.Walk == WalkEmpty:

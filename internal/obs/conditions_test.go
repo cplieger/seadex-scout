@@ -21,6 +21,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/obs"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/signin"
 	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
@@ -50,6 +51,25 @@ func split(in *obs.Inputs) (known, active []series) {
 }
 
 func plain(code string) series { return series{Code: code} }
+
+// TestEachSectionHasASeries: a setting that is not valid is another alert where it lets nobody in.
+func TestEachSectionHasASeries(t *testing.T) {
+	names := append(settings.New(sealed.NewEphemeral()).All.Names(), signin.SectionNames()...)
+	known, active := split(&obs.Inputs{Store: []health.Condition{{Code: "settings_invalid", ID: "factors", Level: health.LevelProblem, Since: at}}})
+	var seeded []string
+	for _, s := range known {
+		if s.Code == "settings_invalid" {
+			seeded = append(seeded, s.ID)
+		}
+	}
+	slices.Sort(names)
+	if !slices.Equal(seeded, names) {
+		t.Errorf("the sections with a series are %q, want %q", seeded, names)
+	}
+	if want := []series{{Code: "settings_invalid", ID: "factors"}}; !slices.Equal(active, want) {
+		t.Errorf("active = %+v, want %+v", active, want)
+	}
+}
 
 func TestConditionsSeeding(t *testing.T) {
 	known, active := split(&obs.Inputs{Arrs: []string{"sonarr", "radarr"}})
@@ -263,7 +283,7 @@ func TestConditionSeries(t *testing.T) {
 		t.Errorf("walk_failed with no arr at all = %v, want its code at 0", v)
 	}
 
-	failed := arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable}
+	failed := arrwalk.ArrFailure{Code: arrwalk.FailureUnauthorized}
 	storetest.Write(t, p.st, func(tx *store.Tx) error {
 		return p.tables.Health.ObserveArr(tx, "sonarr", &healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed}, &failed, at)
 	})
@@ -288,7 +308,7 @@ func TestADamagedStoreKeepsWhatIsKnown(t *testing.T) {
 	p := newConditionStore(t, storetest.File(&db))
 	m.WatchConditions(p.st, p.tables)
 	walk, damage := series{Code: "walk_failed", ID: "sonarr"}, plain("store_damaged")
-	failed := arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable}
+	failed := arrwalk.ArrFailure{Code: arrwalk.FailureUnauthorized}
 	storetest.Write(t, p.st, func(tx *store.Tx) error {
 		return p.tables.Health.ObserveArr(tx, "sonarr", &healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed}, &failed, at)
 	})
@@ -460,8 +480,9 @@ func TestEachConditionHasOneRule(t *testing.T) {
 			want[code] = 1
 		}
 	}
+	want["settings_invalid"] = 2 // SeadexScoutAccessFault has the sections of the sign-in, SeadexScoutNeedsYou the others
 	for file, names := range map[string]string{
-		"promql.yaml": `seadex_scout_condition\{code=~?"([^"]+)"\} == 1`, "logql.yaml": "\\bcode=~`([^`]+)`",
+		"promql.yaml": `seadex_scout_condition\{code=~?"([^"]+)"(?:,id[^}]+)?\} == 1`, "logql.yaml": "\\bcode=~?`([^`]+)`",
 	} {
 		ruled := map[string]int{}
 		for _, r := range alertrules.Load(t, "../../alerts/"+file) {

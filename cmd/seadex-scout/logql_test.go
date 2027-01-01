@@ -128,7 +128,7 @@ func TestLogRules(t *testing.T) {
 			if ownWords[r.Alert] != "" {
 				continue
 			}
-			for _, code := range append(strings.Split(strings.Join(codesIn(r.Expr), "|"), "|"), "a code of tomorrow") {
+			for _, code := range append(codesIn(r.Expr), "a code of tomorrow") {
 				if said, want := worded(t, got.Annotations[name], code, inTheLog), worded(t, text, code, inALabel); said != want {
 					t.Errorf("the %s of %s for %q is\n%s\nin logql.yaml and\n%s\nin promql.yaml", name, r.Alert, code, said, want)
 				}
@@ -171,12 +171,13 @@ func worded(t *testing.T, annotation, code, text string) string {
 	return out.String()
 }
 
-// codesIn are the codes that each pipeline of expr selects, once.
+// codesIn are the codes that expr selects, each once.
 func codesIn(expr string) []string {
 	var out []string
 	for _, m := range regexp.MustCompile("code=~?[\"`]([^\"`]+)[\"`]").FindAllStringSubmatch(expr, -1) {
-		out = append(out, m[1])
+		out = append(out, strings.Split(m[1], "|")...)
 	}
+	slices.Sort(out)
 	return slices.Compact(out)
 }
 

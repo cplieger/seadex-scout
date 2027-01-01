@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 )
@@ -82,11 +83,23 @@ func TestArrRule(t *testing.T) {
 	arr := func(w healthstate.WalkOutcome, empty, partial int) healthstate.ArrFacts {
 		return healthstate.ArrFacts{Configured: true, Walk: w, EmptyStreak: empty, PartialStreak: partial}
 	}
+	walk := func(f arrwalk.ArrFailure) healthstate.ArrFacts {
+		return healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed, Failure: &f}
+	}
 	runRule(t, healthstate.Arr, map[string]ruleCase[healthstate.ArrFacts]{
 		"not configured":                              {healthstate.ArrFacts{Walk: healthstate.WalkComplete}, v(healthstate.NotConfigured, "")},
 		"unknown before the first full check":         {arr("", 0, 0), v(healthstate.Unknown, "")},
 		"ok after a complete walk":                    {arr(healthstate.WalkComplete, 0, 0), v(healthstate.OK, "")},
 		"failing on a failed walk":                    {arr(healthstate.WalkFailed, 0, 0), v(healthstate.Failing, "walk_failed")},
+		"failing on one that a refused key ended":     {walk(arrwalk.ArrFailure{Code: arrwalk.FailureUnauthorized, Status: 401}), v(healthstate.Failing, "walk_failed")},
+		"failing on one whose key waits":              {walk(arrwalk.ArrFailure{Code: arrwalk.FailureNotSent, Reason: "credential_wait"}), v(healthstate.Failing, "walk_failed")},
+		"failing on an arr of another version":        {walk(arrwalk.ArrFailure{Code: arrwalk.FailureUnsupported}), v(healthstate.Failing, "walk_failed")},
+		"failing on a page in front of the arr":       {walk(arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "redirect"}), v(healthstate.Failing, "walk_failed")},
+		"failing on an arr nobody reaches":            {walk(arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable, Cause: "refused"}), v(healthstate.Failing, "arr_unavailable")},
+		"failing on an arr that takes too long":       {walk(arrwalk.ArrFailure{Code: arrwalk.FailureTimeout}), v(healthstate.Failing, "arr_unavailable")},
+		"failing on an arr that is starting":          {walk(arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: 503, Transient: true}), v(healthstate.Failing, "arr_unavailable")},
+		"failing on an arr that is left alone":        {walk(arrwalk.ArrFailure{Code: arrwalk.FailureNotSent, Reason: "upstream_held"}), v(healthstate.Failing, "arr_unavailable")},
+		"failing on an answer that waiting leaves":    {walk(arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: 404}), v(healthstate.Failing, "walk_failed")},
 		"degraded on a first empty list":              {arr(healthstate.WalkEmpty, esc-1, 0), v(healthstate.Degraded, "walk_empty")},
 		"failing on empty lists at the threshold":     {arr(healthstate.WalkEmpty, esc, 0), vc(healthstate.Failing, "walk_empty", degradation.LibraryWalkEmpty)},
 		"degraded on a partial walk below the streak": {arr(healthstate.WalkPartial, 0, esc-1), v(healthstate.Degraded, "walk_partial")},

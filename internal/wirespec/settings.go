@@ -108,9 +108,6 @@ func SettingsSet(b *SettingsBehind) (settingsapi.Set, error) {
 	}, nil
 }
 
-// signInSections are the sections of the sign-in's settings.
-var signInSections = []string{"address", "factors", "stay"}
-
 // settingsCalls are the library's calls over the sections of the app and those of the sign-in.
 func settingsCalls(b *SettingsBehind) (*httpwire.Adapter, error) {
 	set, err := SettingsSet(b)
@@ -131,7 +128,7 @@ func settingsCalls(b *SettingsBehind) (*httpwire.Adapter, error) {
 		case of == set.Name:
 			ep.Changes = []string{store.TopicSettings}
 		default:
-			for _, section := range signInSections {
+			for _, section := range signin.SectionNames() {
 				ep.Changes = append(ep.Changes, store.SectionTopic(section))
 			}
 		}

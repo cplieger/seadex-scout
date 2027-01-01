@@ -1835,6 +1835,7 @@
           "deadline_passed",
           "full_check_stale",
           "walk_failed",
+          "arr_unavailable",
           "library_walk_partial",
           "library_walk_empty",
           "prowlarr_key_missing",

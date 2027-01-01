@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/seadex-scout/internal/signin"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
@@ -51,6 +52,21 @@ func TestProbesOffProductTable(t *testing.T) {
 		if ep.Path == "/healthz" || ep.Path == "/readyz" || ep.Path == "/metrics" {
 			t.Errorf("%s is on the product table at %s", ep.Name, ep.Path)
 		}
+	}
+}
+
+// TestSignInSections: the names that the lists, the metrics and the alerts go by are those of the
+// library.
+func TestSignInSections(t *testing.T) {
+	var got []string
+	for _, ep := range derived(t).Endpoints {
+		if name, ok := strings.CutPrefix(ep.Name, "signin."); ok && strings.HasSuffix(name, ".get") {
+			got = append(got, strings.TrimSuffix(name, ".get"))
+		}
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, signin.SectionNames()) {
+		t.Errorf("the sign-in has the sections %q, want %q", got, signin.SectionNames())
 	}
 }
 

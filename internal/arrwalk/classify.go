@@ -57,6 +57,23 @@ type ArrFailure struct {
 	Transient  bool   `json:"transient,omitempty"`
 }
 
+// Unanswered reports that the arr only does not answer now, as while it starts, so that nobody
+// has to do anything yet.
+func (f *ArrFailure) Unanswered() bool {
+	switch f.Code {
+	case FailureTimeout:
+		return true
+	case FailureUnreachable:
+		return f.Cause != causeRedirect
+	case FailureStatus:
+		return f.Transient
+	case FailureNotSent:
+		return f.Reason == string(callgate.CodeHeld) || f.Reason == string(callgate.CodeCooling)
+	case FailureChanged, FailureUnsupported, FailureUnauthorized, FailureBadAnswer, FailureEpisodesFailed:
+	}
+	return false
+}
+
 // Redact makes arr-written text fit to store. The composition root hands
 // its held Redactor's Text (internal/arrtext) to every table that stores
 // such text, so a secret an arr's reply quotes never sits outside its seal.

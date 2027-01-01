@@ -207,19 +207,21 @@ func TestMonitoringFacts(t *testing.T) {
 	})
 
 	t.Run("a failed library read: its problem, its error line and a healthy container", func(t *testing.T) {
-		walkFailed := map[string]string{"code": "walk_failed", "id": "sonarr"}
+		walkFailed := map[string]string{"code": "arr_unavailable", "id": "sonarr"}
 		d.waitValue(t, "seadex_scout_condition", walkFailed, 0)
 		if err := u.Sonarr.Set(fakeup.SonarrState{APIKey: sonarrKey, Status: http.StatusInternalServerError}); err != nil {
 			t.Fatal(err)
 		}
-		walkStarted := func(r logRecord) bool { return r.msg() == "condition.state.began" && r.str("code") == "walk_failed" }
+		walkStarted := func(r logRecord) bool {
+			return r.msg() == "condition.state.began" && r.str("code") == "arr_unavailable"
+		}
 		errorsBefore, startedBefore := len(d.logs.all(func(r logRecord) bool { return r.level() == "ERROR" })), len(d.logs.all(walkStarted))
 		pollFull(t, dir)
 		d.waitValue(t, "seadex_scout_condition", walkFailed, 1)
 		d.logs.wait(t, "the walk's condition.state.began", startedBefore+1, walkStarted)
 		errorLines := d.logs.all(func(r logRecord) bool { return r.level() == "ERROR" })[errorsBefore:]
-		if len(errorLines) != 1 || errorLines[0].msg() != "condition.state.began" || errorLines[0].str("code") != "walk_failed" || errorLines[0].str("id") != "sonarr" {
-			t.Errorf("ERROR lines = %v, want one that says that walk_failed began for sonarr; output:\n%s", errorLines, d.logs.output())
+		if len(errorLines) != 1 || errorLines[0].msg() != "condition.state.began" || errorLines[0].str("code") != "arr_unavailable" || errorLines[0].str("id") != "sonarr" {
+			t.Errorf("ERROR lines = %v, want one that says that arr_unavailable began for sonarr; output:\n%s", errorLines, d.logs.output())
 		}
 		if code, body := d.getOps(t, "/healthz"); code != http.StatusOK {
 			t.Errorf("GET /healthz during a failed library read = %d, want 200:\n%s", code, body)

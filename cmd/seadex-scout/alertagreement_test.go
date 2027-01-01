@@ -205,7 +205,7 @@ func TestUIAndAlertsAgree(t *testing.T) {
 	t.Run("a Sonarr walk that fails", func(t *testing.T) {
 		up.failSonarrList(http.StatusInternalServerError, "database is locked")
 		full(t)
-		p.failingIn(t, owner, "arr:sonarr", "walk_failed")
+		p.failingIn(t, owner, "arr:sonarr", "arr_unavailable")
 		p.wantAgreement(t, owner, "while Sonarr's walk fails")
 		up.failSonarrList(0, "")
 		full(t)

@@ -23,14 +23,16 @@ const (
 	DeadlinePassed = "deadline_passed"
 	FullCheckStale = "full_check_stale"
 	WalkFailed     = "walk_failed"
+	arrUnavailable = "arr_unavailable"
 	noFeedKey      = "no_feed_key"
 	secretRejected = "secret_rejected"
 )
 
 // What the id of a code names.
 const (
-	SubjectArr    = "arr"
-	SubjectSecret = "secret"
+	SubjectArr     = "arr"
+	SubjectSecret  = "secret"
+	SubjectSection = "settings_section" // as the library of the settings names it
 )
 
 // ConditionCode is the code of something that can be wrong.
@@ -65,7 +67,8 @@ func OfComponents() health.Codes {
 		of(passFailed, "", "The last check failed."),
 		of(DeadlinePassed, "", "No check has finished by the time that the schedule sets."),
 		of(FullCheckStale, "", "No full check has finished for three days."),
-		of(WalkFailed, SubjectArr, "The last full check could not read the library of the app in the id."),
+		of(WalkFailed, SubjectArr, "The last full check could not read the library of the app in the id, and waiting does not help."),
+		of(arrUnavailable, SubjectArr, "The app in the id did not answer, or only with an error of its own, when the last full check wanted its library. It is asked again each minute."),
 		lasting(degradation.LibraryWalkPartial, SubjectArr, "The app in the id did not return all of its library at two full checks in a row."),
 		lasting(degradation.LibraryWalkEmpty, SubjectArr, "The app in the id listed nothing at two full checks in a row."),
 		of(healthstate.ProwlarrKeyMissing, "", "Prowlarr wants an API key, and none is stored that can be sent, so every search fails. Enter it in the settings of the indexer."),

@@ -20,6 +20,9 @@ type Settings struct {
 	named func(libsignin.Address)
 }
 
+// SectionNames are the names of the sections of Settings.
+func SectionNames() []string { return []string{"address", "factors", "stay"} }
+
 // NewSettings are the settings of a file that Open opens.
 func NewSettings() *Settings {
 	s := &Settings{}

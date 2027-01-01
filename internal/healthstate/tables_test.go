@@ -202,7 +202,7 @@ func TestCondition(t *testing.T) {
 		want := []healthstate.Condition{
 			{ID: "anilist", Verdict: v(healthstate.Degraded, "lookups_incomplete")},
 			{ID: radarrWalk, Arr: "radarr", Verdict: v(healthstate.Degraded, "walk_empty")},
-			{ID: sonarrWalk, Arr: "sonarr", Verdict: v(healthstate.Failing, "walk_failed"), Failure: refused},
+			{ID: sonarrWalk, Arr: "sonarr", Verdict: v(healthstate.Failing, "arr_unavailable"), Failure: refused},
 			{ID: "indexer", Verdict: v(healthstate.Failing, "no_feed_key")},
 			{ID: "mapping", Verdict: v(healthstate.Degraded, "mapping_stale")},
 			{ID: "scout", Verdict: v(healthstate.Failing, "pass_failed")},

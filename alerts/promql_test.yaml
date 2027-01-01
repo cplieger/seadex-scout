@@ -40,7 +40,7 @@ tests:
     interval: 1m
     input_series:
       - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="walk_failed",id="sonarr"}'
-        values: "1x10"
+        values: "0 1x10"
       - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="walk_failed",id="radarr"}'
         values: "0x10"
       - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="secret_rejected",id="sonarr_api_key"}'
@@ -50,18 +50,14 @@ tests:
     alert_rule_test:
       - eval_time: 0m
         alertname: SeadexScoutFault
-        exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: walk_failed, id: sonarr}
-            exp_annotations:
-              summary: "seadex-scout could not read the sonarr library"
-              description: "The last full check could not read the sonarr list, so it kept that library as last read. The sonarr status block in the web UI's Connections settings names the failure."
+        exp_alerts: []
       - eval_time: 1m
         alertname: SeadexScoutFault
         exp_alerts:
           - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: walk_failed, id: sonarr}
             exp_annotations:
               summary: "seadex-scout could not read the sonarr library"
-              description: "The last full check could not read the sonarr list, so it kept that library as last read. The sonarr status block in the web UI's Connections settings names the failure."
+              description: "sonarr refuses the key or gives an answer that seadex-scout cannot use, so its library stays as last read. The sonarr status block in the web UI's Connections settings names the failure."
           - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: secret_rejected, id: sonarr_api_key}
             exp_annotations:
               summary: "An upstream rejected seadex-scout's sonarr_api_key"
@@ -70,6 +66,29 @@ tests:
             exp_annotations:
               summary: "Prowlarr wants an API key that seadex-scout does not have"
               description: "Prowlarr refuses every search, because no API key is saved that seadex-scout can send. Enter it in the web UI's Indexer settings. The RSS feed goes on."
+
+  - name: SeadexScoutArrUnavailable waits for an app that is starting
+    interval: 1m
+    input_series:
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="arr_unavailable",id="sonarr"}'
+        values: "1x10"
+      # Radarr answers after two minutes.
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="arr_unavailable",id="radarr"}'
+        values: "1x2 0x8"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: SeadexScoutArrUnavailable
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: SeadexScoutArrUnavailable
+        exp_alerts:
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: arr_unavailable, id: sonarr}
+            exp_annotations:
+              summary: "sonarr does not give seadex-scout its library"
+              description: "sonarr has not answered for 5 minutes, or only with an error of its own, so its library stays as last read. seadex-scout asks again each minute. The sonarr status block in the web UI's Connections settings names the failure."
+      - eval_time: 5m
+        alertname: SeadexScoutFault
+        exp_alerts: []
 
   - name: SeadexScoutStoreFault says what is wrong with the store and its backups
     interval: 1m
@@ -173,14 +192,14 @@ tests:
     input_series:
       - series: 'seadex_scout_condition{instance="g:8119",code="settings_unconfirmed"}'
         values: "1x60"
-      - series: 'seadex_scout_condition{instance="l:8119",code="settings_invalid"}'
+      - series: 'seadex_scout_condition{instance="l:8119",code="settings_invalid",id="filters"}'
         values: "1x60"
       - series: 'seadex_scout_condition{instance="b:8119",code="tls_root_expiring"}'
         values: "1x60"
       - series: 'seadex_scout_condition{instance="c:8119",code="tls_reissue_failed"}'
         values: "1x60"
       # Somebody puts it right after half an hour.
-      - series: 'seadex_scout_condition{instance="d:8119",code="trusted_proxies_refused"}'
+      - series: 'seadex_scout_condition{instance="d:8119",code="settings_invalid",id="display"}'
         values: "1x30 0x30"
     alert_rule_test:
       - eval_time: 59m
@@ -193,10 +212,10 @@ tests:
             exp_annotations:
               summary: "seadex-scout asks whether its settings are right"
               description: "The settings came with a backup, or an update brought new ones. seadex-scout deletes nothing by its age until somebody has looked at them and confirmed them in Settings."
-          - exp_labels: {severity: warning, instance: "l:8119", code: settings_invalid}
+          - exp_labels: {severity: warning, instance: "l:8119", code: settings_invalid, id: filters}
             exp_annotations:
               summary: "seadex-scout cannot use a stored setting"
-              description: "A stored setting is not valid any more, such as after an update. What rests on it waits. The Store status block in the web UI names the section. Save that section again in Settings."
+              description: "A setting of the section filters is not valid any more, such as after an update. What rests on it waits. Save that section again in Settings."
           - exp_labels: {severity: warning, instance: "b:8119", code: tls_root_expiring}
             exp_annotations:
               summary: "seadex-scout's own certificate ends within 90 days"
@@ -204,7 +223,7 @@ tests:
           - exp_labels: {severity: warning, instance: "c:8119", code: tls_reissue_failed}
             exp_annotations:
               summary: "seadex-scout waits for you: tls_reissue_failed"
-              description: "A setting of seadex-scout does not count, or its certificate could not be renewed: tls_reissue_failed. The status page in the web UI says what to do."
+              description: "The certificate of seadex-scout could not be renewed or written: tls_reissue_failed. The one of before is still in use. The status page in the web UI says what to do."
 
   - name: SeadexScoutAccessFault says what is wrong with how people get in
     interval: 1m
@@ -216,6 +235,14 @@ tests:
       - series: 'seadex_scout_condition{instance="f:8119",code="key_file_foreign"}'
         values: "1x5"
       - series: 'seadex_scout_condition{instance="g:8119",code="key_file_unusable"}'
+        values: "1x5"
+      - series: 'seadex_scout_condition{instance="i:8119",code="settings_invalid",id="factors"}'
+        values: "1x5"
+      - series: 'seadex_scout_condition{instance="j:8119",code="host_list_refused"}'
+        values: "1x5"
+      - series: 'seadex_scout_condition{instance="k:8119",code="trusted_proxies_refused"}'
+        values: "1x5"
+      - series: 'seadex_scout_condition{instance="l:8119",code="settings_invalid",id="filters"}'
         values: "1x5"
     alert_rule_test:
       - eval_time: 5m
@@ -243,6 +270,18 @@ tests:
             exp_annotations:
               summary: "seadex-scout cannot use its key file"
               description: "The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and no authenticator app is accepted. The file holds no key, or belongs to another user. `store.key.unread` in the log says what helps."
+          - exp_labels: {severity: warning, instance: "i:8119", code: settings_invalid, id: factors}
+            exp_annotations:
+              summary: "seadex-scout cannot use a setting of the sign-in"
+              description: "The section factors is not valid any more, such as after an update. Save it again in Settings. A second factor that cannot be read counts as asked for. Who has none gets in with `admin temporary-password <user> --reset-second-factor`."
+          - exp_labels: {severity: warning, instance: "j:8119", code: host_list_refused}
+            exp_annotations:
+              summary: "seadex-scout ignores an entry of ALLOWED_HOSTS"
+              description: "An entry is no host name, so seadex-scout refuses whoever asks by it, Sonarr and Radarr too. Correct it and restart the container."
+          - exp_labels: {severity: warning, instance: "k:8119", code: trusted_proxies_refused}
+            exp_annotations:
+              summary: "seadex-scout ignores an entry of TRUSTED_PROXIES"
+              description: "An entry is no address or network, or it names everybody, so that proxy is not trusted. People who come through it may not get in. Correct it and restart the container."
 
   - name: SeadexScoutFault resolves when the component recovers
     interval: 1m

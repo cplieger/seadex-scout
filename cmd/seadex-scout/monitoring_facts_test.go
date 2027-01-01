@@ -246,8 +246,8 @@ func TestMonitoringFacts(t *testing.T) {
 		var h status.Status
 		p.readAPI(t, owner, "/api/status", &h)
 		c, ok := component(&h, "arr:sonarr")
-		if !ok || c.State != wire.HealthFailing || c.Reason != "walk_failed" || c.Since == nil || c.Failure == nil {
-			t.Fatalf("sonarr's component = %+v (found %v), want failing walk_failed with its start and failure", c, ok)
+		if !ok || c.State != wire.HealthFailing || c.Reason != "arr_unavailable" || c.Since == nil || c.Failure == nil {
+			t.Fatalf("sonarr's component = %+v (found %v), want failing arr_unavailable with its start and failure", c, ok)
 		}
 		var d wire.ComponentDetail
 		p.readAPI(t, owner, "/api/status/components/arr:sonarr", &d)

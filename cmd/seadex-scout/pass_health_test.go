@@ -218,8 +218,8 @@ func TestEveryArrWalkFailingIsDegraded(t *testing.T) {
 			run.Result, run.Compared, run.Reasons, run.Skipped)
 	}
 	for _, id := range []string{"arr:sonarr", "arr:radarr"} {
-		if got := p.condition(t, id).Verdict; got.State != healthstate.Failing || got.Reason != "walk_failed" {
-			t.Errorf("%s = %+v, want failing walk_failed", id, got)
+		if got := p.condition(t, id).Verdict; got.State != healthstate.Failing || got.Reason != "arr_unavailable" {
+			t.Errorf("%s = %+v, want failing arr_unavailable", id, got)
 		}
 	}
 	if got := p.condition(t, "scout").Verdict; got != (healthstate.Verdict{State: healthstate.Degraded, Reason: "pass_degraded"}) {
