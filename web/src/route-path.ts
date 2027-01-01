@@ -32,15 +32,14 @@ export const ENTRY_TABS = ["copies", "seadex", "mapping", "indexer"] as const;
 type EntryTab = (typeof ENTRY_TABS)[number];
 
 export const SETTINGS_PARTS = [
+  "general",
   "connections",
   "checks",
   "filters",
-  "sources",
   "indexer",
-  "account",
-  "display",
-  "security",
   "overrides",
+  "account",
+  "security",
   "data",
   "about",
 ] as const;
