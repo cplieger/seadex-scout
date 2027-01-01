@@ -432,7 +432,7 @@ func TestTicksWriteOnlyWhenTheHealthChanges(t *testing.T) {
 	rec := capture.Default(t)
 	stored := func() (row string) {
 		storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
-			row, err = store.Value[string](r, "select facts || since_at || told from health")
+			row, err = store.Value[string](r, "select facts || since_at || told_at from health")
 			return err
 		})
 		return row
