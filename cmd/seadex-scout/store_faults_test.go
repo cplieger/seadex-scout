@@ -5,9 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
@@ -22,6 +26,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/scout"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/triage"
@@ -369,6 +374,78 @@ func TestDamagedStoreWhileServing(t *testing.T) {
 		t.Errorf("the daemon was asked to exit %d times, want never", n)
 	}
 	wantAPIStore(t, p.c.reads, "over the damaged file", wire.HealthFailing, "store_damaged")
+}
+
+// TestTheStoreFolderGoesAway: the folder of the store goes away while the app runs. What is
+// there is still read, each save is refused, no check begins, and no new, empty store is made.
+// The condition stands at GET /api/status, in the metrics and once in the log. When the same
+// folder is back, everything goes on.
+func TestTheStoreFolderGoesAway(t *testing.T) {
+	rec := capture.Default(t)
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{})
+	f := skipFixture()
+	firstFullCheck(t, p, &f)
+	owner := p.ownerSession(t, time.Now())
+	ex := p.liveExecutor(t)
+	runs := len(p.runRows(t))
+	library := p.call(t, owner, http.MethodGet, "/api/library", nil)
+	save := func() *httptest.ResponseRecorder {
+		t.Helper()
+		tag := section[settings.Filters](t, p, owner, settings.SectionFilters).Tag
+		r := p.request(t, owner, http.MethodPut, "/api/settings/filters", sectionBody(t, wholeFilters(&settings.Filters{RequireDualAudio: true})))
+		r.Header.Set("If-Match", strconv.Quote(tag))
+		return p.serveDaemon(t, r)
+	}
+	gone := func(what string, want bool) {
+		t.Helper()
+		for range 2 {
+			p.c.tell(t.Context())
+		}
+		listed := slices.ContainsFunc(apiStatus(t, p.c.reads).Conditions.Conditions, func(c httpwire.Condition[status.ConditionCode]) bool {
+			return c.Code == sqlitestore.CondGone && c.ID == "seadex-scout"
+		})
+		if listed != want {
+			t.Errorf("%s: GET /api/status names store_gone: %t, want %t", what, listed, want)
+		}
+		if n, _ := p.scrape(t).value(seriesCondition, map[string]string{"code": sqlitestore.CondGone}); n == 1 != want {
+			t.Errorf("%s: %s of store_gone = %v, want it at 1: %t", what, seriesCondition, n, want)
+		}
+	}
+	gone("before", false)
+
+	live, away := store.LiveDir(p.dir), filepath.Join(p.dir, "away")
+	if err := os.Rename(live, away); err != nil {
+		t.Fatal(err)
+	}
+	wantRouteError(t, "a save without the folder", save(), http.StatusServiceUnavailable, wire.CodeStoreUnavailable)
+	if now := p.call(t, owner, http.MethodGet, "/api/library", nil); now.Code != http.StatusOK || now.Body.String() != library.Body.String() {
+		t.Errorf("GET /api/library without the folder = %d %s, want what it said before", now.Code, now.Body)
+	}
+	if out := submit(t, ex, passes.KindQuick); out.OK || len(p.runRows(t)) != runs {
+		t.Errorf("a check without the folder = %+v with %d runs kept, want none begun and %d", out, len(p.runRows(t)), runs)
+	}
+	gone("without the folder", true)
+	if !rec.HasAttr("condition.state.began", "code", sqlitestore.CondGone) || rec.CountLevel(slog.LevelError, "condition.state.began") == 0 {
+		t.Errorf("no ERROR line says that the folder is gone: %v", rec.Messages())
+	}
+	if made, err := os.Stat(live); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("something made %v in the place of the folder (%v)", made, err)
+	}
+
+	if err := os.Rename(away, live); err != nil {
+		t.Fatal(err)
+	}
+	gone("with the folder back", false)
+	if w := save(); w.Code != http.StatusOK {
+		t.Errorf("a save with the folder back = %d %s, want 200", w.Code, w.Body)
+	}
+	if out := submit(t, ex, passes.KindQuick); !out.OK || len(p.runRows(t)) != runs+1 {
+		t.Errorf("a check with the folder back = %+v with %d runs kept, want it done and %d", out, len(p.runRows(t)), runs+1)
+	}
+	if n := p.armed.unknown.Load(); n != 0 {
+		t.Errorf("the daemon was asked to exit %d times, want never", n)
+	}
 }
 
 // TestFindingsDuringWriteFault: a finding judged by a full check whose
