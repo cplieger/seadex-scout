@@ -320,25 +320,38 @@ func TestFailedTicks(t *testing.T) {
 		f.wantOK("sonarr")
 	})
 
-	t.Run("a gate that cools down after the failures is no failure of its own", func(t *testing.T) {
+	t.Run("a gate that cools down lets the first question of each tick through", func(t *testing.T) {
+		f, a := newFixture(t), newArrFake(t, sonarr4Wire)
+		reads := a.on(testBinding(t))
+		a.fail(queueRead, broken)
+		for n := range 8 {
+			f.tickOn(a, reads, n)
+		}
+		if got, _ := arrwalk.Classify(func() error { _, err := reads.History(t.Context(), t0); return err }()); got.Code != arrwalk.FailureNotSent {
+			t.Fatalf("after 8 failures the gate answers another call with %q, so nothing here is tested", got.Code)
+		}
+		if n := a.reads(queueRead); n != 8 {
+			t.Errorf("the arr was asked %d times in 8 ticks, want each time", n)
+		}
+		f.wantFailing("sonarr", t0, arrwalk.FailureStatus)
+		a.mend()
+		f.tickOn(a, reads, 8)
+		f.wantOK("sonarr")
+	})
+
+	t.Run("a gate that holds the calls is no failure of its own", func(t *testing.T) {
 		f, a := newFixture(t), newArrFake(t, sonarr4Wire)
 		rec := capture.Default(t)
-		a.srv.Close()
-		cooled := false
-		for outage := range 2 { // the gate opens again and cools down again
-			reads := a.on(testBinding(t))
-			for n := range 8 {
-				f.tickOn(a, reads, 8*outage+n)
-			}
-			_, err := reads.Queue(t.Context())
-			got, _ := arrwalk.Classify(err)
-			cooled = got.Code == arrwalk.FailureNotSent
+		reads := a.on(testBinding(t))
+		a.fail(queueRead, readFailure{status: http.StatusTooManyRequests})
+		for n := range 8 {
+			f.tickOn(a, reads, n)
 		}
-		if !cooled {
-			t.Fatal("the gate still sends after 8 failures, so nothing here is tested")
+		if n := a.reads(queueRead); n != 1 {
+			t.Fatalf("the arr was asked %d times, want once: nothing here is tested else", n)
 		}
-		f.wantFailing("sonarr", t0, arrwalk.FailureUnreachable)
-		if got, want := rec.AttrValuesExact("arr.status.failed", "class"), []string{"arr_unreachable"}; !slices.Equal(got, want) {
+		f.wantFailing("sonarr", t0, arrwalk.FailureStatus)
+		if got, want := rec.AttrValuesExact("arr.status.failed", "class"), []string{"arr_status"}; !slices.Equal(got, want) {
 			t.Errorf("lines name the classes %q, want %q", got, want)
 		}
 	})

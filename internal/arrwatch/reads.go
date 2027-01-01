@@ -62,8 +62,18 @@ func stepMessages(groups []arrapi.StatusMessage) []string {
 
 // gated is fn as one background call on b: each of the watch's reads is a
 // call of its own on the arr's gate.
-func gated[T any](ctx context.Context, b *callgate.Binding, fn func(context.Context) (T, error)) (v T, err error) {
-	err = b.Call(ctx, callgate.Background, func(ctx context.Context) (err error) {
+func gated[T any](ctx context.Context, b *callgate.Binding, fn func(context.Context) (T, error)) (T, error) {
+	return as(ctx, callgate.Background, b, fn)
+}
+
+// first is fn as the first call of a tick. It passes the cooldown that keeps the checks away from
+// an arr that fails: one small question a minute is no load, and it finds out that the arr is back.
+func first[T any](ctx context.Context, b *callgate.Binding, fn func(context.Context) (T, error)) (T, error) {
+	return as(ctx, callgate.Person, b, fn)
+}
+
+func as[T any](ctx context.Context, class callgate.Class, b *callgate.Binding, fn func(context.Context) (T, error)) (v T, err error) {
+	err = b.Call(ctx, class, func(ctx context.Context) (err error) {
 		v, err = fn(ctx)
 		return err
 	})
@@ -91,7 +101,7 @@ type sonarrReads struct {
 var _ episodeReader = sonarrReads{}
 
 func (s sonarrReads) Queue(ctx context.Context) ([]grablog.QueueItem, error) {
-	items, err := gated(ctx, s.b, s.c.Queue)
+	items, err := first(ctx, s.b, s.c.Queue)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +166,7 @@ type radarrReads struct {
 }
 
 func (r radarrReads) Queue(ctx context.Context) ([]grablog.QueueItem, error) {
-	items, err := gated(ctx, r.b, r.c.Queue)
+	items, err := first(ctx, r.b, r.c.Queue)
 	if err != nil {
 		return nil, err
 	}

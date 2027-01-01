@@ -43,6 +43,8 @@ type Sources struct {
 	Recheck  func(aniListIDs []int) bool
 
 	ReadTimes func(r *store.ReadTx, arr string, ids []int) (map[int]time.Time, error)
+	// Back, when set, hears that an arr answers again that a full check could not read.
+	Back func()
 }
 
 // Watch makes the arr watch's ticks over st.
@@ -228,6 +230,9 @@ func (w *Watch) observe(ctx context.Context, tg Target, start time.Time, err err
 		if ends {
 			if err := w.src.Health.ArrHeard(tx, arr, start); err != nil {
 				return err
+			}
+			if w.src.Back != nil {
+				tx.AfterCommit(w.src.Back)
 			}
 		}
 		return w.src.Health.ObserveArrWatch(tx, arr, next, start)

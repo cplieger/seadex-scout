@@ -253,8 +253,19 @@ func TestAnArrThatAnswersAgainIsNoFaultAnyMore(t *testing.T) {
 	want("after the check", 1, 1)
 	up.goesAway("radarr")
 	p.clock.advance(time.Minute)
+	<-p.c.news // of the check
 	p.watchRound(t)
+	select { // and the log hears of it at once
+	case <-p.c.news:
+	default:
+		t.Error("the loop that tells of the conditions sleeps on when Sonarr answers")
+	}
 	want("once Sonarr answers", 0, 1)
+	for range 20 { // by then the gate keeps the checks away from Radarr for many minutes
+		p.clock.advance(time.Minute)
+		p.watchRound(t)
+	}
+	want("while Radarr is away", 0, 1)
 	up.goesAway("")
 	p.clock.advance(time.Minute)
 	p.watchRound(t)

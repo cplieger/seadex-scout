@@ -331,10 +331,10 @@ type composed struct {
 	reach *reach
 	// checks are /healthz's.
 	checks []health.Check
-	// conditions tells the log what has begun, changed or ended (tell), and ended that a
-	// check has (checkEnded).
+	// conditions tells the log what has begun, changed or ended (tell), and news that it is
+	// time to look (wake).
 	conditions *health.ConditionLog
-	ended      chan struct{}
+	news       chan struct{}
 	// toldOpen is when tell told each open finding last.
 	toldOpen time.Time
 	// keyFile is the key file every sealed value opens under; the caller
@@ -501,7 +501,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	cadence := fetch.cadence
 	c := &composed{
 		conditions: newConditionLog(),
-		ended:      make(chan struct{}, 1),
+		news:       make(chan struct{}, 1),
 		inForce:    inForce,
 		owed:       owed,
 		level:      level,
@@ -543,6 +543,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 			_, serr := ex.Submit(passes.Request{Kind: passes.KindEntry, Source: passes.SourceTimer, AniListIDs: ids})
 			return serr == nil
 		},
+		Back: c.wake,
 	}, d.clock.Now)
 	deadline := func(l *passes.Latest) time.Time { return ex.DeadlineAt(l, cadence) }
 	gr := &gateReader{gates: gs, bound: fetch.key, idle: fetch.idle, live: fetch.upstream, seenOff: map[string]time.Time{}, now: d.clock.Now}
@@ -789,16 +790,17 @@ func newPassExecutor(c *composed, cadence *passes.CadenceSource, progress func()
 		passes.WithFullDue(func() (due, repeat bool) { return c.fullDue(true, true) }))
 	observe := observeFinish(c.schema.health, c.scout, ex, cadence, c.metrics, c.started)
 	ex.OnFinish(func(tx *store.Tx, l *passes.Latest, f *passes.Finish) error {
-		tx.AfterCommit(c.checkEnded)
+		tx.AfterCommit(c.wake)
 		return observe(tx, l, f)
 	})
 	return ex
 }
 
-// checkEnded wakes the loop that tells the log what is wrong, since a check has the most news.
-func (c *composed) checkEnded() {
+// wake wakes the loop that tells the log what is wrong: a check has ended, which has the most
+// news, or an arr answers again.
+func (c *composed) wake() {
 	select {
-	case c.ended <- struct{}{}:
+	case c.news <- struct{}{}:
 	default:
 	}
 }
@@ -1280,7 +1282,7 @@ func runFeedWatch(ctx context.Context, c *composed) {
 			return
 		case <-lp.C():
 		case <-c.indexer.facts.News():
-		case <-c.ended:
+		case <-c.news:
 		}
 	}
 }
