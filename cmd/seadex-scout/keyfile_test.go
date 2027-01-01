@@ -275,6 +275,64 @@ func TestNewKey(t *testing.T) {
 	if s.Pending == nil || s.Pending.Next != "enrol" {
 		t.Fatalf("after the recovery code = %+v, want a new authenticator app", s)
 	}
+
+	// The old file turns up after all and is put back: it opens nothing that was saved since,
+	// so the app says which one it needs, and goes on with the old one when somebody says so.
+	p.close(t)
+	now, err := os.ReadFile(p.deps.keyPath)
+	if err = errors.Join(err, os.WriteFile(p.deps.keyPath, right, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	p.compose(t, harnessOptions{noSeed: true})
+	got := p.c.reach.conditions(t.Context())
+	if len(got) != 1 || got[0].Code != "key_file_older" || !p.c.reach.lockedOut() {
+		t.Fatalf("with the key file from before the conditions = %+v, want key_file_older alone", got)
+	}
+	if since, _ := got[0].Facts.Instant("later_key_at"); time.Since(since) > time.Hour {
+		t.Errorf("the later key is of %v, want today", since)
+	}
+	if is, err := os.ReadFile(p.deps.keyPath); err != nil || !bytes.Equal(is, right) {
+		t.Errorf("the start has changed the key file (%v)", err)
+	}
+	putKey := func(b []byte) {
+		t.Helper()
+		if err := os.WriteFile(p.deps.keyPath, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	otherPath := filepath.Join(t.TempDir(), "other", "other.key")
+	other, err := sealed.OpenKeyFile(t.Context(), otherPath)
+	if err == nil {
+		err = errors.Join(other.Create(t.Context()), other.Close())
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := os.ReadFile(otherPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, b := range map[string][]byte{"of another installation": foreign, "that is the right one": now} {
+		putKey(b)
+		if newKey(1, "it needs no new one"); t.Failed() {
+			t.Fatalf("with a key file %s in its place", name)
+		}
+	}
+	putKey(right)
+	newKey(0, "Stored values that no longer open: ")
+	p.reopen(t, harnessOptions{noSeed: true})
+	if got := p.c.reach.conditions(t.Context()); len(got) != 0 {
+		t.Errorf("after the yes to the old key the conditions = %+v, want none", got)
+	}
+	p.close(t)
+	putKey(now)
+	p.compose(t, harnessOptions{noSeed: true})
+	if got := p.c.reach.conditions(t.Context()); len(got) != 1 || got[0].Code != "key_file_older" {
+		t.Errorf("with the one in between the conditions = %+v, want key_file_older: the old one is the last again", got)
+	}
+	newKey(0, "Stored values that no longer open: ")
+	p.reopen(t, harnessOptions{noSeed: true})
+
 	code, out, errs := adminRun(t, p.adminSocket(t), "temporary-password", harnessOwner, "--reset-second-factor", "--keep-keys")
 	if code != 0 {
 		t.Fatalf("temporary-password: exit %d, %s", code, errs)

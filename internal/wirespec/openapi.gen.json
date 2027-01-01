@@ -2017,6 +2017,7 @@
           "host_setting_refused",
           "key_file_missing",
           "key_file_foreign",
+          "key_file_older",
           "key_file_unusable",
           "accounts_unavailable"
         ],

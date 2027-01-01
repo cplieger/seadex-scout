@@ -185,7 +185,7 @@ groups:
       # meanwhile, as far as their keys open.
       - alert: SeadexScoutAccessFault
         expr: >-
-          seadex_scout_condition{code=~"accounts_unavailable|key_file_missing|key_file_foreign|key_file_unusable|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused"} == 1
+          seadex_scout_condition{code=~"accounts_unavailable|key_file_missing|key_file_foreign|key_file_older|key_file_unusable|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused"} == 1
           or seadex_scout_condition{code="settings_invalid",id=~"address|factors|stay"} == 1
         for: 5m
         labels:
@@ -198,6 +198,8 @@ groups:
             seadex-scout's key file is missing
             {{- else if eq $labels.code "key_file_foreign" -}}
             seadex-scout has the key file of another installation
+            {{- else if eq $labels.code "key_file_older" -}}
+            seadex-scout has a key file from before
             {{- else if eq $labels.code "key_file_unusable" -}}
             seadex-scout cannot use its key file
             {{- else if eq $labels.code "settings_invalid" -}}
@@ -218,6 +220,10 @@ groups:
             {{- else if or (eq $labels.code "key_file_missing") (eq $labels.code "key_file_foreign") -}}
             The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and
             no authenticator app is accepted. Stop it, put the right file back
+            at the path in the log, and start it, or run `admin new-key`.
+            {{- else if eq $labels.code "key_file_older" -}}
+            The store has had a later key since, so none of its keys open, and
+            no authenticator app is accepted. Stop it, put the later file back
             at the path in the log, and start it, or run `admin new-key`.
             {{- else if eq $labels.code "key_file_unusable" -}}
             The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and

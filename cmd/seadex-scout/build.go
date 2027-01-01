@@ -1167,7 +1167,7 @@ func checksOf(d *composeDeps, re *reach) []health.Check {
 	return append(d.marks.Checks(), health.Check{
 		Signal: health.SignalFunc(func() bool { return !re.accountsLost() }), Reason: "the accounts cannot be read, so nobody can sign in; the log says what helps",
 	}, health.Check{
-		Signal: health.SignalFunc(func() bool { return re.key.lost == "" }), Reason: "the key file is missing, of another installation or of no use, so the stored keys do not open; the log says what helps",
+		Signal: health.SignalFunc(func() bool { return re.key.lost == "" }), Reason: "the key file is missing, another one or of no use, so the stored keys do not open; the log says what helps",
 	})
 }
 

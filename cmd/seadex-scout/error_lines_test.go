@@ -43,6 +43,7 @@ var errorLines = map[string]string{
 	"store.key.unchecked":          "key_file_missing",
 	"store.key.missing":            "key_file_missing",
 	"store.key.create_failed":      "accounts_unavailable",
+	"store.key.older":              "key_file_older",
 	"store.key.foreign":            "key_file_foreign",
 	"auth.accounts.unavailable":    "accounts_unavailable",
 	"reach.proxy.refused":          "trusted_proxies_refused",

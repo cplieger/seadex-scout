@@ -162,7 +162,7 @@ A copy of `/data` carries the key with the values it seals, so encrypt it. The [
 
 ### When the key file is gone
 
-A start that finds no key file beside something sealed, in the store or in the accounts, makes no new one. When it finds the key file of another installation, or one without a key in it, it leaves that file alone and does not use it. The container is unhealthy, the alert `SeadexScoutAccessFault` fires, and the log names the path and what helps. Most often that is to stop the container, put your copy back at that path and start it. When the file belongs to another user, such as a copy that root has made, give it back with `chown`. Until then:
+A start that finds no key file beside something sealed, in the store or in the accounts, makes no new one. When it finds the key file of another installation, one from before the last `admin new-key`, or one without a key in it, it leaves that file alone and does not use it. The container is unhealthy, the alert `SeadexScoutAccessFault` fires, and the log names the path and what helps. Most often that is to stop the container, put your copy back at that path and start it. When the file belongs to another user, such as a copy that root has made, give it back with `chown`. Until then:
 
 - Browsers that are signed in, API keys and passkeys work as before. A code of your authenticator app answers `503` with `auth_second_factor_unavailable`, and your recovery code is refused too. Your password alone does not let you in while a second factor is asked for or an authenticator app is set up.
 - The checks do not ask Sonarr, Radarr or Prowlarr, because their API keys do not open. The Torznab feed keeps serving. No secret can be saved.
@@ -170,8 +170,8 @@ A start that finds no key file beside something sealed, in the store or in the a
 
 If you have lost every copy, make a new key file:
 
-1. If a key file lies at the path, of another installation or without a key in it, move it away.
-2. Run `docker exec seadex-scout /seadex-scout admin new-key`. It says how many stored values no longer open.
+1. If a key file lies at the path, of another installation or without a key in it, move it away. Leave one from before where it is: step 2 then goes on with it and makes no new one, and what was saved with it opens again.
+2. Run `docker exec seadex-scout /seadex-scout admin new-key`. It says how many stored values no longer open, and with a key file from before it counts those that do open too.
 3. Restart the container.
 4. Sign in with your recovery code and set up a new authenticator app. With a passkey, sign in with it instead, remove the old authenticator app, then set up a new one. If you have neither, run `docker exec seadex-scout /seadex-scout admin temporary-password <user> --reset-second-factor --keep-keys`. Sign in with the password it prints, choose your own, and set up a new authenticator app. Without `--keep-keys` every API key of seadex-scout ends.
 5. In Settings, type the API keys of Sonarr, Radarr and Prowlarr and the AnimeBytes passkey again.

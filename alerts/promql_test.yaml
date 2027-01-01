@@ -236,6 +236,8 @@ tests:
         values: "1x5"
       - series: 'seadex_scout_condition{instance="g:8119",code="key_file_unusable"}'
         values: "1x5"
+      - series: 'seadex_scout_condition{instance="h:8119",code="key_file_older"}'
+        values: "1x5"
       - series: 'seadex_scout_condition{instance="i:8119",code="settings_invalid",id="factors"}'
         values: "1x5"
       - series: 'seadex_scout_condition{instance="j:8119",code="host_list_refused"}'
@@ -270,6 +272,10 @@ tests:
             exp_annotations:
               summary: "seadex-scout cannot use its key file"
               description: "The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and no authenticator app is accepted. The file holds no key, or belongs to another user. `store.key.unread` in the log says what helps."
+          - exp_labels: {severity: warning, instance: "h:8119", code: key_file_older}
+            exp_annotations:
+              summary: "seadex-scout has a key file from before"
+              description: "The store has had a later key since, so none of its keys open, and no authenticator app is accepted. Stop it, put the later file back at the path in the log, and start it, or run `admin new-key`."
           - exp_labels: {severity: warning, instance: "i:8119", code: settings_invalid, id: factors}
             exp_annotations:
               summary: "seadex-scout cannot use a setting of the sign-in"

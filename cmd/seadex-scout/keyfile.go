@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"os"
 	"time"
@@ -32,9 +31,10 @@ type keyFile struct {
 	// path is where it lies.
 	path string
 	// lost is the code of what stands since then, health's for a key file that is missing, of
-	// another installation or of no use, "" for the right one. useless is why it is of no use.
+	// another installation, from before or of no use, "" for the right one. useless is why it
+	// is of no use, and later since when the store has had another key.
 	lost, useless string
-	since         time.Time
+	since, later  time.Time
 }
 
 // useless is what each reason of health.KeyFileUnusable means and what helps.
@@ -68,6 +68,11 @@ func settleKeys(ctx context.Context, set *sqlitestore.Set, path string, kf *seal
 		closeKeyFile(kf) // which takes the key out of each sealer of it
 		k.lost = health.KeyFileForeign().Name
 		slog.Error("store.key.foreign", "detail", "the key file belongs to another installation, so no stored key opens and no authenticator app is accepted; stop the container, put the right one back at this path and start it", "path", path)
+	case !is.Newer.IsZero():
+		closeKeyFile(kf)
+		k.lost, k.later = health.KeyFileOlder().Name, is.Newer
+		slog.Error("store.key.older", "detail", "the key file is one from before, and since later_key_at the store has had another, so no stored key opens and no authenticator app is accepted; stop the container, put the later one back at this path and start it. "+
+			"If that is lost for good, `docker exec <container> /seadex-scout admin new-key` goes on with this one", "path", path, "later_key_at", is.Newer)
 	case k.sealer.KeyIDs().Current != "":
 	case err != nil:
 		k.lost = health.KeyFileMissing().Name
@@ -103,26 +108,29 @@ func (k *keyFile) create(ctx context.Context, kf *sealed.KeyFile) {
 	}
 }
 
-// renew makes a key file in place of one that is lost for good, for the next start, and
-// answers how many stored values open no more.
+// renew makes a key file in place of one that is lost for good, for the next start, and answers
+// how many stored values open no more. Where one from before is there, it goes on with that.
 func (k *keyFile) renew(ctx context.Context) (gone int, err error) {
-	if _, err = os.Lstat(k.path); !errors.Is(err, fs.ErrNotExist) {
-		return 0, errors.Join(accessadmin.ErrKeyThere, err)
-	}
-	is, err := k.fits(ctx, &sealed.Sealer{})
-	if err != nil {
-		return 0, err
+	if k.sealer.KeyIDs().Current != "" {
+		return 0, accessadmin.ErrKeyThere
 	}
 	kf, err := sealed.OpenKeyFile(ctx, k.path)
-	if err != nil {
-		return 0, err
+	if err != nil { // a file is there, and of no use
+		return 0, errors.Join(accessadmin.ErrKeyThere, err)
 	}
 	defer closeKeyFile(kf)
-	if err := kf.Create(ctx); err != nil {
-		if errors.Is(err, sealed.ErrKeyExists) {
-			err = accessadmin.ErrKeyThere
-		}
+	is, err := k.fits(ctx, kf.Sealer())
+	switch {
+	case err != nil:
 		return 0, err
+	case kf.Sealer().KeyIDs().Current == "":
+		if err := kf.Create(ctx); errors.Is(err, sealed.ErrKeyExists) {
+			return 0, accessadmin.ErrKeyThere
+		} else if err != nil {
+			return 0, err
+		}
+	case is.Newer.IsZero():
+		return 0, accessadmin.ErrKeyThere
 	}
 	return is.Sealed, k.set.NewKey(ctx, kf.Sealer())
 }
@@ -135,7 +143,7 @@ func (k *keyFile) cursors() *sealed.Sealer {
 	return k.sealer
 }
 
-// conditions say that the key file is missing, another one or of no use.
+// conditions say that the key file is missing, another one, from before or of no use.
 func (k *keyFile) conditions() []health.Condition {
 	if k.lost == "" {
 		return nil
@@ -144,6 +152,9 @@ func (k *keyFile) conditions() []health.Condition {
 	c.Facts.SetText("path", health.Text(k.path))
 	if k.useless != "" {
 		c.Facts.SetText("reason", health.Text(k.useless))
+	}
+	if !k.later.IsZero() {
+		c.Facts.SetInstant("later_key_at", k.later)
 	}
 	return []health.Condition{c}
 }
