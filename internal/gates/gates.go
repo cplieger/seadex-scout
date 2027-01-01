@@ -10,9 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/cplieger/go/callgate"
@@ -87,13 +85,11 @@ type Options struct {
 type Gates struct {
 	gates    map[string]*callgate.Gate
 	disables *disableStore
-	refused  []string
 	opts     Options
-	mu       sync.Mutex
 }
 
 // New builds the seven gates from o. A URL callgate refuses as a
-// destination fails nothing: its gate sends nowhere, and Refused names it.
+// destination fails nothing: its gate sends nowhere, and one line says so.
 func New(o *Options) (*Gates, error) {
 	gs := &Gates{opts: *o, disables: &disableStore{st: o.Store}, gates: make(map[string]*callgate.Gate, len(names))}
 	cfgs, refused := gs.configs(&o.URLs)
@@ -104,7 +100,7 @@ func New(o *Options) (*Gates, error) {
 		}
 		gs.gates[name] = g
 	}
-	gs.refused = refused
+	gs.tell(refused)
 	return gs, nil
 }
 
@@ -138,12 +134,12 @@ func (gs *Gates) DisabledAt(ctx context.Context, name string, key masked.Secret)
 	return time.Time{}, nil
 }
 
-// Refused names the gates whose entered URL callgate refused as a
-// destination, in the gates' order.
-func (gs *Gates) Refused() []string {
-	gs.mu.Lock()
-	defer gs.mu.Unlock()
-	return slices.Clone(gs.refused)
+// tell names the gates that refuse the entered URL. TestTheGateTakesWhatASaveTakes keeps
+// that from happening.
+func (gs *Gates) tell(refused []string) {
+	if len(refused) > 0 {
+		gs.opts.Logger.Error("connection.address.refused", "detail", "an address in the settings cannot be used, so nothing is sent there; enter it again", "gates", refused)
+	}
 }
 
 // Reconfigure moves the gates onto urls, keeping their holds and pacing; a
@@ -156,9 +152,7 @@ func (gs *Gates) Reconfigure(urls URLs) error {
 			errs = append(errs, fmt.Errorf("gates: %s: %w", name, err))
 		}
 	}
-	gs.mu.Lock()
-	gs.refused = refused
-	gs.mu.Unlock()
+	gs.tell(refused)
 	return errors.Join(errs...)
 }
 

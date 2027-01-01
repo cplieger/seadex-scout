@@ -238,6 +238,7 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 | `arr.watch.store_failed` | warn | The look each minute could not use the store |
 | `arr.history.unread` | warn | Its history of one title could not be read |
 | `arr.gate.code_unknown` | error | A call to it was refused for a reason that this version does not know |
+| `connection.address.refused` | error | An address in the settings cannot be used, so nothing is sent there. `gates` says which. Enter it again |
 | `connection.address.unchanged` | error | Calls still go where they went before a save of the settings |
 | `connection.key_record.unread` | warn | Nobody can tell since when a refused key is off |
 | `connection.key_record.undeleted` | warn | The note that a replaced key was off is still there. That key is no longer sent |

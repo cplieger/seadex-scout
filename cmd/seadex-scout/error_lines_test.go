@@ -19,6 +19,10 @@ const ends = "ends the program"
 // unhealthy says that /healthz answers 503 from then on, which an outside probe hears.
 const unhealthy = "turns the container unhealthy"
 
+// kept says of an ERROR line that a test keeps what it tells from happening, so no alert waits
+// for it: it is there for the day somebody changes one of the two sides and not the other.
+const kept = "internal/gates.TestTheGateTakesWhatASaveTakes"
+
 // errorLines is every place that can write an ERROR line, by its name or, where the level
 // is worked out, by its function, with what tells somebody who does not read the log: the
 // code of the condition, or the alert, that stands with it.
@@ -54,20 +58,22 @@ var errorLines = map[string]string{
 	"app.health.stopped":           unhealthy,
 	"app.listener.failed":          "SeadexScoutDown",
 	// internal
-	"arr.gate.code_unknown": "walk_failed",
-	"func problemLine":      "SeadexScoutFault", // or another by its code: obs.TestConditionsFromFailingStates
-	"feed.request.refused":  "no_feed_key",
-	"scan.pass.panicked":    "pass_failed",
-	"func finishLine":       "pass_failed",
-	"app.api.unbound":       ends,
-	"store.file.damaged":    "store_damaged",
-	"store.data.missing":    "store_lost",
-	"store.write.failed":    ends,
-	"store.write.no_room":   "pass_failed", // the next check fails for the same reason
+	"arr.gate.code_unknown":      "walk_failed",
+	"connection.address.refused": kept,
+	"func problemLine":           "SeadexScoutFault", // or another by its code: obs.TestConditionsFromFailingStates
+	"feed.request.refused":       "no_feed_key",
+	"scan.pass.panicked":         "pass_failed",
+	"func finishLine":            "pass_failed",
+	"app.api.unbound":            ends,
+	"store.file.damaged":         "store_damaged",
+	"store.data.missing":         "store_lost",
+	"store.write.failed":         ends,
+	"store.write.no_room":        "pass_failed", // the next check fails for the same reason
 }
 
 // TestEveryErrorLineHasAnAlarm: each ERROR line has a condition or an alert that stands with
-// it, or the program ends. A new one goes into errorLines, or is a WARN.
+// it, or the program ends, or a test keeps it from being written. A new one goes into
+// errorLines, or is a WARN.
 func TestEveryErrorLineHasAnAlarm(t *testing.T) {
 	rules, err := os.ReadFile(filepath.Join(repoRoot, "alerts", "promql.yaml"))
 	if err != nil {
@@ -91,7 +97,7 @@ func TestEveryErrorLineHasAnAlarm(t *testing.T) {
 				switch {
 				case !ok:
 					t.Errorf("%s: %q has no alarm: put what stands with it into errorLines, or make it a WARN", path, line)
-				case why != ends && why != unhealthy && !strings.Contains(string(rules), why):
+				case why != ends && why != unhealthy && why != kept && !strings.Contains(string(rules), why):
 					t.Errorf("%q names %s, which no shipped rule reads", line, why)
 				}
 			}

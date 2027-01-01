@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/degradation"
@@ -99,8 +100,9 @@ func Conditions(in *Inputs, now time.Time) []health.Condition {
 		all = append(all, health.Condition{Code: code, ID: id, Level: health.LevelProblem, Since: cmp.Or(since, now).UTC().Truncate(time.Second)})
 	}
 	for i := range in.Components {
-		if c := &in.Components[i]; c.Verdict.State == healthstate.Failing && tells(c.ID) {
-			add(cmp.Or(string(c.Verdict.Condition), c.Verdict.Reason), c.Arr, c.Since)
+		c := &in.Components[i]
+		if kind, key, err := healthstate.ParseComponentID(c.ID); err == nil && c.Verdict.State == healthstate.Failing && !named(kind, &c.Verdict) {
+			add(cmp.Or(string(c.Verdict.Condition), c.Verdict.Reason), key, c.Since)
 		}
 	}
 	for _, k := range in.KeysOff {
@@ -117,18 +119,9 @@ func rank(l health.Level) int {
 	return 1
 }
 
-// tells says that the stored state of component id is a condition of its own. That of the store
-// and of access comes from them, and a key that is sent no more is named by itself, once and not
-// again for each place it goes to.
-func tells(id string) bool {
-	kind, _, err := healthstate.ParseComponentID(id)
-	if err != nil {
-		return false
-	}
-	switch kind {
-	case healthstate.KindStore, healthstate.KindAccess, healthstate.KindCredentials, healthstate.KindProwlarr:
-		return false
-	default:
-		return true
-	}
+// named says that another condition tells why a component of kind is failing with v: the store
+// and access have their own, and a key that is sent no more is named once and not again for each
+// place it goes to.
+func named(kind healthstate.Kind, v *healthstate.Verdict) bool {
+	return kind == healthstate.KindStore || kind == healthstate.KindAccess || v.Reason == string(callgate.StateCredentialDisabled)
 }

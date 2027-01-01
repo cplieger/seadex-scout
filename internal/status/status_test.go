@@ -1,7 +1,14 @@
 package status_test
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,4 +87,97 @@ func TestConditions(t *testing.T) {
 	if none := status.Conditions(&status.Inputs{}, now); len(none) != 0 {
 		t.Errorf("with nothing wrong = %v, want none", none)
 	}
+}
+
+// TestEachFailingComponentHasACondition: every way to fail that the rules of healthstate write
+// down has a condition with a code of the list. Four words are worked out there: a parameter,
+// whose callers are read too, twice the state of a key that is off, which the condition of the
+// key names, and the code of a condition of the store or of access.
+func TestEachFailingComponentHasACondition(t *testing.T) {
+	ways, workedOut := failingWays(t)
+	if want := []string{"all[i].Code", "reason", "string(k.Code)", "string(s.Code)"}; !slices.Equal(workedOut, want) {
+		t.Errorf("the rules work out the reasons %q, want %q: look what stands in the new one", workedOut, want)
+	}
+	if len(ways) < 12 {
+		t.Errorf("%d ways to fail found, %+v; want all of them", len(ways), ways)
+	}
+	for _, v := range ways {
+		in := &status.Inputs{Components: []healthstate.Condition{{ID: "prowlarr:nyaa", Verdict: v, Since: at}}}
+		if got := status.Conditions(in, now); len(got) != 1 || !slices.Contains(status.Codes().Names(), got[0].Code) {
+			t.Errorf("failing with %+v = %+v, want one condition with a code of the list", v, got)
+		}
+	}
+}
+
+// failingWays are the failing verdicts that the source of the rules has, and the reasons in it
+// that are no constant.
+func failingWays(t *testing.T) (ways []healthstate.Verdict, workedOut []string) {
+	t.Helper()
+	words := map[string]string{}
+	word := func(e ast.Expr) string {
+		switch e := e.(type) {
+		case *ast.BasicLit:
+			s, _ := strconv.Unquote(e.Value)
+			return s
+		case *ast.Ident:
+			return words[e.Name]
+		case *ast.SelectorExpr:
+			return words[e.Sel.Name]
+		}
+		return ""
+	}
+	add := func(reason, condition ast.Expr) {
+		v := healthstate.Verdict{State: healthstate.Failing, Reason: word(reason), Condition: degradation.Condition(word(condition))}
+		if v.Reason == "" {
+			workedOut = append(workedOut, types.ExprString(reason))
+			return
+		}
+		ways = append(ways, v)
+	}
+	var files []*ast.File
+	for _, dir := range []string{"../degradation", "../healthstate"} {
+		names, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		if err != nil || len(names) == 0 {
+			t.Fatalf("%s has no source: %v", dir, err)
+		}
+		for _, name := range names {
+			f, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasSuffix(name, "_test.go") {
+				files = append(files, f)
+			}
+		}
+	}
+	each := func(visit func(ast.Node)) {
+		for _, f := range files {
+			ast.Inspect(f, func(n ast.Node) bool { visit(n); return true })
+		}
+	}
+	each(func(n ast.Node) {
+		if c, ok := n.(*ast.ValueSpec); ok && len(c.Values) == 1 {
+			words[c.Names[0].Name] = word(c.Values[0])
+		}
+	})
+	each(func(n ast.Node) {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			if f, ok := n.Fun.(*ast.Ident); ok && f.Name == "escalated" {
+				add(n.Args[1], n.Args[2])
+			}
+		case *ast.CompositeLit:
+			fields := map[string]ast.Expr{}
+			for _, e := range n.Elts {
+				if kv, ok := e.(*ast.KeyValueExpr); ok {
+					fields[types.ExprString(kv.Key)] = kv.Value
+				}
+			}
+			if s, ok := fields["State"].(*ast.Ident); ok && s.Name == "Failing" {
+				add(fields["Reason"], fields["Condition"])
+			}
+		}
+	})
+	slices.Sort(workedOut)
+	return ways, workedOut
 }

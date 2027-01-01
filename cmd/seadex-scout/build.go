@@ -1405,9 +1405,8 @@ type gateReader struct {
 	live func() *indexer.UpstreamConfig
 }
 
-// states is every gated component's gate state, every bound key's verdict and
-// every connection whose URL its gate refused, read from the gates' memory
-// alone.
+// states is every gated component's gate state and every bound key's verdict,
+// read from the gates' memory alone.
 func (gr *gateReader) states() *healthstate.GateReads {
 	cfg := gr.live()
 	return gr.statesOf(gr.boundKeys(cfg), cfg)
@@ -1454,9 +1453,6 @@ func (gr *gateReader) statesOf(keys map[settings.SecretName]masked.Secret, cfg *
 		k.Idle = gr.idle(name)
 		out.Keys[string(name)] = k
 	}
-	for _, refused := range gr.gates.Refused() {
-		out.Refused = append(out.Refused, refusedComponents(refused)...)
-	}
 	return out
 }
 
@@ -1474,20 +1470,6 @@ func keyRead(on []keyGate, states map[string]callgate.State) healthstate.KeyRead
 		}
 	}
 	return k
-}
-
-// refusedComponents are the connections served by the gate whose URL
-// callgate refused.
-func refusedComponents(gate string) []string {
-	var out []string
-	for _, on := range keyGates {
-		for _, kg := range on {
-			if kg.gate == gate {
-				out = append(out, kg.component)
-			}
-		}
-	}
-	return out
 }
 
 // read is states with the time each key turned off was turned off, from its

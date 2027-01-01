@@ -334,9 +334,6 @@ type GateReads struct {
 	Gates map[string]callgate.State
 	// Keys holds each outbound key a gate binds by its setting's name.
 	Keys map[string]KeyRead
-	// Refused holds the ids of the connections whose entered URL their gate
-	// refused as a destination, so it sends them nothing.
-	Refused []string
 }
 
 // KeyRead is one outbound key's verdict at its gate: Code is
@@ -357,21 +354,14 @@ type KeyRead struct {
 }
 
 // Judge is v, id's stored verdict, with its gate's state at this read: a
-// connection whose URL its gate refused Failing destination_refused over
-// any stored verdict; a Prowlarr scope Failing while its key is off, and
+// Prowlarr scope Failing while its key is off, and
 // it, SeaDex and AniList Degraded while their gate is not ok; Credentials
 // Failing on a key turned off and Degraded on one waiting. Otherwise a
 // gate's state outranks a stored Degraded reason, since it says why calls
 // are not sent now, and never a Failing one. An arr's, its watch's and the
 // mapping's verdicts stay their own calls'. A nil g leaves v.
 func (g *GateReads) Judge(id string, v Verdict) Verdict {
-	if g == nil || v.State == NotConfigured {
-		return v
-	}
-	if slices.Contains(g.Refused, id) {
-		return Verdict{State: Failing, Reason: "destination_refused"}
-	}
-	if v.State == Failing {
+	if g == nil || v.State == NotConfigured || v.State == Failing {
 		return v
 	}
 	kind, _, err := ParseComponentID(id)
@@ -439,16 +429,12 @@ func (g *GateReads) keysVerdict(v Verdict) Verdict {
 }
 
 // Judged are the ids of the components a gate's state can judge: every
-// gated component, every refused connection and Credentials, once each in
-// id order.
+// gated component and Credentials, in id order.
 func (g *GateReads) Judged() []string {
 	if g == nil {
 		return nil
 	}
-	ids := append(slices.Collect(maps.Keys(g.Gates)), ComponentID(KindCredentials, ""))
-	ids = append(ids, g.Refused...)
-	slices.Sort(ids)
-	return slices.Compact(ids)
+	return slices.Sorted(slices.Values(append(slices.Collect(maps.Keys(g.Gates)), ComponentID(KindCredentials, ""))))
 }
 
 // KeyOff is an outbound key in use that a gate has turned off: the name of its setting, and

@@ -232,7 +232,6 @@ func TestGateReadsJudge(t *testing.T) {
 		}
 		return g
 	}
-	refused := func(ids ...string) *healthstate.GateReads { return &healthstate.GateReads{Refused: ids} }
 	for name, tc := range map[string]struct {
 		reads *healthstate.GateReads
 		id    string
@@ -261,11 +260,6 @@ func TestGateReadsJudge(t *testing.T) {
 		"a key off outranks a waiting one":           {keys(healthstate.KeyRead{Code: callgate.StateCredentialWait}, healthstate.KeyRead{Code: callgate.StateCredentialDisabled}), "credentials", ok, v(healthstate.Failing, "credential_disabled")},
 		"a waiting key outranks the stored reasons":  {keys(healthstate.KeyRead{Code: callgate.StateCredentialWait}), "credentials", v(healthstate.Degraded, "feed_key_rejected"), v(healthstate.Degraded, "credential_wait")},
 		"accepted keys leave credentials":            {keys(healthstate.KeyRead{}), "credentials", v(healthstate.Degraded, "feed_key_rejected"), v(healthstate.Degraded, "feed_key_rejected")},
-		"a refused URL fails its arr":                {refused("arr:sonarr"), "arr:sonarr", ok, v(healthstate.Failing, "destination_refused")},
-		"a refused URL outranks the walk's failure":  {refused("arr:sonarr"), "arr:sonarr", v(healthstate.Failing, "walk_failed"), v(healthstate.Failing, "destination_refused")},
-		"a refused URL fails an unobserved scope":    {refused("prowlarr:ab"), "prowlarr:ab", v(healthstate.Unknown, ""), v(healthstate.Failing, "destination_refused")},
-		"a refused URL leaves another connection":    {refused("arr:sonarr"), "arr:radarr", ok, ok},
-		"a scope with no URL stays not configured":   {refused("prowlarr:ab"), "prowlarr:ab", v(healthstate.NotConfigured, ""), v(healthstate.NotConfigured, "")},
 		"keys turn unobserved credentials":           {keys(healthstate.KeyRead{Code: callgate.StateCredentialDisabled}), "credentials", v(healthstate.Unknown, ""), v(healthstate.Failing, "credential_disabled")},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -286,13 +280,6 @@ func TestGateReadsKeysOff(t *testing.T) {
 	}
 	if got := (*healthstate.GateReads)(nil).KeysOff(); got != nil {
 		t.Errorf("nil reads' KeysOff = %v, want none", got)
-	}
-}
-
-func TestGateReadsJudgedListsARefusedConnection(t *testing.T) {
-	g := &healthstate.GateReads{Gates: map[string]callgate.State{"seadex": {}}, Refused: []string{"prowlarr:nyaa"}}
-	if got, want := g.Judged(), []string{"credentials", "prowlarr:nyaa", "seadex"}; !slices.Equal(got, want) {
-		t.Errorf("Judged = %v, want %v", got, want)
 	}
 }
 

@@ -12,11 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
-	"github.com/cplieger/seadex-scout/internal/healthstate"
-	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -310,28 +307,6 @@ func TestHealthReadsTheGates(t *testing.T) {
 	p.readAPI(t, owner, "/api/status/components/anilist", &al)
 	if g := al.Component.Gate; g == nil || g.Pool == nil || g.Pool.Reported {
 		t.Errorf("anilist's gate = %+v, want a pool not reported yet", g)
-	}
-}
-
-// A stored Sonarr URL callgate refuses as a destination leaves the gates
-// built, and fails Sonarr's connection with destination_refused; its watch
-// and Radarr keep their own verdicts.
-func TestARefusedURLFailsItsConnection(t *testing.T) {
-	t.Parallel()
-	gs := testGates(t, &settings.Connections{
-		Sonarr: settings.ArrConnection{Enabled: true, URL: "http://user:secret@sonarr.test/"},
-		Radarr: settings.ArrConnection{Enabled: true, URL: "http://radarr.test/"},
-	})
-	reads := (&gateReader{gates: gs, bound: func(settings.SecretName) masked.Secret { return masked.Secret{} }, idle: func(settings.SecretName) bool { return false }, live: func() *indexer.UpstreamConfig { return &indexer.UpstreamConfig{} }}).states()
-	ok := healthstate.Verdict{State: healthstate.OK}
-	for id, want := range map[string]healthstate.Verdict{
-		"arr:sonarr":       {State: healthstate.Failing, Reason: "destination_refused"},
-		"arr_watch:sonarr": ok,
-		"arr:radarr":       ok,
-	} {
-		if got := reads.Judge(id, ok); got != want {
-			t.Errorf("Judge(%s) = %+v, want %+v", id, got, want)
-		}
 	}
 }
 

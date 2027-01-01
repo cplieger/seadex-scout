@@ -17,7 +17,9 @@ import (
 
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/seadex-scout/internal/anilist"
@@ -457,16 +459,66 @@ func TestASavedAddressReachesItsServer(t *testing.T) {
 	}
 }
 
+// TestRefusedURLKeepsStartRunning: a URL that is refused fails no start, and the log names it.
 func TestRefusedURLKeepsStartRunning(t *testing.T) {
-	fixture := newFixture(t, URLs{Sonarr: "http://user:secret@sonarr.test/", Radarr: "http://radarr.test/"})
-	if got := fixture.gs.Refused(); !slices.Equal(got, []string{Sonarr}) {
-		t.Errorf("Refused = %v, want [sonarr]", got)
+	log, rec := capture.New()
+	newFixture(t, URLs{Sonarr: "http://user:secret@sonarr.test/", Radarr: "http://radarr.test/"}, func(o *Options) { o.Logger = log })
+	if n := rec.CountLevel(slog.LevelError, "connection.address.refused"); n != 1 || rec.Contains("secret") {
+		t.Errorf("the log = %v, want one line that tells of it and not what was typed", rec.Messages())
 	}
-	if err := fixture.gs.Reconfigure(URLs{Sonarr: "http://sonarr.test/", Radarr: "http://radarr.test/"}); err != nil {
-		t.Fatalf("Reconfigure: %v", err)
+}
+
+// refusals counts what the check of a section refuses.
+type refusals int
+
+func (n *refusals) Refuse(string, errcode.Code, ...string)       { *n++ }
+func (n *refusals) RefuseRange(string, errcode.Range, ...string) { *n++ }
+
+// TestTheGateTakesWhatASaveTakes: each address that a save takes is one that the gate sends to.
+// Where the two rules differ, a connection is saved without a word and nothing ever goes there.
+func TestTheGateTakesWhatASaveTakes(t *testing.T) {
+	var typed []string
+	for _, scheme := range []string{"http://", "HTTPS://", "ftp://", "//", ""} {
+		for _, user := range []string{"", "@", "user@", "user:secret@"} {
+			for _, host := range []string{"", "nas", "sönarr", "NAS.", "10.0.0.1", "[2001:DB8::10]", "[fe80::1%25eth0]", "a b", "*"} {
+				for _, port := range []string{"", ":", ":8989", ":08989", ":0", ":99999"} {
+					typed = append(typed, scheme+user+host+port)
+				}
+			}
+		}
 	}
-	if got := fixture.gs.Refused(); len(got) != 0 {
-		t.Errorf("Refused after a good URL = %v, want none", got)
+	for _, path := range []string{
+		"", "/", "//", "/a/../b", "/..", "/./a", "/.", "/%2e%2e/a", "/.%2E", "/%252e%252e/", "/a%2f..%2fb", "/...", "/a..b",
+		"/a;b/.;c", "/tv shows", "/ü", "/a@b", `/a\b`, "/%", "/%zz", "/1/api",
+	} {
+		for _, rest := range []string{"", "?", "?t=caps", "?x=/../y", "#", "#a", "?a#b"} {
+			typed = append(typed, "http://nas"+path+rest)
+		}
+	}
+	gs, ss, taken := newFixture(t, URLs{}).gs, settings.New(sealed.NewEphemeral()), 0
+	for _, text := range typed {
+		var arr settings.ArrConnection
+		var ix settings.Indexer
+		if err := errors.Join(arr.URL.UnmarshalText([]byte(text)), ix.NyaaTorznabURL.UnmarshalText([]byte(text))); err != nil {
+			t.Fatal(err)
+		}
+		var u URLs
+		var no refusals
+		if ss.Sonarr.Check(&no, arr); no == 0 {
+			u.Sonarr = string(arr.URL)
+			taken++
+		}
+		no = 0
+		if ss.Indexer.Check(&no, ix); no == 0 {
+			u.NyaaTorznab = string(ix.NyaaTorznabURL)
+			taken++
+		}
+		if _, refused := gs.configs(&u); len(refused) > 0 {
+			t.Errorf("%q is saved as %+v, and the gate of %v refuses it", text, u, refused)
+		}
+	}
+	if taken < 100 {
+		t.Errorf("a save takes %d of %d addresses, so this test shows little", taken, len(typed))
 	}
 }
 
