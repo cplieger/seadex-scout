@@ -1,6 +1,8 @@
 # Recommended alert rules for seadex-scout, for Prometheus, Mimir, vmalert or
-# Grafana-managed alerting. Scrape seadex-scout's /metrics on port 8119 and
-# load this group into your ruler; firing alerts go through your
+# Grafana-managed alerting. Alternative to alerts/logql.yaml, which is for Loki:
+# load one of the two files, not both. SeadexScoutDown and SeadexScoutFeedNotRead
+# are in this one alone, and SeadexScoutCycleError is in the other. Scrape
+# seadex-scout's /metrics on port 8119. Firing alerts go through your
 # Alertmanager. Thresholds, `for:` windows and severities are starting points.
 # Only SeadexScoutDown reads the scrape `job` label: set its matchers to your
 # scrape job name. The other rules carry no job matcher. docs/monitoring.md
