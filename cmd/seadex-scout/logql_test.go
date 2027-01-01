@@ -238,7 +238,11 @@ func TestNoTextOfOthersMovesALogRule(t *testing.T) {
 			if i < 0 {
 				t.Fatalf("%s reads no line; in JSON: %t", r.Alert, asJSON)
 			}
-			like = append(like, strings.TrimSpace(lines[i]))
+			own := strings.TrimSpace(lines[i])
+			if anew := writtenAnew(t, own); asJSON && !alertrules.Matches(t, path, r.Alert, anew) {
+				t.Errorf("%s does not take its own line from a collector that drops the time and orders the fields:\n%s", r.Alert, anew)
+			}
+			like = append(like, own)
 		}
 		p.write(t, func(tx *store.Tx) error {
 			_, err := tx.Exec("delete from alerts")
@@ -266,6 +270,25 @@ func TestNoTextOfOthersMovesALogRule(t *testing.T) {
 			}
 		}
 	}
+}
+
+// writtenAnew is a JSON line as some collectors pass it on: without its time, and with its
+// fields in another order.
+func writtenAnew(t *testing.T, line string) string {
+	t.Helper()
+	var fields map[string]any
+	if !strings.HasPrefix(line, "{") {
+		return line
+	}
+	if err := json.Unmarshal([]byte(line), &fields); err != nil {
+		t.Fatal(err)
+	}
+	delete(fields, slog.TimeKey)
+	out, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
 }
 
 // ruleAlone is a rule file that holds r alone: Matches reads its file anew for each line.

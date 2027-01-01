@@ -452,7 +452,8 @@ Both log formats work. What to know:
 - **Keep the log level at `info`.** At `warn`, `SeadexScoutScanStalled` and `SeadexScoutReconcileStalled` fire all the time, and `SeadexScoutMixedGroupManual` and `SeadexScoutReleaseUnverifiable` never do, because their lines are missing. Drop these four before you raise the level. The others work at `warn` and end later, because the line that says so is at `info`. In this version, an alert over a condition needs `info` as well: at `warn` it ends after an hour though the cause is still there.
 - When quick checks come less often than once an hour, widen the 3 hours of `SeadexScoutScanStalled` to three of your intervals. With `trigger_only` set in Checks, make it 28 hours.
 - An alert ends with the line that says it is over. When seadex-scout itself stops, the alerts of the findings end 12 hours after their last line and the others after an hour, and they come again once it runs.
-- After you change `LOG_FORMAT`, an alert that ends within the next hour can stay until that hour is over, and that of a finding until 12 hours are.
+- After you change `LOG_FORMAT`, an alert may come or go up to an hour late, and that of a finding up to 12 hours.
+- A collector may leave the time out of a JSON line or write its fields in another order. A text line has to arrive as seadex-scout wrote it.
 
 ### The release route
 
