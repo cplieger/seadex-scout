@@ -18,12 +18,12 @@ import (
 
 // The codes of our own beside the lasting conditions of package degradation.
 const (
-	PassFailed     = "pass_failed"
+	passFailed     = "pass_failed"
 	DeadlinePassed = "deadline_passed"
 	FullCheckStale = "full_check_stale"
 	WalkFailed     = "walk_failed"
-	NoFeedKey      = "no_feed_key"
-	SecretRejected = "secret_rejected"
+	noFeedKey      = "no_feed_key"
+	secretRejected = "secret_rejected"
 )
 
 // What the id of a code names.
@@ -53,14 +53,14 @@ func Codes() health.Codes {
 		return of(string(c), subject, meaning)
 	}
 	return slices.Concat(health.Codes{
-		of(PassFailed, "", "The last check failed."),
+		of(passFailed, "", "The last check failed."),
 		of(DeadlinePassed, "", "No check has finished by the time that the schedule sets."),
 		of(FullCheckStale, "", "No full check has finished for three days."),
 		of(WalkFailed, SubjectArr, "The last full check could not read the library of the app in the id."),
 		lasting(degradation.LibraryWalkPartial, SubjectArr, "The app in the id did not return all of its library at two full checks in a row."),
 		lasting(degradation.LibraryWalkEmpty, SubjectArr, "The app in the id listed nothing at two full checks in a row."),
-		of(NoFeedKey, "", "The Torznab feed is set up and has no key, so it refuses every request."),
-		of(SecretRejected, SubjectSecret, "The service refused the key in the id, so it is sent no more. Enter it again, or test the connection."),
+		of(noFeedKey, "", "The Torznab feed is set up and has no key, so it refuses every request."),
+		of(secretRejected, SubjectSecret, "The service refused the key in the id, so it is sent no more. Enter it again, or test the connection."),
 		lasting(degradation.SeaDexUnreachable, "", "SeaDex has not answered for about two hours, or at two quick checks in a row where these are rarer."),
 		lasting(degradation.SeaDexCatalogueFetchFailing, "", "The list of SeaDex could not be read at two full checks in a row."),
 		lasting(degradation.SeaDexWindowOversize, "", "SeaDex has had more changes than a quick check reads for about two hours, or at two quick checks in a row where these are rarer."),
@@ -104,7 +104,7 @@ func Conditions(in *Inputs, now time.Time) []health.Condition {
 		}
 	}
 	for _, k := range in.KeysOff {
-		add(SecretRejected, k.Name, k.At)
+		add(secretRejected, k.Name, k.At)
 	}
 	slices.SortStableFunc(all, func(a, b health.Condition) int { return cmp.Compare(rank(a.Level), rank(b.Level)) })
 	return all
