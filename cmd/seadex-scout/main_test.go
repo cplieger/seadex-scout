@@ -370,17 +370,22 @@ func TestSetupLogging(t *testing.T) {
 	capture.SwapDefault(t, slog.Default())
 	t.Setenv("LOG_LEVEL", "debug")
 	t.Setenv("LOG_FORMAT", "leaked-secret-2")
+	t.Setenv("BUILD_VERSION", "v9.8.7")
 	var out bytes.Buffer
 	setupLogging(&out)
 	if slog.Default().Enabled(ctx, slog.LevelDebug) || !slog.Default().Enabled(ctx, slog.LevelInfo) {
 		t.Error("the log does not start at info")
 	}
-	var line map[string]any
-	if err := json.Unmarshal(out.Bytes(), &line); err != nil {
-		t.Fatalf("%q is not one JSON line: %v", out.String(), err)
+	var first, line map[string]any
+	lines := json.NewDecoder(&out)
+	if err := errors.Join(lines.Decode(&first), lines.Decode(&line)); err != nil || lines.More() {
+		t.Fatalf("the log is not two JSON lines: %v", err)
 	}
-	if line["variable"] != "LOG_FORMAT" || strings.Contains(out.String(), "leaked-secret") {
-		t.Errorf("the warning %s, want it to name LOG_FORMAT and no value", out.String())
+	if first["msg"] != "lifecycle.app.started" || first["version"] != "v9.8.7" {
+		t.Errorf("the first line is %v, want lifecycle.app.started with the version", first)
+	}
+	if line["variable"] != "LOG_FORMAT" || strings.Contains(fmt.Sprint(line), "leaked-secret") {
+		t.Errorf("the warning %v, want it to name LOG_FORMAT and no value", line)
 	}
 }
 

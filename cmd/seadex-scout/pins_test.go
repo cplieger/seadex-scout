@@ -144,16 +144,20 @@ func TestMeasurePin(t *testing.T) {
 	}
 }
 
-func TestBuildNamePrefersTheStampedTag(t *testing.T) {
+// TestBuildName: the version is what the finished image says, else what is built in, else dev.
+func TestBuildName(t *testing.T) {
 	prev := buildVersion
 	t.Cleanup(func() { buildVersion = prev })
-	buildVersion = ""
-	if buildName() == "" {
-		t.Error("an unstamped build has no name")
-	}
-	buildVersion = "v9.8.7"
-	if got := buildName(); got != "v9.8.7" {
-		t.Errorf("buildName() = %q, want the stamped v9.8.7", got)
+	for _, c := range []struct{ image, built, want string }{
+		{"v9.8.7", "v1.2.3", "v9.8.7"},
+		{"", "v1.2.3", "v1.2.3"},
+		{"", "", "dev"},
+	} {
+		t.Setenv("BUILD_VERSION", c.image)
+		buildVersion = c.built
+		if got := buildName(); got != c.want {
+			t.Errorf("with %q in the image and %q built in, buildName() = %q, want %q", c.image, c.built, got, c.want)
+		}
 	}
 }
 

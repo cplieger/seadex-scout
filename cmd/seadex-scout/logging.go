@@ -15,6 +15,7 @@ import (
 
 	"github.com/cplieger/go/core/envx"
 	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/go/core/lifecycle"
 	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/httpserver/v3"
@@ -49,11 +50,12 @@ func setLogger(opts slogx.Options) {
 }
 
 // setupLogging installs the handler on out that LOG_FORMAT names, JSON while it
-// is unset or unrecognized. An unrecognized value is warned of, through the
-// installed handler, by the variable's name only.
+// is unset or unrecognized, and writes the first line of a start. An unrecognized value is
+// warned of, through the installed handler, by the variable's name only.
 func setupLogging(out io.Writer) {
 	format, formatOK := slogx.ParseFormat(envx.String(envLogFormat), slogx.JSON)
 	setLogger(slogx.Options{Format: format, Output: out})
+	lifecycle.Begin(nil, program, buildName())
 	if !formatOK {
 		slog.Warn("app.log_format.unknown", "detail", "it is json or text, so the log is json", "variable", envLogFormat.String())
 	}

@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
-	"runtime/debug"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -159,20 +158,13 @@ func startTransaction(ctx context.Context, st *store.Store, s *storeSchema, c *c
 	}, s.runs.CloseInterrupted)
 }
 
-// buildVersion is the release tag the image build stamps with -X; an image
-// build has no VCS stamp, so its module version is "(devel)".
+// buildVersion is the version that the build of the image stamps with -X.
 var buildVersion string
 
-// buildName is this binary's build: the stamped tag, else the module version.
+// buildName is this version: what the finished image says, else what is built in.
 // The animap refusal record compares it, so each release retries a tag an earlier one refused.
 func buildName() string {
-	if buildVersion != "" {
-		return buildVersion
-	}
-	if bi, ok := debug.ReadBuildInfo(); ok {
-		return bi.Main.Version
-	}
-	return ""
+	return cmp.Or(os.Getenv("BUILD_VERSION"), buildVersion, "dev")
 }
 
 // upstreams are the origins compose's upstream clients call. The arrs' URLs

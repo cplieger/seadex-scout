@@ -382,7 +382,7 @@ func TestDataDir(t *testing.T) {
 }
 
 // TestARelativePathEndsTheStart: a path that is not absolute ends the start with one
-// line that names its variable.
+// line that names its variable, after the one with the version.
 func TestARelativePathEndsTheStart(t *testing.T) {
 	self, err := os.Executable()
 	if err != nil {
@@ -398,6 +398,9 @@ func TestARelativePathEndsTheStart(t *testing.T) {
 			}
 			if want := `"fix":"` + k.String() + ` must be an absolute path"`; !strings.Contains(string(out), want) {
 				t.Errorf("the log does not say %s:\n%s", want, out)
+			}
+			if first, _, _ := strings.Cut(string(out), "\n"); !strings.Contains(first, `"msg":"lifecycle.app.started"`) || !strings.Contains(first, `"version":"`) {
+				t.Errorf("the first line of a start that fails has no version: %s", first)
 			}
 		})
 	}

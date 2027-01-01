@@ -78,6 +78,9 @@ func main() {
 	}
 
 	args := os.Args[1:]
+	if len(args) == 0 || slices.Equal(args, []string{modeDaemon}) {
+		setupLogging(os.Stdout)
+	}
 	dir, err := readDataDir()
 	if err != nil {
 		logFailure(err, "")
@@ -97,24 +100,10 @@ func main() {
 		os.Exit(code)
 	}
 
-	// poll is only a client of the daemon: it opens nothing of the store, so
-	// it cannot become a second writer.
-	if len(args) > 0 && args[0] == modePoll {
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		code := runPollClient(ctx, args[1:], pollSocketPath(dir))
-		stop()
+	if code, ok := runClient(args, dir); ok {
 		os.Exit(code)
 	}
 
-	// admin, like poll, is only a client of the daemon.
-	if len(args) > 0 && args[0] == modeAdmin {
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		code := runAdminClient(ctx, args[1:], adminSocketPath(dir), os.Stdout, os.Stderr)
-		stop()
-		os.Exit(code)
-	}
-
-	setupLogging(os.Stdout)
 	if err := run(dir); err != nil {
 		logFailure(err, dir)
 		os.Exit(1)
@@ -225,6 +214,20 @@ func runHealthProbe(args []string) (code int, ok bool) {
 		return 1, true
 	}
 	return probe.Check(os.Stderr, probe.DefaultTimeout, url), true
+}
+
+// runClient handles poll and admin. Both only ask the running app and open nothing of the
+// store, so neither can become a second writer.
+func runClient(args []string, dir string) (code int, ok bool) {
+	if len(args) == 0 || args[0] != modePoll && args[0] != modeAdmin {
+		return 0, false
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if args[0] == modePoll {
+		return runPollClient(ctx, args[1:], pollSocketPath(dir)), true
+	}
+	return runAdminClient(ctx, args[1:], adminSocketPath(dir), os.Stdout, os.Stderr), true
 }
 
 // runPollClient asks the daemon listening on socket for the pass flags name
