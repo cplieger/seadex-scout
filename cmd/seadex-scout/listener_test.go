@@ -106,7 +106,7 @@ func listen(t *testing.T, cfg *server.Config) (ls *server.Listeners, product, op
 		t.Fatal(err)
 	}
 	cfg.Keys = sealed.NewEphemeral()
-	re, err := openReach(t.Context(), &d, &reachInputs{db: people, keys: cfg.Keys})
+	re, err := openReach(t.Context(), &d, &reachInputs{db: people, key: &keyFile{sealer: cfg.Keys}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -124,6 +124,7 @@ A request the gate refuses runs nothing:
 | `429` | `rate_limited` | the key is over its request rate. Wait the `Retry-After` delay |
 | `429` | `held_limit` | the live lists only: 16 lines are already open for this session or key, or 64 in all. Close one, then reconnect |
 | `503` | `accounts_unavailable` | the accounts cannot be read. Retry after `Retry-After` |
+| `503` | `auth_second_factor_unavailable` | the key file is gone, so no code of an authenticator app can be checked. [Put it back](hardening.md#when-the-key-file-is-gone) |
 
 Every error answer is JSON in one shape: `code`, `message`, `remediation` and `request_id`, plus `reason`, `fields`, `retry_after_ms` or `detail` where the code has them. In the OpenAPI document, each route's error answers list the codes it can answer, with their status and remediation, under `x-error-codes`.
 

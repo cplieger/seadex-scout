@@ -348,7 +348,7 @@ type composed struct {
 // lookAtAccounts has every backup stay from when the accounts are lost while the app runs, and
 // as many as the settings say once they are back.
 func (c *composed) lookAtAccounts(ctx context.Context) {
-	lost := c.reach.accountsLost()
+	lost := c.reach.lockedOut()
 	if lost == c.keptAll {
 		return
 	}
@@ -471,7 +471,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	if err != nil || held != nil {
 		return nil, held, err
 	}
-	keys := settleKeys(ctx, db.db, d.keyPath, kf, kerr)
+	key := settleKeys(ctx, db.db.Files().Set(), d.keyPath, kf, kerr, d.clock.Now())
 	if err = d.runSeed(ctx, db.db); err != nil {
 		_ = db.Close()
 		return nil, nil, err
@@ -572,12 +572,12 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	}
 	people, perr := db.db.People()
 	if re, err = openReach(ctx, d, &reachInputs{
-		db: people, err: perr, keys: keys, copy: c.copies.calls.Found, lost: db.db.PeopleLostAt,
+		db: people, err: perr, key: key, copy: c.copies.calls.Found, lost: db.db.PeopleLostAt,
 	}); err != nil {
 		return fail(err)
 	}
 	c.copies.begin(ctx, db.db, re, inForce.general.TimeZone)
-	db.db.Retain("runs", passes.Prune(oldChecks(d.schema.settings, func() bool { return !c.copies.begun || re.accountsLost() })))
+	db.db.Retain("runs", passes.Prune(oldChecks(d.schema.settings, func() bool { return !c.copies.begun || re.lockedOut() })))
 	c.reach, reads.Access, tables.Access, tables.PublicURL = re, re.conditions, re.conditions, re.openedAt
 	c.checks = c.checksOver(d)
 	c.cleanup = func() {
@@ -589,7 +589,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	c.reads = reads
 	c.server = sync.OnceValues(func() (*server.Server, error) {
 		return buildServer(d, &bi, &listenerParts{
-			open: open, reads: reads, metrics: metrics, reach: c.reach, keys: keys,
+			open: open, reads: reads, metrics: metrics, reach: c.reach,
 			passes: ex, entries: c.entryLocks, ignores: c, settings: c, file: db.db.File, keyRW: c, overrides: c, backups: c.copies.calls,
 			verify:     entryVerifier{scout: b.scout, state: db.state},
 			preview:    overridePreviewer{scout: b.scout, state: db.state},
@@ -684,71 +684,6 @@ func oldChecks(s *settings.Sections, allStay func() bool) store.Expired {
 		}
 		checks, err := s.Checks.Get(ctx, sq, "keep_days")
 		return from, now.Add(-checks.Kept()), err
-	}
-}
-
-// settleKeys settles the key file once the store is open: on a first start,
-// with nothing at path and no value sealed in either file, it creates the key
-// file, and it never makes a new key otherwise, since a new key opens none of
-// the stored values. A key file that did not open is one ERROR naming path,
-// and the returned Sealer then holds no key.
-func settleKeys(ctx context.Context, db *store.Store, path string, kf *sealed.KeyFile, openErr error) *sealed.Sealer {
-	keys := kf.Sealer()
-	if openErr != nil {
-		slog.Error("key file unreadable; sign-in and every stored secret are unavailable until it is fixed", "path", path, "error", openErr)
-		return keys
-	}
-	if keys.KeyIDs().Current != "" {
-		return keys
-	}
-	held, err := holdsSealed(ctx, db)
-	switch {
-	case err != nil:
-		slog.Error("key file missing and the sealed values unreadable; no key file is made", "path", path, "error", err)
-	case held:
-		slog.Error("key file missing beside sealed values; restore it from your copy", "path", path, "error", sealed.ErrNoKey)
-	default:
-		if err := kf.Create(ctx); err != nil {
-			slog.Error("key file not created; sign-in is unavailable until it is", "path", path, "error", err)
-			return keys
-		}
-		slog.Info("key file created; copy it to a separate place now, because losing every copy loses every stored secret", "path", path)
-	}
-	return keys
-}
-
-// holdsSealed reports whether the people's file or the settings hold a value
-// that only their key file opens.
-func holdsSealed(ctx context.Context, db *store.Store) (bool, error) {
-	people, err := db.People()
-	if err != nil {
-		return false, err
-	}
-	key, err := signin.SealedKey(ctx, people)
-	if err != nil || key != "" {
-		return key != "", err
-	}
-	var held bool
-	err = db.View(ctx, func(r *store.ReadTx) (err error) {
-		held, err = store.Value[bool](r, "select exists (select 1 from settings_secrets where text is not null)")
-		return err
-	})
-	return held, err
-}
-
-// keyFileWait is how long a start waits for another process's key file
-// lease before it runs without a key, so a second holder costs sign-in, not
-// the whole start.
-const keyFileWait = 10 * time.Second
-
-// closeKeyFile closes kf, nil when it did not open. Call it after the
-// stores that use its Sealer.
-func closeKeyFile(kf *sealed.KeyFile) {
-	if kf == nil {
-		return
-	}
-	if err := kf.Close(); err != nil {
-		slog.Error("key file close failed", "error", err)
 	}
 }
 
@@ -1154,7 +1089,6 @@ type listenerParts struct {
 	reads      *server.Reads
 	metrics    *obs.Metrics
 	reach      *reach
-	keys       *sealed.Sealer
 	passes     server.Passes
 	dismissals *triage.Commands
 	ignores    server.Ignores
@@ -1178,7 +1112,7 @@ func buildServer(d *composeDeps, bi *builtIndexer, p *listenerParts) (*server.Se
 		slog.Error("the web UI's embedded bundle does not read", "error", err)
 		return nil, err
 	}
-	cfg := listenerConfig(d, p.reach, p.keys)
+	cfg := listenerConfig(d, p.reach)
 	cfg.UI = ui
 	cfg.Deps.Reads = p.reads
 	cfg.Deps.Passes, cfg.Deps.EntryLocks, cfg.Deps.Ignores = p.passes, p.entries, p.ignores
@@ -1196,10 +1130,10 @@ func buildServer(d *composeDeps, bi *builtIndexer, p *listenerParts) (*server.Se
 }
 
 // listenerConfig is the listeners' configuration in both modes.
-func listenerConfig(d *composeDeps, re *reach, keys *sealed.Sealer) server.Config {
+func listenerConfig(d *composeDeps, re *reach) server.Config {
 	return server.Config{
 		Addr: d.listen.addr, PlainAddr: d.listen.plain, OpsAddr: d.listen.ops, Hosts: d.listen.hosts,
-		People: re.people, Keys: keys, Sections: d.schema.settings, Certs: re.certs, Trusted: re.trusted, Version: d.open.Build,
+		People: re.people, Keys: re.key.cursors(), Sections: d.schema.settings, Certs: re.certs, Trusted: re.trusted, Version: d.open.Build,
 		TorznabWriteTimeout: indexer.WriteTimeout(),
 		Deps:                server.Deps{Health: checksOf(d, re)},
 	}
@@ -1209,6 +1143,8 @@ func listenerConfig(d *composeDeps, re *reach, keys *sealed.Sealer) server.Confi
 func checksOf(d *composeDeps, re *reach) []health.Check {
 	return append(d.marks.Checks(), health.Check{
 		Signal: health.SignalFunc(func() bool { return !re.accountsLost() }), Reason: "the accounts cannot be read, so nobody can sign in; the log says what helps",
+	}, health.Check{
+		Signal: health.SignalFunc(func() bool { return re.key.lost == "" }), Reason: "the key file is missing or of another installation, so the stored keys do not open; the log says where it has to be",
 	})
 }
 
@@ -1319,7 +1255,7 @@ func runCare(ctx context.Context, c *composed) {
 		case now := <-lp.C():
 			lp.Beat()
 			c.db.db.RunCare(ctx, now, lp.Beat)
-			if err := c.copies.keep(ctx, c.reach.accountsLost()); err != nil && ctx.Err() == nil {
+			if err := c.copies.keep(ctx, c.reach.lockedOut()); err != nil && ctx.Err() == nil {
 				slog.Warn("the settings of the backups could not be read; as many stay as before", "error", err)
 			}
 		}
@@ -1648,28 +1584,28 @@ func openOrHold(ctx context.Context, d *composeDeps) (openedStore, *store.OpenEr
 	return openedStore{}, nil, err
 }
 
-// holdReach opens how people reach the app in the hold state for oerr, over
-// the key file as it is: none is made while the store cannot say whether it
-// keeps something sealed. A first setup asks everybody for the code.
+// holdReach opens how people reach the app in the hold state for oerr. No key file is made
+// while the store cannot say whether it keeps something sealed. A first setup asks everybody
+// for the code.
 func holdReach(ctx context.Context, d *composeDeps, oerr *store.OpenError) (*reach, *sealed.KeyFile, error) {
 	kctx, cancel := context.WithTimeout(ctx, cmp.Or(d.keyWait, keyFileWait))
 	defer cancel()
 	kf, kerr := sealed.OpenKeyFile(kctx, d.keyPath)
 	people, perr := oerr.People()
 	re, err := openReach(ctx, d, &reachInputs{
-		db: people, err: errors.Join(kerr, perr), keys: kf.Sealer(), copy: func(context.Context) bool { return true },
+		db: people, err: perr, key: settleKeys(ctx, oerr.Files.Set(), d.keyPath, kf, kerr, d.clock.Now()), copy: func(context.Context) bool { return true },
 	})
 	return re, kf, err
 }
 
 // holdServer is the listeners in the hold state for oerr.
-func holdServer(d *composeDeps, oerr *store.OpenError, re *reach, keys *sealed.Sealer) (*server.Server, error) {
+func holdServer(d *composeDeps, oerr *store.OpenError, re *reach) (*server.Server, error) {
 	c, err := newCopies(d, oerr.Files)
 	if err != nil {
 		return nil, err
 	}
 	c.people.Store(re.people)
-	cfg := listenerConfig(d, re, keys)
+	cfg := listenerConfig(d, re)
 	cfg.Hold, cfg.Backups = oerr.Reason, c.calls
 	cfg.Held = func(ctx context.Context) (stored, access []health.Condition) {
 		return oerr.Conditions(), re.conditions(ctx)

@@ -174,7 +174,7 @@ groups:
       # feed go on meanwhile.
       - alert: SeadexScoutAccessFault
         expr: >-
-          seadex_scout_condition{code=~"accounts_unavailable|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused"} == 1
+          seadex_scout_condition{code=~"accounts_unavailable|key_file_missing|key_file_foreign|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused"} == 1
         for: 5m
         labels:
           severity: warning
@@ -182,6 +182,10 @@ groups:
           summary: >-
             {{ if eq $labels.code "accounts_unavailable" -}}
             Nobody can sign in to seadex-scout
+            {{- else if eq $labels.code "key_file_missing" -}}
+            seadex-scout's key file is missing
+            {{- else if eq $labels.code "key_file_foreign" -}}
+            seadex-scout has the key file of another installation
             {{- else if eq $labels.code "tls_root_expiring" -}}
             seadex-scout's own certificate ends within 90 days
             {{- else if eq $labels.code "trusted_proxies_refused" -}}
@@ -193,10 +197,14 @@ groups:
             {{- end }}
           description: >-
             {{ if eq $labels.code "accounts_unavailable" -}}
-            accounts.db cannot be read or is damaged, or its key file is another
-            one. Checks and the feed go on. The log says which. With the
+            accounts.db or the key file cannot be read, or accounts.db is
+            damaged. Checks and the feed go on. The log says which. With the
             container stopped, `docker compose run --rm seadex-scout store
             check` says what helps.
+            {{- else if or (eq $labels.code "key_file_missing") (eq $labels.code "key_file_foreign") -}}
+            The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and
+            no authenticator app is accepted. Stop it, put the right file back
+            at the path in the log, and start it, or run `admin new-key`.
             {{- else if eq $labels.code "tls_root_expiring" -}}
             Every device that trusts it needs the next one before then. Make
             one with `docker exec seadex-scout /seadex-scout admin stage-root`,

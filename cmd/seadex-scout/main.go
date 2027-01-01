@@ -466,7 +466,7 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 		}
 	}()
 	sockets.tell()
-	srv, err := holdServer(deps, held, re, kf.Sealer())
+	srv, err := holdServer(deps, held, re)
 	if err != nil {
 		sockets.close()
 		return err

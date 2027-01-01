@@ -18,7 +18,7 @@ import (
 
 func newDB(t *testing.T) *sqlitestore.DB {
 	t.Helper()
-	return storetest.DB(t, accessdb.Part(), signin.Part, signin.NewSettings().Part())
+	return storetest.DB(t, accessdb.Part(), signin.NewSettings().Part())
 }
 
 // open answers the people of db, closed with the test.
@@ -33,33 +33,6 @@ func open(t *testing.T, o *signin.Options) (*signin.Service, error) {
 		t.Cleanup(func() { _ = s.Close(context.WithoutCancel(t.Context())) })
 	}
 	return s, err
-}
-
-func TestTheTableAndItsQueries(t *testing.T) {
-	storetest.Rules(t, signin.Part)
-	storetest.Queries(t, newDB(t), ".")
-}
-
-// The second factors of the people are sealed with the key the first start made,
-// so a start under another key file lets nobody in and makes no new one.
-func TestTheKeyIsMadeOnceAndNeverAnew(t *testing.T) {
-	db, file := newDB(t), sealed.NewEphemeral()
-	if _, err := open(t, &signin.Options{DB: db, Keys: file}); err != nil {
-		t.Fatal(err)
-	}
-	made, err := signin.SealedKey(t.Context(), db)
-	if err != nil || made == "" {
-		t.Fatalf("the first start kept the key %q, %v", made, err)
-	}
-	if _, err := open(t, &signin.Options{DB: db, Keys: file}); err != nil {
-		t.Errorf("a second start: %v", err)
-	}
-	if _, err := open(t, &signin.Options{DB: db, Keys: sealed.NewEphemeral()}); !errors.Is(err, sealed.ErrInvalid) {
-		t.Errorf("opened under another key file: %v, want ErrInvalid", err)
-	}
-	if now, err := signin.SealedKey(t.Context(), db); err != nil || now != made {
-		t.Errorf("the key changed, %v", err)
-	}
 }
 
 const password = "a long enough made-up passphrase"

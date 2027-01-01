@@ -42,14 +42,14 @@ func Rights() []account.Right {
 
 // Options is what Open needs.
 type Options struct {
-	// DB is the people's file, with Part and that of Settings beside access's own.
+	// DB is the people's file, with the part of Settings beside access's own.
 	DB *sqlitestore.DB
 	// Settings are those of DB, which Close ends.
 	Settings *Settings
 	// Named hears the names of the settings before the app goes by them, also inside a save:
 	// it must not wait for one. nil hears nothing.
 	Named func(libsignin.Address)
-	// Keys is the key file's sealer.
+	// Keys is the key file's sealer, which holds no key while that is missing.
 	Keys *sealed.Sealer
 	// Trusted answers the proxies whose word on a client is taken.
 	Trusted func() []netip.Prefix
@@ -109,11 +109,7 @@ func Open(ctx context.Context, o *Options) (s *Service, err error) {
 	if log == nil {
 		log = slog.Default()
 	}
-	keys, err := keysOf(ctx, o.DB, o.Keys)
-	if err != nil {
-		return nil, err
-	}
-	codes, err1 := access.NewSealer(keys.codes)
+	codes, failures, err1 := keysOf(o.Keys)
 	hasher, err2 := access.NewHasher(access.HasherConfig{})
 	people := accessdb.New(o.DB)
 	authn, err3 := access.New(account.AuthStore(people), access.Config{
@@ -146,8 +142,8 @@ func Open(ctx context.Context, o *Options) (s *Service, err error) {
 	}
 	accounts, err := account.New(ctx, account.Config{
 		Store: people, Policy: account.SingleOwnerPolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
-		Rules: o.Settings.Rules, FirstOwner: o.Settings.FirstOwner(), TOTP: account.TOTPConfig{Sealer: codes, Issuer: appName},
-		Rights: Rights(), FailureKey: keys.failures, Logger: log,
+		Rules: o.Settings.Rules, FirstOwner: o.Settings.FirstOwner(), TOTP: codes,
+		Rights: Rights(), FailureKey: failures, Logger: log,
 	})
 	if err != nil {
 		return nil, errors.Join(err, limiter.Shutdown(ctx))

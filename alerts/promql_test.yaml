@@ -191,6 +191,10 @@ tests:
         values: "1x5"
       - series: 'seadex_scout_condition{instance="d:8119",code="trusted_proxies_refused"}'
         values: "0x5"
+      - series: 'seadex_scout_condition{instance="e:8119",code="key_file_missing"}'
+        values: "1x5"
+      - series: 'seadex_scout_condition{instance="f:8119",code="key_file_foreign"}'
+        values: "1x5"
     alert_rule_test:
       - eval_time: 5m
         alertname: SeadexScoutFault
@@ -201,7 +205,7 @@ tests:
           - exp_labels: {severity: warning, instance: "a:8119", code: accounts_unavailable}
             exp_annotations:
               summary: "Nobody can sign in to seadex-scout"
-              description: "accounts.db cannot be read or is damaged, or its key file is another one. Checks and the feed go on. The log says which. With the container stopped, `docker compose run --rm seadex-scout store check` says what helps."
+              description: "accounts.db or the key file cannot be read, or accounts.db is damaged. Checks and the feed go on. The log says which. With the container stopped, `docker compose run --rm seadex-scout store check` says what helps."
           - exp_labels: {severity: warning, instance: "b:8119", code: tls_root_expiring}
             exp_annotations:
               summary: "seadex-scout's own certificate ends within 90 days"
@@ -210,6 +214,14 @@ tests:
             exp_annotations:
               summary: "seadex-scout reports a fault of its address: tls_reissue_failed"
               description: "seadex-scout reports the fault tls_reissue_failed. GET /api/health/access says since when, and the log says why."
+          - exp_labels: {severity: warning, instance: "e:8119", code: key_file_missing}
+            exp_annotations:
+              summary: "seadex-scout's key file is missing"
+              description: "The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and no authenticator app is accepted. Stop it, put the right file back at the path in the log, and start it, or run `admin new-key`."
+          - exp_labels: {severity: warning, instance: "f:8119", code: key_file_foreign}
+            exp_annotations:
+              summary: "seadex-scout has the key file of another installation"
+              description: "The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and no authenticator app is accepted. Stop it, put the right file back at the path in the log, and start it, or run `admin new-key`."
 
   - name: SeadexScoutFault resolves when the component recovers
     interval: 1m

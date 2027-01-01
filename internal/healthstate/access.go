@@ -19,14 +19,14 @@ const CodeAccountsUnavailable = "accounts_unavailable"
 // AccessCodes are what can be wrong with how people and programs reach the
 // app: httpserver's codes and those of the sign-in, but for those of a certificate from
 // outside, which nobody can choose yet, and of a login service, which the app does not have,
-// and the people's file.
+// the key file and the people's file.
 func AccessCodes() health.Codes {
 	codes := slices.DeleteFunc(slices.Concat(httpserver.ConditionCodes(), accesswire.ConditionCodes()), func(c health.Code) bool {
 		return strings.HasPrefix(c.Name, "tls_files_") || strings.HasPrefix(c.Name, "login_service_")
 	})
-	return append(codes, health.Code{
+	return append(codes, health.KeyFileMissing(), health.KeyFileForeign(), health.Code{
 		Name: CodeAccountsUnavailable, Level: health.LevelProblem,
-		Meaning: "The accounts are gone, cannot be read or are damaged, or their key file is not the right one, so nobody can sign in and API keys do not work. The checks and the feed go on.",
+		Meaning: "The accounts are gone, cannot be read or are damaged, or their key file cannot be read, so nobody can sign in and API keys do not work. The checks and the feed go on.",
 	})
 }
 

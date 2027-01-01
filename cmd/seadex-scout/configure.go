@@ -855,7 +855,7 @@ func (c *composed) takeStored(ctx context.Context) error {
 		return err
 	}
 	c.put(&s)
-	return c.copies.keep(ctx, c.reach.accountsLost())
+	return c.copies.keep(ctx, c.reach.lockedOut())
 }
 
 // put puts s in force.

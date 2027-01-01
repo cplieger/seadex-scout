@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"crypto/tls"
 	"errors"
 	"io/fs"
@@ -19,7 +18,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/slogx/capture"
-	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
@@ -254,29 +252,6 @@ func TestPeopleUnreadableGoesOn(t *testing.T) {
 	p.rssRead(t, keys.feedKey)
 	if rep := p.run(t.Context(), passes.KindFull); rep.Failed {
 		t.Errorf("a full check = %+v, want it to run", rep)
-	}
-}
-
-// TestAnotherKeyFileIsNamed: the accounts are sound and only their key file is
-// not the one they were made with, so the line names that file and no restore.
-func TestAnotherKeyFileIsNamed(t *testing.T) {
-	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
-	p.owner(t)
-	p.close(t)
-	other := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
-	other.owner(t)
-	other.close(t)
-	if err := os.Rename(other.deps.keyPath, p.deps.keyPath); err != nil {
-		t.Fatal(err)
-	}
-	rec := capture.Default(t)
-	p.compose(t, harnessOptions{noSeed: true})
-	if n := rec.CountLevel(slog.LevelError, "until this is repaired"); n != 0 {
-		t.Errorf("%d ERROR lines name a repair of the accounts, want none: %v", n, rec.Messages())
-	}
-	const line = "the key file is not the one the accounts were made with"
-	if n := rec.CountLevel(slog.LevelError, line); n != 1 || !rec.HasAttr(line, "path", p.deps.keyPath) {
-		t.Errorf("%d ERROR lines name the key file at %s, want one: %v", n, p.deps.keyPath, rec.Messages())
 	}
 }
 
@@ -608,46 +583,6 @@ func TestTheFiftyFirstSessionEndsTheOldest(t *testing.T) {
 	}
 	if w := first.ask(t, http.MethodGet, "/api/library", ""); w.Code != http.StatusUnauthorized {
 		t.Errorf("the oldest session = %d %s, want 401", w.Code, w.Body)
-	}
-}
-
-// TestAStartWithoutTheAccountsKey: whatever is wrong with the key the accounts
-// keep, the start goes on and ends what the last process left open.
-func TestAStartWithoutTheAccountsKey(t *testing.T) {
-	t.Parallel()
-	for name, statement := range map[string]string{
-		"its first write fails": "create trigger refused before insert on scout_signin begin select raise(abort, 'made-up'); end",
-		"it cannot be read":     "insert into scout_signin (name, sealed_key) values ('key', 'made-up')",
-	} {
-		t.Run(name, func(t *testing.T) {
-			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
-			open := startedRun(passes.KindFull, passes.SourceTimer, p.clock.now())
-			p.write(t, func(tx *store.Tx) error { return p.c.schema.runs.Begin(tx, open) })
-			db, err := p.c.db.db.People()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := db.Save(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
-				for _, s := range []string{"delete from scout_signin", statement} {
-					if _, err := tx.ExecContext(ctx, s); err != nil {
-						return err
-					}
-				}
-				return nil
-			}); err != nil {
-				t.Fatal(err)
-			}
-			p.reopen(t, harnessOptions{noSeed: true})
-			if p.c.reach.people != nil {
-				t.Error("people can sign in, so nothing here is tested")
-			}
-			if got := p.runByID(t, open.ID); got.Result != passes.ResultInterrupted {
-				t.Errorf("the open run = %q, want interrupted", got.Result)
-			}
-			if rep := p.run(t.Context(), passes.KindFull); rep.Failed {
-				t.Errorf("a full check = %+v, want it to run", rep)
-			}
-		})
 	}
 }
 

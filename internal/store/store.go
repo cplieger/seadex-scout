@@ -180,7 +180,7 @@ func config(dir string, o *Options) sqlitestore.Config {
 	return sqlitestore.Config{
 		Dir: LiveDir(dir), Version: o.Build, Signs: o.Signs,
 		Files: []sqlitestore.File{
-			{Name: peopleName, Parts: []sqlitestore.Part{accessdb.Part(), signin.Part, o.signIn().Part()}},
+			{Name: peopleName, Parts: []sqlitestore.Part{accessdb.Part(), o.signIn().Part()}},
 			{Name: FileName, Parts: append(o.sections().Parts(), appPart())},
 		},
 	}

@@ -137,7 +137,8 @@ Whoever runs the server can always let you back in. The commands talk to the run
 | Command | Use it when |
 | --- | --- |
 | `docker exec seadex-scout /seadex-scout admin temporary-password <user>` | You lost your password. It prints one that works once within a day, and you then choose your own. It ends your sessions and deletes your API keys. `--keep-keys` keeps the keys. |
-| `docker exec seadex-scout /seadex-scout admin reset-second-factor <user>` | You lost your authenticator app and the recovery code. You set up a new one with your next sign-in. `temporary-password` takes `--reset-second-factor` to do both at once. |
+| `docker exec seadex-scout /seadex-scout admin temporary-password <user> --reset-second-factor` | You lost your authenticator app and the recovery code. It deletes both, and your passkeys. You then choose a new password and set up a new authenticator app. |
+| `docker exec seadex-scout /seadex-scout admin new-key` | Every copy of the key file is lost. [When the key file is gone](#when-the-key-file-is-gone) has the steps. |
 | `docker exec seadex-scout /seadex-scout admin set-address <https://name>` | seadex-scout has no address yet, or nobody can open it by the one it has. `none` takes the address away. |
 | `docker exec seadex-scout /seadex-scout admin create-key --label <text> --right <right>` | A server without a browser needs an API key. |
 
@@ -157,9 +158,24 @@ The indexer keeps its feed in the store. It stores the items without their downl
 
 The key file at `KEY_PATH` (default `/data/keys/seadex-scout.key`) seals the secrets in both files of `/data/sqlite-live`, so nothing secret in them opens without it. The first start makes the `keys` folder inside `/data` at mode 0700 and writes the key file in it at mode 0600, then logs its path. If others can read or change the key file, the store or the certificate's folder, seadex-scout goes on and logs one warning for each at the start. Many a NAS gives every file such rights, and who may open your folders is yours to decide.
 
-A copy of `/data` carries the key with the values it seals, so encrypt it. The [backups](../README.md#backups) seadex-scout makes hold none of these values, only that each was set. They do hold your settings with the addresses of your services, the hash of each feed key, and your user name. An older copy of the store needs the key that sealed it, so keep a protected copy of the key, apart from that store copy, after the first start and after every rotation. Losing every copy loses every stored secret, because the app never makes a new key for a store that holds sealed values.
+A copy of `/data` carries the key with the values it seals, so encrypt it. The [backups](../README.md#backups) seadex-scout makes hold none of these values, only that each was set. They do hold your settings with the addresses of your services, the hash of each feed key, and your user name. An older copy of the store needs the key that sealed it, so keep a protected copy of the key, apart from that store copy, after the first start and after each `admin new-key`. Losing every copy loses every stored secret, because the app never makes a new key by itself for a store that holds sealed values.
 
-A start that finds no key file beside something sealed, in the store or in the accounts, makes no new one. It logs an error naming the path, sign-in answers `503`, and the Torznab feed keeps serving. Put your copy back at the path and restart.
+### When the key file is gone
+
+A start that finds no key file beside something sealed, in the store or in the accounts, makes no new one. When it finds the key file of another installation, it leaves that file alone and does not use it. The container is unhealthy, and the log and the alert `SeadexScoutAccessFault` name the path. Stop the container, put your copy back at that path, then start it. Until then:
+
+- Browsers that are signed in, API keys and passkeys work as before. A code of your authenticator app answers `503` with `auth_second_factor_unavailable`, and your password alone never lets you in.
+- The checks do not ask Sonarr, Radarr or Prowlarr, because their API keys do not open. The Torznab feed keeps serving. No secret can be saved.
+- seadex-scout deletes no finished check and no old backup, because you may be locked out.
+
+If you have lost every copy, make a new key file:
+
+1. If the key file of another installation lies at the path, move it away.
+2. Run `docker exec seadex-scout /seadex-scout admin new-key`. It says how many stored values no longer open.
+3. Restart the container.
+4. If you have no passkey, run `docker exec seadex-scout /seadex-scout admin temporary-password <user> --reset-second-factor`. Sign in with the password it prints, choose your own, and set up a new authenticator app.
+5. In Settings, type the API keys of Sonarr, Radarr and Prowlarr and the AnimeBytes passkey again.
+6. Keep a copy of the new key file.
 
 ## Hardened compose setup
 

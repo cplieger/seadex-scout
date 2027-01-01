@@ -91,7 +91,7 @@ func (c *copies) begin(ctx context.Context, st *store.Store, re *reach, zone set
 	if !st.Lost() && !st.BroughtBack() && re.unowned(ctx) {
 		st.SetLost(c.calls.Found(ctx))
 	}
-	if err := c.keep(ctx, re.accountsLost()); err != nil {
+	if err := c.keep(ctx, re.lockedOut()); err != nil {
 		slog.Warn("the settings of the backups could not be read; no backup is removed until they can", "error", err)
 	}
 }
@@ -121,12 +121,12 @@ func (c *copies) older(ctx context.Context, st *store.Store) bool {
 	return err != nil || len(own.Backups) > 0 || c.calls.Found(ctx)
 }
 
-// keep has as many backups stay as the settings say. While the accounts are lost all of them
-// stay: the good accounts are then only in the old ones. So they do after a start that is not
-// begun.
-func (c *copies) keep(ctx context.Context, accountsLost bool) error {
+// keep has as many backups stay as the settings say. While the owner can be locked out all of
+// them stay: nobody can change the number then, and good accounts can be only in the old ones.
+// So they do after a start that is not begun.
+func (c *copies) keep(ctx context.Context, lockedOut bool) error {
 	err := c.calls.Apply(ctx)
-	if !accountsLost && c.begun {
+	if !lockedOut && c.begun {
 		return err
 	}
 	all := map[string]backup.Keep{}

@@ -64,7 +64,7 @@ func heldServer(t *testing.T, d *composeDeps, held *store.OpenError) *server.Ser
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = re.close() })
-	srv, err := holdServer(d, held, re, kf.Sealer())
+	srv, err := holdServer(d, held, re)
 	if err != nil {
 		t.Fatal(err)
 	}

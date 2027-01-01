@@ -15,7 +15,6 @@ import (
 	"github.com/cplieger/access/accesswire"
 	libsignin "github.com/cplieger/access/accesswire/signin"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/sqlitestore"
@@ -37,6 +36,7 @@ const (
 // certificates and the two lists of the start. The normal start and the hold
 // state open it alike, since people sign in in both.
 type reach struct {
+	key *keyFile
 	// people is nil while its file or its key does not open, which since says.
 	people *signin.Service
 	since  time.Time
@@ -61,9 +61,9 @@ type reach struct {
 // reachInputs are what a start opens reach over.
 type reachInputs struct {
 	// db is the people's file, or err why it does not open.
-	db   *sqlitestore.DB
-	err  error
-	keys *sealed.Sealer
+	db  *sqlitestore.DB
+	err error
+	key *keyFile
 	// copy reports that the app or a backup in its folder holds what people
 	// made, so that a first setup asks everybody for the code.
 	copy func(context.Context) bool
@@ -78,7 +78,7 @@ func openReach(ctx context.Context, d *composeDeps, in *reachInputs) (r *reach, 
 	// close ends what these start, not the end of ctx: the ports still drain.
 	ctx = context.WithoutCancel(ctx)
 	r = &reach{
-		lost: in.lost, hosts: make([]string, len(d.listen.hosts)),
+		key: in.key, lost: in.lost, hosts: make([]string, len(d.listen.hosts)),
 		byNumber: "https://<IP address of this server>:" + server.WebPort(d.listen.addr),
 	}
 	trusted, refused := httpserver.NewTrustedProxies(ctx, d.listen.proxies, slog.Default())
@@ -111,21 +111,16 @@ func openReach(ctx context.Context, d *composeDeps, in *reachInputs) (r *reach, 
 
 // openPeople opens the sign-in, or says why nobody can sign in.
 func (r *reach) openPeople(ctx context.Context, d *composeDeps, in *reachInputs) {
-	err := in.err
+	err := errors.Join(in.key.err, in.err)
 	if err == nil {
 		r.people, err = signin.Open(ctx, &signin.Options{
-			DB: in.db, Settings: d.schema.signIn, Named: r.rename, Keys: in.keys, Trusted: r.trusted.Live, Copy: in.copy, Log: slog.Default(),
+			DB: in.db, Settings: d.schema.signIn, Named: r.rename, Keys: in.key.sealer, Trusted: r.trusted.Live, Copy: in.copy, Log: slog.Default(),
 		})
 	}
 	if err == nil {
 		return
 	}
 	r.people, r.since = nil, d.clock.Now()
-	if errors.Is(err, sealed.ErrInvalid) {
-		slog.Error("the key file is not the one the accounts were made with, so nobody can sign in and no API key works; put that one back at this path and restart the container; the checks and the Torznab feed go on",
-			"path", d.keyPath, "error", err)
-		return
-	}
 	slog.Error("nobody can sign in and no API key works until this is repaired and the container restarts; the checks and the Torznab feed go on", "error", err)
 }
 
@@ -187,7 +182,7 @@ func (r *reach) conditions(ctx context.Context) []health.Condition {
 	if since.IsZero() && r.lost != nil {
 		since = r.lost()
 	}
-	return (&healthstate.AccessFacts{AccountsSince: since, Certs: &certs, Proxies: r.trusted.Refused(), Names: r.names, SignIn: r.ofSignIn(ctx)}).Conditions()
+	return (&healthstate.AccessFacts{AccountsSince: since, Certs: &certs, Proxies: r.trusted.Refused(), Names: r.names, SignIn: append(r.key.conditions(), r.ofSignIn(ctx)...)}).Conditions()
 }
 
 func (r *reach) ofSignIn(ctx context.Context) []health.Condition {
@@ -205,6 +200,10 @@ func (r *reach) ofSignIn(ctx context.Context) []health.Condition {
 func (r *reach) accountsLost() bool {
 	return r.people == nil || r.lost != nil && !r.lost().IsZero()
 }
+
+// lockedOut reports that the owner may not be able to sign in: the accounts are lost, or the key
+// file that opens their authenticator app is.
+func (r *reach) lockedOut() bool { return r.key.lost != "" || r.accountsLost() }
 
 // unowned reports that nobody has set the app up. Where nobody can tell, somebody has.
 func (r *reach) unowned(ctx context.Context) bool {

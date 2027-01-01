@@ -182,7 +182,7 @@ func (p *passHarness) heldFiles(t *testing.T) (files *store.Files, end func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := holdServer(&p.deps, oerr, re, kf.Sealer())
+	srv, err := holdServer(&p.deps, oerr, re)
 	if err != nil {
 		t.Fatal(err)
 	}

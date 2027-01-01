@@ -1,12 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,30 +16,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/envx"
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/core/slogx/capture"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/signin"
-	"github.com/cplieger/seadex-scout/internal/wire"
 )
-
-// sealedKey is the one key of the people's file, as it lies there: sealed
-// under the key file.
-func (p *passHarness) sealedKey(t *testing.T) string {
-	t.Helper()
-	db, err := p.c.db.db.People()
-	if err != nil {
-		t.Fatal(err)
-	}
-	key, err := signin.SealedKey(t.Context(), db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return key
-}
 
 func mode(t *testing.T, path string) fs.FileMode {
 	t.Helper()
@@ -51,9 +36,8 @@ func mode(t *testing.T, path string) fs.FileMode {
 }
 
 // TestFirstStartCreatesTheKeyFile: a first start with nothing at the key path
-// creates the key file at 0600 in a 0700 directory, logs its path with the
-// copy step, and seals the key of the people's file under it, which a restart
-// keeps.
+// creates the key file at 0600 in a 0700 directory and logs its path with the
+// copy step, and a restart keeps it.
 func TestFirstStartCreatesTheKeyFile(t *testing.T) {
 	rec := capture.Default(t)
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{emptyFolder: true})
@@ -73,59 +57,204 @@ func TestFirstStartCreatesTheKeyFile(t *testing.T) {
 	if p.c.reach.people == nil {
 		t.Fatal("nobody can sign in over the new key file")
 	}
-	first := p.sealedKey(t)
-	if first == "" {
-		t.Error("the people's file holds no sealed key")
-	}
 	p.reopen(t, harnessOptions{})
-	if again := p.sealedKey(t); again != first {
-		t.Error("a restart with the same key file changed the key of the people's file")
-	}
-	if n := rec.Count("key file created"); n != 1 {
-		t.Errorf("creation lines after a restart = %d, want 1: the restart made a new key", n)
+	if n := rec.Count("key file created"); n != 1 || p.c.reach.key.lost != "" {
+		t.Errorf("creation lines after a restart = %d and the key file is %q, want one and the right one", n, p.c.reach.key.lost)
 	}
 }
 
-// TestMissingKeyFileIsAnOutage: a start over a people's file with its key
-// sealed and whose key file is gone makes no new key file, logs one ERROR
-// naming the path, answers sign-in 503 and still serves Torznab; every
-// stored secret reads unreadable, so the next check walks no arr.
-func TestMissingKeyFileIsAnOutage(t *testing.T) {
-	keys := harnessKeys
-	keys.feedKey = "test-key"
-	o := harnessOptions{feed: true, keys: &keys}
-	p := newPassHarness(t, newUpstreamFakes(t), o)
+// TestAStartWithoutItsKeyFile: the key file is gone, or that of another installation lies in
+// its place before the app has started a second time. The app goes on and says which file it
+// needs. Who is signed in and who has an API key goes on. A code of an authenticator app lets
+// nobody in and is the server's fault, no new secret is stored and no key is made. With the
+// right file back all is as before.
+func TestAStartWithoutItsKeyFile(t *testing.T) {
+	other := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	other.close(t)
+	foreign, err := os.ReadFile(other.deps.keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		put  []byte
+		code string
+		line capture.Message
+	}{
+		"gone":                    {code: "key_file_missing", line: "key file missing beside sealed values"},
+		"of another installation": {put: foreign, code: "key_file_foreign", line: "the key file belongs to another installation"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			keys := harnessKeys
+			keys.feedKey = "test-key"
+			o := harnessOptions{feed: true, keys: &keys}
+			p := newPassHarness(t, newUpstreamFakes(t), o)
+			authenticator := p.atHomeBrowser().setUp(t, "")
+			session, key := p.ownerSession(t, time.Now()), p.ownerKey(t, allOfThe...)
+			right, err := os.ReadFile(p.deps.keyPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.close(t)
+			if tc.put == nil {
+				err = os.Remove(p.deps.keyPath)
+			} else {
+				err = os.WriteFile(p.deps.keyPath, tc.put, 0o600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			o.noSeed = true
+			rec := capture.Default(t)
+			p.compose(t, o)
+
+			if n := rec.CountLevel(slog.LevelError, string(tc.line)); n != 1 || !rec.HasAttr(tc.line, "path", p.deps.keyPath) {
+				t.Errorf("%d ERROR lines say %q with the path, want one: %v", n, tc.line, rec.Messages())
+			}
+			if got := p.c.reach.conditions(t.Context()); len(got) != 1 || got[0].Code != tc.code {
+				t.Errorf("the conditions = %+v, want %s alone", got, tc.code)
+			} else if at, _ := got[0].Facts.Text("path"); at != p.deps.keyPath {
+				t.Errorf("the condition names %q, want the path", at)
+			}
+			if got := p.unhealthy(); !slices.ContainsFunc(got, func(r string) bool { return strings.HasPrefix(r, "the key file is missing") }) {
+				t.Errorf("/healthz says %q, want the key file", got)
+			}
+			if !p.c.reach.lockedOut() {
+				t.Error("something may go by its age while the owner cannot sign in")
+			}
+			for who, c := range map[string]credential{"the session of before": session, "the API key": key} {
+				if w := p.call(t, c, http.MethodGet, "/api/activity?limit=1", nil); w.Code != http.StatusOK {
+					t.Errorf("a list with %s = %d %s, want 200", who, w.Code, w.Body)
+				}
+			}
+			b := p.atHomeBrowser()
+			s := stepOf(t, b.ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, madeUpPassword, "")))
+			if s.SignedIn != nil || s.Pending == nil || s.Pending.Next != "second_factor" {
+				t.Fatalf("after the password = %+v, want the second factor asked for", s)
+			}
+			code := `{"ticket":"` + s.Pending.Ticket + `","code":"` + totpCode(t, authenticator, 1) + `"}`
+			if w := b.ask(t, http.MethodPost, "/api/auth/login/code", code); w.Code != http.StatusServiceUnavailable || envelopeOf(w).Code != "auth_second_factor_unavailable" {
+				t.Errorf("the code = %d %s, want 503 auth_second_factor_unavailable", w.Code, w.Body)
+			}
+			p.rssRead(t, keys.feedKey)
+			if s := p.c.secrets.held().Secrets[settings.SecretSonarrAPIKey]; s.State != libsettings.Again || !s.Value.IsZero() {
+				t.Errorf("the Sonarr key = %v, want it to be typed again", s.State)
+			}
+			calls := p.up.fakeCalls(fakeSonarr)
+			p.run(t.Context(), passes.KindFull)
+			if got := p.up.fakeCalls(fakeSonarr); got != calls {
+				t.Errorf("Sonarr got %d calls from a check with its key unreadable, want none", got-calls)
+			}
+			is := section[settings.ArrConnection](t, p, session, settings.SectionSonarr)
+			if w := p.putSection(t, session, settings.SectionSonarr, is.Tag, is.Value, "api_key", "made-up-new-key"); w.Code/100 == 2 {
+				t.Errorf("a new secret without the key file = %d, want it refused", w.Code)
+			}
+			if now, err := os.ReadFile(p.deps.keyPath); tc.put == nil && !os.IsNotExist(err) || tc.put != nil && !bytes.Equal(now, tc.put) {
+				t.Errorf("the start has written a key file (%v)", err)
+			}
+
+			p.close(t)
+			if err := os.WriteFile(p.deps.keyPath, right, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			p.compose(t, o)
+			if got := p.c.reach.conditions(t.Context()); len(got) != 0 {
+				t.Errorf("with the right file back the conditions = %+v, want none", got)
+			}
+			if got := p.c.secrets.held().Secrets[settings.SecretSonarrAPIKey].Value.Reveal(); got != keys.sonarrKey {
+				t.Error("with the right file back the Sonarr key is not the one of before")
+			}
+			s = stepOf(t, b.ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, madeUpPassword, "")))
+			if s = stepOf(t, b.ask(t, http.MethodPost, "/api/auth/login/code", `{"ticket":"`+s.Pending.Ticket+`","code":"`+totpCode(t, authenticator, 1)+`"}`)); s.SignedIn == nil {
+				t.Errorf("with the right file back the code = %+v, want to be signed in", s)
+			}
+		})
+	}
+}
+
+// TestAPasswordLetsNobodyInWhoHasAPasskey: without its key file the app asks for a second
+// factor as ever, also of somebody whose only one is a passkey that does not work here.
+func TestAPasswordLetsNobodyInWhoHasAPasskey(t *testing.T) {
+	t.Parallel()
+	for name, away := range map[string]bool{"with the key file": false, "without it": true} {
+		t.Run(name, func(t *testing.T) {
+			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+			p.atHomeBrowser().setUp(t, "")
+			p.savePeople(t, func(tx account.Tx) error {
+				return errors.Join(tx.DeleteTOTP(t.Context(), p.ownerUser.ID), tx.CreatePasskey(t.Context(), &access.PasskeyCredential{
+					UserID: p.ownerUser.ID, CredentialID: []byte("made-up"), PublicKey: []byte("made-up"), RPID: "scout.example.org", Name: "a phone", CreatedAt: time.Now(),
+				}))
+			})
+			p.close(t)
+			if away {
+				if err := os.Remove(p.deps.keyPath); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p.compose(t, harnessOptions{noSeed: true})
+			w := p.atHomeBrowser().ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, madeUpPassword, ""))
+			if strings.Contains(w.Body.String(), `"signed_in":{`) || len(w.Result().Cookies()) > 0 && w.Code == http.StatusOK && !strings.Contains(w.Body.String(), `"pending":{`) {
+				t.Errorf("the password alone = %d %s, want nobody signed in", w.Code, w.Body)
+			}
+		})
+	}
+}
+
+// TestNewKey: the key file is lost for good. The command makes another one for the next start,
+// says how much no longer opens, and never replaces a file. The owner comes back by a temporary
+// password that takes their second factor along.
+func TestNewKey(t *testing.T) {
+	t.Parallel()
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	p.atHomeBrowser().setUp(t, "")
+	right, err := os.ReadFile(p.deps.keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newKey := func(want int, says string) {
+		t.Helper()
+		if code, _, errs := adminRun(t, p.adminSocket(t), "new-key"); code != want || !strings.Contains(errs, says) {
+			t.Errorf("new-key: exit %d, %q; want %d and %q", code, errs, want, says)
+		}
+	}
+	newKey(1, "it needs no new one")
+	if now, err := os.ReadFile(p.deps.keyPath); err != nil || !bytes.Equal(now, right) {
+		t.Fatalf("the key file is another one now (%v)", err)
+	}
 	p.close(t)
 	if err := os.Remove(p.deps.keyPath); err != nil {
 		t.Fatal(err)
 	}
-	rec := capture.Default(t)
-	p.compose(t, o)
-	if _, err := os.Stat(p.deps.keyPath); !os.IsNotExist(err) {
-		t.Errorf("after the start the key path reads %v, want nothing there", err)
+	p.compose(t, harnessOptions{noSeed: true})
+	newKey(0, "Stored values that no longer open: 4.") // the authenticator app and the keys of Sonarr, Radarr and Prowlarr
+	newKey(1, "it needs no new one")
+	if p.c.reach.key.lost == "" {
+		t.Error("the app goes by the new key before its next start")
 	}
-	if n := rec.CountLevel(slog.LevelError, "key file"); n != 1 {
-		t.Errorf("ERROR lines naming the key file = %d, want 1: %v", n, rec.Messages())
+	p.reopen(t, harnessOptions{noSeed: true})
+	if got := p.c.reach.conditions(t.Context()); len(got) != 0 {
+		t.Errorf("after the start with the new key the conditions = %+v, want none", got)
 	}
-	if v, _ := rec.AttrValue("key file missing", "path"); v != p.deps.keyPath {
-		t.Errorf("the ERROR line's path = %q, want %q", v, p.deps.keyPath)
+	code, out, errs := adminRun(t, p.adminSocket(t), "temporary-password", harnessOwner, "--reset-second-factor")
+	if code != 0 {
+		t.Fatalf("temporary-password: exit %d, %s", code, errs)
 	}
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://192.0.2.10:9119/api/auth/login/password",
-		strings.NewReader(passwordBody(harnessOwner, madeUpPassword, "")))
-	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Sec-Fetch-Site", "same-origin")
-	w := p.serveDaemon(t, r)
-	if env := envelopeOf(w); w.Code != http.StatusServiceUnavailable || env.Code != wire.CodeAccountsUnavailable {
-		t.Errorf("sign-in = %d %s, want 503 accounts_unavailable", w.Code, w.Body)
+	b := p.atHomeBrowser()
+	s := stepOf(t, b.ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, strings.TrimSpace(out), "")))
+	if s.Pending == nil {
+		t.Fatalf("the temporary password = %+v, want the next step", s)
 	}
-	p.rssRead(t, keys.feedKey)
-	if s := p.c.secrets.held().Secrets[settings.SecretSonarrAPIKey]; s.State != libsettings.Again || !s.Value.IsZero() {
-		t.Errorf("the Sonarr key with no key file = %v, want unreadable", s.State)
+	s = stepOf(t, b.ask(t, http.MethodPost, "/api/auth/login/set-password", `{"ticket":"`+s.Pending.Ticket+`","password":"another made-up passphrase 2"}`))
+	if s.Pending == nil || s.Pending.Next != "enrol" {
+		t.Fatalf("after the new password = %+v, want a new authenticator app", s)
 	}
-	calls := p.up.fakeCalls(fakeSonarr)
-	p.run(t.Context(), passes.KindFull)
-	if got := p.up.fakeCalls(fakeSonarr); got != calls {
-		t.Errorf("Sonarr got %d calls from a check with its key unreadable, want none", got-calls)
+	authenticator, w := b.addFactor(t, s.Pending.Ticket)
+	if w.Code != http.StatusOK {
+		t.Fatalf("the new authenticator app = %d %s", w.Code, w.Body)
+	}
+	s = stepOf(t, b.ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, "another made-up passphrase 2", "")))
+	s = stepOf(t, b.ask(t, http.MethodPost, "/api/auth/login/code", `{"ticket":"`+s.Pending.Ticket+`","code":"`+totpCode(t, authenticator, 0)+`"}`))
+	if s.SignedIn == nil {
+		t.Errorf("the owner with the new authenticator app = %+v, want to be signed in", s)
 	}
 }
 
@@ -138,11 +267,12 @@ func TestMissingKeyFileBesideEitherSealedValue(t *testing.T) {
 		keys *testSecrets
 		lose string
 	}{
-		"the people's key alone": {keys: &testSecrets{}},
-		"a stored key alone":     {keys: &harnessKeys, lose: "accounts.db"},
+		"an authenticator app alone": {keys: &testSecrets{}},
+		"a stored key alone":         {keys: &harnessKeys, lose: "accounts.db"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{keys: tc.keys})
+			p.atHomeBrowser().setUp(t, "")
 			p.close(t)
 			if err := os.Remove(p.deps.keyPath); err != nil {
 				t.Fatal(err)
@@ -187,22 +317,23 @@ func TestHeldKeyFileIsAnOutage(t *testing.T) {
 }
 
 // TestStoreResetKeepsTheOwner: the first start after a store reset still
-// knows the accounts, with the keys they were made under.
+// knows the accounts, and the codes of their authenticator apps.
 func TestStoreResetKeepsTheOwner(t *testing.T) {
 	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
-	owner := p.ownerSession(t, time.Now())
-	before := p.sealedKey(t)
+	b := p.atHomeBrowser()
+	authenticator := b.setUp(t, "")
 	p.close(t)
 	if code := runStoreCommand([]string{"reset", "seadex-scout"}, p.deps.dir, io.Discard, t.Output()); code != 0 {
 		t.Fatalf("store reset exit = %d, want 0", code)
 	}
 	p.compose(t, harnessOptions{})
-	if after := p.sealedKey(t); after != before {
-		t.Error("the first start after a reset made a new key for the people's file")
-	}
-	if w := p.call(t, owner, http.MethodGet, "/api/library", nil); w.Code != http.StatusOK {
+	if w := b.ask(t, http.MethodGet, "/api/library", ""); w.Code != http.StatusOK {
 		t.Errorf("the owner's session after a reset = %d %s, want 200", w.Code, w.Body)
+	}
+	s := stepOf(t, b.ask(t, http.MethodPost, "/api/auth/login/password", passwordBody(harnessOwner, madeUpPassword, "")))
+	if s = stepOf(t, b.ask(t, http.MethodPost, "/api/auth/login/code", `{"ticket":"`+s.Pending.Ticket+`","code":"`+totpCode(t, authenticator, 1)+`"}`)); s.SignedIn == nil {
+		t.Errorf("the code after a reset = %+v, want to be signed in", s)
 	}
 }
 
