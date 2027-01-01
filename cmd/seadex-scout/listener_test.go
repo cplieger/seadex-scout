@@ -94,7 +94,7 @@ func listen(t *testing.T, cfg *server.Config) (ls *server.Listeners, product, op
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := c.files.Open(t.Context(), c.calls.Found)
+	st, err := c.files.Open(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

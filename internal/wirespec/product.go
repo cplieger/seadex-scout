@@ -30,7 +30,7 @@ func Product(ctx context.Context, dir string) (d *httpwire.Table, err error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := files.Open(ctx, backups.Found)
+	st, err := files.Open(ctx)
 	if err != nil {
 		return nil, err
 	}

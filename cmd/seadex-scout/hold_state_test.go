@@ -19,8 +19,10 @@ import (
 
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/go/scheduler/v3/trigger"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
+	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
@@ -73,71 +75,107 @@ func heldServer(t *testing.T, d *composeDeps, held *store.OpenError) *server.Ser
 }
 
 // TestALostStoreIsNoFirstStart: with the live folder gone, the key file or a backup still says
-// that the app has run here. So it starts and waits at its first setup, which asks everybody
-// for the code where there is a backup; the container is unhealthy, the log says both ways on,
-// and no backup is made before somebody has chosen.
+// that the app has run here. So each start waits at the first setup, which asks everybody for
+// the code where there is a backup; the container is unhealthy, the log says both ways on and
+// where something lies, and before somebody has chosen no backup is made and no check runs,
+// also none that a schedule outside asks for.
 func TestALostStoreIsNoFirstStart(t *testing.T) {
+	remove := func(t *testing.T, all ...string) {
+		t.Helper()
+		for _, at := range all {
+			if err := os.RemoveAll(at); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	for name, tc := range map[string]struct {
-		leave  func(t *testing.T, p *passHarness)
-		backup bool
+		leave    func(t *testing.T, p *passHarness)
+		left     func(p *passHarness) string
+		backup   bool
+		unsigned bool // the key file cannot be read, so nobody can sign in
 	}{
-		"its key file alone": {},
-		"its key file on a disk that is gone": {leave: func(t *testing.T, p *passHarness) {
-			t.Helper()
-			if err := errors.Join(os.Remove(p.deps.keyPath), os.Symlink(filepath.Join(t.TempDir(), "gone", "key"), p.deps.keyPath)); err != nil {
-				t.Fatal(err)
-			}
-		}},
-		"a backup alone": {backup: true, leave: func(t *testing.T, p *passHarness) {
-			t.Helper()
-			if err := os.Remove(p.deps.keyPath); err != nil {
-				t.Fatal(err)
-			}
-		}},
+		"its key file alone": {
+			leave: func(t *testing.T, p *passHarness) { remove(t, store.BackupsDir(p.dir)) },
+			left:  func(p *passHarness) string { return p.deps.keyPath },
+		},
+		"its key file on a disk that is gone": {
+			unsigned: true,
+			leave: func(t *testing.T, p *passHarness) {
+				remove(t, store.BackupsDir(p.dir), p.deps.keyPath)
+				if err := os.Symlink(filepath.Join(t.TempDir(), "gone", "key"), p.deps.keyPath); err != nil {
+					t.Fatal(err)
+				}
+			},
+			left: func(p *passHarness) string { return p.deps.keyPath },
+		},
+		"a backup alone": {
+			backup: true,
+			leave:  func(t *testing.T, p *passHarness) { remove(t, p.deps.keyPath) },
+			left:   func(p *passHarness) string { return store.BackupsDir(p.dir) },
+		},
+		"a backup alone, on another disk": {
+			backup: true,
+			leave: func(t *testing.T, p *passHarness) {
+				if err := os.Rename(store.BackupsDir(p.dir), filepath.Join(p.deps.backupPlace, "usb")); err != nil {
+					t.Fatal(err)
+				}
+				remove(t, p.deps.keyPath)
+			},
+			left: func(p *passHarness) string { return filepath.Join(p.deps.backupPlace, "usb") },
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+			o := harnessOptions{noSeed: true, place: t.TempDir()}
+			p := newPassHarness(t, newUpstreamFakes(t), o)
 			if tc.backup {
 				p.owner(t)
 				storetest.Backup(t, p.c.db.db)
 			}
 			p.close(t)
-			gone := []error{os.RemoveAll(store.LiveDir(p.dir))}
-			if !tc.backup {
-				gone = append(gone, os.RemoveAll(store.BackupsDir(p.dir)))
-			}
-			if err := errors.Join(gone...); err != nil {
-				t.Fatal(err)
-			}
-			if tc.leave != nil {
-				tc.leave(t, p)
-			}
+			remove(t, store.LiveDir(p.dir))
+			tc.leave(t, p)
 			before := len(p.backupFiles(t))
 			rec := capture.Default(t)
-			p.compose(t, harnessOptions{noSeed: true})
-			p.c.reach.sayHowToSetUp(t.Context(), p.c.db.db.Lost())
-			if n := rec.CountLevel(slog.LevelError, "store.data.missing"); n != 1 {
-				t.Errorf("%d ERROR lines say that the store is gone, want one: %v", n, rec.Messages())
+			for _, when := range []string{"the first start", "the second start"} {
+				if when != "the first start" {
+					p.close(t)
+				}
+				p.compose(t, o)
+				sayLost(t.Context(), p.c.db.db)
+				wantAPIStore(t, p.c.reads, "in the place of the one that is gone, "+when, wire.HealthFailing, sqlitestore.CondLost)
+				ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+				p.c.runNights(ctx)
+				cancel()
+				if after := len(p.backupFiles(t)); after != before || !p.c.db.db.Lost() {
+					t.Errorf("%s: %d backups and lost %t before anybody has set the app up, want the %d of before and true", when, after, p.c.db.db.Lost(), before)
+				}
 			}
-			wantAPIStore(t, p.c.reads, "in the place of the one that is gone", wire.HealthFailing, store.CondLost)
-			if !tc.backup && tc.leave != nil { // the key file cannot be read, so nobody can sign in
+			at := rec.AttrValuesExact("store.data.missing", "found_at")
+			if n := rec.CountLevel(slog.LevelError, "store.data.missing"); n != 2 || len(at) != 2 || !strings.Contains(at[1], tc.left(p)) {
+				t.Errorf("%d ERROR lines of two starts say that the store is gone, and something at %q; want two, and %s", n, at, tc.left(p))
+			}
+			people := p.c.reach.people
+			p.c.reach.people = nil
+			if p.c.setUp(t.Context()) || !p.c.db.db.Lost() {
+				t.Error("with accounts that do not open the app counts as set up, so as if somebody had chosen")
+			}
+			p.c.reach.people = people
+			p.runComposedExecutor(t)
+			if got := p.asked(t); got.OK || got.Reason != "store-lost" || len(p.runRows(t)) != 0 {
+				t.Errorf("a check before anybody has chosen = %+v with %d rows, want it refused without one", got, len(p.runRows(t)))
+			}
+			if tc.unsigned {
 				return
 			}
 			if asked := asksForTheCode(t, p.atHomeBrowser()); asked != tc.backup {
 				t.Errorf("the setup code is asked for at home: %t, want %t", asked, tc.backup)
-			}
-			ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-			defer cancel()
-			p.c.runNights(ctx)
-			if after := len(p.backupFiles(t)); after != before {
-				t.Errorf("%d backups before anybody has set the app up, want the %d of before", after, before)
 			}
 			code, out, errs := adminRun(t, p.adminSocket(t), "setup-token")
 			if code != 0 {
 				t.Fatalf("setup-token: exit %d, %s", code, errs)
 			}
 			p.atHomeBrowser().setUp(t, strings.TrimSpace(out))
-			ctx, cancel = context.WithCancel(t.Context())
+			ctx, cancel := context.WithCancel(t.Context())
 			ended := make(chan struct{})
 			go func() { defer close(ended); p.c.runNights(ctx) }()
 			for deadline := time.Now().Add(2 * time.Minute); len(p.backupFiles(t)) <= before && time.Now().Before(deadline); {
@@ -151,8 +189,21 @@ func TestALostStoreIsNoFirstStart(t *testing.T) {
 			if after := len(p.backupFiles(t)); after <= before {
 				t.Errorf("%d backups within two minutes of the setup, want more than the %d of before", after, before)
 			}
+			if got := p.asked(t); got.Reason == "store-lost" {
+				t.Error("after the choice a check is still refused")
+			}
 		})
 	}
+}
+
+// asked is what somebody hears who has asked for a check, as a schedule outside does.
+func (p *passHarness) asked(t *testing.T) trigger.Result {
+	t.Helper()
+	ticket, err := p.c.ex.Submit(passes.Request{Kind: passes.KindFull, Source: passes.SourcePoll})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return <-ticket.Result()
 }
 
 // backupFiles are the files in the folder of the backups.

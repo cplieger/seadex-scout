@@ -66,6 +66,7 @@ func (t *Ticket) Result() <-chan trigger.Result {
 // is its submitter's answer and never container health: an upstream that
 // fails a pass is not a fault a restart fixes.
 type Executor struct {
+	// started is when the executor was made, or when it refused a pass last. mu guards it.
 	started  time.Time
 	run      RunFunc
 	queue    *trigger.Queue[Request]
@@ -407,12 +408,12 @@ func (e *Executor) Deadline(src *CadenceSource) time.Time {
 // DeadlineAt is Deadline as it stands once runs_latest is l.
 func (e *Executor) DeadlineAt(l *Latest, src *CadenceSource) time.Time {
 	c, changed, _ := src.watch()
-	lastFinished, lastFull := l.Finished, l.Full
+	lastFinished, lastFull, since := l.Finished, l.Full, e.countsFrom()
 	if lastFinished.IsZero() {
-		lastFinished = e.started
+		lastFinished = since
 	}
 	if lastFull.IsZero() {
-		lastFull = e.started
+		lastFull = since
 	}
 	return deadline(c, latest(lastFinished, changed), latest(lastFull, changed))
 }
@@ -423,8 +424,15 @@ func (e *Executor) Overdue(src *CadenceSource, now time.Time) bool {
 	e.mu.Lock()
 	l := e.latest
 	e.mu.Unlock()
-	l.Finished, l.Full = latest(l.Finished, e.started), latest(l.Full, e.started)
+	since := e.countsFrom()
+	l.Finished, l.Full = latest(l.Finished, since), latest(l.Full, since)
 	return now.After(e.DeadlineAt(&l, src))
+}
+
+func (e *Executor) countsFrom() time.Time {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.started
 }
 
 func latest(a, b time.Time) time.Time {
@@ -580,6 +588,9 @@ func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request], req Re
 	e.mu.Lock()
 	rec, pass := e.record(req, nil), ref.pass
 	e.mu.Unlock()
+	if e.db.Lost() { // a check of nothing would look as if all were well, and begin the feed anew
+		return e.notRun(ctx, req, rec.Started, lostStore)
+	}
 	err := e.write(rec.ID, OpRunStart, func(tx *store.Tx) error { return e.runs.Begin(tx, &rec) })
 	if errors.Is(err, store.ErrStopping) {
 		// The process is exiting after an unknown commit: the pass would fetch
@@ -593,7 +604,7 @@ func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request], req Re
 		if !store.NoSaves(err) {
 			e.notBegun.Log(ctx, slog.Default(), slog.LevelWarn, "", "scan.pass.not_begun", "detail", "no check begins while its start cannot be saved", "kind", req.Kind, "error", err)
 		}
-		return e.notRun(ctx, req, rec.Started)
+		return e.notRun(ctx, req, rec.Started, notSaving)
 	}
 	out := guarded(req.Kind, func() Outcome { return e.run(runContext(pass, rec.ID), req) })
 	finished, took := e.clock.Now(), time.Since(ran)
@@ -615,17 +626,26 @@ func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request], req Re
 	return ranOutcome{started: rec.Started, OK: out.OK, Reason: out.Reason, Duration: took, reevaluate: end == endFinished && out.Reevaluate}
 }
 
-// notSaving is why a pass that was asked for did not run while the store takes no saves.
-const notSaving = "store-not-saving"
+// Why a pass that was asked for did not run: the store takes no saves, or it is in the place of
+// one that is gone and nobody has chosen yet how to go on.
+const (
+	notSaving = "store-not-saving"
+	lostStore = "store-lost"
+)
 
-// notRun ends req, whose pass would fetch everything and could save none of it.
-func (e *Executor) notRun(ctx context.Context, req Request, started time.Time) ranOutcome {
+// notRun ends req, whose pass would be for nothing. Nobody can expect one then, so the deadline
+// of Overdue counts anew.
+func (e *Executor) notRun(ctx context.Context, req Request, started time.Time, why string) ranOutcome {
 	e.ended(ctx, req)
 	e.mu.Lock()
 	req.ref.closed = true
+	e.started = e.clock.Now()
 	e.mu.Unlock()
+	if e.beat != nil {
+		e.beat()
+	}
 	e.changed()
-	return ranOutcome{started: started, Reason: notSaving}
+	return ranOutcome{started: started, Reason: why}
 }
 
 // QueueReevaluate queues a re-evaluate from source unless one is queued.

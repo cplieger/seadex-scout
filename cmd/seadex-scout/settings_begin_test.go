@@ -39,7 +39,7 @@ func TestStoreBackupsNamesTheFoldersThatHaveSome(t *testing.T) {
 	}
 	tell := func(dir string) string {
 		var out strings.Builder
-		tellFolders(t.Context(), store.BackupConfig(dir, &store.Options{}), place, &out)
+		tellFolders(t.Context(), store.BackupConfig(dir, &store.Options{Signs: signs(filepath.Join(dir, "keys", "seadex-scout.key"), place)}), &out)
 		return out.String()
 	}
 	const want = "2 backups of seadex-scout lie in %[1]s: store backups --from=%[1]s lists them, and store restore --from=%[1]s NAME takes one back.\n"

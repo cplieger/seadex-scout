@@ -205,25 +205,19 @@ func (r *reach) accountsLost() bool {
 // file that opens their authenticator app is.
 func (r *reach) lockedOut() bool { return r.key.lost != "" || r.accountsLost() }
 
-// unowned reports that nobody has set the app up. Where nobody can tell, somebody has.
-func (r *reach) unowned(ctx context.Context) bool {
+var errNoAccounts = errors.New("the accounts are not open")
+
+// owned reports whether somebody has set the app up, or why nobody can tell.
+func (r *reach) owned(ctx context.Context) (is bool, err error) {
 	if r.people == nil {
-		return false
+		return false, errNoAccounts
 	}
 	st, err := r.people.State(ctx, account.Client{})
-	return err == nil && st.SetupRequired
+	return err == nil && !st.SetupRequired, err
 }
 
-// sayHowToSetUp tells the start's log how the first person gets in, while
-// there is nobody, and with lost what somebody does whose store is gone.
-func (r *reach) sayHowToSetUp(ctx context.Context, lost bool) {
-	if lost {
-		slog.Error("store.data.missing", "detail", "the store is gone, and a backup or the key file of it is still here. To bring a backup back, stop the container, "+
-			"find it with `docker compose run --rm seadex-scout store backups` and take it back with `docker compose run --rm seadex-scout store restore <backup>`. "+
-			"To begin with nothing, set seadex-scout up in the web UI with the code that `docker exec <container> /seadex-scout admin setup-token` prints. "+
-			"With that code the calls under /api/backups/setup/ bring a backup back too, while seadex-scout runs")
-		return
-	}
+// sayHowToSetUp tells the start's log how the first person gets in, while there is nobody.
+func (r *reach) sayHowToSetUp(ctx context.Context) {
 	accessadmin.LogSetup(ctx, slog.Default(), r.accounts(), "docker exec <container> /seadex-scout", cmp.Or(r.openedAt(), r.byNumber))
 }
 

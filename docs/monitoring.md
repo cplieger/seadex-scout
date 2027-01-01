@@ -224,7 +224,9 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 | `store.file.open_failed` | error | The store cannot be opened. `reason` says why, `newest_backup` names the newest backup |
 | `store.file.damaged` | error | A read or a save met damage in the store |
 | `store.file.close_failed` | error | The store did not close cleanly at the end |
-| `store.data.missing` | error | The store is gone, and a backup or the key file of it is still there |
+| `store.data.missing` | error | The store is gone, and a backup or the key file of it is still there. `found_at` says where |
+| `store.signs.unread` | warn | Not every folder could be searched for what the store that is gone has left |
+| `store.loss.unsettled` | warn | Somebody has set seadex-scout up anew after the store was gone, and that could not be saved. The next try comes in a minute |
 | `store.write.failed` | error | Nobody knows whether a save is on the disk, so seadex-scout ends and starts again. `op` names the save |
 | `store.write.no_room` | error | The store has no room, and nothing was saved |
 | `store.start.failed` | warn | The first save of the start failed |
@@ -490,7 +492,7 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
 - `SeadexScoutArrUnavailable` carries the `code` `arr_unavailable` and the arr in `id`: nobody listens at its address, it takes too long, or it answers with an error of its own, such as while it starts. The rule waits 5 minutes, because Sonarr and Radarr can take longer to start than seadex-scout does. seadex-scout asks again each minute, and reads the library once the arr answers.
 - `SeadexScoutCycleError` names the line of the log in `msg`, and [Every line](#every-line) says what it means. It leaves out each error whose trouble has an alert of its own, such as `store.key.missing`, which `SeadexScoutAccessFault` tells. Errors of a command that you run with `docker exec` go to your terminal and raise no alert.
 - `SeadexScoutStoreFault` tells you what is wrong with the store and its [backups](../README.md#backups). It fires once per `code`. The Store component in the web UI has the same code, and `GET /api/status` says which file it is, since when, and how much room is left. The container stays healthy but for `store_lost`, and the checks and the feed go on as far as they can.
-  - `store_lost`: seadex-scout started without its store, and a backup or the key file of it is still there. Another disk is mounted at `/data`, or the store was deleted. [Bring a backup back](../README.md#move-to-a-new-server), or set seadex-scout up anew. Until then it makes no backup and deletes none.
+  - `store_lost`: seadex-scout started without its store, and a backup or the key file of it is still there. Another disk is mounted at `/data`, or the store was deleted. [Bring a backup back](../README.md#move-to-a-new-server), or set seadex-scout up anew. Until you have done one of the two, it makes no backup, deletes none and runs no check. A `poll` fails with the `reason` `store-lost`.
   - `store_gone`: the file of the store was deleted or replaced while seadex-scout runs, or its disk is gone. seadex-scout goes on with what it has read and saves nothing. When the same folder is back in its place, such as after a cable was loose, saves go on by themselves. A folder that was deleted and made again, or a disk that was mounted anew, is another one: Docker shows it to the container only after a restart. If the store is lost, restart the container and take a backup back.
   - `store_damaged`: a file of the store is damaged. seadex-scout reads the whole store every night after the backup, and a damaged store makes no new backup, so no good one is lost. Take one back.
   - `store_saves_failing`: the disk has refused every save for 2 minutes. Check the free space and the permissions of `/data`. Saves go on by themselves.

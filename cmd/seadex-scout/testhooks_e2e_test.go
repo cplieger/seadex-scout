@@ -46,7 +46,7 @@ func TestE2EDaemonOneClock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := c.files.Open(t.Context(), c.calls.Found)
+	db, err := c.files.Open(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

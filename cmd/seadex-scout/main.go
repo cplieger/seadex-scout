@@ -361,7 +361,11 @@ func run(dir string) (err error) {
 	marks.Ready()
 	slog.Info("app.server.started", "cadence", cadenceLabel(cadence.Load()), "indexer", c.fetch.upstream().Configured())
 	c.sayInForce(ctx)
-	c.reach.sayHowToSetUp(ctx, c.db.db.Lost())
+	if c.db.db.Lost() {
+		sayLost(ctx, c.db.db)
+	} else {
+		c.reach.sayHowToSetUp(ctx)
+	}
 
 	executorDone := make(chan struct{})
 	go func() {
@@ -493,7 +497,7 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 	}
 	adminDone := serveAdmin(ctx, sockets.admin, re)
 	stopListener := startListener(ctx, listeners)
-	re.sayHowToSetUp(ctx, false)
+	re.sayHowToSetUp(ctx)
 	serveHold(ctx, deps, held, heldConditions(held, re))
 	stopListener()
 	<-adminDone
@@ -575,7 +579,7 @@ func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 	conf.Keep = allStay(conf.Store.Files)
 	code := storecmd.Run(ctx, conf, args, out, errs)
 	if code == storecmd.Done && slices.Equal(args, []string{"backups"}) {
-		tellFolders(ctx, conf, backupPlace, out)
+		tellFolders(ctx, conf, out)
 	}
 	if code != storecmd.Done || len(args) == 0 || !slices.Contains([]string{verbRestore, verbReset, verbBack}, args[0]) {
 		return code
@@ -598,9 +602,9 @@ func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 	return storecmd.Done
 }
 
-// tellFolders names each folder of place that holds backups of c's store into out, while the
+// tellFolders names each folder of c's signs that holds backups of c's store into out, while the
 // app's own folder holds none, as on a new server.
-func tellFolders(ctx context.Context, c backup.Config, place string, out io.Writer) { //nolint:gocritic // hugeParam: the library takes it by value
+func tellFolders(ctx context.Context, c backup.Config, out io.Writer) { //nolint:gocritic // hugeParam: the library takes it by value
 	c.Open = func() *sqlitestore.Set { return nil }
 	all, err := backup.New(c)
 	if err != nil {
@@ -609,11 +613,7 @@ func tellFolders(ctx context.Context, c backup.Config, place string, out io.Writ
 	if own, err := all.List(ctx); err != nil || len(own.Backups) > 0 {
 		return // the command has listed them, or said why not
 	}
-	folders := []string{place}
-	entries, _ := os.ReadDir(place) // none without a mount
-	for _, e := range entries {
-		folders = append(folders, filepath.Join(place, e.Name()))
-	}
+	folders, _ := sqlitestore.Left(ctx, c.Store) // and the key file, which lists none
 	for _, at := range folders {
 		if f, err := all.From(at).List(ctx); err == nil && len(f.Backups) > 0 {
 			fmt.Fprintf(out, "%d backups of seadex-scout lie in %[2]s: store backups --from=%[2]s lists them, and store restore --from=%[2]s NAME takes one back.\n", len(f.Backups), at)

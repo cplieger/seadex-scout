@@ -125,7 +125,7 @@ type Options struct {
 	// Build names this build.
 	Build string
 	// Signs are what only an installation has that ran before, such as its key file or a
-	// backup elsewhere: beside one of them a folder with no store has lost it.
+	// backup elsewhere: beside one of them a folder with no store has lost it (Store.Lost).
 	Signs []string
 }
 
@@ -169,9 +169,7 @@ type Store struct {
 	opening     string
 	opts        Options
 	care        []retention
-	// lostAt is since when the store is there in place of one that is gone, nil for never.
-	lostAt   atomic.Pointer[time.Time]
-	stopping atomic.Bool
+	stopping    atomic.Bool
 	// uncleanEnds is what UncleanEnds answers.
 	uncleanEnds uint64
 	// cutOff is what CutOff answers.
@@ -227,28 +225,23 @@ func (f *Files) Set() *sqlitestore.Set { return f.set.Load() }
 // Config is what the files are opened with.
 func (f *Files) Config() sqlitestore.Config { return f.conf.Store }
 
-// Open opens the store in dir as Files.Open does, and asks nobody for earlier backups.
+// Open opens the store in dir as Files.Open does.
 func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint:gocritic // hugeParam: the store keeps a copy
 	f, err := NewFiles(dir, o)
 	if err != nil {
 		return nil, err
 	}
-	return f.Open(ctx, func(context.Context) bool { return false })
+	return f.Open(ctx)
 }
 
 // Open opens the store and, when there is none, makes it. Its error matches
 // sqlitestore.ErrLocked when another process has it open, sqlitestore.ErrNotMounted when a
 // new one would be gone with the container, and is an *OpenError for every other failure.
-// Where earlier finds backups, or one of Options.Signs or a backup lies there, the store
-// that is made is Lost.
-func (f *Files) Open(ctx context.Context, earlier func(context.Context) bool) (*Store, error) {
+func (f *Files) Open(ctx context.Context) (*Store, error) {
 	st := &Store{files: f, opts: f.opts, turn: make(chan struct{}, 1), joined: map[uint64]func(){}, opening: rand.Text()}
 	set, err := sqlitestore.Open(ctx, f.conf.Store)
 	if errors.Is(err, sqlitestore.ErrMissing) && !errors.Is(err, sqlitestore.ErrLogAlone) {
-		var lost bool
-		if set, lost, err = f.create(ctx, earlier); err == nil {
-			st.SetLost(lost)
-		}
+		set, err = f.create(ctx)
 	}
 	if err != nil {
 		return nil, f.classifyOpen(err)
@@ -283,36 +276,35 @@ func (f *Files) Open(ctx context.Context, earlier func(context.Context) bool) (*
 	return st, nil
 }
 
-// create makes a new store. One that takes the place of another is lost, and the setup says
-// so before anybody begins with it.
-func (f *Files) create(ctx context.Context, earlier func(context.Context) bool) (set *sqlitestore.Set, lost bool, err error) {
-	if !earlier(ctx) {
-		set, err = sqlitestore.Create(ctx, f.conf.Store)
-		if !errors.Is(err, sqlitestore.ErrLost) && !errors.Is(err, sqlitestore.ErrSilent) {
-			return set, false, err
-		}
+// create makes a new store, which remembers it where one of before has left something.
+func (f *Files) create(ctx context.Context) (*sqlitestore.Set, error) {
+	set, err := sqlitestore.Create(ctx, f.conf.Store)
+	if errors.Is(err, sqlitestore.ErrLost) || errors.Is(err, sqlitestore.ErrSilent) {
+		return sqlitestore.CreateAnew(ctx, f.conf.Store)
 	}
-	set, err = sqlitestore.CreateAnew(ctx, f.conf.Store)
-	return set, true, err
-}
-
-// SetLost says whether the store stands in the place of one that is gone, for as long as
-// nobody has set the app up in it.
-func (st *Store) SetLost(is bool) {
-	var at *time.Time
-	if is {
-		at = new(st.opts.now())
-	}
-	if was := st.lostAt.Swap(at); (was != nil) != is {
-		st.factsChanged()
-	}
+	return set, err
 }
 
 // BroughtBack reports that a backup has taken the place of one of the files.
 func (st *Store) BroughtBack() bool { return st.broughtBack }
 
-// Lost reports what SetLost has said last.
-func (st *Store) Lost() bool { return st.lostAt.Load() != nil }
+// Lost reports that the store stands in the place of one that is gone, and nobody has chosen yet
+// between a backup and a fresh start. It holds over a restart. A restore ends it.
+func (st *Store) Lost() bool { return st.files.Set().Lost() }
+
+// Left names where something of a store of before lies, and says what could not be read.
+func (f *Files) Left(ctx context.Context) ([]string, error) {
+	return sqlitestore.Left(ctx, f.conf.Store)
+}
+
+// StartFresh is for a person who has chosen to begin with nothing.
+func (st *Store) StartFresh(ctx context.Context) error {
+	if !st.Lost() {
+		return nil
+	}
+	defer st.factsChanged()
+	return st.files.Set().StartFresh(ctx)
+}
 
 // follow hears of the saves that the settings' calls make by themselves: which section
 // is new, and that nobody knows how one ended.

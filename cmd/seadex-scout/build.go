@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"io/fs"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -655,7 +654,7 @@ func openStore(ctx context.Context, d *composeDeps) (openedStore, error) {
 		return openedStore{}, err
 	}
 	c.carryOut(ctx)
-	db, err := c.files.Open(ctx, func(ctx context.Context) bool { return leadsNowhere(d.keyPath) || c.calls.Found(ctx) })
+	db, err := c.files.Open(ctx)
 	if err != nil {
 		return openedStore{}, err
 	}
@@ -670,14 +669,6 @@ func openStore(ctx context.Context, d *composeDeps) (openedStore, error) {
 	})
 	s.triage.Bind(triage.Hooks{Gate: dismissalGate(s.alerts, state)})
 	return openedStore{db: db, state: state, copies: c}, nil
-}
-
-// leadsNowhere reports that path is a link to a file that is not there, as on a disk that is
-// gone. A key file like that says that the app has run here.
-func leadsNowhere(path string) bool {
-	_, err := os.Lstat(path)
-	_, gone := os.Stat(path)
-	return err == nil && errors.Is(gone, fs.ErrNotExist)
 }
 
 // oldChecks answers from when to when the finished checks ended that are too old, by the
@@ -802,8 +793,13 @@ func (c *composed) observeSchedule() {
 // progress on each change of its queue or running pass, and which beats c's
 // passes loop.
 func newPassExecutor(c *composed, cadence *passes.CadenceSource, progress func()) *passes.Executor {
-	ex := passes.NewExecutor(c.pass, c.db.db, c.schema.runs,
-		passes.WithClock(c.clock), passes.WithProgress(progress), passes.WithBeat(c.loops.passes.Beat),
+	var ex *passes.Executor
+	beat := func() {
+		c.loops.passes.Beat()
+		c.metrics.SetScanDeadline(ex.Deadline(cadence))
+	}
+	ex = passes.NewExecutor(c.pass, c.db.db, c.schema.runs,
+		passes.WithClock(c.clock), passes.WithProgress(progress), passes.WithBeat(beat),
 		passes.WithFullDue(func() (due, repeat bool) { return c.fullDue(true, true) }))
 	observe := observeFinish(c.schema.health, c.scout, ex, cadence, c.metrics, c.started)
 	ex.OnFinish(func(tx *store.Tx, l *passes.Latest, f *passes.Finish) error {

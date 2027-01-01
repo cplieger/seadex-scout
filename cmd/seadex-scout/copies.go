@@ -52,9 +52,9 @@ func newCopies(d *composeDeps, files *store.Files) (*copies, error) {
 }
 
 // signs are what an installation of before has left when its store is gone: the key file, and a
-// backup of ours among those of other apps in place.
+// backup of ours among those of other apps in place or in a folder there.
 func signs(key, place string) []string {
-	return []string{key, filepath.Join(place, store.FileName+"-*.db")}
+	return []string{key, filepath.Join(place, store.FileName+"-*.db"), filepath.Join(place, "*", store.FileName+"-*.db")}
 }
 
 // openCopies are the backups of the store that d opens, whose changes the open pages hear of.
@@ -89,9 +89,6 @@ func (c *copies) carryOut(ctx context.Context) {
 func (c *copies) begin(ctx context.Context, st *store.Store, re *reach, zone settingsapi.TimeZone) {
 	c.people.Store(re.people)
 	c.setZone(zone)
-	if !st.Lost() && !st.BroughtBack() && re.unowned(ctx) {
-		st.SetLost(c.calls.Found(ctx))
-	}
 	if err := c.keep(ctx, re.lockedOut()); err != nil {
 		slog.Warn("backup.settings.unread", "detail", "the settings of the backups could not be read; no backup is removed until they can", "error", err)
 	}
@@ -151,19 +148,46 @@ func (c *copies) setZone(zone settingsapi.TimeZone) {
 	c.zone.Store(at)
 }
 
-// waitsForOwner looks this often whether somebody has set the app up.
-const waitsForOwner = time.Minute
+// sayLost tells the start's log what somebody does whose store is gone, with st in its place.
+func sayLost(ctx context.Context, st *store.Store) {
+	at, err := st.Files().Left(ctx)
+	if err != nil {
+		slog.Warn("store.signs.unread", "detail", "could not look everywhere for what the store that is gone has left", "error", err)
+	}
+	slog.Error("store.data.missing", "found_at", at, "detail", "the store is gone, and a backup or the key file of it is still here. To bring a backup back, stop the container, "+
+		"find it with `docker compose run --rm seadex-scout store backups` and take it back with `docker compose run --rm seadex-scout store restore <backup>`. "+
+		"To begin with nothing, set seadex-scout up in the web UI with the code that `docker exec <container> /seadex-scout admin setup-token` prints. "+
+		"With that code the calls under /api/backups/setup/ bring a backup back too, while seadex-scout runs. No check runs before you have done one of the two")
+}
+
+// waitsForPerson looks this often whether somebody has set the app up.
+const waitsForPerson = time.Minute
 
 // runNights makes the backups of each night until ctx ends. It waits until somebody has set
-// the app up: a backup of nothing would stand before those of the store that is gone.
+// the app up, since a backup of nothing would ask the first person for the code of the setup.
 func (c *composed) runNights(ctx context.Context) {
-	for c.reach.unowned(ctx) {
+	for !c.setUp(ctx) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(waitsForOwner):
+		case <-time.After(waitsForPerson):
 		}
 	}
-	c.db.db.SetLost(false)
 	c.db.db.Files().Backups.Nights(ctx, c.copies.calls.Night)
+}
+
+// setUp reports that somebody has set the app up. Beside what a lost store has left that is the
+// choice to begin with nothing, and only somebody who is there can have made it.
+func (c *composed) setUp(ctx context.Context) bool {
+	is, err := c.reach.owned(ctx)
+	if !c.db.db.Lost() {
+		return is || err != nil // what there is beside lost accounts is worth a backup
+	}
+	if !is {
+		return false
+	}
+	if err = c.db.db.StartFresh(ctx); err != nil && !store.NoSaves(err) {
+		slog.Warn("store.loss.unsettled", "detail", "somebody has set the app up anew, and the store could not note it; the next try comes in a minute", "error", err)
+	}
+	return err == nil
 }

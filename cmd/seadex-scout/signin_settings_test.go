@@ -132,7 +132,7 @@ func TestSetAddressCommand(t *testing.T) {
 	said := func() string {
 		t.Helper()
 		rec := capture.Default(t)
-		p.c.reach.sayHowToSetUp(t.Context(), false)
+		p.c.reach.sayHowToSetUp(t.Context())
 		at, _ := rec.AttrValue("access.setup.open", "address")
 		return at
 	}

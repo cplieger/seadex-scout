@@ -15,10 +15,6 @@ import (
 	"github.com/cplieger/go/storewire/settingsapi"
 )
 
-// CondLost is a new store in the place of one that is gone, while nobody has set the app up in
-// it: a backup, or the key file of the one before, is still there.
-const CondLost = "store_lost"
-
 // ConditionCodes are what can be wrong with the store's files, with their backups and with
 // the settings in them.
 func ConditionCodes() health.Codes {
@@ -29,7 +25,6 @@ func ConditionCodes() health.Codes {
 		own(string(ReasonUnreadable), "the store could not be opened, because its file is gone, damaged or not readable"),
 		own(string(ReasonFormat), "the store could not be opened, because another version wrote it"),
 		own(string(ReasonUpdateFailed), "the store could not be opened, because an update of it did not go through"),
-		own(CondLost, "the store is gone, and a backup or the key file of it is still there"),
 	}, sqlitestore.ConditionCodes(), backup.ConditionCodes(), settingsCodes())
 }
 
@@ -46,9 +41,6 @@ var notAsked = slogx.NewLimited(time.Hour, 4)
 func (st *Store) Conditions(ctx context.Context) []health.Condition {
 	var all []health.Condition
 	var unknown []string
-	if at := st.lostAt.Load(); at != nil {
-		all = append(all, health.Condition{Code: CondLost, Level: health.LevelProblem, Since: at.UTC().Truncate(time.Second)})
-	}
 	for _, name := range []string{FileName, peopleName} {
 		is, unasked := st.ofFile(ctx, name)
 		all, unknown = append(all, is...), append(unknown, unasked...)
@@ -95,8 +87,8 @@ func (st *Store) ofFile(ctx context.Context, name string) (is []health.Condition
 	if err = errors.Join(s.Why, err); err != nil && ctx.Err() == nil {
 		notAsked.Log(ctx, slog.Default(), slog.LevelWarn, name, "store.conditions.unread", "detail", "not all of what can be wrong with the store could be looked at", "file", name, "unknown", s.Unasked, "error", err)
 	}
-	if name == peopleName {
-		s.Conditions = slices.DeleteFunc(s.Conditions, isDamage)
+	if name == peopleName { // a loss is of both files, and the app's tells it
+		s.Conditions = slices.DeleteFunc(s.Conditions, func(c health.Condition) bool { return isDamage(c) || c.Code == sqlitestore.CondLost })
 	}
 	return s.Conditions, s.Unasked
 }

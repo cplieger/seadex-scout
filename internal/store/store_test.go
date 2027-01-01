@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
-	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/sqlitestore"
 	libtest "github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -67,55 +66,62 @@ func TestOpen(t *testing.T) {
 			t.Error("two openings have one word")
 		}
 	})
-	t.Run("a store that is made in the place of one that is gone says so until it is settled", func(t *testing.T) {
-		key := filepath.Join(t.TempDir(), "app.key")
-		for what, tc := range map[string]struct {
-			leave func(t *testing.T, dir string)
-			found bool
-			want  bool
-		}{
-			"nothing": {},
-			"backups elsewhere, which only the caller finds": {found: true, want: true},
-			"its backups": {want: true, leave: func(t *testing.T, dir string) {
-				t.Helper()
-				st := open(t, dir, store.Options{})
-				storetest.Backup(t, st)
-				if err := errors.Join(st.Close(), os.RemoveAll(store.LiveDir(dir))); err != nil {
+	t.Run("a store that is made in the place of one that is gone says so until somebody has chosen", func(t *testing.T) {
+		for what, leave := range map[string]func(t *testing.T, dir, key, place string){
+			"nothing":     nil,
+			"its backups": func(t *testing.T, dir, _, _ string) { backedUp(t, open(t, dir, store.Options{}), dir) },
+			"its backups in a folder beside those of others": func(t *testing.T, _, _, place string) {
+				was := t.TempDir()
+				backedUp(t, open(t, was, store.Options{}), was)
+				if err := os.CopyFS(filepath.Join(place, "usb"), os.DirFS(store.BackupsDir(was))); err != nil {
 					t.Fatal(err)
 				}
-			}},
-			"its key file": {want: true, leave: func(t *testing.T, _ string) {
-				t.Helper()
+			},
+			"its key file": func(t *testing.T, _, key, _ string) {
 				if err := os.WriteFile(key, nil, 0o600); err != nil {
 					t.Fatal(err)
 				}
-			}},
+			},
 		} {
 			t.Run(what, func(t *testing.T) {
-				dir := t.TempDir()
-				if tc.leave != nil {
-					tc.leave(t, dir)
+				dir, place, key := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "app.key")
+				if leave != nil {
+					leave(t, dir, key, place)
 				}
-				f, err := store.NewFiles(dir, store.Options{Signs: []string{key}})
-				if err != nil {
+				opts := store.Options{Signs: []string{key, filepath.Join(place, "*", "seadex-scout-*.db")}}
+				says := func(st *store.Store, want bool, when string) {
+					t.Helper()
+					n := 0
+					for _, c := range st.Conditions(t.Context()) {
+						if c.Code == sqlitestore.CondLost {
+							n++
+						}
+					}
+					if st.Lost() != want || n > 1 || (n == 1) != want {
+						t.Errorf("%s: lost %t, and %d conditions; want %t", when, st.Lost(), n, want)
+					}
+				}
+				st := open(t, dir, opts)
+				says(st, leave != nil, "the first start")
+				if at, err := st.Files().Left(t.Context()); err != nil || (len(at) == 1) != (leave != nil) {
+					t.Errorf("left: %q, %v", at, err)
+				}
+				if err := st.Close(); err != nil {
 					t.Fatal(err)
 				}
-				st, err := f.Open(t.Context(), func(context.Context) bool { return tc.found })
-				if err != nil {
-					t.Fatalf("Open: %v", err)
+				st = open(t, dir, opts)
+				says(st, leave != nil, "the second start")
+				if err := st.StartFresh(t.Context()); err != nil {
+					t.Fatal(err)
 				}
+				says(st, false, "once somebody has chosen")
+				if err := st.Close(); err != nil {
+					t.Fatal(err)
+				}
+				st = open(t, dir, opts)
 				defer func() { _ = st.Close() }()
-				lost := func() bool {
-					return slices.ContainsFunc(st.Conditions(t.Context()), func(c health.Condition) bool { return c.Code == store.CondLost })
-				}
-				if st.Lost() != tc.want || lost() != tc.want {
-					t.Errorf("lost: %t, and the condition: %t; want %t", st.Lost(), lost(), tc.want)
-				}
-				if st.SetLost(false); st.Lost() || lost() {
-					t.Error("after somebody has set the app up the store still counts as lost")
-				}
+				says(st, false, "the start after that")
 			})
-			_ = os.Remove(key)
 		}
 	})
 	t.Run("a file that is gone beside that of the people is no first start, and the people's still opens", func(t *testing.T) {
@@ -176,6 +182,15 @@ func TestOpen(t *testing.T) {
 		}
 		_ = held(t, dir, store.Options{}, store.ReasonUnreadable).Release()
 	})
+}
+
+// backedUp leaves in dir the backups of st, which is gone then.
+func backedUp(t *testing.T, st *store.Store, dir string) {
+	t.Helper()
+	storetest.Backup(t, st)
+	if err := errors.Join(st.Close(), os.RemoveAll(store.LiveDir(dir))); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestWrite(t *testing.T) {
