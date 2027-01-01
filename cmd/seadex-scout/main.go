@@ -28,7 +28,6 @@ import (
 
 	"github.com/cplieger/go/core/memlimit"
 	"github.com/cplieger/go/core/slogx"
-	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/health/v2/probe"
 	"github.com/cplieger/go/ownersock"
 	"github.com/cplieger/go/scheduler/v3/trigger"
@@ -324,13 +323,7 @@ func run(dir string) (err error) {
 		return err
 	}
 	if held != nil {
-		loop, lerr := marks.Loop(healthmark.LoopHold, holdLease)
-		if lerr != nil {
-			sockets.close()
-			return errors.Join(lerr, held.Release())
-		}
-		ownHealth(ctx, marks)
-		err = runHold(ctx, &deps, held, sockets, loop)
+		err = runHold(ctx, &deps, held, sockets)
 		normalShutdown = err == nil
 		return err
 	}
@@ -491,8 +484,14 @@ func (s daemonSockets) close() {
 // admin commands work, and what needs the store answers that it cannot be
 // opened. No pass runs, so the trigger socket closes at once. It releases
 // held's lock when it returns.
-func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sockets daemonSockets, loop *health.Loop) error {
+func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sockets daemonSockets) error {
 	defer func() { _ = held.Release() }()
+	loop, err := deps.marks.Loop(healthmark.LoopHold, holdLease)
+	if err != nil {
+		sockets.close()
+		return err
+	}
+	ownHealth(ctx, deps.marks)
 	re, kf, err := holdReach(ctx, deps, held)
 	defer closeKeyFile(kf)
 	if err != nil {

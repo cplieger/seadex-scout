@@ -177,6 +177,41 @@ func failureOf(err error, prev *arrwalk.ArrFailure) (arrwalk.ArrFailure, bool) {
 	return f, ok
 }
 
+// before is what the store has of arr's watch, if anything, and whether a good tick from start
+// ends the fault of a full check.
+func (w *Watch) before(ctx context.Context, arr string, start time.Time, good bool) (prev healthstate.ArrWatchFacts, known, ends bool, err error) {
+	err = w.st.View(ctx, func(r *store.ReadTx) (err error) {
+		if prev, known, err = w.src.Health.ArrWatchFacts(r, arr); err == nil && good {
+			ends, err = w.src.Health.ArrFaultEnds(r, arr, start)
+		}
+		return err
+	})
+	return prev, known, ends, err
+}
+
+// turnOf is what a tick from start, failed for err or good for nil, makes of prev, with the line
+// that tells it, if any.
+func turnOf(arr string, prev *healthstate.ArrWatchFacts, start time.Time, err error) (next healthstate.ArrWatchFacts, line func(*store.Tx), changed bool) {
+	if err == nil {
+		if prev.Failure == nil {
+			return *prev, nil, false
+		}
+		return healthstate.ArrWatchFacts{AnswersSince: start}, func(tx *store.Tx) { tx.Log().Info("arr.status.recovered", "arr", arr) }, true
+	}
+	f, ok := failureOf(err, prev.Failure)
+	next = healthstate.ArrWatchFacts{Failure: &f, FailingSince: prev.FailingSince}
+	if next.FailingSince.IsZero() {
+		next.FailingSince = start
+	}
+	next.Failing = start.Sub(next.FailingSince) >= (failedTicks-1)*Interval
+	if prev.Failure != nil && prev.Failure.SameClass(&f) {
+		return next, nil, prev.Failing != next.Failing
+	}
+	return next, func(tx *store.Tx) {
+		tx.Log().Warn("arr.status.failed", append([]any{"arr", arr}, arrwalk.LogAttrs(f, ok)...)...)
+	}, true
+}
+
 // observe writes arr's watch component when a tick from start, failed for
 // the reason err or good for nil, changes it: a run of failures begins, its
 // failure's class changes, it reaches failedTicks, or it ends. Both ends of
@@ -184,40 +219,13 @@ func failureOf(err error, prev *arrwalk.ArrFailure) (arrwalk.ArrFailure, bool) {
 // boundary. A good tick also ends the fault of a full check that arr did not answer.
 func (w *Watch) observe(ctx context.Context, tg Target, start time.Time, err error) error {
 	arr := tg.Name
-	var prev healthstate.ArrWatchFacts
-	var known, ends bool
-	if verr := w.st.View(ctx, func(r *store.ReadTx) (verr error) {
-		if prev, known, verr = w.src.Health.ArrWatchFacts(r, arr); verr == nil && err == nil {
-			ends, verr = w.src.Health.ArrFaultEnds(r, arr, start)
-		}
-		return verr
-	}); verr != nil {
+	prev, known, ends, verr := w.before(ctx, arr, start, err == nil)
+	if verr != nil {
 		return verr
 	}
-	var next healthstate.ArrWatchFacts
-	var line func(*store.Tx)
-	switch {
-	case err != nil:
-		f, ok := failureOf(err, prev.Failure)
-		next = healthstate.ArrWatchFacts{Failure: &f, FailingSince: prev.FailingSince}
-		if next.FailingSince.IsZero() {
-			next.FailingSince = start
-		}
-		next.Failing = start.Sub(next.FailingSince) >= (failedTicks-1)*Interval
-		if prev.Failure == nil || !prev.Failure.SameClass(&f) {
-			line = func(tx *store.Tx) {
-				tx.Log().Warn("arr.status.failed", append([]any{"arr", arr}, arrwalk.LogAttrs(f, ok)...)...)
-			}
-		} else if prev.Failing == next.Failing {
-			return nil
-		}
-	case known && prev.Failure == nil && !ends:
+	next, line, changed := turnOf(arr, &prev, start, err)
+	if known && !changed && !ends {
 		return nil
-	case known && prev.Failure == nil:
-		next = prev
-	case known:
-		next = healthstate.ArrWatchFacts{AnswersSince: start}
-		line = func(tx *store.Tx) { tx.Log().Info("arr.status.recovered", "arr", arr) }
 	}
 	return w.st.Write(ctx, opTick, func(tx *store.Tx) error {
 		// A save since then deleted the health of an arr it turned off or moved.
@@ -227,14 +235,12 @@ func (w *Watch) observe(ctx context.Context, tg Target, start time.Time, err err
 		if line != nil {
 			line(tx)
 		}
-		if ends {
-			if err := w.src.Health.ArrHeard(tx, arr, start); err != nil {
-				return err
-			}
-			if w.src.Back != nil {
-				tx.AfterCommit(w.src.Back)
-			}
+		if err := w.src.Health.ObserveArrWatch(tx, arr, next, start); err != nil || !ends {
+			return err
 		}
-		return w.src.Health.ObserveArrWatch(tx, arr, next, start)
+		if w.src.Back != nil {
+			tx.AfterCommit(w.src.Back)
+		}
+		return w.src.Health.ArrHeard(tx, arr, start)
 	})
 }

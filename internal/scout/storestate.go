@@ -270,17 +270,8 @@ func (s *StoreState) publishUnder(ctx context.Context, tx *store.Tx, pol *Policy
 		att.Finish.Feed = att.Feed.Counts()
 	}
 	if att.Finish.Compared {
-		now, err := s.stand(tx)
-		if err != nil {
+		if err := s.sumUp(tx, att); err != nil {
 			return err
-		}
-		att.Finish.Standing = &passes.Standing{
-			Findings: now.upgrades + now.optional + now.manual, ManualReview: now.manual, Upgrades: now.upgrades, OptionalUpgrades: now.optional,
-		}
-		if att.Judgement != nil && att.Run.Kind == passes.KindFull {
-			if err := s.summarize(tx, att, now); err != nil {
-				return err
-			}
 		}
 	}
 	return att.Run.FinishIn(tx, att.Finish)

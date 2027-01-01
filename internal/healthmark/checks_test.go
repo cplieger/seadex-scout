@@ -80,16 +80,6 @@ func advance(d time.Duration) {
 	synctest.Wait()
 }
 
-// running is a ready Status whose owner runs, read after its next set.
-func running(t *testing.T) *healthmark.Status {
-	t.Helper()
-	s := healthmark.New()
-	start(t, s)
-	s.Ready()
-	advance(tick)
-	return s
-}
-
 // A loop's id is logged as loop_id by health.loop.stalled, which an alert
 // may key on.
 func TestLoopIDs(t *testing.T) {

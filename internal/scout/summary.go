@@ -5,6 +5,7 @@ import (
 
 	"github.com/cplieger/seadex-scout/internal/inputs"
 	"github.com/cplieger/seadex-scout/internal/library"
+	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -104,6 +105,22 @@ func (s *StoreState) stand(tx *store.Tx) (*standing, error) {
 		}
 		return true
 	})
+}
+
+// sumUp puts how the library stands into the finish of att, and after a full check into the
+// day's summary.
+func (s *StoreState) sumUp(tx *store.Tx, att *State) error {
+	now, err := s.stand(tx)
+	if err != nil {
+		return err
+	}
+	att.Finish.Standing = &passes.Standing{
+		Findings: now.upgrades + now.optional + now.manual, ManualReview: now.manual, Upgrades: now.upgrades, OptionalUpgrades: now.optional,
+	}
+	if att.Judgement == nil || att.Run.Kind != passes.KindFull {
+		return nil
+	}
+	return s.summarize(tx, att, now)
 }
 
 // summarize queues the line with how the library stands once tx, a full check that

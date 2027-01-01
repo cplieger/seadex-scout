@@ -358,7 +358,8 @@ func TestACallThatIsNotSentHasTheCauseOfThoseBefore(t *testing.T) {
 		return errors.Join(
 			f.h.ObserveArrWatch(tx, "sonarr", healthstate.ArrWatchFacts{FailingSince: t0, Failure: &certificate}, t0),
 			f.h.ObserveArr(tx, "sonarr", &healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed},
-				&arrwalk.ArrFailure{Code: arrwalk.FailureNotSent, Reason: string(callgate.CodeCooling), Until: t0.Add(time.Minute)}, t0))
+				&arrwalk.ArrFailure{Code: arrwalk.FailureNotSent, Reason: string(callgate.CodeCooling), Until: t0.Add(time.Minute)}, t0),
+		)
 	})
 	if c, _ := f.condition(t, sonarrWalk, t0); c.Verdict != v(healthstate.Failing, "walk_failed") || c.Failure != certificate {
 		t.Errorf("= %+v, want it failing for the certificate", c)
