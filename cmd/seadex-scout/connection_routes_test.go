@@ -116,7 +116,7 @@ func TestConnectionTestOfAnotherAddress(t *testing.T) {
 				}
 				return true
 			})
-			if r.Message == "connection test" {
+			if r.Message == "connection.address.tested" {
 				lines = append(lines, attrs["section"]+" "+attrs["url"]+" "+attrs["saved"])
 			}
 		}

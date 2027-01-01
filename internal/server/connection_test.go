@@ -140,7 +140,7 @@ func TestConnectionTestLogsFirst(t *testing.T) {
 				if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
 					t.Fatalf("the log holds %q, want one JSON line: %v", buf.String(), err)
 				}
-				if line["msg"] != "connection test" || line["level"] != "INFO" || line["section"] != "sonarr" ||
+				if line["msg"] != "connection.address.tested" || line["level"] != "INFO" || line["section"] != "sonarr" ||
 					line["url"] != "http://other:8989" || line["saved"] != false {
 					t.Errorf("the line = %v, want the INFO connection test of sonarr at http://other:8989, not saved", line)
 				}

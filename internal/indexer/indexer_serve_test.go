@@ -754,6 +754,9 @@ func TestServeWarnsWhenTheGzipTailMissesTheDeadline(t *testing.T) {
 	if got := rec.CountExact(msg); got != 1 {
 		t.Errorf("deadline WARN count = %d, want 1; log output:\n%s", got, strings.Join(rec.Messages(), "\n"))
 	}
+	if got, _ := rec.AttrValueExact("feed.request.answered", "complete"); got != "false" {
+		t.Errorf("the request's own line says complete=%s of an answer that broke off, want false", got)
+	}
 }
 
 // unflushableWriter hides httptest.ResponseRecorder's Flush, so a flush through

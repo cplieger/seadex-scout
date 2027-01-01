@@ -96,7 +96,7 @@ A new `address` is refused with `address_opened_elsewhere` at its field unless y
 - `id` names what it is about, such as `sonarr`, and is empty where there is only one.
 - `since` is when it began. `facts` has numbers and times where a code has some, such as the room left on a disk.
 
-`GET /api/status/codes/all` lists every code with its meaning. The metric `seadex_scout_condition` is at `1` for the same codes, so an alert and this list say the same. The two about late checks, `deadline_passed` and `full_check_stale`, have [metrics of their own](monitoring.md#metrics).
+`GET /api/status/codes/all` lists every code with its meaning. The metric `seadex_scout_condition` is at `1` for each code that stands, but for the two about late checks. `deadline_passed` stands once the time in `seadex_scout_scan_deadline_timestamp_seconds` is over, and `full_check_stale` three days after the time in `seadex_scout_last_full_check_timestamp_seconds`. The alerts compare [these two](monitoring.md#metrics) with the clock.
 
 `components` has the state of each part, such as Sonarr's library or the indexer, also while it is fine or only degraded. `GET /api/status/components/{component}` adds its details. `time_zone` is the time zone that seadex-scout goes by. `notices` tells of a restore in the last week, and `work` what runs now and when the next full check comes.
 

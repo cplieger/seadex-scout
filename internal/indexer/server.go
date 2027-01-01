@@ -344,6 +344,7 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 		"ep", shownNumber(q.Get("ep")),
 		"class", string(requesterOf(q).class()),
 		"answered", stats.answered,
+		"complete", err == nil,
 		"feed", stats.feed,
 		"upstream_fetched", stats.upstreamFetched,
 		"upstream", stats.upstream,

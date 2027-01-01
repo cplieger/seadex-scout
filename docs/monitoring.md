@@ -261,6 +261,7 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 | `arr.history.unread` | warn | Its history of one title could not be read |
 | `arr.gate.code_unknown` | error | A call to it was refused for a reason that this version does not know |
 | `connection.address.refused` | error | An address in the settings cannot be used, so nothing is sent there. `gates` says which. Enter it again |
+| `connection.address.tested` | info | Somebody tested a connection: `section` and the address, and `saved` whether it is the one in force. It is written at every level, before anything is sent |
 | `connection.address.unchanged` | error | Calls still go where they went before a save of the settings |
 | `connection.key_record.unread` | warn | Nobody can tell since when a refused key is off |
 | `connection.key_record.undeleted` | warn | The note that a replaced key was off is still there. That key is no longer sent |
@@ -362,7 +363,7 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 
 | Line | Level | What it says |
 | --- | --- | --- |
-| `feed.request.answered` | info | One search or read of the feed |
+| `feed.request.answered` | info | One search or read of the feed. `complete` is `false` when the connection broke off before the whole answer was sent |
 | `feed.request.refused` | error, info | A request was refused. `reason` says why, and `client_ip` who asked |
 | `feed.request.failed` | warn | The feed keys could not be read |
 | `feed.answer.trimmed` | warn | An answer had more releases than it may have |

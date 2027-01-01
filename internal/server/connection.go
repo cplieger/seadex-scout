@@ -188,14 +188,29 @@ func (cr *connectionRoutes) testIndexer(ctx context.Context, c httpwire.Call[non
 // that cannot be written sends nothing. A host label or port can still spell
 // a secret the Redactor holds, so a rendering holding one names no address.
 func (cr *connectionRoutes) logTest(ctx context.Context, section string, saved bool, addresses ...slog.Attr) error {
-	r := slog.NewRecord(cr.rd.now(), slog.LevelInfo, "connection test", 0)
-	r.AddAttrs(slog.String("section", section), slog.Bool("saved", saved))
+	shown := make([]any, 0, len(addresses))
 	for _, a := range addresses {
-		if shown := logattr.URL(a.Value.String()); !cr.rd.redactor().Holds(shown) {
-			r.AddAttrs(slog.String(a.Key, shown))
+		if url := logattr.URL(a.Value.String()); !cr.rd.redactor().Holds(url) {
+			shown = append(shown, slog.String(a.Key, url))
 		}
 	}
-	return cr.log.Handler().Handle(ctx, r)
+	h := &everyLevel{Handler: cr.log.Handler()}
+	log := slog.New(h)
+	log.InfoContext(ctx, "connection.address.tested", "section", section, "saved", saved, slog.Group("", shown...))
+	return h.err
+}
+
+// everyLevel writes each line whatever the log's level, and keeps why it could not.
+type everyLevel struct {
+	slog.Handler
+	err error
+}
+
+func (*everyLevel) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *everyLevel) Handle(ctx context.Context, r slog.Record) error { //nolint:gocritic // hugeParam: slog.Handler's own
+	h.err = h.Handler.Handle(ctx, r)
+	return h.err
 }
 
 // connectionReasons is each arrapi check reason's wire value.

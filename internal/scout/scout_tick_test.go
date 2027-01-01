@@ -967,10 +967,8 @@ func TestTheScoutWritesNoCompletionLine(t *testing.T) {
 					t.Fatal("pass healthy=false, want true")
 				}
 			}
-			for _, msg := range []string{"cycle complete", "cycle degraded", "tick complete", "tick degraded"} {
-				if n := recorder.CountExact(msg); n != 0 {
-					t.Errorf("%q lines = %d, want 0", msg, n)
-				}
+			if n := recorder.CountExact("scan.pass.finished"); n != 0 {
+				t.Errorf("the scout wrote %d lines that the check has finished, want none beside the executor's one", n)
 			}
 			if got := lastReport(t, s).Degraded; got != tc.want {
 				t.Errorf("Report.Degraded = %q, want %q", got, tc.want)

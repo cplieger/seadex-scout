@@ -390,7 +390,7 @@ func (c *core) warnCatalogueLinkQuality(entries []seadex.Entry) {
 			"count", unusable, "entries", len(entries))
 	}
 	if unknownTracker > 0 {
-		c.log.Warn("seadex.trackers.unknown", "detail", "this version does not know these trackers, so their releases carry no link",
+		c.log.Warn("seadex.trackers.unknown", "detail", "this version does not know these trackers, so their releases carry no link until they are added to its table of trackers",
 			"count", unknownTracker, "entries", len(entries))
 	}
 }
@@ -972,7 +972,7 @@ func (s *Scout) handleUpstreamGate(ctx context.Context, st *State, mapCache *map
 		// A shutdown cancelled the cycle during the mapping load or SeaDex fetch: the
 		// errors are the cancellation, not an upstream fault. Nothing fetched is
 		// stored and no streak moves.
-		s.log.Warn("scan.pass.interrupted", "detail", "the end of seadex-scout came before the comparison",
+		s.log.Warn("scan.pass.interrupted", "detail", "the end of seadex-scout came before the comparison, so the findings stay as they were until the next check",
 			"cause", context.Cause(ctx))
 	case gateMapUnusable:
 		healthy = s.degradedSave(ctx, st, mapCache, reasonMappingUnusable)
