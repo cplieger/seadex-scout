@@ -104,9 +104,21 @@ func main() {
 		os.Exit(code)
 	}
 
-	if err := run(dir); err != nil {
+	if err := runDaemon(dir); err != nil {
 		logFailure(err, dir)
 		os.Exit(1)
+	}
+}
+
+// errOpensNow ends a run whose store could not be opened, and now can.
+var errOpensNow = errors.New("the store can be opened now")
+
+// runDaemon is run, and once more each time the store can be opened that could not be before.
+func runDaemon(dir string) error {
+	for held := 0; ; held++ {
+		if err := run(dir, held); !errors.Is(err, errOpensNow) {
+			return err
+		}
 	}
 }
 
@@ -284,8 +296,9 @@ func runPollClient(ctx context.Context, flags []string, socket string) int {
 
 // run wires up the daemon over the data folder dir and runs passes until a signal or an unknown
 // commit ends it. It returns a startup failure, or errUnknownCommit after the
-// shutdown's drain wrote the answers in flight.
-func run(dir string) (err error) {
+// shutdown's drain wrote the answers in flight. held counts the runs before this one whose store
+// did not open; this one answers errOpensNow when it was so again and the cause is gone.
+func run(dir string, held int) (err error) {
 	sig, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithCancelCause(sig)
@@ -319,13 +332,13 @@ func run(dir string) (err error) {
 		slog.Info("app.restart.wanted", "detail", "seadex-scout ends now, and its next start brings the backup back; the container needs a restart policy for it")
 		end(errAgain)
 	}
-	c, held, err := compose(ctx, &deps)
+	c, unopened, err := compose(ctx, &deps)
 	if err != nil {
 		sockets.close()
 		return err
 	}
-	if held != nil {
-		err = runHold(ctx, &deps, held, sockets)
+	if unopened != nil {
+		err = runHold(ctx, &deps, unopened, sockets, held)
 		normalShutdown = err == nil
 		return err
 	}
@@ -482,12 +495,19 @@ func (s daemonSockets) close() {
 	}
 }
 
-// runHold serves the hold state until ctx ends: people still sign in and the
+// longestHold is how many looks of a minute each apart the tries to open a store are at most.
+const longestHold = 60
+
+// runHold serves the hold state until ctx ends, or until the cause is gone for which held did not
+// open: then it answers errOpensNow, one minute after the start at the earliest and after twice as
+// many as the last time where that did not help, before times. People still sign in and the
 // admin commands work, and what needs the store answers that it cannot be
 // opened. No pass runs, so the trigger socket closes at once. It releases
 // held's lock when it returns.
-func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sockets daemonSockets) error {
+func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sockets daemonSockets, before int) error {
 	defer func() { _ = held.Release() }()
+	ctx, end := context.WithCancel(ctx)
+	defer end()
 	loop, err := deps.marks.Loop(healthmark.LoopHold, holdLease)
 	if err != nil {
 		sockets.close()
@@ -523,10 +543,17 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 	adminDone := serveAdmin(ctx, sockets.admin, re)
 	stopListener := startListener(ctx, listeners)
 	re.sayHowToSetUp(ctx)
-	serveHold(ctx, deps, held, said, loop, heldLook(held, re))
+	opens := serveHold(ctx, deps, held, said, loop, heldLook(held, re), func(look int) bool {
+		return look >= min(1<<min(before, 10), longestHold) && re.key.gone.Load() == nil && held.MayOpen(deps.dir)
+	})
+	end()
 	stopListener()
 	<-adminDone
-	return nil
+	if !opens {
+		return nil
+	}
+	slog.Info("store.file.retried", "detail", "the cause for which the store could not be opened is gone, so seadex-scout opens it now", "why", held.Why)
+	return errOpensNow
 }
 
 func cadenceLabel(c passes.Cadence) string {

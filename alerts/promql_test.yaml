@@ -522,7 +522,7 @@ tests:
           - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301", code: store_unreadable}
             exp_annotations:
               summary: "seadex-scout cannot open its store and runs no checks"
-              description: "seadex-scout writes nothing, and the web UI and the Torznab feed answer 503. Stop the container, then run `docker compose run --rm seadex-scout store check`, which says what is wrong and what to do."
+              description: "The web UI and the Torznab feed answer 503. `store.file.open_failed` in the log says why and what helps: room on a full disk, the rights of the files, or a backup where a file is gone or damaged."
           - exp_labels: {severity: warning, job: seadex-scout, instance: "c:29301", code: store_format}
             exp_annotations:
               summary: "seadex-scout cannot open its store and runs no checks"

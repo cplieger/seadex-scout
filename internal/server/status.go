@@ -120,7 +120,7 @@ func (h heldStatus) component(ctx context.Context, c httpwire.Call[wire.Componen
 	case accessComponent:
 		out.Component, out.Access = accessComponentOf(access), &wire.AccessDetail{Conditions: append([]health.Condition{}, access...)}
 	default:
-		return out, holdRefusal(h.cfg.Hold)
+		return out, holdRefusal(h.cfg.Hold, h.cfg.HoldWhy)
 	}
 	return out, nil
 }

@@ -18,14 +18,19 @@ import (
 // holdHelps is what somebody does whose store does not open.
 const holdHelps = " Stop the container, then run `docker compose run --rm seadex-scout store restore <backup>` or `docker compose run --rm seadex-scout store reset seadex-scout`."
 
+// factReason is why the store could not be opened.
+const factReason = "reason"
+
 // ConditionCodes are what can be wrong with the store's files, with their backups and with
 // the settings in them.
 func ConditionCodes() health.Codes {
 	own := func(name, meaning string) health.Code {
-		return health.Code{Name: name, Level: health.LevelProblem, Urgent: true, Meaning: meaning}
+		return health.Code{Name: name, Subject: "store_file", Level: health.LevelProblem, Urgent: true, Meaning: meaning}
 	}
+	unreadable := own(string(ReasonUnreadable), "The store could not be opened. When the disk is full, make room and start the container again. When seadex-scout may not read or write its files, give them to its user, and it goes on by itself. The log says what it is. Only for a file that is gone or damaged:"+holdHelps)
+	unreadable.Facts = []health.FactSpec{{Name: factReason, Kind: health.FactText, Values: whyNot(), Meaning: "Why it could not be opened."}}
 	return slices.Concat(health.Codes{
-		own(string(ReasonUnreadable), "The store could not be opened, because its file is gone, damaged or not readable."+holdHelps),
+		unreadable,
 		own(string(ReasonFormat), "The store could not be opened, because another version wrote it."+holdHelps),
 		own(string(ReasonUpdateFailed), "The store could not be opened, because an update of it did not go through."+holdHelps),
 	}, sqlitestore.ConditionCodes(), backup.ConditionCodes(), settingsCodes())

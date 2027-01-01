@@ -43,7 +43,7 @@ func newAPI(cfg *Config, log *slog.Logger) (*httpwire.API, httpserver.Credential
 	if err != nil {
 		return nil, none, err
 	}
-	api, err := httpwire.New(table, bindings(&cfg.Deps, &binder{rows: rowsOf(table), hold: cfg.Hold, held: heldStatus{cfg}}, log),
+	api, err := httpwire.New(table, bindings(&cfg.Deps, &binder{rows: rowsOf(table), hold: cfg.Hold, why: cfg.HoldWhy, held: heldStatus{cfg}}, log),
 		httpwire.WithGuard(guard),
 		httpwire.WithHold(streamCap()),
 		httpwire.WithCursorOwner(func(p httpwire.Principal) string { return cmp.Or(p.Hint(), p.Credential()) }),
@@ -61,7 +61,7 @@ func newAPI(cfg *Config, log *slog.Logger) (*httpwire.API, httpserver.Credential
 func settingsBehind(cfg *Config) *wirespec.SettingsBehind {
 	b := &wirespec.SettingsBehind{
 		Sections: cfg.Sections, People: cfg.People, Who: Who, Backups: cfg.Backups,
-		File: func() (*sqlitestore.DB, error) { return nil, holdRefusal(cfg.Hold) },
+		File: func() (*sqlitestore.DB, error) { return nil, holdRefusal(cfg.Hold, cfg.HoldWhy) },
 	}
 	if cfg.Hold != "" {
 		return b
@@ -100,6 +100,7 @@ func rowsOf(t *httpwire.Table) map[string]*httpwire.Endpoint {
 type binder struct {
 	rows map[string]*httpwire.Endpoint
 	hold store.Reason
+	why  string
 	held heldStatus
 }
 
@@ -111,7 +112,7 @@ func bindJSON[P, Q, B, R any](b *binder, name string, h httpwire.Handler[P, Q, B
 	return httpwire.Bind(name, func(ctx context.Context, c httpwire.Call[P, Q, B, none]) (R, error) {
 		var zero R
 		if b.hold != "" {
-			return zero, holdRefusal(b.hold)
+			return zero, holdRefusal(b.hold, b.why)
 		}
 		if ep.Method != http.MethodGet {
 			ctx = store.WithActor(ctx, Who(ctx))
@@ -139,7 +140,7 @@ func bindHeld[P, R any](b *binder, name string, h, held httpwire.Handler[P, none
 func bindRaw[Q any](b *binder, name string, p func(http.ResponseWriter, *http.Request, httpwire.Call[none, Q, none, none]) error) httpwire.Binding {
 	return httpwire.BindProducer(name, func(w http.ResponseWriter, r *http.Request, c httpwire.Call[none, Q, none, none]) error {
 		if b.hold != "" {
-			return holdRefusal(b.hold)
+			return holdRefusal(b.hold, b.why)
 		}
 		return p(w, r, c)
 	})

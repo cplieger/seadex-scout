@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -24,6 +25,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/server"
+	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -300,7 +302,7 @@ func TestHoldState(t *testing.T) {
 				ownHealth(ctx, marks)
 				go func() {
 					defer close(done)
-					serveHold(ctx, &d, held, said, loop, func(context.Context) (stored, access []health.Condition) { return held.Conditions(), nil })
+					serveHold(ctx, &d, held, said, loop, func(context.Context) (stored, access []health.Condition) { return held.Conditions(), nil }, func(int) bool { return false })
 				}()
 				synctest.Wait()
 				time.Sleep(10 * time.Second) // the verdict is set each 5 seconds
@@ -398,5 +400,51 @@ func TestHoldStateNotOnAHeldLock(t *testing.T) {
 	}
 	if got := failingHealth(marks); !slices.Equal(got, []string{"seadex-scout is starting or stopping"}) {
 		t.Errorf("failing health checks = %v, want the status's sentence alone", got)
+	}
+}
+
+// TestAStoreThatIsWholeGetsNoAdviceToReplaceIt: where the disk is full or the files belong to somebody
+// else, the log says how to put that right, with no word of a backup, and the hold ends at the first
+// look at which the store can be opened.
+func TestAStoreThatIsWholeGetsNoAdviceToReplaceIt(t *testing.T) {
+	for why, step := range map[string]string{
+		store.WhyFull:     "Make room",
+		store.WhyNoAccess: fmt.Sprintf("chown -R %d:%d", os.Getuid(), os.Getgid()),
+		store.WhyReadOnly: "without :ro",
+	} {
+		t.Run(why, func(t *testing.T) {
+			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+			held := &store.OpenError{Reason: store.ReasonUnreadable, Why: why, Err: errors.New("made-up"), Files: p.c.db.db.Files(), At: time.Now()}
+			synctest.Test(t, func(t *testing.T) {
+				rec, began := capture.Default(t), time.Now()
+				loop, err := healthmark.New().Loop(healthmark.LoopHold, holdLease)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var looks []int
+				opens := serveHold(t.Context(), &p.deps, held, newConditionLog(), loop, heldConditions(held, p.c.reach), func(look int) bool {
+					looks = append(looks, look)
+					return look == 3
+				})
+				if !opens || !slices.Equal(looks, []int{1, 2, 3}) || time.Since(began) != 3*time.Minute {
+					t.Errorf("the hold ends %t after %v with the looks %v, want it at the third, one a minute", opens, time.Since(began), looks)
+				}
+				if !rec.AttrContains("store.file.open_failed", "detail", step) || !rec.HasAttr("store.file.open_failed", "why", why) {
+					t.Errorf("the line does not say %q: %v", step, rec.Messages())
+				}
+				for _, cmd := range holdCommands {
+					if rec.AttrContains("store.file.open_failed", "detail", cmd) {
+						t.Errorf("the line names %q, which would replace a whole store", cmd)
+					}
+				}
+			})
+			if c := held.Conditions()[0]; c.Code != "store_unreadable" {
+				t.Errorf("the condition = %+v, want store_unreadable", c)
+			} else if is, _ := c.Facts.Text("reason"); is != why {
+				t.Errorf("the condition says why %q, want %q", is, why)
+			} else if err := status.Codes().Check(c); err != nil {
+				t.Error(err)
+			}
+		})
 	}
 }

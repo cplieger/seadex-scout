@@ -100,7 +100,7 @@ func linesForTheRules(t *testing.T) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	serveHold(over, &p.deps, held, newConditionLog(), loop, heldConditions(held, p.c.reach))
+	serveHold(over, &p.deps, held, newConditionLog(), loop, heldConditions(held, p.c.reach), func(int) bool { return false })
 	if code := runPollClient(t.Context(), nil, filepath.Join(t.TempDir(), "nobody.sock")); code == 0 {
 		t.Error("poll exits 0 though nobody listens")
 	}

@@ -66,6 +66,8 @@ type Config struct {
 	// UI's paths answer its fixed text, each call that needs the store answers
 	// 503, people still sign in, and /readyz stays 503.
 	Hold store.Reason
+	// HoldWhy is store.OpenError.Why beside it.
+	HoldWhy string
 	// Held is what is wrong in the hold state: with the store, and with how people reach the
 	// app.
 	Held func(ctx context.Context) (stored, access []health.Condition)
@@ -145,7 +147,7 @@ func (s *Server) routes() (http.Handler, error) {
 	mux.Handle(wirespec.Prefix+"/", api)
 	mux.Handle("/.well-known/", api)
 	if s.cfg.Hold != "" {
-		mux.Handle("/", holdHandler(s.cfg.Hold))
+		mux.Handle("/", holdHandler(s.cfg.Hold, s.cfg.HoldWhy))
 	} else {
 		mux.Handle("/", pages(s.cfg.UI))
 	}
@@ -206,7 +208,7 @@ func isFeed(r *http.Request) bool { return feedscope.For(r.Host, r.URL.Path) != 
 func (s *Server) split(routes http.Handler) http.Handler {
 	torznab := s.cfg.Torznab
 	if s.cfg.Hold != "" {
-		torznab = holdHandler(s.cfg.Hold)
+		torznab = holdHandler(s.cfg.Hold, s.cfg.HoldWhy)
 	}
 	torznab = noStore(torznab)
 	torznabTimeout := s.cfg.TorznabWriteTimeout

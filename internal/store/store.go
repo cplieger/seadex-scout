@@ -45,7 +45,7 @@ type Reason string
 
 // The open failures' reasons.
 const (
-	// ReasonUnreadable is a file that is gone, damaged or not readable.
+	// ReasonUnreadable is a file that cannot be opened, for what OpenError.Why says.
 	ReasonUnreadable Reason = "store_unreadable"
 	// ReasonFormat is a file another version of the app wrote.
 	ReasonFormat Reason = "store_format"
@@ -64,12 +64,17 @@ type OpenError struct {
 	// At is when it was met.
 	At     time.Time
 	Reason Reason
+	// Why is one of the words of whyNot for ReasonUnreadable, else "".
+	Why string
 }
 
 // Conditions are what is wrong, for the health and the figures of the hold state: that the
 // store does not open, and what its backups say by themselves.
 func (e *OpenError) Conditions() []health.Condition {
 	own := health.Condition{Code: string(e.Reason), ID: FileName, Level: health.LevelProblem, Since: e.At.UTC().Truncate(time.Second), Unhealthy: true}
+	if e.Why != "" {
+		own.Facts.SetText(factReason, health.Text(e.Why))
+	}
 	return append([]health.Condition{own}, e.Files.Backups.State(time.Now()).Conditions...)
 }
 
@@ -364,7 +369,7 @@ func (f *Files) classifyOpen(err error) error {
 	case errors.Is(err, sqlitestore.ErrRule), errors.Is(err, sqlitestore.ErrNoRoom):
 		return &OpenError{Reason: ReasonUpdateFailed, Err: err, Files: f, At: f.opts.now()}
 	default:
-		return &OpenError{Reason: ReasonUnreadable, Err: err, Files: f, At: f.opts.now()}
+		return &OpenError{Reason: ReasonUnreadable, Why: whyOf(err), Err: err, Files: f, At: f.opts.now()}
 	}
 }
 

@@ -1661,7 +1661,7 @@ func holdServer(d *composeDeps, oerr *store.OpenError, re *reach, said *health.C
 	c.people.Store(re.people)
 	c.reach.Store(re)
 	cfg := listenerConfig(d, re)
-	cfg.Hold, cfg.Backups, cfg.Deps.Health = oerr.Reason, c.calls, checksOf(d.marks, said)
+	cfg.Hold, cfg.HoldWhy, cfg.Backups, cfg.Deps.Health = oerr.Reason, oerr.Why, c.calls, checksOf(d.marks, said)
 	cfg.Held = heldConditions(oerr, re)
 	cfg.Deps.Metrics = obs.NewHold(d.open.Build, func() []health.Condition { return slices.Concat(cfg.Held(context.Background())) }).Handler()
 	return server.New(&cfg)
@@ -1673,16 +1673,30 @@ func lookAtBackups(ctx context.Context, files *store.Files) {
 	files.Backups.Next(ctx, time.Now(), 0)
 }
 
-// serveHold holds the daemon until ctx ends: no passes and no store
+// holdAdvice is what the log tells somebody to do about oerr of the store below dir.
+func holdAdvice(oerr *store.OpenError, dir string) string {
+	const closed = "the store cannot be opened"
+	switch helps := store.Helps(oerr.Why); {
+	case helps == "":
+		return closed + "; stop the container, then run `docker compose run --rm seadex-scout store restore <backup>` " +
+			"or `docker compose run --rm seadex-scout store reset seadex-scout` and start it again"
+	case oerr.Why == store.WhyNoAccess:
+		return closed + ". " + helps + " For that, " + store.GiveBack(dir)
+	default:
+		return closed + ". " + helps
+	}
+}
+
+// serveHold holds the daemon until ctx ends, or until again says, from the second look on, that the
+// store can open now, which it then answers: no passes and no store
 // writes, the health reason standing, and one ERROR line at start and every 10
 // minutes naming the newest backup this build can take back. What is wrong goes into the log
 // as it does over an open store.
-func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError, said *health.ConditionLog, loop *health.Loop, wrong func(context.Context) (stored, access []health.Condition)) {
+func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError, said *health.ConditionLog, loop *health.Loop, wrong func(context.Context) (stored, access []health.Condition), again func(look int) bool) (opens bool) {
 	logHold := func() {
 		lookAtBackups(ctx, oerr.Files)
-		slog.Error("store.file.open_failed", "detail", "the store cannot be opened; stop the container, then run `docker compose run --rm seadex-scout store restore <backup>` "+
-			"or `docker compose run --rm seadex-scout store reset seadex-scout` and start it again",
-			"reason", string(oerr.Reason), "error", oerr.Err, "newest_backup", newestBackup(ctx, oerr.Files))
+		slog.Error("store.file.open_failed", "detail", holdAdvice(oerr, d.dir),
+			"reason", string(oerr.Reason), "why", oerr.Why, "error", oerr.Err, "newest_backup", newestBackup(ctx, oerr.Files))
 	}
 	t := time.NewTicker(holdLook)
 	defer t.Stop()
@@ -1693,9 +1707,12 @@ func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError, said 
 		said.Record(slices.Concat(wrong(ctx)))
 		d.marks.Ready() // not before the first look, since the checks go by it
 		loop.Beat()
+		if look > 0 && again(look) {
+			return true
+		}
 		select {
 		case <-ctx.Done():
-			return
+			return false
 		case <-t.C:
 		}
 	}

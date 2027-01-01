@@ -99,6 +99,24 @@ func TestHoldTextNamesEachClassRemedy(t *testing.T) {
 	}
 }
 
+// TestHoldOfAWholeStoreNamesNoCommandThatReplacesIt: for a cause that somebody puts right outside of
+// the store, the page and the calls say that, and neither how to restore nor how to reset.
+func TestHoldOfAWholeStoreNamesNoCommandThatReplacesIt(t *testing.T) {
+	for why, want := range map[string]string{store.WhyFull: "Make room", store.WhyNoAccess: "Give the files to the user", store.WhyReadOnly: "Mount it without :ro"} {
+		t.Run(why, func(t *testing.T) {
+			text, call := holdText(store.ReasonUnreadable, why), holdRefusal(store.ReasonUnreadable, why).Message
+			for where, said := range map[string]string{"the page": text, "a call": call} {
+				if !strings.Contains(said, want) || strings.Contains(said, "restore") || strings.Contains(said, "reset") {
+					t.Errorf("%s says %q, want %q and nothing that replaces the store", where, said, want)
+				}
+			}
+			if !strings.Contains(text, "store_unreadable, "+why) {
+				t.Errorf("the page does not say why: %q", text)
+			}
+		})
+	}
+}
+
 // TestHoldLetsPeopleSignIn: while the store of the checks cannot be opened,
 // the sign-in answers as ever, and a call that needs the store says so with
 // the command that helps, to those who may make it alone.
