@@ -2,6 +2,11 @@
 package storetest
 
 import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -11,8 +16,62 @@ import (
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
+// Empty is each file of a store just made, by its name. Making the tables takes longer than
+// opening a store, so a test lays these with Lay in place of it. A synctest bubble may not be
+// the first to ask.
+var Empty = sync.OnceValues(func() (map[string][]byte, error) {
+	dir, err := os.MkdirTemp("", "empty-store")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	st, err := store.Open(context.Background(), dir, store.Options{Build: "empty"})
+	if err != nil {
+		return nil, err
+	}
+	if err = st.Close(); err != nil {
+		return nil, err
+	}
+	live := store.LiveDir(dir)
+	entries, err := os.ReadDir(live)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{}
+	for _, e := range entries {
+		if files[e.Name()], err = os.ReadFile(filepath.Join(live, e.Name())); err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+})
+
+// Lay puts a store just made below dir, unless one lies there.
+func Lay(t interface {
+	Helper()
+	Fatalf(format string, args ...any)
+}, dir string,
+) {
+	t.Helper()
+	files, err := Empty()
+	if err != nil {
+		t.Fatalf("making an empty store: %v", err)
+	}
+	live := store.LiveDir(dir)
+	if err := os.Mkdir(live, 0o700); errors.Is(err, fs.ErrExist) {
+		return
+	} else if err != nil {
+		t.Fatalf("laying an empty store: %v", err)
+	}
+	for name, b := range files {
+		if err := os.WriteFile(filepath.Join(live, name), b, 0o600); err != nil {
+			t.Fatalf("laying an empty store: %v", err)
+		}
+	}
+}
+
 // Open opens a new store that is closed with t. Each of with changes the
-// options it opens under.
+// options it opens under, and then the store is made under them.
 func Open(t testing.TB, with ...func(*store.Options)) *store.Store {
 	t.Helper()
 	n := &atomic.Uint64{}
@@ -20,7 +79,11 @@ func Open(t testing.TB, with ...func(*store.Options)) *store.Store {
 	for _, fn := range with {
 		fn(&o)
 	}
-	st, err := store.Open(t.Context(), t.TempDir(), o)
+	dir := t.TempDir()
+	if len(with) == 0 {
+		Lay(t, dir)
+	}
+	st, err := store.Open(t.Context(), dir, o)
 	if err != nil {
 		t.Fatalf("open the store: %v", err)
 	}

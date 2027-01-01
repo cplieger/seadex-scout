@@ -5,10 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net/http"
-	"os"
 	"path/filepath"
 	"reflect"
 	"sync"
@@ -33,6 +31,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -171,7 +170,7 @@ func wantAPIStore(t harnessT, rd *server.Reads, what string, state wire.HealthSt
 // builds reaches a network until a pass runs.
 func storeDeps(t testing.TB, dir string, marks *healthmark.Status) composeDeps {
 	t.Helper()
-	layEmptyStore(t, dir)
+	storetest.Lay(t, dir)
 	return composeDeps{
 		marks:    marks,
 		clock:    passes.WallClock{},
@@ -457,63 +456,13 @@ func newPassHarness(t testing.TB, up *upstreamFakes, o harnessOptions) *passHarn
 	return openPassHarness(t, t.TempDir(), up, o)
 }
 
-// emptyStore is each file of a store just made, by its name. Making the
-// tables takes longer than opening a store and judging a library in it.
-// TestMain asks for it first, since no synctest bubble may make it.
-var emptyStore = sync.OnceValues(func() (map[string][]byte, error) {
-	dir, err := os.MkdirTemp("", "empty-store")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	st, err := store.Open(context.Background(), dir, store.Options{Build: "harness"})
-	if err != nil {
-		return nil, err
-	}
-	if err := st.Close(); err != nil {
-		return nil, err
-	}
-	live := store.LiveDir(dir)
-	entries, err := os.ReadDir(live)
-	if err != nil {
-		return nil, err
-	}
-	files := map[string][]byte{}
-	for _, e := range entries {
-		if files[e.Name()], err = os.ReadFile(filepath.Join(live, e.Name())); err != nil {
-			return nil, err
-		}
-	}
-	return files, nil
-})
-
-// layEmptyStore puts a store just made below dir, unless one lies there.
-func layEmptyStore(t harnessT, dir string) {
-	t.Helper()
-	files, err := emptyStore()
-	if err != nil {
-		t.Fatalf("making an empty store: %v", err)
-	}
-	live := store.LiveDir(dir)
-	if err := os.Mkdir(live, 0o700); errors.Is(err, fs.ErrExist) {
-		return
-	} else if err != nil {
-		t.Fatal(err)
-	}
-	for name, b := range files {
-		if err := os.WriteFile(filepath.Join(live, name), b, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
 // openPassHarness composes the daemon over the store in dir, which also
 // holds its backups.
 func openPassHarness(t harnessT, dir string, up *upstreamFakes, o harnessOptions) *passHarness {
 	t.Helper()
 	p := &passHarness{up: up, clock: newHarnessClock(), armed: &armedFault{}, dir: dir}
 	if !o.emptyFolder {
-		layEmptyStore(t, dir)
+		storetest.Lay(t, dir)
 	}
 	p.compose(t, o)
 	t.Cleanup(func() { p.close(t) })

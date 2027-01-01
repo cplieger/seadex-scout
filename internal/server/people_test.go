@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -31,6 +32,8 @@ var (
 
 // credentials is the app's own sign-in over a store, with one owner in it.
 type credentials struct {
+	// hint is askHint, once, and only for a test that writes: an API takes long to build.
+	hint   func() string
 	people *signin.Service
 	rows   *accessdb.Store
 	owner  access.User
@@ -53,6 +56,7 @@ func newCredentials(t testing.TB, st *store.Store) *credentials {
 	// They came after all that the fixtures seed, so nothing reads as new.
 	c.owner = access.User{CreatedAt: readsT0.Add(24 * time.Hour), UpdatedAt: readsT0, Username: ownerName, Owner: true, Enabled: true}
 	c.save(t, func(tx account.Tx) error { return tx.CreateUser(t.Context(), &c.owner) })
+	c.hint = sync.OnceValue(func() string { return c.askHint(t) })
 	return c
 }
 
@@ -73,16 +77,7 @@ type caller func(*http.Request)
 // of an answer before.
 func (c *credentials) newSession(t testing.TB, signedIn, steppedUp time.Time) (caller, string) {
 	t.Helper()
-	token, hash := access.GenerateSessionToken()
-	s := access.Session{
-		CreatedAt: signedIn, LastActivity: time.Now(), AuthTime: signedIn, StepUpTime: steppedUp,
-		ID: access.HexSHA256(token.Reveal())[:32], TokenHash: hash, AuthMethod: access.MethodPassword, UserID: c.owner.ID, MultiFactor: true,
-	}
-	c.save(t, func(tx account.Tx) error { return tx.CreateSession(t.Context(), &s) })
-	cookie := c.people.Authenticator().Cookie()
-	name := cookie.CookieName()
-	signed := func(r *http.Request) { r.AddCookie(&http.Cookie{Name: name, Value: token.Reveal()}) }
-	hint := c.hint(t, signed)
+	signed, id := c.cookie(t, signedIn, steppedUp)
 	return func(r *http.Request) {
 		signed(r)
 		if r.Method == http.MethodGet || r.Method == http.MethodHead {
@@ -92,14 +87,29 @@ func (c *credentials) newSession(t testing.TB, signedIn, steppedUp time.Time) (c
 			r.Header.Set("Sec-Fetch-Site", "same-origin")
 		}
 		if _, set := r.Header["Account-Expect"]; !set {
-			r.Header.Set("Account-Expect", hint)
+			r.Header.Set("Account-Expect", c.hint())
 		}
-	}, s.ID
+	}, id
 }
 
-// hint is the Account-Hint the API answers the caller as.
-func (c *credentials) hint(t testing.TB, as caller) string {
+// cookie stores a session of the owner's and answers what sends its cookie, and its id.
+func (c *credentials) cookie(t testing.TB, signedIn, steppedUp time.Time) (caller, string) {
 	t.Helper()
+	token, hash := access.GenerateSessionToken()
+	s := access.Session{
+		CreatedAt: signedIn, LastActivity: time.Now(), AuthTime: signedIn, StepUpTime: steppedUp,
+		ID: access.HexSHA256(token.Reveal())[:32], TokenHash: hash, AuthMethod: access.MethodPassword, UserID: c.owner.ID, MultiFactor: true,
+	}
+	c.save(t, func(tx account.Tx) error { return tx.CreateSession(t.Context(), &s) })
+	cookie := c.people.Authenticator().Cookie()
+	name := cookie.CookieName()
+	return func(r *http.Request) { r.AddCookie(&http.Cookie{Name: name, Value: token.Reveal()}) }, s.ID
+}
+
+// askHint is the Account-Hint the API answers a session of the owner's with.
+func (c *credentials) askHint(t testing.TB) string {
+	t.Helper()
+	as, _ := c.cookie(t, time.Now(), time.Time{})
 	cfg := &Config{People: c.people, Keys: sealed.NewEphemeral()}
 	withSettings(t, cfg)
 	api, _, err := newAPI(cfg, slog.New(slog.DiscardHandler))

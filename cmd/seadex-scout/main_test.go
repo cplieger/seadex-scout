@@ -42,6 +42,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 // TestValidateInvocation covers the gate that runs before the health fast
@@ -954,7 +955,7 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	again.Pause = time.Millisecond
-	_, err := emptyStore()
+	_, err := storetest.Empty()
 	if err = errors.Join(err, flag.Set("rapid.checks", rapidRounds)); err != nil { // before the command line, which wins
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
