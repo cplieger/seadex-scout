@@ -221,7 +221,11 @@ groups:
             made. Checks and the feed go on. The log says which. With the
             container stopped, `docker compose run --rm seadex-scout store
             check` says what helps.
-            {{- else if or (eq $labels.code "key_file_missing") (eq $labels.code "key_file_foreign") -}}
+            {{- else if eq $labels.code "key_file_foreign" -}}
+            Its stored keys do not open, and no authenticator app is accepted.
+            Stop it, put the right file back at the path in the log, and start
+            it. If it is lost, move this one away, then run `admin new-key`.
+            {{- else if eq $labels.code "key_file_missing" -}}
             The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and
             no authenticator app is accepted. Stop it, put the right file back
             at the path in the log, and start it, or run `admin new-key`.

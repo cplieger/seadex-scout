@@ -81,7 +81,8 @@ func settleKeys(ctx context.Context, set *sqlitestore.Set, path string, kf *seal
 	case is.Foreign:
 		closeKeyFile(kf) // which takes the key out of each sealer of it
 		k.lost = health.KeyFileForeign().Name
-		slog.Error("store.key.foreign", "detail", "the key file belongs to another installation, so no stored key opens and no authenticator app is accepted; stop the container, put the right one back at this path and start it", "path", path)
+		slog.Error("store.key.foreign", "detail", "the key file belongs to another installation, so no stored key opens and no authenticator app is accepted; stop the container, put the right one back at this path and start it. "+
+			"If it is lost for good, move this file away, and `docker exec <container> /seadex-scout admin new-key` makes a new one", "path", path)
 	case !is.Newer.IsZero():
 		closeKeyFile(kf)
 		k.lost, k.later = health.KeyFileOlder().Name, is.Newer
@@ -213,13 +214,35 @@ func (e *ending) begin(ctx context.Context, cause error) {
 	e.cancel(cause)
 }
 
-// refusesNew is why the app makes no new key file now, nil where renew tells it or makes one.
+// refusesNew is why the app makes no new key file now, nil where renew tells it or makes one. It
+// says what comes first where a file lies at the path and is not the one the app runs with.
 func (k *keyFile) refusesNew(ctx context.Context) *keyRefusal {
 	if k.look(ctx) {
 		return &keyRefusal{Code: health.KeyFileGone().Name, Say: wirespec.PutKeyFileBack}
 	}
-	return nil
+	if k.sealer.KeyIDs().Current != "" {
+		return nil
+	}
+	kf, err := sealed.OpenKeyFile(ctx, k.path)
+	if err != nil {
+		return &keyRefusal{Code: health.KeyFileUnusable().Name, Say: useless(sealed.UnusableReason(err))}
+	}
+	defer closeKeyFile(kf)
+	is, err := k.fits(ctx, kf.Sealer())
+	switch {
+	case err != nil || kf.Sealer().KeyIDs().Current == "" || !is.Newer.IsZero():
+		return nil
+	case is.Foreign:
+		return &keyRefusal{
+			Code: health.KeyFileForeign().Name,
+			Say:  "the key file belongs to another installation. Put the right one back in its place and start seadex-scout again. If that one is lost for good, move this file away first, then run this command again",
+		}
+	}
+	return &keyRefusal{Code: keyThere, Say: "the right key file is in its place, so it needs no new one. Start seadex-scout again, and it goes by that file"}
 }
+
+// keyThere is the library's code for a key file that is there.
+const keyThere = "key_there"
 
 // renew makes a key file in place of one that is lost for good, for the next start, and answers
 // how many stored values open no more. Where one from before is there, it goes on with that.

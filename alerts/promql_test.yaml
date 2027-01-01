@@ -271,7 +271,7 @@ tests:
           - exp_labels: {severity: warning, instance: "f:29301", code: key_file_foreign}
             exp_annotations:
               summary: "seadex-scout has the key file of another installation"
-              description: "The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and no authenticator app is accepted. Stop it, put the right file back at the path in the log, and start it, or run `admin new-key`."
+              description: "Its stored keys do not open, and no authenticator app is accepted. Stop it, put the right file back at the path in the log, and start it. If it is lost, move this one away, then run `admin new-key`."
           - exp_labels: {severity: warning, instance: "g:29301", code: key_file_unusable}
             exp_annotations:
               summary: "seadex-scout cannot use its key file"

@@ -312,10 +312,20 @@ func TestNewKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, b := range map[string][]byte{"of another installation": foreign, "that is the right one": now} {
-		putKey(b)
-		if newKey(1, "it needs no new one"); t.Failed() {
+	for name, tc := range map[string]struct {
+		file []byte
+		says string
+	}{
+		"of another installation": {foreign, "belongs to another installation. Put the right one back in its place and start seadex-scout again. If that one is lost for good, move this file away first"},
+		"that is the right one":   {now, "it needs no new one. Start seadex-scout again"},
+		"without a key in it":     {nil, "there is no key in the key file"},
+	} {
+		putKey(tc.file)
+		if newKey(1, tc.says); t.Failed() {
 			t.Fatalf("with a key file %s in its place", name)
+		}
+		if is, err := os.ReadFile(p.deps.keyPath); err != nil || !bytes.Equal(is, tc.file) {
+			t.Fatalf("the command has changed a key file %s (%v)", name, err)
 		}
 	}
 	putKey(right)
