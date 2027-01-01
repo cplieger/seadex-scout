@@ -101,7 +101,7 @@ func (t *Tables) gateCopy(tx *store.Tx, c *judged, now store.Millis) (forfeit bo
 		tx.Changed(store.TopicFinding)
 	}
 	for i := range resolved {
-		tx.Log().Info("finding.release.resolved", resolved[i].lineArgs(false)...)
+		resolved[i].tell(tx.Log(), "finding.release.resolved", false)
 	}
 	return forfeit, err
 }
@@ -127,20 +127,19 @@ func (*Tables) announce(tx *store.Tx, finding string, rel *Release, c *judged, n
 		return false, err
 	}
 	t := Told{ID: finding, Release: *rel}
-	tx.Log().Log(context.Background(), t.level(), "finding.release.exported", t.lineArgs(true)...)
+	t.tell(tx.Log(), "finding.release.exported", true)
 	return true, nil
 }
 
 // Repeat writes each finding that is still open again, as alerts/logql.yaml hears of it for as
 // long as a line of it lies in its range.
-func (*Tables) Repeat(ctx context.Context, r *store.ReadTx, now time.Time) error {
+func (*Tables) Repeat(r *store.ReadTx, now time.Time) error {
 	open, err := store.All(r, scanTold, selectTold+"and resolved_at = 0 order by announced_at, finding")
 	if err != nil {
 		return err
 	}
 	for i := range open {
-		t := &open[i]
-		slog.Log(ctx, t.level(), "finding.release.stands", append(t.lineArgs(true), "stood_seconds", int64(now.Sub(t.AnnouncedAt).Seconds()))...)
+		open[i].tell(slog.Default(), "finding.release.stands", true, "stood_seconds", int64(now.Sub(open[i].AnnouncedAt).Seconds()))
 	}
 	return nil
 }
@@ -187,28 +186,24 @@ func allGone(gone inputs.Gone, releases []string) bool {
 	return len(releases) > 0 && !slices.ContainsFunc(releases, func(r string) bool { return !gone.Has(r) })
 }
 
-// level is that of the lines of a finding that is open.
-func (t *Told) level() slog.Level {
-	if t.Class == betterRelease { // somebody can get it, and the others are to be looked at
-		return slog.LevelWarn
-	}
-	return slog.LevelInfo
-}
-
-// lineArgs are the attributes of a line of the finding, which is open or over: what names its
-// series, and what somebody needs to get the release. They are the same in each of its lines
-// but for standing, since a rule in alerts/logql.yaml that groups by them takes another set for
-// another finding.
-func (t *Told) lineArgs(open bool) []any {
-	l, standing := t.labels(t.ID), 0
+// tell writes a line of the finding, which is open or over, into log: what names its series, and
+// what somebody needs to get the release. The fields are the same in each of its lines but for
+// standing, since a rule in alerts/logql.yaml that groups by them takes another set for another
+// finding.
+func (t *Told) tell(log *slog.Logger, line string, open bool, more ...any) {
+	level, standing := slog.LevelInfo, 0
 	if open {
 		standing = 1
+		if t.Class == betterRelease { // somebody can get it, and the others are to be looked at
+			level = slog.LevelWarn
+		}
 	}
-	return []any{
+	l := t.labels(t.ID)
+	log.Log(context.Background(), level, line, append([]any{
 		"class", l.Class, "al_id", l.AniListID, "arr", l.Arr, "season", l.Season, "finding", l.Finding, "standing", standing,
 		"title", logattr.Text(t.Title), "recommended_group", logattr.Text(t.RecommendedGroup), "held_groups", logattr.Texts(t.HeldGroups),
 		"seadex_tags", l.SeadexTags, "info_hash", seadex.ValidInfoHash(t.InfoHash), "cause", l.Cause, "order", l.Order,
 		"public_tracker", logattr.Text(t.PublicTracker), "ab_tracker", logattr.Text(t.ABTracker),
 		"seadex_url", l.SeadexURL, "arr_url", l.ArrURL, "nyaa_url", l.NyaaURL, "public_url", l.PublicURL, "ab_url", l.ABURL, "entry_url", l.EntryURL,
-	}
+	}, more...)...)
 }

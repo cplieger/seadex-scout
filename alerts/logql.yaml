@@ -9,13 +9,17 @@
 groups:
   - name: seadex-scout
     rules:
+      # Every rule here looks at the head of a line, where its name stands, and not for
+      # words anywhere in it: a title, a path or a search that somebody else has written
+      # can hold any words.
+      #
       # Each ERROR line but those whose trouble has an alert of its own in this file.
       # It has no counterpart in promql.yaml.
       - alert: SeadexScoutCycleError
         expr: |
           (
             sum by (msg) (count_over_time(
-              {service_name="seadex-scout"} |= `"level":"ERROR"` | json
+              {service_name="seadex-scout"} |~ `^\{"time":"[^"]*","level":"ERROR","msg":"` | json
                 | msg!~`condition\.state\.began|condition\.state\.changed|condition\.state\.stands`
                 | msg!~`arr\.client\.refused|arr\.gate\.code_unknown|arr\.key\.missing|arr\.key\.unopened|callgate\.credential\.disabled|connection\.address\.unchanged`
                 | msg!~`feed\.request\.refused|scan\.pass\.finished|scan\.pass\.panicked|settings\.section\.unread|settings\.store\.unread`
@@ -27,7 +31,7 @@ groups:
             ))
             or
             sum by (msg) (count_over_time(
-              {service_name="seadex-scout"} |= `level=ERROR` | logfmt
+              {service_name="seadex-scout"} |~ `^time=\S+ level=ERROR msg=` | logfmt
                 | msg!~`condition\.state\.began|condition\.state\.changed|condition\.state\.stands`
                 | msg!~`arr\.client\.refused|arr\.gate\.code_unknown|arr\.key\.missing|arr\.key\.unopened|callgate\.credential\.disabled|connection\.address\.unchanged`
                 | msg!~`feed\.request\.refused|scan\.pass\.finished|scan\.pass\.panicked|settings\.section\.unread|settings\.store\.unread`
@@ -55,13 +59,13 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |= `"msg":"condition.state.`
-                | json | code=~`pass_failed|walk_failed|no_feed_key|prowlarr_key_missing|secret_rejected` | unwrap standing [1h]
+              {service_name="seadex-scout"} |~ `^\{"time":"[^"]*","level":"[A-Z]+","msg":"condition\.state\.`
+                | json | code=~`pass_failed|walk_failed|no_feed_key|prowlarr_key_missing|secret_rejected` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
             or
             last_over_time(
-              {service_name="seadex-scout"} |= `msg=condition.state.`
-                | logfmt | code=~`pass_failed|walk_failed|no_feed_key|prowlarr_key_missing|secret_rejected` | unwrap standing [1h]
+              {service_name="seadex-scout"} |~ `^time=\S+ level=[A-Z]+ msg=condition\.state\.`
+                | logfmt | code=~`pass_failed|walk_failed|no_feed_key|prowlarr_key_missing|secret_rejected` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
           ) > 0
         for: 5m
@@ -114,13 +118,13 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |= `"msg":"condition.state.`
-                | json | code=~`store_lost|store_gone|store_end_unknown|store_damaged|store_saves_failing|store_limit_reached|store_limit_near|store_disk_low|store_log_long|settings_unconfirmed|settings_invalid|backup_late|backup_folder_gone|backup_old_stay` | unwrap standing [1h]
+              {service_name="seadex-scout"} |~ `^\{"time":"[^"]*","level":"[A-Z]+","msg":"condition\.state\.`
+                | json | code=~`store_lost|store_gone|store_end_unknown|store_damaged|store_saves_failing|store_limit_reached|store_limit_near|store_disk_low|store_log_long|settings_unconfirmed|settings_invalid|backup_late|backup_folder_gone|backup_old_stay` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
             or
             last_over_time(
-              {service_name="seadex-scout"} |= `msg=condition.state.`
-                | logfmt | code=~`store_lost|store_gone|store_end_unknown|store_damaged|store_saves_failing|store_limit_reached|store_limit_near|store_disk_low|store_log_long|settings_unconfirmed|settings_invalid|backup_late|backup_folder_gone|backup_old_stay` | unwrap standing [1h]
+              {service_name="seadex-scout"} |~ `^time=\S+ level=[A-Z]+ msg=condition\.state\.`
+                | logfmt | code=~`store_lost|store_gone|store_end_unknown|store_damaged|store_saves_failing|store_limit_reached|store_limit_near|store_disk_low|store_log_long|settings_unconfirmed|settings_invalid|backup_late|backup_folder_gone|backup_old_stay` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
           ) > 0
         for: 5m
@@ -212,13 +216,13 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |= `"msg":"condition.state.`
-                | json | code=~`backup_failed` | unwrap standing [1h]
+              {service_name="seadex-scout"} |~ `^\{"time":"[^"]*","level":"[A-Z]+","msg":"condition\.state\.`
+                | json | code=~`backup_failed` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
             or
             last_over_time(
-              {service_name="seadex-scout"} |= `msg=condition.state.`
-                | logfmt | code=~`backup_failed` | unwrap standing [1h]
+              {service_name="seadex-scout"} |~ `^time=\S+ level=[A-Z]+ msg=condition\.state\.`
+                | logfmt | code=~`backup_failed` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
           ) > 0
         for: 1h
@@ -237,13 +241,13 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |= `"msg":"condition.state.`
-                | json | code=~`accounts_unavailable|key_file_missing|key_file_foreign|key_file_unusable|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused` | unwrap standing [1h]
+              {service_name="seadex-scout"} |~ `^\{"time":"[^"]*","level":"[A-Z]+","msg":"condition\.state\.`
+                | json | code=~`accounts_unavailable|key_file_missing|key_file_foreign|key_file_unusable|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
             or
             last_over_time(
-              {service_name="seadex-scout"} |= `msg=condition.state.`
-                | logfmt | code=~`accounts_unavailable|key_file_missing|key_file_foreign|key_file_unusable|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused` | unwrap standing [1h]
+              {service_name="seadex-scout"} |~ `^time=\S+ level=[A-Z]+ msg=condition\.state\.`
+                | logfmt | code=~`accounts_unavailable|key_file_missing|key_file_foreign|key_file_unusable|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
           ) > 0
         for: 5m
@@ -303,13 +307,13 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |= `"msg":"condition.state.`
-                | json | code=~`seadex_unreachable|seadex_catalogue_fetch_failing|seadex_window_oversize|anilist_lookups_failing|mapping_stale` | unwrap standing [1h]
+              {service_name="seadex-scout"} |~ `^\{"time":"[^"]*","level":"[A-Z]+","msg":"condition\.state\.`
+                | json | code=~`seadex_unreachable|seadex_catalogue_fetch_failing|seadex_window_oversize|anilist_lookups_failing|mapping_stale` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
             or
             last_over_time(
-              {service_name="seadex-scout"} |= `msg=condition.state.`
-                | logfmt | code=~`seadex_unreachable|seadex_catalogue_fetch_failing|seadex_window_oversize|anilist_lookups_failing|mapping_stale` | unwrap standing [1h]
+              {service_name="seadex-scout"} |~ `^time=\S+ level=[A-Z]+ msg=condition\.state\.`
+                | logfmt | code=~`seadex_unreachable|seadex_catalogue_fetch_failing|seadex_window_oversize|anilist_lookups_failing|mapping_stale` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
           ) > 0
         for: 5m
@@ -365,13 +369,13 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |= `"msg":"condition.state.`
-                | json | code=~`library_walk_partial|library_walk_empty` | unwrap standing [1h]
+              {service_name="seadex-scout"} |~ `^\{"time":"[^"]*","level":"[A-Z]+","msg":"condition\.state\.`
+                | json | code=~`library_walk_partial|library_walk_empty` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
             or
             last_over_time(
-              {service_name="seadex-scout"} |= `msg=condition.state.`
-                | logfmt | code=~`library_walk_partial|library_walk_empty` | unwrap standing [1h]
+              {service_name="seadex-scout"} |~ `^time=\S+ level=[A-Z]+ msg=condition\.state\.`
+                | logfmt | code=~`library_walk_partial|library_walk_empty` | unwrap standing | __error__=`` [1h]
             ) by (code, id)
           ) > 0
         for: 5m
@@ -407,7 +411,7 @@ groups:
       - alert: SeadexScoutScanStalled
         expr: |
           absent_over_time(
-            {service_name="seadex-scout"} |~ `scan\.pass\.(started|finished)|store\.file\.open_failed` [3h]
+            {service_name="seadex-scout"} |~ `^(\{"time":"[^"]*","level":"[A-Z]+","msg":"|time=\S+ level=[A-Z]+ msg=)(scan\.pass\.(started|finished)|store\.file\.open_failed)[" ]` [3h]
           )
         for: 15m
         labels:
@@ -425,7 +429,7 @@ groups:
       - alert: SeadexScoutReconcileStalled
         expr: |
           absent_over_time(
-            {service_name="seadex-scout"} |~ `scan\.pass\.finished.*\bkind"?[:=]"?full\b.*\boutcome"?[:=]"?(ok|degraded)\b` [72h]
+            {service_name="seadex-scout"} |~ `^(\{"time":"[^"]*","level":"[A-Z]+","msg":"|time=\S+ level=[A-Z]+ msg=)scan\.pass\.finished[" ].*\bkind"?[:=]"?full\b.*\boutcome"?[:=]"?(ok|degraded)\b` [72h]
           )
         for: 1h
         labels:
@@ -444,23 +448,23 @@ groups:
         expr: |
           (
             sum by (code) (count_over_time(
-              {service_name="seadex-scout"} |= `"msg":"store.file.open_failed"`
+              {service_name="seadex-scout"} |~ `^\{"time":"[^"]*","level":"[A-Z]+","msg":"store\.file\.open_failed"`
                 | json reason="reason" | label_format code=reason [30m]
             ))
             or
             sum by (code) (count_over_time(
-              {service_name="seadex-scout"} |= `msg=store.file.open_failed`
+              {service_name="seadex-scout"} |~ `^time=\S+ level=[A-Z]+ msg=store\.file\.open_failed `
                 | logfmt | label_format code=reason [30m]
             ))
             or
             last_over_time(
-              {service_name="seadex-scout"} |= `"msg":"condition.state.`
-                | json | code=~`store_unreadable|store_format|store_update_failed` | unwrap standing [1h]
+              {service_name="seadex-scout"} |~ `^\{"time":"[^"]*","level":"[A-Z]+","msg":"condition\.state\.`
+                | json | code=~`store_unreadable|store_format|store_update_failed` | unwrap standing | __error__=`` [1h]
             ) by (code)
             or
             last_over_time(
-              {service_name="seadex-scout"} |= `msg=condition.state.`
-                | logfmt | code=~`store_unreadable|store_format|store_update_failed` | unwrap standing [1h]
+              {service_name="seadex-scout"} |~ `^time=\S+ level=[A-Z]+ msg=condition\.state\.`
+                | logfmt | code=~`store_unreadable|store_format|store_update_failed` | unwrap standing | __error__=`` [1h]
             ) by (code)
           ) > 0
         for: 5m
@@ -486,8 +490,8 @@ groups:
       # that dies in each full check is slower, since these come ever later.
       - alert: SeadexScoutCrashing
         expr: |
-          sum(count_over_time({service_name="seadex-scout"} |= `app.last_run.cut_off` [1h])) > 2.5
-          or sum(count_over_time({service_name="seadex-scout"} |= `app.last_run.cut_off` [24h])) > 3.5
+          sum(count_over_time({service_name="seadex-scout"} |~ `^(\{"time":"[^"]*","level":"[A-Z]+","msg":"|time=\S+ level=[A-Z]+ msg=)app\.last_run\.cut_off[" ]` [1h])) > 2.5
+          or sum(count_over_time({service_name="seadex-scout"} |~ `^(\{"time":"[^"]*","level":"[A-Z]+","msg":"|time=\S+ level=[A-Z]+ msg=)app\.last_run\.cut_off[" ]` [24h])) > 3.5
         for: 0m
         labels:
           severity: warning
@@ -506,13 +510,13 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |= `"msg":"finding.release.` |= `"class":"better_release"`
-                | json | unwrap standing [12h]
+              {service_name="seadex-scout"} |~ `^\{"time":"[^"]*","level":"[A-Z]+","msg":"finding\.release\.`
+                | json | class=`better_release` | unwrap standing | __error__=`` [12h]
             ) by (ab_tracker, ab_url, al_id, arr, arr_url, entry_url, finding, info_hash, nyaa_url, public_tracker, public_url, recommended_group, seadex_tags, seadex_url, season, title)
             or
             last_over_time(
-              {service_name="seadex-scout"} |= `msg=finding.release.` |= `class=better_release`
-                | logfmt | unwrap standing [12h]
+              {service_name="seadex-scout"} |~ `^time=\S+ level=[A-Z]+ msg=finding\.release\.`
+                | logfmt | class=`better_release` | unwrap standing | __error__=`` [12h]
             ) by (ab_tracker, ab_url, al_id, arr, arr_url, entry_url, finding, info_hash, nyaa_url, public_tracker, public_url, recommended_group, seadex_tags, seadex_url, season, title)
           ) > 0
         for: 0m
@@ -535,13 +539,13 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |= `"msg":"finding.release.` |= `"class":"mixed_group"`
-                | json | unwrap standing [12h]
+              {service_name="seadex-scout"} |~ `^\{"time":"[^"]*","level":"[A-Z]+","msg":"finding\.release\.`
+                | json | class=`mixed_group` | unwrap standing | __error__=`` [12h]
             ) by (al_id, arr, arr_url, entry_url, finding, recommended_group, seadex_tags, seadex_url, season, title)
             or
             last_over_time(
-              {service_name="seadex-scout"} |= `msg=finding.release.` |= `class=mixed_group`
-                | logfmt | unwrap standing [12h]
+              {service_name="seadex-scout"} |~ `^time=\S+ level=[A-Z]+ msg=finding\.release\.`
+                | logfmt | class=`mixed_group` | unwrap standing | __error__=`` [12h]
             ) by (al_id, arr, arr_url, entry_url, finding, recommended_group, seadex_tags, seadex_url, season, title)
           ) > 0
         for: 0m
@@ -563,13 +567,13 @@ groups:
         expr: |
           (
             last_over_time(
-              {service_name="seadex-scout"} |= `"msg":"finding.release.` |= `"class":"unverifiable"`
-                | json | unwrap standing [12h]
+              {service_name="seadex-scout"} |~ `^\{"time":"[^"]*","level":"[A-Z]+","msg":"finding\.release\.`
+                | json | class=`unverifiable` | unwrap standing | __error__=`` [12h]
             ) by (al_id, arr, arr_url, cause, entry_url, finding, order, recommended_group, seadex_url, season, title)
             or
             last_over_time(
-              {service_name="seadex-scout"} |= `msg=finding.release.` |= `class=unverifiable`
-                | logfmt | unwrap standing [12h]
+              {service_name="seadex-scout"} |~ `^time=\S+ level=[A-Z]+ msg=finding\.release\.`
+                | logfmt | class=`unverifiable` | unwrap standing | __error__=`` [12h]
             ) by (al_id, arr, arr_url, cause, entry_url, finding, order, recommended_group, seadex_url, season, title)
           ) > 0
         for: 0m

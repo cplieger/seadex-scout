@@ -463,7 +463,7 @@ func TestReleaseFindingLines(t *testing.T) {
 	f.gate(t, judgement{Now: t0, Copies: []judged{b1, b2}})
 	f.gate(t, judgement{Now: t0, Copies: []judged{c}})
 	repeat := func() {
-		storetest.Read(t, f.st, func(r *store.ReadTx) error { return f.t.Repeat(t.Context(), r, t0.Add(time.Hour)) })
+		storetest.Read(t, f.st, func(r *store.ReadTx) error { return f.t.Repeat(r, t0.Add(time.Hour)) })
 	}
 	repeat()
 	f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{quiet(c)}})

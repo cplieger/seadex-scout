@@ -49,7 +49,7 @@ func (c *composed) tell(ctx context.Context) {
 	}
 	c.conditions.Record(wrong, unknown...)
 	if now := c.clock.Now(); now.Sub(c.toldOpen) >= repeatFindings {
-		if err := c.db.db.View(ctx, func(r *store.ReadTx) error { return c.schema.alerts.Repeat(ctx, r, now) }); err == nil { // else the store's own condition is told
+		if err := c.db.db.View(ctx, func(r *store.ReadTx) error { return c.schema.alerts.Repeat(r, now) }); err == nil { // else the store's own condition is told
 			c.toldOpen = now
 		}
 	}

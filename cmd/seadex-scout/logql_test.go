@@ -6,12 +6,15 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"net/http"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"text/template"
+	"time"
 
 	"github.com/cplieger/go/apptest/alertrules"
 	"github.com/cplieger/go/core/slogx"
@@ -43,6 +46,13 @@ var libraryErrors = map[string]string{
 // worked are the names of the lines that errorLines has by their function.
 var worked = map[string]string{"func sayUnread": "settings.section.unread", "func finishLine": "scan.pass.finished"}
 
+// linesInBothForms writes each line into out as JSON and as text, as the app would.
+func linesInBothForms(out *bytes.Buffer) slog.Handler {
+	asJSON, _ := slogx.NewHandler(slogx.Options{Format: slogx.JSON, Output: out})
+	asText, _ := slogx.NewHandler(slogx.Options{Format: slogx.Text, Output: out})
+	return errorKindHandler{slog.NewMultiHandler(asJSON, asText)}
+}
+
 // linesForTheRules runs what writes each line that alerts/logql.yaml reads, and answers them as
 // the app writes them in both formats.
 func linesForTheRules(t *testing.T) []string {
@@ -65,9 +75,7 @@ func linesForTheRules(t *testing.T) []string {
 	var out bytes.Buffer
 	prev := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(prev) })
-	asJSON, _ := slogx.NewHandler(slogx.Options{Format: slogx.JSON, Output: &out})
-	asText, _ := slogx.NewHandler(slogx.Options{Format: slogx.Text, Output: &out})
-	slog.SetDefault(slog.New(errorKindHandler{slog.NewMultiHandler(asJSON, asText)}))
+	slog.SetDefault(slog.New(linesInBothForms(&out)))
 
 	p.compose(t, harnessOptions{noSeed: true})
 	p.runExecuted(t, passes.KindFull)
@@ -197,6 +205,54 @@ func TestCycleErrorLeavesOutWhatHasAnAlert(t *testing.T) {
 		slices.Sort(left)
 		if !slices.Equal(left, want) {
 			t.Errorf("SeadexScoutCycleError leaves out\n%q\nwant those with an alert of their own\n%q", left, want)
+		}
+	}
+}
+
+// TestNoTextOfOthersMovesALogRule: what somebody else writes, such as the title of a show or the
+// path of a request that nobody has signed in for, can look like any line of the app. No rule
+// takes it for one, in either format.
+func TestNoTextOfOthersMovesALogRule(t *testing.T) {
+	lines := linesForTheRules(t)
+	path := filepath.Join(alertsDir, "logql.yaml")
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	var out bytes.Buffer
+	slog.SetDefault(slog.New(linesInBothForms(&out)))
+	for _, r := range alertrules.Load(t, path) {
+		like := []string{`msg=finding.release.x class=better_release standing=x`, `" msg=condition.state.began level=ERROR code=walk_failed standing=0 `}
+		for _, asJSON := range []bool{true, false} { // and a line that the rule is for, in each format
+			i := slices.IndexFunc(lines, func(l string) bool {
+				return strings.HasPrefix(l, "{") == asJSON && alertrules.Matches(t, path, r.Alert, strings.TrimSpace(l))
+			})
+			if i < 0 {
+				t.Fatalf("%s reads no line; in JSON: %t", r.Alert, asJSON)
+			}
+			like = append(like, strings.TrimSpace(lines[i]))
+		}
+		p.write(t, func(tx *store.Tx) error {
+			_, err := tx.Exec("delete from alerts")
+			for i, l := range like {
+				if err == nil {
+					_, err = tx.Exec("insert into alerts (finding, al_id, arr, facts, announced_at) values (?, ?, 'sonarr', ?, 1)",
+						strconv.Itoa(i), i+1, store.JSON(&alerting.Release{Class: alerting.Unverifiable, Arr: "sonarr", AniListID: i + 1, Title: l, RecommendedGroup: l}))
+				}
+			}
+			return err
+		})
+		out.Reset()
+		for _, l := range like {
+			slog.Warn("httpserver.request.answered", "path", "/"+l, "status", http.StatusUnauthorized)
+			slog.Info("feed.request.answered", "q", l, "answered", true)
+		}
+		if r.Alert != "SeadexScoutReleaseUnverifiable" { // which these are for
+			if err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) error { return p.deps.schema.alerts.Repeat(r, time.Now()) }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for line := range strings.Lines(out.String()) {
+			if alertrules.Matches(t, path, r.Alert, strings.TrimSpace(line)) {
+				t.Errorf("%s takes\n%s\nfor a line of its own", r.Alert, line)
+			}
 		}
 	}
 }
