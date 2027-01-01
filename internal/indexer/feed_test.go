@@ -248,6 +248,17 @@ func TestCoveredEpisodesCountsExtensionAbuttingAbsoluteForm(t *testing.T) {
 	}
 }
 
+// Two spaces hid the number until they were made one, and the title then kept it,
+// so Sonarr read an episode that nothing proves.
+func TestDerivedTitleTakesOutANumberBehindTwoSpaces(t *testing.T) {
+	tor := &seadex.Torrent{ReleaseGroup: "Grp", Files: []seadex.File{
+		{Name: "[Grp] Some Show -  07 (1080p).mkv"}, {Name: "[Grp] Some Show -  08 (1080p).mkv"},
+	}}
+	if got, want := derivedTitle(tor, &EntryInfo{}, true), "[Grp] Some Show (1080p)"; got != want {
+		t.Errorf("derivedTitle() = %q, want %q", got, want)
+	}
+}
+
 func TestDerivedTitleKeepsABracketGluedToTheNumber(t *testing.T) {
 	for _, tc := range []struct{ first, second, want string }{
 		{

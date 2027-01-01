@@ -64,24 +64,33 @@ func FuzzDerivedTitle_singleVideoPreservesName(f *testing.F) {
 		got, placed := derivedTitle(tor, meta, true), tokenFor(tor, meta) != ""
 		components := strings.Split(base, "/")
 		if slices.ContainsFunc(components, func(c string) bool {
+			shown := strings.TrimSpace(multiSpace.ReplaceAllString(c, " "))
+			if seasonMark.MatchString(shown) || emptyBrackets.MatchString(shown) || danglingDash.MatchString(shown) {
+				return true // taken out too: a season on its own, and what a number leaves
+			}
 			// A number that proves no place is taken out or respelled, also one
-			// only the trimmed name shows.
-			trimmed := payload.HasEpisodeEvidence(strings.TrimSpace(c))
+			// only the trimmed name shows, or the name with single spaces.
+			trimmed := payload.HasEpisodeEvidence(shown)
 			return !placed && trimmed || trimmed != payload.HasEpisodeEvidence(c)
 		}) {
 			return
 		}
-		own := components[len(components)-1]
-		if payload.HasEpisodeEvidence(own) {
-			if want := strings.TrimSpace(own); got != want {
-				t.Errorf("derivedTitle(single video %q) = %q, want %q (a base name carrying episode evidence headlines)", base, got, want)
+		// A component with its spaces made one, or its number spelled anew
+		// ("S1E1" as "S01E01"), is still that component.
+		rest := func(s string) string { return payload.EpisodeToken.ReplaceAllString(s, "") }
+		same := func(c string) bool {
+			c = strings.TrimSpace(c)
+			return got == c || got == multiSpace.ReplaceAllString(c, " ") ||
+				placed && rest(got) == rest(c) && strings.Contains(got, tokenFor(tor, meta))
+		}
+		if own := components[len(components)-1]; payload.HasEpisodeEvidence(own) {
+			if !same(own) {
+				t.Errorf("derivedTitle(single video %q) = %q, want %q (a base name carrying episode evidence headlines)", base, got, strings.TrimSpace(own))
 			}
 			return
 		}
-		for _, component := range components {
-			if got == strings.TrimSpace(component) {
-				return
-			}
+		if slices.ContainsFunc(components, same) {
+			return
 		}
 		t.Errorf("derivedTitle(single video %q) = %q, want a trimmed component of the file's own path", base, got)
 	})

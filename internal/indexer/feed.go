@@ -536,12 +536,22 @@ var (
 )
 
 // unplacedName is base with every episode token and season mark taken out; for a
-// name that is nothing else, group, else base.
+// name that is nothing else, group, else base. What is taken out and the spaces
+// it leaves can bring another token to light ("Show -  07"), so it looks again.
 func unplacedName(base, group string) string {
 	if !hasNonTokenText(base) {
 		return cmp.Or(strings.TrimSpace(group), base)
 	}
-	name := base
+	name := withoutTokens(base)
+	for l, _ := payload.FileToken(name); l != nil; l, _ = payload.FileToken(name) {
+		name = withoutTokens(name)
+	}
+	return cmp.Or(name, strings.TrimSpace(group), base)
+}
+
+// withoutTokens is name without the episode tokens and season marks it shows,
+// and tidied up.
+func withoutTokens(name string) string {
 	for l, sxx := payload.FileToken(name); l != nil; l, sxx = payload.FileToken(name) {
 		start, end := l[0], l[1]
 		if sxx {
@@ -553,8 +563,7 @@ func unplacedName(base, group string) string {
 		name = seasonMark.ReplaceAllString(name, "$1$2")
 	}
 	name = emptyBrackets.ReplaceAllString(name, " ")
-	name = strings.TrimSpace(multiSpace.ReplaceAllString(danglingDash.ReplaceAllString(name, " $1"), " "))
-	return cmp.Or(name, strings.TrimSpace(group), base)
+	return strings.TrimSpace(multiSpace.ReplaceAllString(danglingDash.ReplaceAllString(name, " $1"), " "))
 }
 
 // relabel is base with its last episode token, at FileToken's submatches l,
@@ -703,8 +712,10 @@ func titleBase(name string) string {
 // beyond its episode tokens - i.e. whether it could name a show at all. A
 // fragment that is nothing but its token ("S01E01") is not a release name.
 func hasNonTokenText(s string) bool {
-	stripped := payload.AbsoluteEpisode.ReplaceAllString(payload.EpisodeToken.ReplaceAllString(s, " "), " ")
-	for _, r := range stripped {
+	for before := ""; s != before; { // a token glued to another shows once that is gone
+		before, s = s, payload.AbsoluteEpisode.ReplaceAllString(payload.EpisodeToken.ReplaceAllString(s, " "), " ")
+	}
+	for _, r := range s {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			return true
 		}
