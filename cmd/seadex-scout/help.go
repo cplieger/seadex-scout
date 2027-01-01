@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/cplieger/go/sqlitestore/storecmd"
 )
 
 const (
@@ -27,9 +29,15 @@ var commands = []struct{ name, takes, help string }{
 // told answers help and version on out. They need nothing of the container, so they work also
 // where a start fails. ok is false for every other invocation.
 func told(args []string, out io.Writer) (ok bool) {
-	if len(args) == 1 && args[0] == modeVersion {
+	switch strings.Join(args, " ") {
+	case modeVersion:
 		_, _ = fmt.Fprintln(out, buildName())
 		return true
+	case modeHelp + " " + modeAdmin, modeAdmin + " " + modeHelp:
+		printAdminHelp(out)
+		return true
+	case modeHelp + " " + modeStore, modeStore + " " + modeHelp:
+		return runStoreCommand([]string{modeHelp}, defaultDataDir, out, io.Discard) == storecmd.Done
 	}
 	if len(args) == 0 || len(args) > 2 || args[0] != modeHelp {
 		return false
@@ -41,13 +49,4 @@ func told(args []string, out io.Writer) (ok bool) {
 		}
 	}
 	return ok
-}
-
-// helpFirst turns "help admin" and "help store" into "admin help" and "store help", since those
-// commands list their own.
-func helpFirst(args []string) []string {
-	if len(args) == 2 && args[0] == modeHelp && (args[1] == modeAdmin || args[1] == modeStore) {
-		return []string{args[1], modeHelp}
-	}
-	return args
 }

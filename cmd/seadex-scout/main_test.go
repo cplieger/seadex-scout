@@ -1109,8 +1109,10 @@ func TestHelpAndVersion(t *testing.T) {
 		{words: "version", dir: "data", want: []string{"v9.8.7\n"}},
 		{words: "help", dir: "data", want: []string{"seadex-scout poll [--full | --reevaluate]\n", "seadex-scout admin <command>\n", "seadex-scout store <command>\n", "seadex-scout version\n"}},
 		{words: "help poll", dir: "data", want: []string{"seadex-scout poll [--full | --reevaluate]\n"}},
-		{words: "help admin", dir: t.TempDir(), want: []string{"seadex-scout admin temporary-password"}},
-		{words: "help store", dir: t.TempDir(), want: []string{"seadex-scout store restore"}},
+		{words: "help admin", dir: "data", want: []string{"seadex-scout admin temporary-password"}},
+		{words: "help store", dir: "data", want: []string{"seadex-scout store restore"}},
+		{words: "admin help", dir: "data", want: []string{"seadex-scout admin temporary-password"}},
+		{words: "store help", dir: "data", want: []string{"seadex-scout store restore"}},
 		{words: "help reprot", dir: t.TempDir(), code: 2, want: []string{validArgsHint}},
 		{words: "version 3", dir: t.TempDir(), code: 2, want: []string{validArgsHint}},
 	} {

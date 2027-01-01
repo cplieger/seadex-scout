@@ -77,7 +77,7 @@ func main() {
 		os.Exit(code)
 	}
 
-	args := helpFirst(os.Args[1:])
+	args := os.Args[1:]
 	if told(args, os.Stdout) {
 		return
 	}
