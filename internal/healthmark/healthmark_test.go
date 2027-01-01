@@ -43,7 +43,7 @@ func TestStoppedLoopNamesItself(t *testing.T) {
 	rec := capture.Default(t)
 	synctest.Test(t, func(t *testing.T) {
 		s := healthmark.New()
-		watch := mustLoop(t, s, healthmark.LoopArrWatch, health.Lease{Interval: time.Minute, Cycles: 3})
+		watch := mustLoop(t, s, healthmark.LoopSonarr, health.Lease{Interval: time.Minute, Cycles: 3})
 		tele := mustLoop(t, s, healthmark.LoopFeed, health.Lease{Interval: 2 * time.Second, Cycles: 15})
 		start(t, s)
 		s.Ready()
@@ -62,7 +62,7 @@ func TestStoppedLoopNamesItself(t *testing.T) {
 		}
 		advance(time.Minute + 2*tick)
 		code, b := healthz(t, s)
-		if want := []string{loopSentences[healthmark.LoopArrWatch]}; code != http.StatusServiceUnavailable || !slices.Equal(b.Reasons, want) {
+		if want := []string{loopSentences[healthmark.LoopSonarr]}; code != http.StatusServiceUnavailable || !slices.Equal(b.Reasons, want) {
 			t.Errorf("the arr watch stopped past its lease: %d %v, want 503 %v", code, b.Reasons, want)
 		}
 	})
@@ -154,10 +154,10 @@ func TestRunEndDrainsFirst(t *testing.T) {
 // loops, never armed, name themselves, and with none the owner is named.
 func TestNoOwnerFailsNamingItsLoops(t *testing.T) {
 	s := healthmark.New()
-	mustLoop(t, s, healthmark.LoopArrWatch, health.Lease{Interval: time.Minute, Cycles: 3})
+	mustLoop(t, s, healthmark.LoopSonarr, health.Lease{Interval: time.Minute, Cycles: 3})
 	s.Ready()
-	if code, b := healthz(t, s); code != http.StatusServiceUnavailable || !slices.Equal(b.Reasons, []string{loopSentences[healthmark.LoopArrWatch]}) {
-		t.Errorf("ready with a loop and no owner running: %d %+v, want 503 [%q]", code, b, loopSentences[healthmark.LoopArrWatch])
+	if code, b := healthz(t, s); code != http.StatusServiceUnavailable || !slices.Equal(b.Reasons, []string{loopSentences[healthmark.LoopSonarr]}) {
+		t.Errorf("ready with a loop and no owner running: %d %+v, want 503 [%q]", code, b, loopSentences[healthmark.LoopSonarr])
 	}
 	bare := healthmark.New()
 	bare.Ready()
@@ -172,7 +172,7 @@ func TestNoOwnerFailsNamingItsLoops(t *testing.T) {
 func TestHealthzServesTheOwnersVerdict(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := healthmark.New()
-		watch := mustLoop(t, s, healthmark.LoopArrWatch, health.Lease{Interval: time.Minute, Cycles: 3})
+		watch := mustLoop(t, s, healthmark.LoopSonarr, health.Lease{Interval: time.Minute, Cycles: 3})
 		start(t, s)
 		turn(t.Context(), watch)
 		advance(tick / 2)
@@ -222,7 +222,7 @@ func TestLoopRefusals(t *testing.T) {
 			t.Error("a second Loop(store_care): nil error")
 		}
 		start(t, s)
-		if _, err := s.Loop(healthmark.LoopArrWatch, lease); err == nil {
+		if _, err := s.Loop(healthmark.LoopSonarr, lease); err == nil {
 			t.Error("Loop after Run: nil error")
 		}
 	})

@@ -78,7 +78,7 @@ func New(st *store.Store, src Sources, now func() time.Time) *Watch {
 // nothing, and what it read of an address the settings no longer have counts
 // for nothing.
 func (w *Watch) Tick(ctx context.Context, start time.Time, tg Target, beat func()) error {
-	arr, a := tg.Name, tg.Arr
+	arr := tg.Name
 	w.meet(tg)
 	var failed error
 	call := func(fn func() error) bool {
@@ -87,17 +87,19 @@ func (w *Watch) Tick(ctx context.Context, start time.Time, tg Target, beat func(
 		return failed == nil
 	}
 	var queue []grablog.QueueItem
+	answered := call(func() (err error) { queue, err = tg.Arr.Queue(ctx); return err })
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := w.answer(ctx, tg, start, answered); err != nil {
+		return err
+	}
 	var history []grablog.HistoryRecord
 	var ds []grablog.Download
-	ok := call(func() (err error) { queue, err = a.Queue(ctx); return err }) &&
-		call(func() (err error) { history, err = a.History(ctx, start.Add(-grablog.Kept)); return err })
-	if ok {
-		w.warnUnknown(arr, queue)
-		ds = grablog.Downloads(start, history, queue)
-		if er, sonarr := a.(episodeReader); sonarr {
-			if err := w.readEpisodes(ctx, arr, er, ds, call); err != nil {
-				return err
-			}
+	if answered {
+		var err error
+		if history, ds, err = w.readDownloads(ctx, start, tg, queue, call); err != nil {
+			return err
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -115,7 +117,21 @@ func (w *Watch) Tick(ctx context.Context, start time.Time, tg Target, beat func(
 		ds = nil
 	}
 	w.heard(arr, heardQueue{at: start, items: queue}, ds)
-	return w.observe(ctx, tg, start, failed)
+	return w.observe(ctx, tg, start, answered, failed)
+}
+
+// readDownloads reads through call the rest of a tick from start of tg, whose queue came: the
+// history of a week, what each download of both is, and of which episodes.
+func (w *Watch) readDownloads(ctx context.Context, start time.Time, tg Target, queue []grablog.QueueItem, call func(func() error) bool) (history []grablog.HistoryRecord, ds []grablog.Download, err error) {
+	if !call(func() (err error) { history, err = tg.Arr.History(ctx, start.Add(-grablog.Kept)); return err }) {
+		return nil, nil, nil
+	}
+	w.warnUnknown(tg.Name, queue)
+	ds = grablog.Downloads(start, history, queue)
+	if er, sonarr := tg.Arr.(episodeReader); sonarr {
+		err = w.readEpisodes(ctx, tg.Name, er, ds, call)
+	}
+	return history, ds, err
 }
 
 // meet forgets what the ids of an arr meant before the connections were saved:
@@ -180,9 +196,31 @@ func failureOf(err error, prev *arrwalk.ArrFailure) (arrwalk.ArrFailure, bool) {
 	return f, ok
 }
 
-// answered notes that arr has answered the tick from start or not, and answers since when it has
-// answered each.
-func (w *Watch) answered(arr string, start time.Time, good bool) (since time.Time) {
+// answer notes whether the arr of tg answers the tick from start, as its first call tells. The first
+// answer after a full check that the arr did not answer ends the fault of that check, or says that
+// the arr was there all the time, whatever becomes of the other calls of the tick.
+func (w *Watch) answer(ctx context.Context, tg Target, start time.Time, good bool) error {
+	arr := tg.Name
+	since, first := w.since(arr, start, good), false
+	if !good {
+		return nil
+	}
+	if err := w.st.View(ctx, func(r *store.ReadTx) (err error) { first, err = w.src.Health.ArrUnheard(r, arr, start); return err }); err != nil || !first {
+		return err
+	}
+	return w.st.Write(ctx, opTick, func(tx *store.Tx) error {
+		if on, err := w.src.Current(tx.Read(), arr, tg.Tag); err != nil || !on {
+			return err
+		}
+		if w.src.Back != nil {
+			tx.AfterCommit(w.src.Back)
+		}
+		return w.src.Health.ArrHeard(tx, arr, since, start)
+	})
+}
+
+// since is since when arr has answered each tick of this process, the one from start as good says.
+func (w *Watch) since(arr string, start time.Time, good bool) time.Time {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !good {
@@ -193,56 +231,47 @@ func (w *Watch) answered(arr string, start time.Time, good bool) (since time.Tim
 	return w.answers[arr]
 }
 
-// before is what the store has of arr's watch, if anything, and whether a good tick from start
-// is the first after a full check that arr did not answer.
-func (w *Watch) before(ctx context.Context, arr string, start time.Time, good bool) (prev healthstate.ArrWatchFacts, known, first bool, err error) {
-	err = w.st.View(ctx, func(r *store.ReadTx) (err error) {
-		if prev, known, err = w.src.Health.ArrWatchFacts(r, arr); err == nil && good {
-			first, err = w.src.Health.ArrUnheard(r, arr, start)
-		}
-		return err
-	})
-	return prev, known, first, err
-}
-
-// turnOf is what a tick from start, failed for err or good for nil, makes of prev, with the line
-// that tells it, if any.
-func turnOf(arr string, prev *healthstate.ArrWatchFacts, start time.Time, err error) (next healthstate.ArrWatchFacts, line func(*store.Tx), changed bool) {
+// turnOf is what a tick from start, whose first call was answered or not and which failed for err or
+// was good for nil, makes of prev, with the line that tells it, if any.
+func turnOf(arr string, prev *healthstate.ArrWatchFacts, start time.Time, answered bool, err error) (next healthstate.ArrWatchFacts, line func(*store.Tx), changed bool) {
+	since := prev.AnswersSince
+	if answered && prev.Away {
+		since = start
+	}
 	if err == nil {
 		if prev.Failure == nil {
 			return *prev, nil, false
 		}
-		return healthstate.ArrWatchFacts{AnswersSince: start}, func(tx *store.Tx) { tx.Log().Info("arr.status.recovered", "arr", arr) }, true
+		return healthstate.ArrWatchFacts{AnswersSince: since}, func(tx *store.Tx) { tx.Log().Info("arr.status.recovered", "arr", arr) }, true
 	}
 	f, ok := failureOf(err, prev.Failure)
-	next = healthstate.ArrWatchFacts{Failure: &f, FailingSince: prev.FailingSince}
+	next = healthstate.ArrWatchFacts{AnswersSince: since, Failure: &f, FailingSince: prev.FailingSince, Away: !answered}
 	if next.FailingSince.IsZero() {
 		next.FailingSince = start
 	}
 	next.Failing = start.Sub(next.FailingSince) >= (failedTicks-1)*Interval
 	if prev.Failure != nil && prev.Failure.SameClass(&f) {
-		return next, nil, prev.Failing != next.Failing
+		return next, nil, prev.Failing != next.Failing || prev.Away != next.Away
 	}
 	return next, func(tx *store.Tx) {
 		tx.Log().Warn("arr.status.failed", append([]any{"arr", arr}, arrwalk.LogAttrs(f, ok)...)...)
 	}, true
 }
 
-// observe writes arr's watch component when a tick from start, failed for
-// the reason err or good for nil, changes it: a run of failures begins, its
-// failure's class changes, it reaches failedTicks, or it ends. Both ends of
-// the run are tick start times, so how long a read takes never moves the
-// boundary. A good tick also ends the fault of a full check that arr did not answer, or says that
-// arr was there all the time.
-func (w *Watch) observe(ctx context.Context, tg Target, start time.Time, err error) error {
+// observe writes arr's watch component when a tick from start, whose first call was answered or not
+// and which failed for the reason err or was good for nil, changes it: a run of failures begins, its
+// failure's class changes, it reaches failedTicks, arr answers the first call again or no more, or
+// the run ends. Both ends of the run are tick start times, so how long a read takes never moves the
+// boundary.
+func (w *Watch) observe(ctx context.Context, tg Target, start time.Time, answered bool, err error) error {
 	arr := tg.Name
-	since := w.answered(arr, start, err == nil)
-	prev, known, first, verr := w.before(ctx, arr, start, err == nil)
-	if verr != nil {
+	var prev healthstate.ArrWatchFacts
+	known := false
+	if verr := w.st.View(ctx, func(r *store.ReadTx) (err error) { prev, known, err = w.src.Health.ArrWatchFacts(r, arr); return err }); verr != nil {
 		return verr
 	}
-	next, line, changed := turnOf(arr, &prev, start, err)
-	if known && !changed && !first {
+	next, line, changed := turnOf(arr, &prev, start, answered, err)
+	if known && !changed {
 		return nil
 	}
 	return w.st.Write(ctx, opTick, func(tx *store.Tx) error {
@@ -253,12 +282,6 @@ func (w *Watch) observe(ctx context.Context, tg Target, start time.Time, err err
 		if line != nil {
 			line(tx)
 		}
-		if err := w.src.Health.ObserveArrWatch(tx, arr, next, start); err != nil || !first {
-			return err
-		}
-		if w.src.Back != nil {
-			tx.AfterCommit(w.src.Back)
-		}
-		return w.src.Health.ArrHeard(tx, arr, since, start)
+		return w.src.Health.ObserveArrWatch(tx, arr, next, start)
 	})
 }

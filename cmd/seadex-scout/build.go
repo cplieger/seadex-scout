@@ -304,11 +304,11 @@ func daemonClock() passes.Clock {
 type composed struct {
 	// started is when this process was composed.
 	started time.Time
-	// round is when the arr watch's last whole round began.
-	round atomic.Pointer[time.Time]
-	clock passes.Clock
-	ex    *passes.Executor
-	scout *scout.Scout
+	// rounds is when the last round of the watch of each arr that is over began, by its name.
+	rounds sync.Map
+	clock  passes.Clock
+	ex     *passes.Executor
+	scout  *scout.Scout
 	// server builds what the ports serve, once.
 	server  func() (*server.Server, error)
 	reads   *server.Reads
@@ -358,12 +358,14 @@ type composed struct {
 
 // workLoops are the daemon's work loops on /healthz.
 type workLoops struct {
-	passes, watch, care, feed *health.Loop
+	passes, care, feed *health.Loop
+	// watch are those of the arr watch, by arr.
+	watch map[string]*health.Loop
 }
 
 // addWorkLoops registers the daemon's work loops on marks.
 func addWorkLoops(marks *healthmark.Status) (workLoops, error) {
-	var w workLoops
+	w := workLoops{watch: map[string]*health.Loop{}}
 	var err error
 	add := func(lp **health.Loop, id healthmark.LoopID, lease health.Lease) {
 		if err == nil {
@@ -371,7 +373,11 @@ func addWorkLoops(marks *healthmark.Status) (workLoops, error) {
 		}
 	}
 	add(&w.passes, healthmark.LoopPasses, passes.BeatLease)
-	add(&w.watch, healthmark.LoopArrWatch, arrwatch.Lease)
+	for arr, id := range map[string]healthmark.LoopID{library.ArrSonarr: healthmark.LoopSonarr, library.ArrRadarr: healthmark.LoopRadarr} {
+		var lp *health.Loop
+		add(&lp, id, arrwatch.Lease)
+		w.watch[arr] = lp
+	}
 	add(&w.care, healthmark.LoopStoreCare, careLease)
 	add(&w.feed, healthmark.LoopFeed, feedLease)
 	return w, err
@@ -697,17 +703,17 @@ func (c *composed) nextFull(r *store.ReadTx, repeats bool) (passes.Next, error) 
 }
 
 func (c *composed) fullFacts(r *store.ReadTx) (passes.Facts, error) {
-	f := passes.Facts{Heard: map[string]time.Time{}, Saved: c.fetch.fullAskedAt()}
-	if round := c.round.Load(); round != nil {
-		f.Round = *round
-	}
+	f := passes.Facts{Heard: map[string]time.Time{}, Round: map[string]time.Time{}, Saved: c.fetch.fullAskedAt()}
 	for _, arr := range []string{library.ArrSonarr, library.ArrRadarr} {
 		facts, known, err := c.schema.health.ArrWatchFacts(r, arr)
 		if err != nil {
 			return f, err
 		}
-		if known && facts.Failure == nil {
+		if known && !facts.Away {
 			f.Heard[arr] = facts.AnswersSince
+		}
+		if began, is := c.rounds.Load(arr); is {
+			f.Round[arr], _ = began.(time.Time)
 		}
 	}
 	fetched, err := c.schema.inputs.CatalogueFetchedAt(r)
@@ -1584,17 +1590,24 @@ func (c *composed) runTimer(ctx context.Context, first passes.Request) {
 	}, first)
 }
 
-// runWatch runs c's arr watch on its loop's 60-second beat tick over the
-// arrs the fetch configuration holds until ctx ends.
-func runWatch(ctx context.Context, c *composed) {
-	c.watch.Run(ctx, watchLoop(c, c.loops.watch.C()))
+// runWatch runs c's watch of arr on its loop's 60-second beat tick, as the
+// fetch configuration has that arr, until ctx ends.
+func runWatch(ctx context.Context, c *composed, arr string) {
+	c.watch.Run(ctx, arr, watchLoop(c, arr, c.loops.watch[arr].C()))
 }
 
-// watchLoop is c's arr watch loop on ticks, beating c's watch loop.
-func watchLoop(c *composed, ticks <-chan time.Time) arrwatch.Loop {
+// watchLoop is c's watch of arr on ticks, beating the loop of that arr.
+func watchLoop(c *composed, arr string, ticks <-chan time.Time) arrwatch.Loop {
 	return arrwatch.Loop{
-		Ticks: ticks, Beat: c.loops.watch.Beat, Targets: c.fetch.watched,
-		After: func(_ context.Context, began time.Time) { c.round.Store(&began) },
+		Ticks: ticks, Beat: c.loops.watch[arr].Beat,
+		Target: func() (tg arrwatch.Target, on bool) {
+			all := c.fetch.watched()
+			if i := slices.IndexFunc(all, func(tg arrwatch.Target) bool { return tg.Name == arr }); i >= 0 {
+				return all[i], true
+			}
+			return tg, false
+		},
+		After: func(_ context.Context, began time.Time) { c.rounds.Store(arr, began) },
 	}
 }
 

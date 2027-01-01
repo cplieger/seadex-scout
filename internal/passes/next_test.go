@@ -66,8 +66,8 @@ func TestNextFull(t *testing.T) {
 	in := func(d time.Duration) passes.Next { return passes.Next{At: t0.Add(d)} }
 	again := func(d time.Duration) passes.Next { return passes.Next{At: t0.Add(d), Repeat: true} }
 	owed := func(at time.Time) passes.Next { return passes.Next{At: at, Owed: true} }
-	hears := func(since, round time.Duration) (map[string]time.Time, time.Time) {
-		return map[string]time.Time{"sonarr": t0.Add(since)}, t0.Add(round)
+	hears := func(since, round time.Duration) (heard, rounds map[string]time.Time) {
+		return map[string]time.Time{"sonarr": t0.Add(since)}, map[string]time.Time{"sonarr": t0.Add(round)}
 	}
 	sonarrRuns := func(n int) []passes.Record {
 		return ending(n, func(at time.Time) passes.Record { return lacks(at, sonarrAway) })
@@ -307,7 +307,7 @@ func TestFullChecksInThreeDays(t *testing.T) {
 			}
 			for now := time.Duration(0); now < span; now += time.Minute {
 				hear(now)
-				f := passes.Facts{Heard: map[string]time.Time{}, Round: t0.Add(now), Fulls: fulls}
+				f := passes.Facts{Heard: map[string]time.Time{}, Round: map[string]time.Time{"sonarr": t0.Add(now)}, Fulls: fulls}
 				if heard {
 					f.Heard["sonarr"] = since
 				}

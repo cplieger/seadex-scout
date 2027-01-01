@@ -558,14 +558,14 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
 | `key_file_missing: ...`, `key_file_foreign: ...`, `key_file_older: ...`, `key_file_unusable: ...` | The key file does not open what is stored | A start that finds the right file, or a new one that `admin new-key` made |
 | `deadline_passed: ...` | No check has finished for three quick-check intervals, and at least 3 hours, or for 27 hours after the last full check when that comes first. With `trigger_only` set in Checks, it is 27 hours after the last full check. It counts anew from each start, and not while nothing can be saved | A check finishes |
 | `the pass executor has stopped finishing passes` | No check has finished for 27 hours, the daily full check plus 3 hours for a slow one, whatever the cadence. A check that failed counts as finished, and a cancelled or interrupted one does not | A check finishes |
-| `the arr watch loop has stopped` | The look at the queues of Sonarr and Radarr each minute made no progress for 3 minutes, a minute plus the 2 minutes that one call may take | It moves again |
+| `the watch of Sonarr has stopped`, `the watch of Radarr has stopped` | The look at that app each minute made no progress for 3 minutes, a minute plus the 2 minutes that one call may take. An app that does not answer is not a fault of seadex-scout | It moves again |
 | `the feed watch loop has stopped` | The loop that judges the indexer and looks for everything in this table made no progress for 2 minutes and a half. A quiet indexer is not a fault | It moves again |
 | `the store care loop has stopped` | The hourly care of the store did not come for more than an hour | It moves again |
 | `the loop that looks after the closed store has stopped` | The store cannot be opened, and the look each minute made no progress for 4 minutes | It moves again |
 | `seadex-scout's health check has stopped updating` | The part that keeps the health status stopped, so none of the other answers can be trusted | A restart |
 | `seadex-scout is starting or stopping` | It starts, until it has looked at all of the above once and up to 5 seconds more. It stops, and the port of the web UI drains. Its own port closes last, so a new probe then fails to connect | The start is over |
 
-A loop that stopped is in the log too: `health.loop.stalled` at `warn` with `loop_id` set to `passes`, `arr_watch`, `feed`, `store_care` or `hold`, and `health.loop.resumed` at `info` when it moves again.
+A loop that stopped is in the log too: `health.loop.stalled` at `warn` with `loop_id` set to `passes`, `watch_sonarr`, `watch_radarr`, `feed`, `store_care` or `hold`, and `health.loop.resumed` at `info` when it moves again.
 
 While the store cannot be opened, seadex-scout holds. It runs no checks, keeps the store locked and writes nothing to it, and the web UI and the indexer answer every request with one plain-text `503` naming the cause and the commands that help. It logs `store.file.open_failed` at `error` on start and every 10 minutes, with the cause in `reason` and the newest backup of the settings and findings this version can take back in `newest_backup`, or `none`. `store_unreadable` means the store could not be read. `why` in that line and `reason` in the condition at `GET /api/status` say which of these it is:
 

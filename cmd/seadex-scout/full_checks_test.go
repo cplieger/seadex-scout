@@ -60,7 +60,7 @@ func (l *life) check(kind passes.Kind, repeat bool) {
 func (l *life) start() {
 	l.t.Helper()
 	l.runComposedExecutor(l.t)
-	l.c.round.Store(nil)
+	l.c.rounds.Clear()
 	first := l.c.firstPass(l.t.Context(), l.deps.open.Build)
 	l.check(first.Kind, first.Repeat)
 }
@@ -69,7 +69,6 @@ func (l *life) start() {
 // only a real round of the watch hears.
 func (l *life) minutes(n int, each func(minute int) (changed bool)) {
 	l.t.Helper()
-	loop := watchLoop(l.c, nil)
 	look := func() {
 		if err := l.c.db.db.View(l.t.Context(), func(r *store.ReadTx) (err error) { l.facts, err = l.c.fullFacts(r); return err }); err != nil {
 			l.t.Fatal(err)
@@ -81,8 +80,10 @@ func (l *life) minutes(n int, each func(minute int) (changed bool)) {
 			l.watchRound(l.t)
 			look()
 		}
-		loop.After(l.t.Context(), l.clock.now())
-		l.facts.Round = l.clock.now()
+		l.roundsOver(l.t, l.clock.now())
+		for _, arr := range []string{library.ArrSonarr, library.ArrRadarr} {
+			l.facts.Round[arr] = l.clock.now()
+		}
 		if quiet := l.clock.now().Before(passes.NextFull(&l.facts, true).At); quiet && m%60 != 0 {
 			continue
 		}
@@ -304,7 +305,7 @@ func TestTheStartsFullCheckEndsWithoutAResult(t *testing.T) {
 				l.reopen(t, harnessOptions{noSeed: true})
 			}
 			l.runComposedExecutor(t)
-			l.c.round.Store(nil)
+			l.c.rounds.Clear()
 			before := len(l.runRows(t))
 			l.fullChecked(l.c.firstPass(t.Context(), l.deps.open.Build), tc.during)
 			l.minutes(20*60, nil)

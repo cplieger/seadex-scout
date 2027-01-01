@@ -77,7 +77,7 @@ func TestWhatTurnsTheContainerUnhealthy(t *testing.T) {
 			submit(t, p.c.ex, passes.KindFull)
 			want := func(when string, red ...string) {
 				t.Helper()
-				got := slices.DeleteFunc(p.unhealthy(), func(r string) bool { return strings.HasSuffix(r, " loop has stopped") }) // which no test runs
+				got := slices.DeleteFunc(p.unhealthy(), func(r string) bool { return strings.HasSuffix(r, " has stopped") }) // which no test runs
 				if !slices.EqualFunc(got, red, func(said, code string) bool { return strings.HasPrefix(said, code+": ") }) {
 					t.Errorf("%s /healthz says %q, want %q", when, got, red)
 				}

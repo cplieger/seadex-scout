@@ -51,7 +51,8 @@ const ownerSentence = "seadex-scout's health check has stopped updating"
 // loopSentences is each work loop's one fixed plain sentence.
 var loopSentences = map[healthmark.LoopID]string{
 	healthmark.LoopPasses:    "the pass executor has stopped finishing passes",
-	healthmark.LoopArrWatch:  "the arr watch loop has stopped",
+	healthmark.LoopSonarr:    "the watch of Sonarr has stopped",
+	healthmark.LoopRadarr:    "the watch of Radarr has stopped",
 	healthmark.LoopFeed:      "the feed watch loop has stopped",
 	healthmark.LoopStoreCare: "the store care loop has stopped",
 	healthmark.LoopHold:      "the loop that looks after the closed store has stopped",
@@ -85,7 +86,8 @@ func advance(d time.Duration) {
 func TestLoopIDs(t *testing.T) {
 	want := map[healthmark.LoopID]string{
 		healthmark.LoopPasses:    "passes",
-		healthmark.LoopArrWatch:  "arr_watch",
+		healthmark.LoopSonarr:    "watch_sonarr",
+		healthmark.LoopRadarr:    "watch_radarr",
 		healthmark.LoopFeed:      "feed",
 		healthmark.LoopStoreCare: "store_care",
 		healthmark.LoopHold:      "hold",

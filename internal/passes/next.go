@@ -97,10 +97,9 @@ func waitAfter(n int) time.Duration {
 
 // Facts are what the time of the next full check depends on.
 type Facts struct {
-	// Heard is since when each arr that answers the arr watch does, and Round when the
-	// last whole round of that watch began.
-	Heard map[string]time.Time
-	Round time.Time
+	// Heard is since when each arr that answers the arr watch does, and Round when the last
+	// round of each that is over began.
+	Heard, Round map[string]time.Time
 	// SeaDexAnswered is when a quick check last reached SeaDex.
 	SeaDexAnswered time.Time
 	// Saved is when a save last changed what only a full check reads.
@@ -232,7 +231,7 @@ func (f *Facts) again(m Missing, ended []Record) (at time.Time, ok bool) {
 			}
 			return since, row < maxRepeats
 		}
-		at, ok = f.Round, hears && f.Round.After(last.At)
+		at, ok = f.Round[arr], hears && f.Round[arr].After(last.At)
 	case m == MissingSeaDex:
 		at, ok = f.SeaDexAnswered, f.SeaDexAnswered.After(last.At)
 	case strings.HasPrefix(string(m), titlePrefix):

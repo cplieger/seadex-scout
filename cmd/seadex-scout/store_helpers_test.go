@@ -164,6 +164,14 @@ func (p *passHarness) watchRound(t harnessT) {
 	}
 }
 
+// roundsOver tells the daemon that the round of each arr that began at the time at is over.
+func (p *passHarness) roundsOver(t harnessT, at time.Time) {
+	t.Helper()
+	for _, arr := range []string{library.ArrSonarr, library.ArrRadarr} {
+		watchLoop(p.c, arr, nil).After(t.Context(), at)
+	}
+}
+
 // runRows reads every stored run, by id.
 func (p *passHarness) runRows(t harnessT) []passes.Record {
 	t.Helper()

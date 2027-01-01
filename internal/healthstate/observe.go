@@ -128,7 +128,7 @@ func (t *Tables) ObserveArr(tx *store.Tx, arr string, f *ArrFacts, failure *arrw
 		if kept.FailedRow = 1; before.Heard {
 			kept.FailedRow += before.FailedRow
 		}
-		kept.Present = before.Present && watch.Failure == nil && kept.Failure.Unanswered()
+		kept.Present = before.Present && !watch.Away && kept.Failure.Unanswered()
 		kept.Heard = kept.Present
 	}
 	kept.Unread = make([]SeriesFailure, len(f.Unread))

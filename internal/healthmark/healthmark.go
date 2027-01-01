@@ -18,7 +18,8 @@ type LoopID string
 // The work loops, each registered by its owner when it runs in this mode.
 const (
 	LoopPasses    LoopID = "passes"
-	LoopArrWatch  LoopID = "arr_watch"
+	LoopSonarr    LoopID = "watch_sonarr"
+	LoopRadarr    LoopID = "watch_radarr"
 	LoopFeed      LoopID = "feed"
 	LoopStoreCare LoopID = "store_care"
 	// LoopHold is the one of a daemon whose store cannot open.
@@ -39,7 +40,8 @@ var loopSentences = []struct {
 	sentence string
 }{
 	{LoopPasses, "the pass executor has stopped finishing passes"},
-	{LoopArrWatch, "the arr watch loop has stopped"},
+	{LoopSonarr, "the watch of Sonarr has stopped"},
+	{LoopRadarr, "the watch of Radarr has stopped"},
 	{LoopFeed, "the feed watch loop has stopped"},
 	{LoopStoreCare, "the store care loop has stopped"},
 	{LoopHold, "the loop that looks after the closed store has stopped"},

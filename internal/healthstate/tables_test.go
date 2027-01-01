@@ -416,7 +416,7 @@ func TestAnArrThatGaveNoLibraryAndThenGoesAway(t *testing.T) {
 		return errors.Join(
 			f.h.ObserveArr(tx, "sonarr", &walk, &slow, t0.Add(time.Minute)),
 			f.h.ArrHeard(tx, "sonarr", t0, t0.Add(2*time.Minute)),
-			f.h.ObserveArrWatch(tx, "sonarr", healthstate.ArrWatchFacts{FailingSince: t0.Add(time.Hour), Failure: &refused}, t0.Add(time.Hour)),
+			f.h.ObserveArrWatch(tx, "sonarr", healthstate.ArrWatchFacts{FailingSince: t0.Add(time.Hour), Failure: &refused, Away: true}, t0.Add(time.Hour)),
 			f.h.ObserveArr(tx, "sonarr", &walk, &refused, t0.Add(time.Hour)),
 		)
 	})

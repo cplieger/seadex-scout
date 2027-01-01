@@ -11,6 +11,7 @@ import (
 
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
+	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -57,7 +58,7 @@ func (p *passHarness) runLoops(t *testing.T, first passes.Kind) (stop func()) {
 
 // The composed daemon's arr watch, store care and feed watch loops each beat
 // their own health loop: they hold past the store care lease, and stopping
-// only the arr watch fails /healthz naming that loop alone once its lease
+// only the watch of one arr fails /healthz naming that loop alone once its lease
 // passes.
 func TestWorkLoopsBeatTheirOwnHealthLoop(t *testing.T) {
 	t.Parallel()
@@ -73,7 +74,8 @@ func TestWorkLoopsBeatTheirOwnHealthLoop(t *testing.T) {
 		var loops sync.WaitGroup
 		t.Cleanup(func() { cancel(); loops.Wait() })
 		ownHealth(ctx, p.deps.marks)
-		loops.Go(func() { runWatch(watchCtx, c) })
+		loops.Go(func() { runWatch(watchCtx, c, library.ArrSonarr) })
+		loops.Go(func() { runWatch(ctx, c, library.ArrRadarr) })
 		loops.Go(func() { runCare(ctx, c) })
 		loops.Go(func() { runFeedWatch(ctx, c) })
 		p.deps.marks.Ready()
@@ -91,7 +93,7 @@ func TestWorkLoopsBeatTheirOwnHealthLoop(t *testing.T) {
 			}
 		})
 		minutes(2, func(int) {})
-		if got, want := failingHealth(p.deps.marks), []string{"the arr watch loop has stopped"}; !slices.Equal(got, want) {
+		if got, want := failingHealth(p.deps.marks), []string{"the watch of Sonarr has stopped"}; !slices.Equal(got, want) {
 			t.Errorf("past the arr watch's lease with only it stopped: failing checks %v, want %v", got, want)
 		}
 	})

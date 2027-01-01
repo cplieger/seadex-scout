@@ -188,12 +188,11 @@ func TestATitleNeverReadWholeGoesWithItsArrsWord(t *testing.T) {
 // timer asks for after each, run to its end.
 func (h *importHarness) watchAsks(t *testing.T) func() int {
 	t.Helper()
-	loop := watchLoop(h.c, nil)
 	return func() int {
 		t.Helper()
 		began := h.clock.now()
 		h.watchRound(t)
-		loop.After(t.Context(), began)
+		h.roundsOver(t, began)
 		due, repeat := h.c.fullDue(true, false)
 		if !due {
 			return 0
@@ -210,7 +209,7 @@ func (h *importHarness) radarrGoes(t *testing.T) {
 	t.Helper()
 	h.write(t, func(tx *store.Tx) error {
 		return h.c.schema.health.ObserveArrWatch(tx, "radarr", healthstate.ArrWatchFacts{
-			Failure: &arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable}, FailingSince: h.clock.now(),
+			Failure: &arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable}, FailingSince: h.clock.now(), Away: true,
 		}, h.clock.now())
 	})
 }

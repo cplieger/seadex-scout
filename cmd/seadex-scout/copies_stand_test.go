@@ -99,7 +99,7 @@ func TestCheckWithoutKeysKeepsWhatIsKnown(t *testing.T) {
 	p.clock.advance(time.Minute)
 	began := p.clock.now()
 	p.watchRound(t)
-	watchLoop(p.c, nil).After(t.Context(), began)
+	p.roundsOver(t, began)
 	if due, _ := p.c.fullDue(true, false); !due {
 		t.Error("no full check is due once the key file is back and the arrs answer")
 	}

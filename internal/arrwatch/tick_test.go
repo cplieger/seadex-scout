@@ -405,6 +405,48 @@ func TestFailedTicks(t *testing.T) {
 	})
 }
 
+// TestTheFirstAnswerOfATickCounts: an arr whose queue answers is there, whatever becomes of its
+// history, so the fault of a full check that it did not answer ends with that answer, before the
+// history has come. The watch goes on to say that it lacks the history.
+func TestTheFirstAnswerOfATickCounts(t *testing.T) {
+	f, a := newFixture(t), newArrFake(t, sonarr4Wire)
+	sonarr := healthstate.ComponentID(healthstate.KindArr, "sonarr")
+	verdict := func() (v healthstate.Verdict) {
+		t.Helper()
+		storetest.Read(t, f.st, func(r *store.ReadTx) error {
+			c, _, err := f.health.Condition(r, sonarr, f.now)
+			v = c.Verdict
+			return err
+		})
+		return v
+	}
+	away := readFailure{status: http.StatusBadGateway}
+	a.fail(queueRead, away)
+	f.tick(a, 0)
+	storetest.Write(t, f.st, func(tx *store.Tx) error {
+		return f.health.ObserveArr(tx, "sonarr", &healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed, WalkBegan: t0},
+			&arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: http.StatusBadGateway, Transient: true}, t0)
+	})
+	a.mend()
+	a.fail(historyRead, away)
+	var during healthstate.Verdict
+	f.tickOn(a, savedMeanwhile{Arr: a.client(t), save: func() { during = verdict() }}, 1)
+	if during.State != healthstate.Degraded || verdict() != during {
+		t.Errorf("while the history is asked for = %+v and after it %+v, want the fault over in both", during, verdict())
+	}
+	storetest.Read(t, f.st, func(r *store.ReadTx) error {
+		facts, _, err := f.health.ArrWatchFacts(r, "sonarr")
+		if facts.Away || facts.Failure == nil || !facts.AnswersSince.Equal(t0.Add(time.Minute)) {
+			t.Errorf("the watch has %+v, want an arr that answers since the second tick and gives no history", facts)
+		}
+		return err
+	})
+	for n := 2; n <= 7; n++ {
+		f.tick(a, n)
+	}
+	f.wantFailing("sonarr", t0, arrwalk.FailureStatus)
+}
+
 // savedMeanwhile is an arr whose connection somebody saves while a tick reads
 // its history.
 type savedMeanwhile struct {

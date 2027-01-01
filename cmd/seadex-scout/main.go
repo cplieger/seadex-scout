@@ -35,6 +35,7 @@ import (
 	"github.com/cplieger/go/sqlitestore/storecmd"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/indexer"
+	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/shutdown"
@@ -407,7 +408,8 @@ func run(dir string, held int) (err error) {
 	loops.Go(func() { c.runTimer(ctx, first) })
 	loops.Go(func() { runCare(ctx, c) })
 	loops.Go(func() { c.runNights(ctx) })
-	loops.Go(func() { runWatch(ctx, c) })
+	loops.Go(func() { runWatch(ctx, c, library.ArrSonarr) })
+	loops.Go(func() { runWatch(ctx, c, library.ArrRadarr) })
 	loops.Go(func() { runFeedWatch(ctx, c) })
 
 	<-ctx.Done()

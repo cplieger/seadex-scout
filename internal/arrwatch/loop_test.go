@@ -56,10 +56,10 @@ func TestRunBeatsAfterEveryWake(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			watch.Run(ctx, arrwatch.Loop{
-				Ticks:   lp.C(),
-				Beat:    lp.Beat,
-				Targets: func() []arrwatch.Target { return nil },
+			watch.Run(ctx, "sonarr", arrwatch.Loop{
+				Ticks:  lp.C(),
+				Beat:   lp.Beat,
+				Target: func() (tg arrwatch.Target, on bool) { return tg, false },
 			})
 		}()
 		time.Sleep(10 * arrwatch.Lease.Duration())
@@ -106,10 +106,10 @@ func TestSlowRoundBeatsAfterEveryCall(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			watch.Run(ctx, arrwatch.Loop{
-				Ticks:   lp.C(),
-				Beat:    lp.Beat,
-				Targets: func() []arrwatch.Target { return []arrwatch.Target{{Name: "sonarr", Arr: slowArr{took}}} },
+			watch.Run(ctx, "sonarr", arrwatch.Loop{
+				Ticks:  lp.C(),
+				Beat:   lp.Beat,
+				Target: func() (arrwatch.Target, bool) { return arrwatch.Target{Name: "sonarr", Arr: slowArr{took}}, true },
 			})
 		}()
 		for at := range 2 * took / time.Minute {
@@ -123,38 +123,46 @@ func TestSlowRoundBeatsAfterEveryCall(t *testing.T) {
 	})
 }
 
-// TestRounds: a round reads every enabled arr at once at the start and on a
-// tick, and forgets what an arr turned off said.
+// TestRounds: the loop of an arr reads it at once at the start and on each tick, and forgets what it
+// said once it is turned off. One that does not answer holds up neither its own loop for longer than
+// the call nor the other arr at all.
 func TestRounds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
-		son, rad := &countingArr{}, &countingArr{}
-		targets := []arrwatch.Target{{Name: "sonarr", Arr: son}, {Name: "radarr", Arr: rad}}
-		ticks := make(chan time.Time)
+		rad, off := &countingArr{}, false
 		ctx, stop := context.WithCancel(t.Context())
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			f.watch.Run(ctx, arrwatch.Loop{Ticks: ticks, Beat: func() {}, Targets: func() []arrwatch.Target { return targets }})
-		}()
-		want := func(why string, sonarrRounds, radarrRounds int, radarrHeard bool) {
-			t.Helper()
-			synctest.Wait()
-			if son.rounds != sonarrRounds || rad.rounds != radarrRounds {
-				t.Errorf("%s: sonarr was read %d times and radarr %d, want %d and %d", why, son.rounds, rad.rounds, sonarrRounds, radarrRounds)
-			}
-			if g := f.log.Read(); !g.Heard("sonarr") || g.Heard("radarr") != radarrHeard {
-				t.Errorf("%s: heard sonarr %t, radarr %t; want true, %t", why, g.Heard("sonarr"), g.Heard("radarr"), radarrHeard)
-			}
+		defer stop()
+		run := func(arr string, reads arrwatch.Arr, on func() bool) (over func() int) {
+			ticker, rounds, done := time.NewTicker(arrwatch.Interval), 0, make(chan struct{})
+			go func() {
+				defer close(done)
+				defer ticker.Stop()
+				f.watch.Run(ctx, arr, arrwatch.Loop{
+					Ticks: ticker.C, Beat: func() {},
+					Target: func() (arrwatch.Target, bool) { return arrwatch.Target{Name: arr, Arr: reads}, on() },
+					After:  func(context.Context, time.Time) { rounds++ },
+				})
+			}()
+			t.Cleanup(func() { stop(); <-done })
+			return func() int { synctest.Wait(); return rounds }
 		}
-		want("the start", 1, 1, true)
-		ticks <- time.Time{}
-		want("a tick", 2, 2, true)
-		targets = targets[:1]
-		ticks <- time.Time{}
-		want("a tick after radarr was turned off", 3, 2, false)
-		stop()
-		<-done
+		sonarr := run("sonarr", slowArr{119 * time.Second}, func() bool { return true })
+		radarr := run("radarr", rad, func() bool { return !off })
+		if n := radarr(); n != 1 || rad.rounds != 1 || !f.log.Read().Heard("radarr") {
+			t.Errorf("at the start radarr was read %d times in %d rounds, want once", rad.rounds, n)
+		}
+		time.Sleep(3*time.Minute + time.Second)
+		if n := sonarr(); n != 0 {
+			t.Errorf("%d rounds of sonarr are over, want none: nothing here is tested else", n)
+		}
+		if n := radarr(); n != 4 || rad.rounds != 4 {
+			t.Errorf("while sonarr does not answer radarr was read %d times in %d rounds, want each minute", rad.rounds, n)
+		}
+		off = true
+		time.Sleep(time.Minute)
+		if n := radarr(); n != 5 || rad.rounds != 4 || f.log.Read().Heard("radarr") {
+			t.Errorf("turned off, radarr was read %d times in %d rounds and is heard %t; want no read more and nothing heard", rad.rounds, n, f.log.Read().Heard("radarr"))
+		}
 	})
 }
 
