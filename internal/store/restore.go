@@ -29,14 +29,21 @@ func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	if _, err := tx.ExecContext(ctx, "update meta set restore_told = 0"); err != nil {
 		return err
 	}
+	return wentBack(ctx, today, tx)
+}
+
+// wentBack is the app part's hook of a return to an earlier state, and the end of a restore's.
+func wentBack(ctx context.Context, today, tx *sqlitestore.Tx) error {
+	if err := forgetEnds(ctx, tx); err != nil {
+		return err
+	}
 	return keepFeedKeys(ctx, today, tx)
 }
 
-// keepFeedKeys, the hook of a return to an earlier state too, puts today's feed keys in the
-// place of those of then: one made since still reads the feed, one revoked since stays revoked,
-// and one planted in a backup opens nothing. Where today has none, or nobody can read it,
-// nobody can tell which were revoked since, and a feed key opens links that carry the key of
-// Prowlarr. So all of then come back revoked.
+// keepFeedKeys puts today's feed keys in the place of those of then: one made since still
+// reads the feed, one revoked since stays revoked, and one planted in a backup opens nothing.
+// Where today has none, or nobody can read it, nobody can tell which were revoked since, and a
+// feed key opens links that carry the key of Prowlarr. So all of then come back revoked.
 func keepFeedKeys(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	some := false
 	if today != nil {
@@ -126,6 +133,6 @@ func (st *Store) Start(ctx context.Context, closers ...func(*Tx) error) error {
 				return err
 			}
 		}
-		return nil
+		return countEnd(tx)
 	})
 }

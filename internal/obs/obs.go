@@ -24,6 +24,7 @@ type Metrics struct {
 	fullCheck  *measure.Gauge
 	conditions *measure.Desc
 	info       *measure.Desc
+	ends       *measure.Desc
 	requests   *measure.LabeledCounter
 	latency    *measure.LabeledHistogram
 	source     atomic.Pointer[conditionSource]
@@ -52,6 +53,8 @@ func New(version string) *Metrics {
 		conditions: conditionDesc(),
 		info: measure.NewGaugeDesc("info",
 			"Always 1, labelled with the public address of the app, empty while none is set.", measure.UnitNone, []string{"public_url"}),
+		ends: measure.NewCounterDesc("unclean_ends_total",
+			"Times the app served and then ended though nobody had stopped it, counted by the next start.", measure.UnitCount, nil),
 		requests: measure.NewLabeledCounter("http_requests_total",
 			"Requests the web UI port answered outside the Torznab feed and the event stream, by route, status and gate refusal.", measure.UnitCount,
 			[]string{"method", "route", "code", "refusal"}),
@@ -60,7 +63,7 @@ func New(version string) *Metrics {
 			[]string{"method", "route"}),
 	}
 	m.reg.MustRegister(storeOpen(1), buildInfo(version), m.deadline, m.fullCheck,
-		m.requests, m.latency, measure.NewCollector(m.collect, m.conditions, m.info))
+		m.requests, m.latency, measure.NewCollector(m.collect, m.conditions, m.info, m.ends))
 	return m
 }
 
@@ -141,6 +144,7 @@ func (m *Metrics) collect(ctx context.Context, e *measure.Emitter) error {
 	if src == nil {
 		return nil
 	}
+	e.Emit(m.ends, float64(src.st.UncleanEnds()))
 	var in *Inputs
 	err := src.st.View(ctx, func(r *store.ReadTx) (err error) {
 		in, err = src.tables.read(r)

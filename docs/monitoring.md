@@ -28,6 +28,7 @@ The page answers only to an IP address, `localhost` and the names in `ALLOWED_HO
 | `seadex_scout_feed_last_read_timestamp_seconds` | gauge | `class` | when Sonarr or Radarr last read the feed |
 | `seadex_scout_feed_class_enabled` | gauge | `class` | `1` for each class whose app is on |
 | `seadex_scout_store_open` | gauge | none | `1` once the store opened, `0` while it cannot open |
+| `seadex_scout_unclean_ends_total` | counter | none | how often seadex-scout ended while it served, though nobody had stopped it. Each start counts the end before it. After a restore it begins at `0` |
 | `seadex_scout_store_file_bytes` | gauge | `file` | size of the file with what its log still holds. `file` is `seadex-scout`, or `accounts` for the people and their keys |
 | `seadex_scout_store_unused_bytes` | gauge | `file` | room of deleted rows inside the file, which new rows use again |
 | `seadex_scout_store_max_bytes` | gauge | `file` | limit of the file |
@@ -141,11 +142,12 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 | `app.server.start_interrupted` | warn | The container was stopped during the start |
 | `app.restart.wanted` | info | seadex-scout ends so that its next start brings a backup back |
 | `app.listener.opened` | info | A port is open: `serves` says what for, `addr` and `url` where |
-| `app.listener.failed` | error | A port stopped answering, so seadex-scout ends |
+| `app.listener.failed` | error | A port stopped, and the others with it. The checks go on, and `SeadexScoutDown` fires. Restart the container |
 | `app.listener.stopped` | warn | A port stopped with an error during the end |
 | `app.listener.cut` | warn | Requests that still ran at the end were cut off |
 | `app.request.still_running` | warn | One request did not stop when it was cut off |
 | `live.lists.timed_out` | warn | Open pages did not let go of their connection in time at the end |
+| `app.serving.unnoted` | warn | The next start can miscount `seadex_scout_unclean_ends_total` |
 | `app.sign_in.stop_failed` | error | The sign-in did not stop cleanly at the end |
 | `app.health.stopped` | error | The health status is no longer kept, so `/healthz` answers `503` |
 | `app.command.refused` | error | The command after `seadex-scout` is not known. `valid` lists them |
@@ -394,12 +396,12 @@ Load [`alerts/promql.yaml`](../alerts/promql.yaml) into Prometheus, Mimir, vmale
 | `SeadexScoutScanStalled` | no check finished by the deadline its cadence sets | warning |
 | `SeadexScoutReconcileStalled` | no full check completed in 72 hours | warning |
 | `SeadexScoutStoreUnavailable` | seadex-scout cannot open its store and runs no checks | warning |
-| `SeadexScoutRestarting` | seadex-scout restarted 3 times in an hour | warning |
+| `SeadexScoutCrashing` | seadex-scout ended 3 times in an hour though nobody had stopped it | warning |
 | `SeadexScoutBetterReleaseFound` | SeaDex recommends a better release than yours, or a newer revision of your group | info |
 | `SeadexScoutMixedGroupManual` | your files span several release groups, so you check by hand which one you have | info |
 | `SeadexScoutReleaseUnverifiable` | SeaDex recommends a release for a Sonarr series whose episode order seadex-scout cannot map | info |
 
-Thresholds, `for:` windows and `severity` labels are starting points. seadex-scout applies its own thresholds before it sets a condition to `1`, so each condition rule adds only `for: 5m`. Only `SeadexScoutDown` and `SeadexScoutRestarting` name the scrape job, so keep the job name `seadex-scout` or change those rules' matchers to yours. Route the warning rules to a receiver that sends resolved notifications, so you hear when a problem ends.
+Thresholds, `for:` windows and `severity` labels are starting points. seadex-scout applies its own thresholds before it sets a condition to `1`, so each condition rule adds only `for: 5m`. Only `SeadexScoutDown` names the scrape job, so keep the job name `seadex-scout` or change its matchers to yours. Route the warning rules to a receiver that sends resolved notifications, so you hear when a problem ends.
 
 ### The release route
 
@@ -460,7 +462,7 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
 - `SeadexScoutFeedNotRead` fires for Sonarr or Radarr when it read the feed in the last week but not in the last 8 hours, with any feed key. The longest RSS interval Sonarr and Radarr accept is 2 hours. It ends when the app reads again or is turned off, or after a week. If you use the feed for manual searches only, leave this rule out.
 - `SeadexScoutScanStalled` fires when no check finished by its deadline: three quick-check intervals after the last finished check, and at least 3 hours, or 27 hours after the last full check when that comes first. With `trigger_only` set in Checks, it is 27 hours after the last full check. `/healthz` turns `503` at the same time, and the container is unhealthy.
 - `SeadexScoutReconcileStalled` counts from the process start until a first full check completes, so a new install does not fire it at once.
-- `SeadexScoutRestarting` reads `process_start_time_seconds`. The log's last ERROR line before each restart says why. A container with too little memory is killed without a line. A full disk or a `/data` that cannot be written stops no running seadex-scout: a save is refused then, and the alert is `SeadexScoutStoreFault`. When the disk fails in the middle of a save, nobody knows whether it was saved: the answer is `502` with the code `outcome_unknown`, seadex-scout logs `store.write.failed` at `error` and exits with status `1`, and the next start reads what is there. That line names the write in `op` and the fault in `error`. A request that arrives while it stops answers `503` `store_unavailable`. The rule counts the restarts Prometheus saw within an hour, so several restarts between two scrapes count as one: it fires at the third it saw and resolves once the past hour holds fewer than three.
+- `SeadexScoutCrashing` counts the ends that nobody asked for: the container had too little memory and was killed, which leaves no line, the disk failed in the middle of a save, or seadex-scout itself crashed. A stop, a restart after a restore, and a start that never got as far as to serve do not count. That last one is `SeadexScoutDown`. Several ends between two scrapes count as one. The alert fires at the third it saw and resolves once the past hour holds fewer than three. A full disk or a `/data` that cannot be written stops no running seadex-scout: a save is refused then, and the alert is `SeadexScoutStoreFault`. When the disk fails in the middle of a save, nobody knows whether it was saved: the answer is `502` with the code `outcome_unknown`, seadex-scout logs `store.write.failed` at `error` and exits with status `1`, and the next start reads what is there. That line names the write in `op` and the fault in `error`. A request that arrives while it stops answers `503` `store_unavailable`.
 - `SeadexScoutReleaseUnverifiable` fires once each time SeaDex newly recommends something for a series whose [episode order](how-it-works.md#series-in-another-episode-order) seadex-scout cannot map, and names the best of what is new. It cannot see that you got the release, so the alert ends only when SeaDex changes what it recommends, when your filters hide it, when the order can be mapped, or when you ignore the entry, which silences the next one too. An untagged release you have to check by hand raises no alert.
 - The release rules read the last value of the past 12 hours. A restart or a dead app keeps an open finding firing, and a real resolution exports `0`, which resolves the alert at the next evaluation.
 

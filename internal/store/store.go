@@ -172,6 +172,8 @@ type Store struct {
 	// lostAt is since when the store is there in place of one that is gone, nil for never.
 	lostAt   atomic.Pointer[time.Time]
 	stopping atomic.Bool
+	// uncleanEnds is what UncleanEnds answers.
+	uncleanEnds uint64
 	// broughtBack is that one of the files came from a backup.
 	broughtBack bool
 }
@@ -195,7 +197,7 @@ func appPart() sqlitestore.Part {
 		Steps:    []sqlitestore.Step{{SQL: schema}},
 		NoBackup: noBackup,
 		Restored: restored,
-		WentBack: keepFeedKeys,
+		WentBack: wentBack,
 	}
 }
 
@@ -259,7 +261,10 @@ func (f *Files) Open(ctx context.Context, earlier func(context.Context) bool) (*
 	}
 	var off Millis
 	if err = st.View(ctx, func(r *ReadTx) (err error) {
-		off, err = Value[Millis](r, "select feed_keys_off_at from meta")
+		if off, err = Value[Millis](r, "select feed_keys_off_at from meta"); err != nil {
+			return err
+		}
+		st.uncleanEnds, err = Value[uint64](r, readUncleanEnds)
 		return err
 	}); err != nil {
 		return nil, f.classifyOpen(err)

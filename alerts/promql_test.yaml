@@ -463,27 +463,29 @@ tests:
               summary: "seadex-scout cannot open its store and runs no checks"
               description: "An update of it did not go through, most often because /data is full. Free some space and restart the container."
 
-  - name: SeadexScoutRestarting fires on the third restart within an hour
+  - name: SeadexScoutCrashing fires at the third end within an hour that nobody asked for
     interval: 1m
     input_series:
-      # a restarts at 10m, 20m and 30m; b at 10m and 20m only.
-      - series: 'process_start_time_seconds{job="seadex-scout",instance="a:8119"}'
-        values: "1000x9 1600x9 2200x9 2800x50"
-      - series: 'process_start_time_seconds{job="seadex-scout",instance="b:8119"}'
-        values: "1000x9 1600x9 2200x60"
+      # a ends so at 10m, 20m and 30m, b at 10m and 20m, and c comes back from a backup.
+      - series: 'seadex_scout_unclean_ends_total{job="seadex-scout",instance="a:8119"}'
+        values: "4x9 5x9 6x9 7x50"
+      - series: 'seadex_scout_unclean_ends_total{job="seadex-scout",instance="b:8119"}'
+        values: "0x9 1x9 2x60"
+      - series: 'seadex_scout_unclean_ends_total{job="seadex-scout",instance="c:8119"}'
+        values: "9x9 0x60"
     alert_rule_test:
       - eval_time: 29m
-        alertname: SeadexScoutRestarting
+        alertname: SeadexScoutCrashing
         exp_alerts: []
       - eval_time: 30m
-        alertname: SeadexScoutRestarting
+        alertname: SeadexScoutCrashing
         exp_alerts:
           - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119"}
             exp_annotations:
-              summary: "seadex-scout restarted 3 times in an hour"
-              description: "seadex-scout restarted 3 times in the last hour. The log's ERROR line before each restart names the cause. A disk that fails in the middle of a save is one, too little memory for the container another, which writes no line."
+              summary: "seadex-scout ended 3 times in an hour by itself"
+              description: "Nobody had stopped it. The last lines of the log before each end say why, such as `store.write.failed` when the disk of /data fails in the middle of a save. Without one, the container has too little memory."
       - eval_time: 80m
-        alertname: SeadexScoutRestarting
+        alertname: SeadexScoutCrashing
         exp_alerts: []
 
   - name: A restart gap under 12 hours keeps a release alert firing

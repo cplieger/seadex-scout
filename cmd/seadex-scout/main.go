@@ -338,6 +338,7 @@ func run(dir string) (err error) {
 		c.indexer.cleanup()
 		return err
 	}
+	c.serving(ctx, true)
 	// Waited before the cleanup above stops the account service, so no
 	// admin command still calls it.
 	adminDone := serveAdmin(ctx, adminLn, c.reach)
@@ -374,12 +375,28 @@ func run(dir string) (err error) {
 	loops.Go(func() { runFeedWatch(ctx, c) })
 
 	<-ctx.Done()
+	if !unknownCommit.Load() { // else nobody has asked for this end, and the store takes no more
+		c.serving(ctx, false)
+	}
 	loops.Wait()
 	ex.Close()
 	<-executorDone
 	<-triggerDone
 	normalShutdown = true
 	return nil
+}
+
+// servingNoted is how long a start and a stop wait for the note of Store.Serving.
+const servingNoted = 2 * time.Second
+
+// serving notes that the app serves from now on, or that somebody has asked it to end, so that
+// the next start counts only an end that nobody asked for.
+func (c *composed) serving(ctx context.Context, serves bool) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), servingNoted)
+	defer cancel()
+	if err := c.db.db.Serving(ctx, serves); err != nil {
+		slog.Warn("app.serving.unnoted", "detail", "the next start can miscount how often seadex-scout ended though nobody had stopped it", "serves", serves, "error", err)
+	}
 }
 
 // serveTrigger runs ex.Serve on ln in a goroutine; the returned channel closes

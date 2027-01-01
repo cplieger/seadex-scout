@@ -2,9 +2,8 @@
 # Grafana-managed alerting. Scrape seadex-scout's /metrics on port 8119 and
 # load this group into your ruler; firing alerts go through your
 # Alertmanager. Thresholds, `for:` windows and severities are starting points.
-# Only SeadexScoutDown and SeadexScoutRestarting read the scrape `job` label:
-# set their matchers to your scrape job name. The other rules carry no job
-# matcher. docs/monitoring.md
+# Only SeadexScoutDown reads the scrape `job` label: set its matchers to your
+# scrape job name. The other rules carry no job matcher. docs/monitoring.md
 # explains each alert, the labels the release alerts carry and their route.
 groups:
   - name: seadex-scout
@@ -382,21 +381,20 @@ groups:
             seadex-scout store check`, which says what is wrong and what to do.
             {{- end }}
 
-      # The process ends when nobody knows whether a save is on the disk, or when
-      # it cannot start, and the restart policy starts it again. Three in an hour
-      # is past a deploy's or an upgrade's one.
-      - alert: SeadexScoutRestarting
-        expr: changes(process_start_time_seconds{job="seadex-scout"}[1h]) > 2
+      # Each start counts that the last run ended though nobody had stopped it. The
+      # restart policy starts it again, so the third time in an hour is a loop.
+      - alert: SeadexScoutCrashing
+        expr: changes(seadex_scout_unclean_ends_total[1h]) > 2
         for: 0m
         labels:
           severity: warning
         annotations:
-          summary: "seadex-scout restarted 3 times in an hour"
+          summary: "seadex-scout ended 3 times in an hour by itself"
           description: >-
-            seadex-scout restarted 3 times in the last hour. The log's ERROR
-            line before each restart names the cause. A disk that fails in the
-            middle of a save is one, too little memory for the container
-            another, which writes no line.
+            Nobody had stopped it. The last lines of the log before each end say
+            why, such as `store.write.failed` when the disk of /data fails in
+            the middle of a save. Without one, the container has too little
+            memory.
 
       # The release rules read the last value of the past 12h. A restart or
       # a dead app keeps an open finding firing; the app exports 0 for 12h

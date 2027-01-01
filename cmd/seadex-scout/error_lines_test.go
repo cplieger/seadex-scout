@@ -13,7 +13,7 @@ import (
 )
 
 // ends says of an ERROR line that the program, or the command somebody typed, ends with it.
-// A restart loop is SeadexScoutRestarting's.
+// One that ends so again and again is SeadexScoutCrashing's.
 const ends = "ends the program"
 
 // unhealthy says that /healthz answers 503 from then on, which an outside probe hears.
