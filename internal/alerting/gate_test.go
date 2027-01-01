@@ -87,8 +87,7 @@ func goneListing(listed ...string) inputs.Gone {
 func firing(identity string, rels ...string) judged {
 	r := release(21, "sonarr", identity)
 	r.Releases = rels
-	tags := r.Tags
-	return judged{Release: r, tags: func() ([]string, error) { return tags, nil }}
+	return judged{Release: r, details: func(*Release) error { return nil }}
 }
 
 func quiet(c judged) judged {
@@ -447,7 +446,14 @@ func TestReleaseFindingLines(t *testing.T) {
 
 	f := newLedger(t)
 	c := firing("f1", "r1")
-	c.Release.Season = 2
+	c.Release.Season, c.Release.Title, c.Release.RecommendedGroup = 2, "A *show*\nforged", "[Group]"
+	c.Release.HeldGroups, c.Release.SeadexURL = []string{"Other", "Third"}, "https://releases.moe/21"
+	c.Release.ArrURL, c.Release.NyaaURL = "http://sonarr:8989/series/a-show", "https://nyaa.si/view/(1)"
+	c.Release.ABURL, c.Release.ABTracker = "https://animebytes.tv/torrents.php?id=1&torrentid=2", "AnimeBytes"
+	c.details = func(r *Release) error {
+		r.Tags, r.InfoHash = []string{"1080p", "dual-audio"}, "0123456789abcdef0123456789abcdef01234567"
+		return nil
+	}
 	b1, b2 := baseline(firing("b1", "x")), baseline(firing("b2", "y"))
 	b1.Release.AniListID, b2.Release.AniListID = 30, 31
 	f.gate(t, judgement{Now: t0, Copies: []judged{b1, b2}})
@@ -468,7 +474,14 @@ func TestReleaseFindingLines(t *testing.T) {
 		attrs map[string]any
 	}{
 		{"finding.release.baselined", map[string]any{"forfeited": float64(2)}},
-		{"finding.release.exported", map[string]any{"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": keyOf(21, "sonarr", "f1")}},
+		{"finding.release.exported", map[string]any{
+			"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": keyOf(21, "sonarr", "f1"),
+			"title": "A *show* forged", "recommended_group": "[Group]", "held_groups": "Other, Third",
+			"seadex_tags": "best · 1080p · dual-audio", "info_hash": "0123456789abcdef0123456789abcdef01234567",
+			"public_tracker": "AnimeTosho", "ab_tracker": "AnimeBytes", "seadex_url": "https://releases.moe/21",
+			"arr_url": "http://sonarr:8989/series/a-show", "nyaa_url": "https://nyaa.si/view/%281%29", "public_url": "https://animetosho.org/view/1",
+			"ab_url": "https://animebytes.tv/torrents.php?id=1&torrentid=2", "entry_url": "https://scout.example/entries/21",
+		}},
 		{"finding.release.resolved", map[string]any{"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": keyOf(21, "sonarr", "f1")}},
 	}
 	if len(lines) != len(want) {

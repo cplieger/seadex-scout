@@ -5,16 +5,18 @@ import (
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/inputs"
+	"github.com/cplieger/seadex-scout/internal/logattr"
+	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // judged is one copy of a Gate call as the store holds it after the write.
 // Release carries its finding's facts; its Class is ignored, since apply
-// decides it from the action, and its Tags are read by tags when it is first
-// told. The action is "" for a copy the write deleted.
+// decides it from the action, and its Tags and its InfoHash are what details
+// reads when it is first told. The action is "" for a copy the write deleted.
 type judged struct {
-	tags     func() ([]string, error)
+	details  func(*Release) error
 	Release  Release
 	Ignored  bool
 	Baseline bool
@@ -115,14 +117,14 @@ func (*Tables) announce(tx *store.Tx, finding string, rel *Release, c *judged, n
 			finding, rel.AniListID, rel.Arr, store.JSON(releases))
 		return true, err
 	}
-	if rel.Tags, err = c.tags(); err != nil {
+	if err = c.details(rel); err != nil {
 		return false, err
 	}
 	if _, err := tx.ExecFor([]string{store.TopicFinding}, "insert into alerts (finding, al_id, arr, releases, facts, announced_at) values (?, ?, ?, ?, ?, ?)",
 		finding, rel.AniListID, rel.Arr, store.JSON(releases), store.JSON(rel), now); err != nil {
 		return false, err
 	}
-	tx.Log().Info("finding.release.exported", rel.lineArgs(finding)...)
+	tx.Log().Info("finding.release.exported", rel.toldArgs(finding)...)
 	return true, nil
 }
 
@@ -172,4 +174,15 @@ func allGone(gone inputs.Gone, releases []string) bool {
 func (r *Release) lineArgs(finding string) []any {
 	l := r.labels(finding)
 	return []any{"class", l.Class, "al_id", l.AniListID, "arr", l.Arr, "season", l.Season, "finding", l.Finding}
+}
+
+// toldArgs are the attributes of the line that tells a finding for the first time: what names
+// its series, and what somebody needs to get the release.
+func (r *Release) toldArgs(finding string) []any {
+	l := r.labels(finding)
+	return append(r.lineArgs(finding),
+		"title", logattr.Text(r.Title), "recommended_group", logattr.Text(r.RecommendedGroup), "held_groups", logattr.Texts(r.HeldGroups),
+		"seadex_tags", l.SeadexTags, "info_hash", seadex.ValidInfoHash(r.InfoHash),
+		"public_tracker", logattr.Text(r.PublicTracker), "ab_tracker", logattr.Text(r.ABTracker),
+		"seadex_url", l.SeadexURL, "arr_url", l.ArrURL, "nyaa_url", l.NyaaURL, "public_url", l.PublicURL, "ab_url", l.ABURL, "entry_url", l.EntryURL)
 }

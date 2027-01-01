@@ -141,6 +141,19 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 				if r.Labels.RecommendedGroup != tc.group || r.Labels.SeadexTags != tc.want {
 					t.Errorf("recommended_group %q, seadex_tags %q; want %q and %q", r.Labels.RecommendedGroup, r.Labels.SeadexTags, tc.group, tc.want)
 				}
+				wantHash := ""
+				if strings.Contains(tc.want, "remux") { // the headline is in the catalogue
+					wantHash = hash
+				}
+				if err := f.st.View(t.Context(), func(r *store.ReadTx) error {
+					got, err := store.Value[string](r, "select coalesce(facts ->> 'info_hash', '') from alerts")
+					if got != wantHash {
+						t.Errorf("the finding's info hash is %q, want %q", got, wantHash)
+					}
+					return err
+				}); err != nil {
+					t.Error(err)
+				}
 			})
 		}
 	})

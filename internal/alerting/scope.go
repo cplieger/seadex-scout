@@ -75,7 +75,7 @@ func (t *Tables) judge(r *store.ReadTx, s Scope) (judgement, error) {
 		j.Copies = append(j.Copies, judged{
 			Release: releaseOf(k, &c, arrURL, publicURL),
 			Ignored: ignored, Baseline: c.Baseline || c.Known,
-			tags: func() ([]string, error) { return t.tags(r, k, &c.Judged) },
+			details: func(rel *Release) error { return t.details(r, k, &c.Judged, rel) },
 		})
 	}
 	return j, nil
@@ -211,25 +211,26 @@ func cmpOr(have, o *view.Offer) *view.Offer {
 	return o
 }
 
-// tags are what jd's finding on the copy k recommends: the headline's revision
-// for a newer revision, then the kind, resolution and dual audio of its
-// catalogue torrent. With no headline, or that torrent gone from the
-// catalogue, there are none.
-func (t *Tables) tags(r *store.ReadTx, k view.Key, jd *view.Judged) ([]string, error) {
+// details puts into to what jd's finding on the copy k recommends: the info hash of
+// its catalogue torrent, and as tags the headline's revision for a newer
+// revision, then the kind, resolution and dual audio of that torrent. With no
+// headline, or that torrent gone from the catalogue, there are none.
+func (t *Tables) details(r *store.ReadTx, k view.Key, jd *view.Judged, to *Release) error {
 	h := &jd.Headline
 	if h.Release == "" {
-		return nil, nil
+		return nil
 	}
 	e, found, err := t.src.Inputs.CatalogueEntry(r, k.AniListID)
 	if err != nil || !found {
-		return nil, err
+		return err
 	}
 	i := slices.IndexFunc(e.Torrents, func(tr seadex.Torrent) bool {
 		return tr.URL == h.URL && finding.ReleaseIdentity(tr.InfoHash, tr.URL) == h.Release
 	})
 	if i < 0 {
-		return nil, nil
+		return nil
 	}
+	to.InfoHash = e.Torrents[i].InfoHash
 	var tags []string
 	if wire.Action(jd.Action) == wire.ActionNewerRevision && h.Revision != "" {
 		tags = append(tags, h.Revision)
@@ -244,7 +245,8 @@ func (t *Tables) tags(r *store.ReadTx, k view.Key, jd *view.Judged) ([]string, e
 	if rel.DualAudio {
 		tags = append(tags, "dual-audio")
 	}
-	return tags, nil
+	to.Tags = tags
+	return nil
 }
 
 // statusWord is the first word of the seadex_tags label.

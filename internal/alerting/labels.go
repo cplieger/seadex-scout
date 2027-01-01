@@ -91,6 +91,8 @@ type Release struct {
 	Tags            []string `json:"tags,omitempty"`
 	// HeldGroups are the groups of the files the copy held.
 	HeldGroups []string `json:"held_groups,omitempty"`
+	// InfoHash is the recommended torrent's, "" where SeaDex has none.
+	InfoHash string `json:"info_hash,omitempty"`
 	// Releases are the release identities the finding names, in the form
 	// inputs.Gone decides on.
 	Releases  []string `json:"-"`
