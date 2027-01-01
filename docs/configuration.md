@@ -166,6 +166,8 @@ Any scheduler works. The whole contract is `docker exec --user <PUID>:<PGID> sea
 
 The folder `/data/admin` holds the sockets of `poll` and of the admin commands. seadex-scout makes it for the user the container runs as. When it cannot put a socket there, everything else goes on and one `warn` line says so: `the app's own commands do not work until its next start`, with the reason in `error_kind`. That is so for `unsupported`, a folder that takes no sockets, such as one shared from Windows or macOS by Docker Desktop. Let `ADMIN_SOCKET` name a place inside the container then, such as `/tmp/seadex-scout/admin.sock`. It moves both sockets. In a container with `read_only: true`, that place needs a writable mount, such as `tmpfs: ["/tmp:mode=1777"]`. If others can change `/data`, one warning says so and the commands work, because seadex-scout checks who is at the other end.
 
+`docker exec seadex-scout /seadex-scout help` lists every command, and with the name of one after it, such as `help poll`, it says what that one does. `docker exec seadex-scout /seadex-scout version` prints the version.
+
 In this mode each check still runs in the container, so its log lines go to the container's log as usual, and only `poll`'s own exit line goes to the scheduler. The alert rules need no change for an outside scheduler. With `trigger_only` set, the check deadline they read is 27 hours after the last full check, as [Monitoring and alerts](monitoring.md#notes-on-each-alert) explains.
 
 ## Upgrading from v2

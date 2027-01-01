@@ -56,7 +56,7 @@ const (
 // validArgsHint lists the accepted invocations. Every invalid-invocation
 // line carries it as its valid attribute, since the line names its error by
 // kind only.
-const validArgsHint = "valid invocations are health, daemon, poll [--full | --reevaluate], " +
+const validArgsHint = "valid invocations are health, version, help [<command>], poll [--full | --reevaluate], " +
 	"admin <command>, which admin help lists, " +
 	"store <command>, which store help lists, or no argument"
 
@@ -77,7 +77,10 @@ func main() {
 		os.Exit(code)
 	}
 
-	args := os.Args[1:]
+	args := helpFirst(os.Args[1:])
+	if told(args, os.Stdout) {
+		return
+	}
 	if len(args) == 0 || slices.Equal(args, []string{modeDaemon}) {
 		setupLogging(os.Stdout)
 	}

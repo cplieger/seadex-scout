@@ -1093,6 +1093,47 @@ func TestReportIsAnUnknownSubcommand(t *testing.T) {
 	}
 }
 
+// TestHelpAndVersion: both answer on standard output and with 0, and also where a start fails, as
+// with a data folder that is no absolute path. Help for a command that does not exist is refused
+// as the command is.
+func TestHelpAndVersion(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		words, dir string
+		want       []string
+		code       int
+	}{
+		{words: "version", dir: "data", want: []string{"v9.8.7\n"}},
+		{words: "help", dir: "data", want: []string{"seadex-scout poll [--full | --reevaluate]\n", "seadex-scout admin <command>\n", "seadex-scout store <command>\n", "seadex-scout version\n"}},
+		{words: "help poll", dir: "data", want: []string{"seadex-scout poll [--full | --reevaluate]\n"}},
+		{words: "help admin", dir: t.TempDir(), want: []string{"seadex-scout admin temporary-password"}},
+		{words: "help store", dir: t.TempDir(), want: []string{"seadex-scout store restore"}},
+		{words: "help reprot", dir: t.TempDir(), code: 2, want: []string{validArgsHint}},
+		{words: "version 3", dir: t.TempDir(), code: 2, want: []string{validArgsHint}},
+	} {
+		t.Run(c.words, func(t *testing.T) {
+			cmd := exec.CommandContext(t.Context(), self)
+			cmd.Env = append(os.Environ(), mainHelperArgsEnv+"="+c.words, envDataDir.String()+"="+c.dir, "BUILD_VERSION=v9.8.7", childGORACE())
+			out, _ := cmd.Output()
+			if code := cmd.ProcessState.ExitCode(); code != c.code {
+				t.Errorf("seadex-scout %s exits %d, want %d", c.words, code, c.code)
+			}
+			said := strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(string(out))
+			for _, want := range c.want {
+				if !strings.Contains(said, want) {
+					t.Errorf("seadex-scout %s does not say %q:\n%s", c.words, want, said)
+				}
+			}
+			if c.words == "version" && said != c.want[0] {
+				t.Errorf("seadex-scout version prints %q, want %q alone", said, c.want[0])
+			}
+		})
+	}
+}
+
 // TestAdminResetPasswordIsUnknown: `admin reset-password` exits 2 and names the
 // commands there are, before any socket call.
 func TestAdminResetPasswordIsUnknown(t *testing.T) {
