@@ -211,12 +211,7 @@ func runHealthProbe(args []string) (code int, ok bool) {
 	if len(args) != 1 || args[0] != modeHealth {
 		return 0, false
 	}
-	url, err := probe.LocalURL(healthProbeAddr(), "/healthz")
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "unhealthy: no probe address: %v\n", err)
-		return 1, true
-	}
-	return probe.Check(os.Stderr, probe.DefaultTimeout, url), true
+	return probe.CheckSetting(os.Stderr, probe.Budget, server.OpsListenVar, healthProbeAddr(), "/healthz"), true
 }
 
 // runClient handles poll and admin. Both only ask the running app and open nothing of the
