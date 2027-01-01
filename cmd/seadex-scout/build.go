@@ -541,7 +541,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 		},
 	}, d.clock.Now)
 	deadline := func(l *passes.Latest) time.Time { return ex.DeadlineAt(l, cadence) }
-	gr := &gateReader{gates: gs, bound: fetch.key, idle: fetch.idle, live: fetch.upstream}
+	gr := &gateReader{gates: gs, bound: fetch.key, idle: fetch.idle, live: fetch.upstream, seenOff: map[string]time.Time{}, now: d.clock.Now}
 	reads := newReads(&d.schema, db.db, &readSources{
 		feed: bi.feed, requests: bi.facts, held: secrets, deadline: deadline, work: ex.Work, gates: gr.read, now: d.clock.Now, build: d.open.Build,
 	})
@@ -1443,6 +1443,22 @@ type gateReader struct {
 	idle func(settings.SecretName) bool
 	// live is the Indexer configuration now (fetchConfig.upstream).
 	live func() *indexer.UpstreamConfig
+	// seenOff is when this process first saw a key off, by its name.
+	seenOff map[string]time.Time
+	now     func() time.Time
+	mu      sync.Mutex
+}
+
+// seen is when this process first saw the key name off, zero for one that is not.
+func (gr *gateReader) seen(name string, off bool) time.Time {
+	gr.mu.Lock()
+	defer gr.mu.Unlock()
+	if _, was := gr.seenOff[name]; off && !was {
+		gr.seenOff[name] = gr.now()
+	} else if !off {
+		delete(gr.seenOff, name)
+	}
+	return gr.seenOff[name]
 }
 
 // states is every gated component's gate state and every bound key's verdict,
@@ -1513,20 +1529,20 @@ func keyRead(on []keyGate, states map[string]callgate.State) healthstate.KeyRead
 }
 
 // read is states with the time each key turned off was turned off, from its
-// gate's stored record; a record it cannot read leaves the time out.
+// gate's stored record, and when this process first saw it off.
 func (gr *gateReader) read(ctx context.Context) *healthstate.GateReads {
 	cfg := gr.live()
 	keys := gr.boundKeys(cfg)
 	out := gr.statesOf(keys, cfg)
 	for name, k := range out.Keys {
-		if k.Code != callgate.StateCredentialDisabled {
+		off := k.Code == callgate.StateCredentialDisabled
+		if k.Seen = gr.seen(name, off); !off {
 			continue
 		}
 		gate := gatedComponents[k.Upstream]
 		at, err := gr.gates.DisabledAt(ctx, gate, keys[settings.SecretName(name)])
 		if err != nil {
 			slog.WarnContext(ctx, "connection.key_record.unread", "detail", "nobody can tell since when a key that was refused is off", "gate", gate, "error", err)
-			continue
 		}
 		k.At = at
 		out.Keys[name] = k

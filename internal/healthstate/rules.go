@@ -1,6 +1,7 @@
 package healthstate
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -345,12 +346,13 @@ type GateReads struct {
 
 // KeyRead is one outbound key's verdict at its gate: Code is
 // callgate.StateCredentialDisabled for a key turned off, with At when its
-// stored record says, callgate.StateCredentialWait for one waiting until
+// stored record says and Seen when this process first saw it so, callgate.StateCredentialWait for one waiting until
 // Until after a refusal, and "" for an accepted key. Upstream is the id of
 // the component whose gate gives the verdict. Idle marks a key of an arr that is
 // turned off: its verdict stands, and is nobody's problem.
 type KeyRead struct {
 	At       time.Time
+	Seen     time.Time
 	Until    time.Time
 	Upstream string
 	Code     callgate.StateCode
@@ -459,7 +461,7 @@ func (g *GateReads) KeysOff() []KeyOff {
 	var out []KeyOff
 	for name, k := range g.Keys {
 		if k.Code == callgate.StateCredentialDisabled && !k.Idle {
-			out = append(out, KeyOff{Name: name, At: k.At})
+			out = append(out, KeyOff{Name: name, At: cmp.Or(k.At, k.Seen)})
 		}
 	}
 	slices.SortFunc(out, func(a, b KeyOff) int { return strings.Compare(a.Name, b.Name) })

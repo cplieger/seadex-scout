@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/health/v2/healthtest"
 	"github.com/cplieger/go/sqlitestore"
+	sqltest "github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/status"
 )
@@ -97,5 +99,28 @@ func TestAnOutageHasOneCodeFromItsBeginningToItsEnd(t *testing.T) {
 	}
 	if !slices.Equal(told, want) {
 		t.Errorf("the log says\n%s\nwant\n%s", strings.Join(told, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestAKeyIsOffSinceOneTime: while the record of a key that is off cannot be read, the
+// condition keeps the time at which this process first saw it, and not that of each look.
+func TestAKeyIsOffSinceOneTime(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	p.startWithSonarrsKeyOff(t)
+	undo := sqltest.FailReads(t, p.armed.db, sqlitestore.ErrDamaged)
+	defer undo()
+	since := func() time.Time {
+		t.Helper()
+		wrong, _ := p.c.reads.Wrong(t.Context())
+		i := slices.IndexFunc(wrong, func(c health.Condition) bool { return c.Code == "secret_rejected" })
+		if i < 0 {
+			t.Fatalf("the conditions = %+v, want the key that is off", wrong)
+		}
+		return wrong[i].Since
+	}
+	first := since()
+	p.clock.advance(time.Hour)
+	if again := since(); !again.Equal(first) {
+		t.Errorf("the key is off since %v, and an hour later since %v", first, again)
 	}
 }
