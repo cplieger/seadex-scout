@@ -30,6 +30,10 @@ func mustCatalog() *httpwire.Catalog {
 	return c
 }
 
+// PutKeyFileBack is what somebody does first while only the app's memory has the key of the key
+// file, and why.
+const PutKeyFileBack = "Put the key file back first. A restart now would lose the key that seadex-scout still has."
+
 func refused(status int, remediation string) httpwire.Spec {
 	return httpwire.Spec{Status: status, NoEffect: true, Remediation: remediation}
 }
@@ -81,4 +85,5 @@ var appCodes = map[errcode.Code]httpwire.Spec{
 	wire.CodePassPublishing:    refused(409, "The pass is publishing, which a cancel does not stop; read GET "+Prefix+"/activity for its result."),
 	wire.CodeQueueFull:         refused(503, "Retry after the running passes finish."),
 	wire.CodeJobRunning:        refused(409, "Retry once the conflicting job finishes."),
+	wire.CodeBackupKeyFileGone: refused(409, PutKeyFileBack),
 }

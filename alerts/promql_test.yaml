@@ -238,6 +238,8 @@ tests:
         values: "1x5"
       - series: 'seadex_scout_condition{instance="h:29301",code="key_file_older"}'
         values: "1x5"
+      - series: 'seadex_scout_condition{instance="m:29301",code="key_file_gone"}'
+        values: "1x5"
       - series: 'seadex_scout_condition{instance="i:29301",code="settings_invalid",id="factors"}'
         values: "1x5"
       - series: 'seadex_scout_condition{instance="k:29301",code="settings_invalid",id="indexer"}'
@@ -278,6 +280,10 @@ tests:
             exp_annotations:
               summary: "seadex-scout has a key file from before"
               description: "The store has had a later key since, so none of its keys open, and no authenticator app is accepted. Stop it, put the later file back at the path in the log, and start it, or run `admin new-key`."
+          - exp_labels: {severity: warning, instance: "m:29301", code: key_file_gone}
+            exp_annotations:
+              summary: "seadex-scout's key file went away while it runs"
+              description: "Put the key file back first, at the path in the log. A restart now would lose the key that seadex-scout still has, and with it every stored key and the authenticator app. No new key is saved meanwhile."
           - exp_labels: {severity: warning, instance: "k:29301", code: settings_invalid, id: indexer}
             exp_annotations:
               summary: "seadex-scout serves no Torznab feed until you save a setting"

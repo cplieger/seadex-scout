@@ -45,6 +45,7 @@ var errorLines = map[string]string{
 	"store.key.create_failed":      "accounts_unavailable",
 	"store.key.older":              "key_file_older",
 	"store.key.foreign":            "key_file_foreign",
+	"store.key.gone":               "key_file_gone",
 	"auth.accounts.unavailable":    "accounts_unavailable",
 	"envx.value.malformed":         "host_list_refused", // or trusted_proxies_refused
 	"store.file.open_failed":       "SeadexScoutStoreUnavailable",

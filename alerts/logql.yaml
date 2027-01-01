@@ -25,7 +25,7 @@ groups:
                 | msg!~`arr\.client\.refused|arr\.gate\.code_unknown|arr\.key\.missing|arr\.key\.unopened|callgate\.credential\.disabled|connection\.address\.unchanged`
                 | msg!~`feed\.request\.refused|scan\.pass\.finished|scan\.pass\.panicked|settings\.section\.unread|settings\.store\.unread`
                 | msg!~`auth\.accounts\.unavailable|envx\.value\.malformed`
-                | msg!~`store\.key\.create_failed|store\.key\.foreign|store\.key\.missing|store\.key\.older|store\.key\.unchecked|store\.key\.unread`
+                | msg!~`store\.key\.create_failed|store\.key\.foreign|store\.key\.gone|store\.key\.missing|store\.key\.older|store\.key\.unchecked|store\.key\.unread`
                 | msg!~`store\.data\.missing|store\.file\.damaged|store\.file\.open_failed|store\.write\.no_room|sqlitestore\.damage\.found`
                 | msg!~`backup\.failed|backup\.list\.unread|backup\.remove_failed`
                 [1h]
@@ -37,7 +37,7 @@ groups:
                 | msg!~`arr\.client\.refused|arr\.gate\.code_unknown|arr\.key\.missing|arr\.key\.unopened|callgate\.credential\.disabled|connection\.address\.unchanged`
                 | msg!~`feed\.request\.refused|scan\.pass\.finished|scan\.pass\.panicked|settings\.section\.unread|settings\.store\.unread`
                 | msg!~`auth\.accounts\.unavailable|envx\.value\.malformed`
-                | msg!~`store\.key\.create_failed|store\.key\.foreign|store\.key\.missing|store\.key\.older|store\.key\.unchecked|store\.key\.unread`
+                | msg!~`store\.key\.create_failed|store\.key\.foreign|store\.key\.gone|store\.key\.missing|store\.key\.older|store\.key\.unchecked|store\.key\.unread`
                 | msg!~`store\.data\.missing|store\.file\.damaged|store\.file\.open_failed|store\.write\.no_room|sqlitestore\.damage\.found`
                 | msg!~`backup\.failed|backup\.list\.unread|backup\.remove_failed`
                 [1h]
@@ -270,12 +270,12 @@ groups:
           (
             last_over_time(
               {service_name="seadex-scout"} |~ `"msg"\s*:\s*"condition\.state\.`
-                | json | code=~`accounts_unavailable|key_file_missing|key_file_foreign|key_file_older|key_file_unusable|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused` or (code=`settings_invalid` and id=~`address|factors|stay|indexer`) | unwrap standing | __error__=`` [1h]
+                | json | code=~`accounts_unavailable|key_file_missing|key_file_foreign|key_file_older|key_file_unusable|key_file_gone|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused` or (code=`settings_invalid` and id=~`address|factors|stay|indexer`) | unwrap standing | __error__=`` [1h]
             ) by (code, id)
             or
             last_over_time(
               {service_name="seadex-scout"} |~ `^time=\S+ level=[A-Z]+ msg=condition\.state\.`
-                | logfmt | code=~`accounts_unavailable|key_file_missing|key_file_foreign|key_file_older|key_file_unusable|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused` or (code=`settings_invalid` and id=~`address|factors|stay|indexer`) | unwrap standing | __error__=`` [1h]
+                | logfmt | code=~`accounts_unavailable|key_file_missing|key_file_foreign|key_file_older|key_file_unusable|key_file_gone|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused` or (code=`settings_invalid` and id=~`address|factors|stay|indexer`) | unwrap standing | __error__=`` [1h]
             ) by (code, id)
           ) > 0
         for: 5m
@@ -293,6 +293,8 @@ groups:
             seadex-scout has a key file from before
             {{- else if eq $labels.code "key_file_unusable" -}}
             seadex-scout cannot use its key file
+            {{- else if eq $labels.code "key_file_gone" -}}
+            seadex-scout's key file went away while it runs
             {{- else if eq $labels.id "indexer" -}}
             seadex-scout serves no Torznab feed until you save a setting
             {{- else if eq $labels.code "settings_invalid" -}}
@@ -322,6 +324,10 @@ groups:
             The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and
             no authenticator app is accepted. The file holds no key, or belongs
             to another user. `store.key.unread` in the log says what helps.
+            {{- else if eq $labels.code "key_file_gone" -}}
+            Put the key file back first, at the path in the log. A restart now
+            would lose the key that seadex-scout still has, and with it every
+            stored key and the authenticator app. No new key is saved meanwhile.
             {{- else if eq $labels.id "indexer" -}}
             A setting of the section indexer is not valid any more, such as
             after an update. Sonarr and Radarr get nothing from the feed, and

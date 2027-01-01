@@ -657,6 +657,8 @@ curl --cacert bundle.pem -H "Authorization: Bearer $KEY" -X POST https://192.0.2
 
 A restore replaces what was saved since the backup, as the README's [Backups](https://github.com/cplieger/seadex-scout/blob/main/README.md#backups) lists. Send the `run` of the list and a random `wish` of 16 to 64 characters. The answer is `202` with the time in `asked`. seadex-scout then ends, and its next start brings the backup back before it opens the store, so the container needs a restart policy. After that `change` in the state has your `wish` and an `ended`. With `refused` nothing has changed, and the word says why. For a week after a restore `GET /api/status` has a notice `store_restored`. Its `feed_keys_off` says that the feed keys of the backup are off, because the store of that day could not say which of them were revoked since\: make a new one and put it into Sonarr and Radarr.
 
+When the key file went away while seadex-scout runs, only its memory still has the key, and a restart would lose it. So a restore and a way back answer `409` `backup_key_file_gone` until the file is at its path again ([When the key file goes away while seadex-scout runs](https://github.com/cplieger/seadex-scout/blob/main/docs/hardening.md#when-the-key-file-goes-away-while-seadex-scout-runs)).
+
 When the store of today is damaged, `asks` in the list has `today_unreadable:seadex-scout`\: what only that store holds is lost with the restore. To agree, send the same text in `agreed`. Without it the answer is `409` `backup_not_agreed`, and seadex-scout does not end. When the damage shows only at the next start, `refused` says `today_unreadable`. Then send the call again with that text in `agreed` and a new `wish`.
 
 The calls work while the store of the findings cannot be opened, too, so you can bring a backup back then without the command on the server. Type the API keys of Sonarr, Radarr and Prowlarr again after that, because no backup holds a key. `GET /api/status` answers then as well, with what is wrong with the store in `conditions`.
@@ -4198,7 +4200,7 @@ Errors of backups.back
 | 403 Forbidden | [`auth_recent_auth_required`](#errors), [`person_required`](#errors), [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
 | 404 Not Found | [`backup_unknown`](#errors), [`not_found`](#errors) |
 | 405 Method Not Allowed | [`method_not_allowed`](#errors) |
-| 409 Conflict | [`backup_running`](#errors), [`backup_not_agreed`](#errors), [`backup_newer`](#errors), [`backup_older`](#errors), [`backup_damaged`](#errors), [`backup_other_app`](#errors), [`backup_folder_gone`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
+| 409 Conflict | [`backup_running`](#errors), [`backup_not_agreed`](#errors), [`backup_newer`](#errors), [`backup_older`](#errors), [`backup_damaged`](#errors), [`backup_other_app`](#errors), [`backup_key_file_gone`](#errors), [`backup_folder_gone`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
 | 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
@@ -4404,7 +4406,7 @@ Errors of backups.restore
 | 403 Forbidden | [`auth_recent_auth_required`](#errors), [`person_required`](#errors), [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
 | 404 Not Found | [`backup_unknown`](#errors), [`not_found`](#errors) |
 | 405 Method Not Allowed | [`method_not_allowed`](#errors) |
-| 409 Conflict | [`backup_folder_gone`](#errors), [`backup_running`](#errors), [`backup_not_agreed`](#errors), [`backup_newer`](#errors), [`backup_older`](#errors), [`backup_damaged`](#errors), [`backup_other_app`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
+| 409 Conflict | [`backup_folder_gone`](#errors), [`backup_running`](#errors), [`backup_not_agreed`](#errors), [`backup_newer`](#errors), [`backup_older`](#errors), [`backup_damaged`](#errors), [`backup_other_app`](#errors), [`backup_key_file_gone`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
 | 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
@@ -4655,7 +4657,7 @@ Errors of backups.setup.restore
 | 403 Forbidden | [`auth_setup_refused`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`auth_https_required`](#errors), [`cross_origin_refused`](#errors) |
 | 404 Not Found | [`backup_unknown`](#errors), [`not_found`](#errors) |
 | 405 Method Not Allowed | [`method_not_allowed`](#errors) |
-| 409 Conflict | [`backup_folder_gone`](#errors), [`backup_running`](#errors), [`backup_not_agreed`](#errors), [`backup_newer`](#errors), [`backup_older`](#errors), [`backup_damaged`](#errors), [`backup_other_app`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
+| 409 Conflict | [`backup_folder_gone`](#errors), [`backup_running`](#errors), [`backup_not_agreed`](#errors), [`backup_newer`](#errors), [`backup_older`](#errors), [`backup_damaged`](#errors), [`backup_other_app`](#errors), [`backup_key_file_gone`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
@@ -8925,6 +8927,7 @@ Every error code
 | `backup_damaged` | 409 | yes | no | `backupapi` | [the error envelope](#the-error-envelope) | Choose another backup. This one cannot be read. |
 | `backup_folder_closed` | 409 | yes | no | `backupapi` | [the error envelope](#the-error-envelope) | Let the app write into this folder, or choose another one. |
 | `backup_folder_gone` | 409 | yes | no | `backupapi` | [the error envelope](#the-error-envelope) | Mount the folder for the backups again, or choose another one. |
+| `backup_key_file_gone` | 409 | yes | no | | [the error envelope](#the-error-envelope) | Put the key file back first. A restart now would lose the key that seadex-scout still has. |
 | `backup_newer` | 409 | yes | no | `backupapi` | [the error envelope](#the-error-envelope) | Update the app to the version that made this backup, or choose another one. |
 | `backup_not_agreed` | 409 | yes | no | `backupapi` | [the error envelope](#the-error-envelope) | Ask the person about what the reason names, and send in agreed what the asks of this backup have for it. |
 | `backup_older` | 409 | yes | no | `backupapi` | [the error envelope](#the-error-envelope) | Only the version from before the update goes back to this state. Install it, and use the command on the server. |
@@ -9788,7 +9791,7 @@ Members of Condition
 
 ### Shape `ConditionCode`
 
-Type\: one of `"pass_failed"`, `"deadline_passed"`, `"full_check_stale"`, `"walk_failed"`, `"arr_unavailable"`, `"library_walk_partial"`, `"library_walk_empty"`, `"prowlarr_key_missing"`, `"no_feed_key"`, `"seadex_unreachable"`, `"seadex_catalogue_fetch_failing"`, `"seadex_window_oversize"`, `"anilist_lookups_failing"`, `"mapping_stale"`, `"secret_rejected"`, `"store_unreadable"`, `"store_format"`, `"store_update_failed"`, `"store_lost"`, `"store_end_unknown"`, `"store_gone"`, `"store_damaged"`, `"store_saves_failing"`, `"store_limit_reached"`, `"store_limit_near"`, `"store_disk_low"`, `"store_log_long"`, `"backup_folder_gone"`, `"backup_failed"`, `"backup_late"`, `"backup_old_stay"`, `"settings_unconfirmed"`, `"settings_invalid"`, `"tls_root_expiring"`, `"tls_reissue_failed"`, `"tls_leaf_file_unwritten"`, `"tls_candidate_root_invalid"`, `"trusted_proxies_refused"`, `"trusted_proxies_unverifiable"`, `"host_list_refused"`, `"host_list_empty"`, `"host_setting_refused"`, `"key_file_missing"`, `"key_file_foreign"`, `"key_file_older"`, `"key_file_unusable"`, `"accounts_unavailable"`, or a value a later version adds
+Type\: one of `"pass_failed"`, `"deadline_passed"`, `"full_check_stale"`, `"walk_failed"`, `"arr_unavailable"`, `"library_walk_partial"`, `"library_walk_empty"`, `"prowlarr_key_missing"`, `"no_feed_key"`, `"seadex_unreachable"`, `"seadex_catalogue_fetch_failing"`, `"seadex_window_oversize"`, `"anilist_lookups_failing"`, `"mapping_stale"`, `"secret_rejected"`, `"store_unreadable"`, `"store_format"`, `"store_update_failed"`, `"store_lost"`, `"store_end_unknown"`, `"store_gone"`, `"store_damaged"`, `"store_saves_failing"`, `"store_limit_reached"`, `"store_limit_near"`, `"store_disk_low"`, `"store_log_long"`, `"backup_folder_gone"`, `"backup_failed"`, `"backup_late"`, `"backup_old_stay"`, `"settings_unconfirmed"`, `"settings_invalid"`, `"tls_root_expiring"`, `"tls_reissue_failed"`, `"tls_leaf_file_unwritten"`, `"tls_candidate_root_invalid"`, `"trusted_proxies_refused"`, `"trusted_proxies_unverifiable"`, `"host_list_refused"`, `"host_list_empty"`, `"host_setting_refused"`, `"key_file_missing"`, `"key_file_foreign"`, `"key_file_older"`, `"key_file_unusable"`, `"key_file_gone"`, `"accounts_unavailable"`, or a value a later version adds
 
 ### Shape `ConnectionCheck`
 

@@ -312,10 +312,12 @@ func run(dir string) (err error) {
 		sockets.close()
 		return err
 	}
-	unknownCommit := stopOnUnknownCommit(&deps, cancel)
+	deps.end = &ending{cancel: cancel}
+	end := func(cause error) { go deps.end.begin(ctx, cause) }
+	unknownCommit := stopOnUnknownCommit(&deps, end)
 	deps.again = func() {
 		slog.Info("app.restart.wanted", "detail", "seadex-scout ends now, and its next start brings the backup back; the container needs a restart policy for it")
-		cancel(errAgain)
+		end(errAgain)
 	}
 	c, held, err := compose(ctx, &deps)
 	if err != nil {
@@ -521,7 +523,7 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 	adminDone := serveAdmin(ctx, sockets.admin, re)
 	stopListener := startListener(ctx, listeners)
 	re.sayHowToSetUp(ctx)
-	serveHold(ctx, deps, held, said, loop, heldConditions(held, re))
+	serveHold(ctx, deps, held, said, loop, heldLook(held, re))
 	stopListener()
 	<-adminDone
 	return nil

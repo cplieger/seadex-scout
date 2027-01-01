@@ -42,7 +42,7 @@ func TestWhatTurnsTheContainerUnhealthy(t *testing.T) {
 			func(t *testing.T, p *passHarness) { move(t, filepath.Join(p.dir, "taken-away"), what(p)) }
 	}
 	dataAway, dataBack := takenAway(func(p *passHarness) string { return store.LiveDir(p.dir) })
-	keyAway, _ := takenAway(func(p *passHarness) string { return p.deps.keyPath })
+	keyAway, keyBack := takenAway(func(p *passHarness) string { return p.deps.keyPath })
 	nasAway, nasBack := takenAway(func(p *passHarness) string { return filepath.Join(p.deps.backupPlace, "nas") })
 	backUp := func(t *testing.T, p *passHarness) {
 		_, _ = p.c.db.db.Files().Backups.Run(t.Context(), backup.ByHand, "anna") // what came of it is a condition
@@ -54,7 +54,7 @@ func TestWhatTurnsTheContainerUnhealthy(t *testing.T) {
 	}{
 		"Sonarr does not answer":               {begins: answers(http.StatusBadGateway), code: "arr_unavailable", rule: "SeadexScoutArrUnavailable"},
 		"Sonarr refuses the key":               {begins: answers(http.StatusUnauthorized), code: "walk_failed", rule: "SeadexScoutFault"},
-		"the key file is taken away":           {begins: keyAway}, // the app holds its key
+		"the key file is taken away":           {begins: keyAway, ends: keyBack, code: "key_file_gone", rule: "SeadexScoutAccessFault"}, // the app still has its key
 		"the folder of the data is taken away": {begins: dataAway, ends: dataBack, code: "store_gone", rule: "SeadexScoutStoreFault", red: []string{"store_gone", "accounts_unavailable"}},
 		"the folder of the backups is asleep":  {begins: nasAway},
 		"a backup finds its folder taken away": {
@@ -87,6 +87,7 @@ func TestWhatTurnsTheContainerUnhealthy(t *testing.T) {
 			for range 3 { // a day and a half, in which each check has its deadline
 				p.clock.advance(12 * time.Hour)
 				submit(t, p.c.ex, passes.KindFull)
+				p.c.reach.key.look(t.Context()) // which the loop does each minute
 				want("while it lasts", tc.red...)
 			}
 			if tc.code != "" {

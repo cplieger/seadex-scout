@@ -201,9 +201,11 @@ func (r *reach) accountsLost() bool {
 	return r.people == nil || r.lost != nil && !r.lost().IsZero()
 }
 
-// lockedOut reports that the owner may not be able to sign in: the accounts are lost, or the key
-// file that opens their authenticator app is.
-func (r *reach) lockedOut() bool { return r.key.lost != "" || r.accountsLost() }
+// lockedOut reports that the owner may not be able to sign in, now or after a restart: the
+// accounts are lost, or the key file that opens their authenticator app is.
+func (r *reach) lockedOut() bool {
+	return r.key.lost != "" || r.key.gone.Load() != nil || r.accountsLost()
+}
 
 var errNoAccounts = errors.New("the accounts are not open")
 

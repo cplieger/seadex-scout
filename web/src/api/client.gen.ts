@@ -252,7 +252,7 @@ export interface BackupsBackArgs {
   readonly body: Back;
 }
 
-const backupsBackCodes = ["backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "backup_folder_gone", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+const backupsBackCodes = ["backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "backup_key_file_gone", "backup_folder_gone", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
 export type BackupsBackError = (typeof backupsBackCodes)[number];
 
@@ -279,7 +279,7 @@ export const backupsBackEndpoint = {
       body: { kind: "json", value: args.body },
       answers: { 202: { body: "json" } },
       codes: backupsBackCodes,
-      noEffect: ["backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "backup_folder_gone", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      noEffect: ["backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "backup_key_file_gone", "backup_folder_gone", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
       preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
     };
   },
@@ -497,7 +497,7 @@ export interface BackupsRestoreArgs {
   readonly body: Restore;
 }
 
-const backupsRestoreCodes = ["invalid_body", "backup_folder_gone", "backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+const backupsRestoreCodes = ["invalid_body", "backup_folder_gone", "backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "backup_key_file_gone", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
 export type BackupsRestoreError = (typeof backupsRestoreCodes)[number];
 
@@ -524,7 +524,7 @@ export const backupsRestoreEndpoint = {
       body: { kind: "json", value: args.body },
       answers: { 202: { body: "json" } },
       codes: backupsRestoreCodes,
-      noEffect: ["invalid_body", "backup_folder_gone", "backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      noEffect: ["invalid_body", "backup_folder_gone", "backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "backup_key_file_gone", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
       preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_recent_auth_required", "person_required", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
     };
   },
@@ -802,7 +802,7 @@ export interface BackupsSetupRestoreArgs {
   readonly body: Restore;
 }
 
-const backupsSetupRestoreCodes = ["invalid_body", "backup_folder_gone", "backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+const backupsSetupRestoreCodes = ["invalid_body", "backup_folder_gone", "backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "backup_key_file_gone", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
 export type BackupsSetupRestoreError = (typeof backupsSetupRestoreCodes)[number];
 
@@ -829,7 +829,7 @@ export const backupsSetupRestoreEndpoint = {
       body: { kind: "json", value: args.body },
       answers: { 202: { body: "json" } },
       codes: backupsSetupRestoreCodes,
-      noEffect: ["invalid_body", "backup_folder_gone", "backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      noEffect: ["invalid_body", "backup_folder_gone", "backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "backup_key_file_gone", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
       preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
     };
   },
@@ -6227,6 +6227,7 @@ export const ERROR_CODES = {
   "backup_other_app": { status: 409, remediation: "Choose a backup that this app has made.", noEffect: true, preLookup: false },
   "invalid_path": { status: 404, remediation: "Check the path's values; nothing is served at them.", noEffect: true, preLookup: false },
   "backup_not_agreed": { status: 409, remediation: "Ask the person about what the reason names, and send in agreed what the asks of this backup have for it.", noEffect: true, preLookup: false },
+  "backup_key_file_gone": { status: 409, remediation: "Put the key file back first. A restart now would lose the key that seadex-scout still has.", noEffect: true, preLookup: false },
   "unsupported_media_type": { status: 415, remediation: "Send the body as JSON, with Content-Type: application/json.", noEffect: true, preLookup: true },
   "bad_body": { status: 400, remediation: "Fix the request body as the fields describe, then resend it.", noEffect: true, preLookup: true },
   "body_too_large": { status: 413, remediation: "Send a smaller request body.", noEffect: true, preLookup: true },

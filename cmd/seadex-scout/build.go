@@ -221,8 +221,10 @@ type composeDeps struct {
 	schema storeSchema
 	// level is the log's, which the settings say.
 	level *slog.LevelVar
-	// again begins to end the process, which then starts again.
+	// again begins to end the process, which then starts again, and end is how, nil for a
+	// process that nobody ends.
 	again func()
+	end   *ending
 	// dir is the folder everything the daemon keeps lies in.
 	dir string
 	// backupPlace is the folder below which people choose one for the backups; "" is
@@ -429,16 +431,25 @@ func storeOptions(d *composeDeps, open *pages) store.Options {
 // was unknown: main exits 1 after the drain, and the restart reopens the file.
 var errUnknownCommit = errors.New("a store commit's outcome is unknown")
 
-// stopOnUnknownCommit sets d's store to end the daemon through cancel with
+// stopOnUnknownCommit sets d's store to end the daemon through end with
 // errUnknownCommit at the first unknown commit, which happened reports. A
 // commit during a stop comes after ctx has its cause.
-func stopOnUnknownCommit(d *composeDeps, cancel context.CancelCauseFunc) (happened *atomic.Bool) {
+func stopOnUnknownCommit(d *composeDeps, end func(cause error)) (happened *atomic.Bool) {
 	happened = &atomic.Bool{}
 	d.open.OnUnknown = func() {
 		happened.Store(true)
-		cancel(errUnknownCommit)
+		end(errUnknownCommit)
 	}
 	return happened
+}
+
+// keyOf is settleKeys at the key file of d, for the end of the process to wait for it.
+func (d *composeDeps) keyOf(ctx context.Context, set *sqlitestore.Set, kf *sealed.KeyFile, openErr error) *keyFile {
+	k := settleKeys(ctx, set, d.keyPath, kf, openErr, d.clock.Now)
+	if d.end != nil {
+		d.end.key.Store(k)
+	}
+	return k
 }
 
 // compose runs the start steps: the key file, the store open or its hold
@@ -467,7 +478,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	if err != nil || held != nil {
 		return nil, held, err
 	}
-	key := settleKeys(ctx, db.db.Files().Set(), d.keyPath, kf, kerr, d.clock.Now())
+	key := d.keyOf(ctx, db.db.Files().Set(), kf, kerr)
 	if err = d.runSeed(ctx, db.db); err != nil {
 		_ = db.Close()
 		return nil, nil, err
@@ -1142,7 +1153,7 @@ func buildServer(d *composeDeps, bi *builtIndexer, p *listenerParts) (*server.Se
 func listenerConfig(d *composeDeps, re *reach) server.Config {
 	return server.Config{
 		Addr: d.listen.addr, PlainAddr: d.listen.plain, OpsAddr: d.listen.ops, Hosts: d.listen.hosts,
-		People: re.people, Keys: re.key.cursors(), Sections: d.schema.settings, Certs: re.certs, Trusted: re.trusted, Version: d.open.Build,
+		People: re.people, KeyGone: re.key.look, Keys: re.key.cursors(), Sections: d.schema.settings, Certs: re.certs, Trusted: re.trusted, Version: d.open.Build,
 		TorznabWriteTimeout: indexer.WriteTimeout(),
 	}
 }
@@ -1268,8 +1279,13 @@ var opObserveFeed = store.Op{Name: "feed.observe"}
 // again goes into the log.
 func runFeedWatch(ctx context.Context, c *composed) {
 	lp := c.loops.feed
+	var looked time.Time
 	for {
 		c.takeOwed(ctx)
+		if now := c.clock.Now(); now.Sub(looked) >= keyLookEvery {
+			looked = now
+			c.reach.key.look(ctx)
+		}
 		c.copies.noteSignIn(ctx)
 		c.tell(ctx)
 		lp.Beat()
@@ -1614,7 +1630,7 @@ func holdReach(ctx context.Context, d *composeDeps, oerr *store.OpenError) (*rea
 	kf, kerr := sealed.OpenKeyFile(kctx, d.keyPath)
 	people, perr := oerr.People()
 	re, err := openReach(ctx, d, &reachInputs{
-		db: people, err: perr, key: settleKeys(ctx, oerr.Files.Set(), d.keyPath, kf, kerr, d.clock.Now()), copy: func(context.Context) bool { return true },
+		db: people, err: perr, key: d.keyOf(ctx, oerr.Files.Set(), kf, kerr), copy: func(context.Context) bool { return true },
 	})
 	return re, kf, err
 }
@@ -1627,6 +1643,15 @@ func heldConditions(oerr *store.OpenError, re *reach) func(context.Context) (sto
 	}
 }
 
+// heldLook is heldConditions after a look at the key file, for the loop of the hold state.
+func heldLook(oerr *store.OpenError, re *reach) func(context.Context) (stored, access []health.Condition) {
+	wrong := heldConditions(oerr, re)
+	return func(ctx context.Context) (stored, access []health.Condition) {
+		re.key.look(ctx)
+		return wrong(ctx)
+	}
+}
+
 // holdServer is the listeners in the hold state for oerr.
 func holdServer(d *composeDeps, oerr *store.OpenError, re *reach, said *health.ConditionLog) (*server.Server, error) {
 	c, err := newCopies(d, oerr.Files)
@@ -1634,6 +1659,7 @@ func holdServer(d *composeDeps, oerr *store.OpenError, re *reach, said *health.C
 		return nil, err
 	}
 	c.people.Store(re.people)
+	c.reach.Store(re)
 	cfg := listenerConfig(d, re)
 	cfg.Hold, cfg.Backups, cfg.Deps.Health = oerr.Reason, c.calls, checksOf(d.marks, said)
 	cfg.Held = heldConditions(oerr, re)

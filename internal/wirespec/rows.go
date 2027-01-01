@@ -73,7 +73,7 @@ func Table(guard *accesswire.Guard, rate httpwire.KeyLimiter, behind *SettingsBe
 		Areas:     areas(),
 		Endpoints: ownRows(),
 		Lists:     view,
-		Adapters:  []httpwire.AdapterUse{use(people, true, unmounted), use(set, false, unmounted), use(behind.Backups.Adapter(), false, nil), use(&self, false, nil)},
+		Adapters:  []httpwire.AdapterUse{use(people, true, unmounted), use(set, false, unmounted), use(backupCalls(behind.Backups), false, nil), use(&self, false, nil)},
 	}, nil
 }
 

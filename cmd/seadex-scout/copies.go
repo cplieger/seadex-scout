@@ -28,6 +28,8 @@ const backupPlace = "/backups"
 // ends, and its next start brings the backup back before it opens the store.
 var errAgain = errors.New("somebody has asked for a backup back, which the next start does")
 
+var errKeyGone = errors.New("the key file is gone, and a restart would lose its key")
+
 // copies are the backups of the store and the calls over them, from before the store is open.
 type copies struct {
 	files *store.Files
@@ -50,7 +52,7 @@ func newCopies(d *composeDeps, files *store.Files) (*copies, error) {
 	var err error
 	c.calls, err = wirespec.Backups(&wirespec.BackupsBehind{
 		Files: files, Section: d.schema.settings.Backups, Place: cmp.Or(d.backupPlace, backupPlace),
-		Who: server.Who, Before: c.note, Restart: d.again, Zone: c.zone.Load,
+		Who: server.Who, Before: c.before, Restart: d.again, Zone: c.zone.Load,
 	})
 	return c, err
 }
@@ -100,6 +102,15 @@ func (c *copies) begin(ctx context.Context, st *store.Store, re *reach, zone set
 	if err := c.calls.Apply(ctx); err != nil {
 		slog.Warn("backup.settings.unread", "detail", "the settings of the backups could not be read; no backup is removed until they can", "error", err)
 	}
+}
+
+// before refuses what starts the app again while only its memory has the key of the key file, and
+// notes what it lets through.
+func (c *copies) before(ctx context.Context, a backupapi.Act) error { //nolint:gocritic // hugeParam: the library's own form
+	if re := c.reach.Load(); (a.Does == backupapi.DeedRestore || a.Does == backupapi.DeedBack) && re != nil && re.key.look(ctx) {
+		return errKeyGone // the server answers it with its code, but for a file that went away just now
+	}
+	return c.note(ctx, a)
 }
 
 // note writes down who is about to do what to the backups: in the log, and in the security log

@@ -27,6 +27,7 @@ const (
 	certificatePath = "/certificate"
 	adminWait       = 30 * time.Second
 	maxAdminBody    = 4 << 10
+	maxAdminAsk     = 16 << 10 // the library's own limit
 )
 
 // The certificate's commands.
@@ -123,6 +124,38 @@ func words(sum [32]byte) string {
 	return strings.Join(pairs, ":")
 }
 
+// verbNewKey is the library's command for a new key file.
+const verbNewKey = "new-key"
+
+// keyRefusal is why there is no new key where the library's own word, that the app has its key
+// file, would lead somebody wrong. It is an answer as accessadmin writes it.
+type keyRefusal struct {
+	Code string `json:"code"`
+	Say  string `json:"say"`
+}
+
+// keyWords answers new-key with k's own refusal, and leaves every other command to next.
+func keyWords(k *keyFile, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAdminAsk))
+		var q struct {
+			Verb string `json:"verb"`
+		}
+		_, checked := ownersock.Peer(r.Context())
+		if checked && err == nil && json.Unmarshal(body, &q) == nil && q.Verb == verbNewKey {
+			if no := k.refusesNew(r.Context()); no != nil {
+				slog.Info("admin.command.refused", "command", verbNewKey, "reason", no.Code)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+				_ = json.NewEncoder(w).Encode(no) // the peer is gone when it fails
+				return
+			}
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		next.ServeHTTP(w, r)
+	})
+}
+
 // serveAdmin answers the admin commands over re on ln in a goroutine until ctx
 // ends; the returned channel closes when it returns, at once when ln is nil.
 func serveAdmin(ctx context.Context, ln net.Listener, re *reach) <-chan struct{} {
@@ -132,7 +165,7 @@ func serveAdmin(ctx context.Context, ln net.Listener, re *reach) <-chan struct{}
 		return done
 	}
 	mux := http.NewServeMux()
-	mux.Handle(accessadmin.Path, accessadmin.Handler(accessadmin.Config{Accounts: re.accounts, SetAddress: re.setAddress, NewKey: re.key.renew, Program: program}))
+	mux.Handle(accessadmin.Path, keyWords(re.key, accessadmin.Handler(accessadmin.Config{Accounts: re.accounts, SetAddress: re.setAddress, NewKey: re.key.renew, Program: program})))
 	mux.Handle(certificatePath, certificateHandler(re.certs))
 	srv := httpserver.New(mux)
 	srv.ConnContext = ownersock.ConnContext

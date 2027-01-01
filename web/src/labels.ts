@@ -151,6 +151,8 @@ const ERROR_CODE: Labels<ErrorCode> = {
   factors_yours_first: "Set up your own authenticator app first",
   factors_owner_needs_one: "The owner needs an authenticator app first",
   backup_running: "A backup is being made or brought back right now. Try again when it is done.",
+  backup_key_file_gone:
+    "Put the key file back first. A restart now would lose the key that seadex-scout still has.",
   backup_recent: "An API key made a backup less than 5 minutes ago",
   backup_unknown: "This backup is not there any more. Reload the list.",
   backup_folder_gone: "The folder for the backups is not there or does not answer",

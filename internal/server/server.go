@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/health/v2"
@@ -58,6 +59,9 @@ type Config struct {
 	// word on a client is taken.
 	Certs   *httpserver.Certs
 	Trusted *httpserver.TrustedProxies
+	// KeyGone reports that the key file is not in its place and only the app's memory has its key.
+	// nil is never.
+	KeyGone func(ctx context.Context) bool
 	// Hold, when set, is why the store could not open: the feed and the web
 	// UI's paths answer its fixed text, each call that needs the store answers
 	// 503, people still sign in, and /readyz stays 503.
@@ -135,7 +139,7 @@ func (s *Server) routes() (http.Handler, error) {
 		if err != nil {
 			return nil, err
 		}
-		api, s.api, s.names, s.errors = a, a, names, httpwire.ListenerResponder(wirespec.Catalog, a)
+		api, s.api, s.names, s.errors = s.waitsForKeyFile(a), a, names, httpwire.ListenerResponder(wirespec.Catalog, a)
 	}
 	s.names.QueryParams = append(s.names.QueryParams, indexer.KeyParam)
 	mux.Handle(wirespec.Prefix+"/", api)
@@ -146,6 +150,29 @@ func (s *Server) routes() (http.Handler, error) {
 		mux.Handle("/", pages(s.cfg.UI))
 	}
 	return mux, nil
+}
+
+// needKeyFile are the calls that wait for the key file, with the code each answers meanwhile: what
+// starts the app again, and what keeps a new authenticator app, which the next start could not open.
+var needKeyFile = map[string]errcode.Code{
+	"/backups/restore": wire.CodeBackupKeyFileGone, "/backups/setup/restore": wire.CodeBackupKeyFileGone, "/backups/back": wire.CodeBackupKeyFileGone,
+	"/auth/totp/begin": access.CodeTOTPDisabled, "/auth/totp/finish": access.CodeTOTPDisabled,
+	"/auth/pending/totp/begin": access.CodeTOTPDisabled, "/auth/pending/totp/finish": access.CodeTOTPDisabled,
+}
+
+// waitsForKeyFile has api refuse the calls of needKeyFile while KeyGone.
+func (s *Server) waitsForKeyFile(api http.Handler) http.Handler {
+	if s.cfg.KeyGone == nil {
+		return api
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path, _ := strings.CutPrefix(r.URL.Path, wirespec.Prefix)
+		if code, needs := needKeyFile[path]; needs && s.cfg.KeyGone(r.Context()) {
+			writeError(w, r, &httpwire.Error{Code: code, Message: wirespec.PutKeyFileBack})
+			return
+		}
+		api.ServeHTTP(w, r)
+	})
 }
 
 // Moved says that part has changed, a topic of the store or one of wirespec's

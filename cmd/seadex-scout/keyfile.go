@@ -6,18 +6,27 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/access/accessadmin"
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
 // keyFileWait is how long a start waits for another process's key file
 // lease before it runs without a key, so a second holder costs sign-in, not
 // the whole start.
 const keyFileWait = 10 * time.Second
+
+// keyLookLimit is the longest one look at the key file takes, whose folder can be a share that
+// does not answer, and keyLookEvery the time between two of them.
+const (
+	keyLookLimit = 10 * time.Second
+	keyLookEvery = time.Minute
+)
 
 // keyFile is the key file as the store was found with it at the start.
 type keyFile struct {
@@ -35,6 +44,11 @@ type keyFile struct {
 	// is of no use, and later since when the store has had another key.
 	lost, useless string
 	since, later  time.Time
+	now           func() time.Time
+	// gone is since when the key file at path is not the one whose key the app has in memory,
+	// nil while it is (look), and turn is held by the one look that runs.
+	gone atomic.Pointer[time.Time]
+	turn chan struct{}
 }
 
 // useless is what each reason of health.KeyFileUnusable means and what helps.
@@ -55,8 +69,8 @@ func useless(reason string) string {
 
 // settleKeys finds out what the key file kf at path is to set, and makes one on a first start
 // alone: a new key opens none of the stored values. openErr is why kf did not open.
-func settleKeys(ctx context.Context, set *sqlitestore.Set, path string, kf *sealed.KeyFile, openErr error, now time.Time) *keyFile {
-	k := &keyFile{sealer: kf.Sealer(), set: set, path: path, since: now}
+func settleKeys(ctx context.Context, set *sqlitestore.Set, path string, kf *sealed.KeyFile, openErr error, now func() time.Time) *keyFile {
+	k := &keyFile{sealer: kf.Sealer(), set: set, path: path, since: now(), now: now, turn: make(chan struct{}, 1)}
 	if openErr != nil {
 		k.lost, k.useless = health.KeyFileUnusable().Name, sealed.UnusableReason(openErr)
 		slog.Error("store.key.unread", "detail", useless(k.useless), "path", path, "reason", k.useless, "error", openErr)
@@ -108,6 +122,105 @@ func (k *keyFile) create(ctx context.Context, kf *sealed.KeyFile) {
 	}
 }
 
+// look finds out whether the key file is no longer in its place, or another one lies there, while
+// the app has its key in memory. A look without an answer in keyLookLimit counts as that, since a
+// start could not read the file either. Without a key in memory there is none to lose.
+func (k *keyFile) look(ctx context.Context) (gone bool) {
+	want := k.sealer.KeyIDs().Current
+	if want == "" {
+		return false
+	}
+	is, err := k.inFile(ctx)
+	was := k.gone.Load()
+	switch {
+	case ctx.Err() != nil:
+		return was != nil
+	case is == want:
+		if was != nil && k.gone.CompareAndSwap(was, nil) {
+			slog.InfoContext(ctx, "store.key.back", "detail", "the key file is in its place again", "path", k.path)
+		}
+		return false
+	}
+	if at := k.now(); was == nil && k.gone.CompareAndSwap(nil, &at) {
+		slog.ErrorContext(ctx, "store.key.gone", "detail", "the key file is no longer in its place, and seadex-scout alone still has its key. "+wirespec.PutKeyFileBack, "path", k.path, "reason", goneReason(err), "error", err)
+	}
+	return true
+}
+
+// goneReason is one word for what lies in the place of the key file, from the error of inFile.
+func goneReason(err error) string {
+	switch {
+	case err == nil:
+		return "another_key"
+	case errors.Is(err, sealed.ErrNoKey):
+		return "missing"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "no_answer"
+	}
+	return sealed.UnusableReason(err)
+}
+
+// inFile is the name of the key in the file at path, or why it has none.
+func (k *keyFile) inFile(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, keyLookLimit)
+	defer cancel()
+	select {
+	case k.turn <- struct{}{}:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	type found struct {
+		err error
+		id  string
+	}
+	answer := make(chan found, 1)
+	go func() { // a folder that hangs holds it, and no more than one
+		defer func() { <-k.turn }()
+		o, err := sealed.OpenKeyFileReadOnly(ctx, k.path, sealed.WithLogger(slog.New(slog.DiscardHandler)))
+		answer <- found{id: o.KeyIDs().Current, err: err}
+	}()
+	select {
+	case f := <-answer:
+		return f.id, f.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// ending is how the app ends its own process, which then starts again.
+type ending struct {
+	cancel context.CancelCauseFunc
+	// key is the key file, nil until the start has looked at it.
+	key atomic.Pointer[keyFile]
+}
+
+// begin ends the process for cause at once, or as soon as the key file is back while only the
+// process has its key. It returns when it has, or when ctx ends.
+func (e *ending) begin(ctx context.Context, cause error) {
+	k := e.key.Load()
+	if k != nil && k.look(ctx) {
+		slog.WarnContext(ctx, "app.restart.postponed", "detail", "seadex-scout has to start again, and waits with that for its key file. "+wirespec.PutKeyFileBack, "cause", cause)
+		t := time.NewTicker(keyLookEvery)
+		defer t.Stop()
+		for k.look(ctx) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}
+	e.cancel(cause)
+}
+
+// refusesNew is why the app makes no new key file now, nil where renew tells it or makes one.
+func (k *keyFile) refusesNew(ctx context.Context) *keyRefusal {
+	if k.look(ctx) {
+		return &keyRefusal{Code: health.KeyFileGone().Name, Say: wirespec.PutKeyFileBack}
+	}
+	return nil
+}
+
 // renew makes a key file in place of one that is lost for good, for the next start, and answers
 // how many stored values open no more. Where one from before is there, it goes on with that.
 func (k *keyFile) renew(ctx context.Context) (gone int, err error) {
@@ -143,12 +256,16 @@ func (k *keyFile) cursors() *sealed.Sealer {
 	return k.sealer
 }
 
-// conditions say that the key file is missing, another one, from before or of no use.
+// conditions say that the key file is missing, another one, from before, of no use or taken away.
 func (k *keyFile) conditions() []health.Condition {
-	if k.lost == "" {
+	code, since := k.lost, k.since
+	if at := k.gone.Load(); at != nil {
+		code, since = health.KeyFileGone().Name, *at
+	}
+	if code == "" {
 		return nil
 	}
-	c := health.Condition{Code: k.lost, Level: health.LevelProblem, Since: k.since.UTC().Truncate(time.Second)}
+	c := health.Condition{Code: code, Level: health.LevelProblem, Since: since.UTC().Truncate(time.Second)}
 	c.Facts.SetText("path", health.Text(k.path))
 	if k.useless != "" {
 		c.Facts.SetText("reason", health.Text(k.useless))

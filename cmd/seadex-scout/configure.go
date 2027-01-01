@@ -21,6 +21,7 @@ import (
 	"github.com/cplieger/go/core/envx"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/go/storewire/backupapi"
@@ -40,6 +41,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
+	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
 // defaultDataDir is the data folder of the image. Everything the app keeps lies in the
@@ -765,6 +767,9 @@ func (c *composed) follow(tx *store.Tx, section string, changed []string, f *set
 func (c *composed) SettingsSaved(ctx context.Context, sq *sqlitestore.Tx, section string, changed []string, f *settings.Follows) error {
 	// An import saves every section before the first of them comes here, so one judging
 	// has them all.
+	if err := c.refuseSecret(ctx, sq, section, changed); err != nil {
+		return err
+	}
 	once := *f
 	once.Rejudge = f.Rejudge && c.judged != sq
 	return c.db.db.Join(ctx, sq, store.OpSettings, func(tx *store.Tx) error {
@@ -774,6 +779,26 @@ func (c *composed) SettingsSaved(ctx context.Context, sq *sqlitestore.Tx, sectio
 		}
 		return err
 	})
+}
+
+// refuseSecret refuses the save sq of section, whose fields changed, when somebody typed a secret
+// while only the app's memory has the key of the key file: the next start could not open it. One
+// that was cleared is none.
+func (c *composed) refuseSecret(ctx context.Context, sq *sqlitestore.Tx, section string, changed []string) error {
+	for _, n := range settings.SecretNames() {
+		of, name := n.Place()
+		if of != section || !slices.Contains(changed, "secrets."+name) {
+			continue
+		}
+		stored, err := c.schema.settings.Secrets(ctx, sq)
+		if err != nil {
+			return err
+		}
+		if stored[n].State == libsettings.Usable && c.reach.key.look(ctx) {
+			return &httpwire.Error{Code: settingsapi.CodeNoKey, Message: wirespec.PutKeyFileBack}
+		}
+	}
+	return nil
 }
 
 // SettingsLosses counts the finished checks that go once each stays for kept.

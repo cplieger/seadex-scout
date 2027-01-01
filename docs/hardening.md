@@ -178,6 +178,19 @@ If you have lost every copy, make a new key file:
 5. In Settings, type the API keys of Sonarr, Radarr and Prowlarr and the AnimeBytes passkey again.
 6. Keep a copy of the new key file.
 
+### When the key file goes away while seadex-scout runs
+
+seadex-scout looks once a minute whether the key file is at its path and still holds the key it started with. When the file is gone, or another one lies there, the alert `SeadexScoutAccessFault` fires with the code `key_file_gone`. Everything goes on, because seadex-scout still has the key in memory. Only a restart loses it. So put your copy back at the path first, with the owner and the rights it had. Leave the container running until the alert is over, and do not update it before.
+
+Until the file is back, seadex-scout does nothing that needs a restart or that a restart would lose:
+
+- A backup cannot be brought back, and you cannot go back to an earlier state. The answer is `409` with `backup_key_file_gone`.
+- A new API key of Sonarr, Radarr or Prowlarr, a new AnimeBytes passkey and a new authenticator app are refused. Every other setting can be saved.
+- `admin new-key` refuses, because the key is not lost yet.
+- No finished check and no old backup is deleted, and none for one more day after the file is back.
+
+If you have no copy, nothing is lost as long as seadex-scout runs. After a restart, [make a new key file](#when-the-key-file-is-gone) and type the keys again.
+
 ## Hardened compose setup
 
 The image is distroless, with no shell, and runs as a non-root user. Add these lines to the service in `compose.yaml`. [Hardening a compose file](https://github.com/cplieger/docs/blob/main/docs/hardening.md) explains each setting.
