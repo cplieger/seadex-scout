@@ -188,14 +188,14 @@ func TestNoOwnerFailsNamingItsLoops(t *testing.T) {
 	}
 	bare := healthmark.New()
 	bare.Ready()
-	if code, b := healthz(t, bare); code != http.StatusServiceUnavailable || !slices.Equal(b.Reasons, []string{ownerSentence}) {
-		t.Errorf("ready with no loop and no owner running: %d %+v, want 503 [%q]", code, b, ownerSentence)
+	if code, b := healthz(t, bare); code != http.StatusServiceUnavailable || !slices.Equal(b.Reasons, []string{statusSentence}) {
+		t.Errorf("ready with no loop and no owner running: %d %+v, want 503 [%q]", code, b, statusSentence)
 	}
 }
 
-// /healthz serves the verdict the owner sets: between Ready and the owner's
-// next set it names the owner, and it answers 200 once that set lands,
-// within one tick.
+// /healthz serves the verdict the owner sets: in the first seconds, between
+// Ready and the owner's next set, the daemon is still starting, and it answers
+// 200 once that set lands, within one tick.
 func TestHealthzServesTheOwnersVerdict(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := healthmark.New()
@@ -204,8 +204,8 @@ func TestHealthzServesTheOwnersVerdict(t *testing.T) {
 		turn(t.Context(), watch)
 		advance(tick / 2)
 		s.Ready()
-		if code, b := healthz(t, s); healthmark.Verdict(s) || code != http.StatusServiceUnavailable || !slices.Equal(b.Reasons, []string{ownerSentence}) {
-			t.Errorf("right after Ready, before the owner's next set: verdict %t, %d %+v, want unhealthy and 503 [%q]", healthmark.Verdict(s), code, b, ownerSentence)
+		if code, b := healthz(t, s); healthmark.Verdict(s) || code != http.StatusServiceUnavailable || !slices.Equal(b.Reasons, []string{statusSentence}) {
+			t.Errorf("right after Ready, before the owner's next set: verdict %t, %d %+v, want unhealthy and 503 [%q]", healthmark.Verdict(s), code, b, statusSentence)
 		}
 		advance(tick)
 		if code, b := healthz(t, s); !healthmark.Verdict(s) || code != http.StatusOK {

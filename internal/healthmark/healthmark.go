@@ -138,16 +138,16 @@ func (s *Status) SetStoreUnavailable(class OpenClass) {
 }
 
 // Checks are /healthz's checks: the phase, the owner, one per loop, one per
-// open class, then one for any other class. The owner's check
-// serves the verdict the owner sets, fresh within its lease, and stands aside
-// while the phase or another check fails, so each fault gives one sentence;
-// /healthz turns 200 at the owner's first set after Ready, within one tick. A
-// loop not registered in this mode reads healthy.
+// open class, then one for any other class. The phase lasts until the owner's
+// first set after Ready, within one tick, and stands aside while another check
+// fails, so each fault gives one sentence. The owner's check fails only once a
+// healthy verdict is older than its lease. A loop not registered in this mode
+// reads healthy.
 func (s *Status) Checks() []health.Check {
 	out := make([]health.Check, 0, 3+len(loopSentences)+len(openClasses))
 	out = append(out,
-		health.Check{Signal: health.SignalFunc(s.live), Reason: statusSentence},
-		health.Check{Signal: health.SignalFunc(s.ownerHolds), Reason: ownerSentence},
+		health.Check{Signal: health.SignalFunc(s.settled), Reason: statusSentence},
+		health.Check{Signal: s.st.Fresh(s.loops.Lease().Duration()), Reason: ownerSentence},
 	)
 	for _, l := range loopSentences {
 		out = append(out, health.Check{Signal: loopHolds{s, l.id}, Reason: l.sentence})
@@ -159,9 +159,11 @@ func (s *Status) Checks() []health.Check {
 	return out
 }
 
-func (s *Status) ownerHolds() bool {
+// settled reports that the daemon runs and its verdict is healthy, or that a loop or the store
+// says why it is not.
+func (s *Status) settled() bool {
 	if !s.live() {
-		return true
+		return false
 	}
 	for _, l := range loopSentences {
 		if !(loopHolds{s, l.id}).Healthy() {
@@ -173,10 +175,7 @@ func (s *Status) ownerHolds() bool {
 			return true
 		}
 	}
-	if !(openListed{s}).Healthy() {
-		return true
-	}
-	return s.st.Healthy() && s.st.Fresh(s.loops.Lease().Duration()).Healthy()
+	return !(openListed{s}).Healthy() || s.st.Healthy()
 }
 
 func (s *Status) live() bool {
