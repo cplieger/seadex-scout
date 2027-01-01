@@ -148,25 +148,31 @@ func startTransaction(ctx context.Context, st *store.Store, s *storeSchema, c *c
 		return err
 	}
 	var old bool
-	if err := st.View(ctx, func(r *store.ReadTx) (err error) { old, err = s.runs.Any(r); return err }); err != nil {
+	if err := st.View(ctx, func(r *store.ReadTx) (err error) {
+		if old, err = s.runs.Any(r); err != nil || !st.CutOff() {
+			return err
+		}
+		return s.tellCutOff(r) // before the start forgets it
+	}); err != nil {
 		return err
 	}
 	old = old || c.older(ctx, st)
 	return st.Start(store.WithActor(ctx, store.ActorScout), func(tx *store.Tx) error {
 		sctx, sq := tx.Read().SQL()
 		return set.Begin(sctx, sq, old)
-	}, func(tx *store.Tx) error {
-		if !st.CutOff() {
-			return nil
-		}
-		args := []any{"detail", "the last run ended though nobody had stopped it: its container had too little memory, it was killed, the power went, or its own last lines say why"}
-		check, found, err := s.runs.LeftOpen(tx.Read())
-		if found {
-			args = append(args, "check", check.Kind, "check_started_at", check.Started)
-		}
-		tx.Log().Warn("app.last_run.cut_off", args...)
-		return err
 	}, s.runs.CloseInterrupted)
+}
+
+// tellCutOff writes that the last run ended though nobody had stopped it, with the check that
+// it was at.
+func (s *storeSchema) tellCutOff(r *store.ReadTx) error {
+	args := []any{"detail", "the last run ended though nobody had stopped it: its container had too little memory, it was killed, the power went, or its own last lines say why"}
+	check, found, err := s.runs.LeftOpen(r)
+	if found {
+		args = append(args, "check", check.Kind, "check_started_at", check.Started)
+	}
+	slog.Warn("app.last_run.cut_off", args...)
+	return err
 }
 
 // buildVersion is the version that the build of the image stamps with -X.
