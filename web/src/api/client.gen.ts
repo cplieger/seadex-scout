@@ -699,6 +699,251 @@ export function backupsSettings(args: BackupsSettingsArgs, opts?: ClientOpts): g
   return clientRequest<Attempt, BackupsSettingsError, 202>(buildSpec(() => backupsSettingsEndpoint.request(args)), backupsSettingsEndpoint.decode, opts);
 }
 
+const backupsSetupFoldersCodes = ["backup_running", "backup_folder_gone", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type BackupsSetupFoldersError = (typeof backupsSetupFoldersCodes)[number];
+
+export type BackupsSetupFoldersFieldCode = BackupsSetupFoldersError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read the folders to choose from during the setup
+ *
+ * Answers the folders that can hold the backups, by name, whether each lies on the disk of the data, and which one is chosen.
+ */
+export const backupsSetupFoldersEndpoint = {
+  name: "backups.setup.folders",
+  method: "GET",
+  path: "/api/backups/setup/folders",
+  codes: backupsSetupFoldersCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/backups/setup/folders",
+      operation: "backups.setup.folders",
+      route: "GET /api/backups/setup/folders",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: backupsSetupFoldersCodes,
+      noEffect: ["backup_running", "backup_folder_gone", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Folders => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeFolders(v);
+  },
+} as const;
+
+/**
+ * Read the folders to choose from during the setup
+ *
+ * Answers the folders that can hold the backups, by name, whether each lies on the disk of the data, and which one is chosen.
+ */
+export function backupsSetupFolders(opts?: ClientOpts): globalThis.Promise<ClientResult<Folders, BackupsSetupFoldersError, 200>> {
+  return clientRequest<Folders, BackupsSetupFoldersError, 200>(buildSpec(() => backupsSetupFoldersEndpoint.request()), backupsSetupFoldersEndpoint.decode, opts);
+}
+
+export interface BackupsSetupMoveArgs {
+  readonly body: Move;
+}
+
+const backupsSetupMoveCodes = ["backup_running", "backup_folder_gone", "backup_folder_closed", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type BackupsSetupMoveError = (typeof backupsSetupMoveCodes)[number];
+
+export type BackupsSetupMoveFieldCode = BackupsSetupMoveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Choose the folder for the backups during the setup
+ *
+ * Sends the backups to another folder from now on. Those that are there already stay where they are.
+ */
+export const backupsSetupMoveEndpoint = {
+  name: "backups.setup.move",
+  method: "POST",
+  path: "/api/backups/setup/move",
+  codes: backupsSetupMoveCodes,
+  statuses: [204],
+  request(args: BackupsSetupMoveArgs): EndpointSpec<204, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/backups/setup/move",
+      operation: "backups.setup.move",
+      route: "POST /api/backups/setup/move",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 204: { body: "none" } },
+      codes: backupsSetupMoveCodes,
+      noEffect: ["backup_running", "backup_folder_gone", "backup_folder_closed", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "invalid_body", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (_v: unknown, status: number): undefined => {
+    if (status !== 204) {
+      throw new globalThis.TypeError("$: expected status 204");
+    }
+    return undefined;
+  },
+} as const;
+
+/**
+ * Choose the folder for the backups during the setup
+ *
+ * Sends the backups to another folder from now on. Those that are there already stay where they are.
+ */
+export function backupsSetupMove(args: BackupsSetupMoveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<undefined, BackupsSetupMoveError, 204>> {
+  return clientRequest<undefined, BackupsSetupMoveError, 204>(buildSpec(() => backupsSetupMoveEndpoint.request(args)), backupsSetupMoveEndpoint.decode, opts);
+}
+
+export interface BackupsSetupRestoreArgs {
+  readonly body: Restore;
+}
+
+const backupsSetupRestoreCodes = ["invalid_body", "backup_folder_gone", "backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type BackupsSetupRestoreError = (typeof backupsSetupRestoreCodes)[number];
+
+export type BackupsSetupRestoreFieldCode = BackupsSetupRestoreError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Bring a backup back during the setup
+ *
+ * Replaces all data of the app with that of the backup. The app starts again for it. What was there before stays among the earlier states. The state of the backups says how it went, under the time that this call answers.
+ */
+export const backupsSetupRestoreEndpoint = {
+  name: "backups.setup.restore",
+  method: "POST",
+  path: "/api/backups/setup/restore",
+  codes: backupsSetupRestoreCodes,
+  statuses: [202],
+  request(args: BackupsSetupRestoreArgs): EndpointSpec<202, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/backups/setup/restore",
+      operation: "backups.setup.restore",
+      route: "POST /api/backups/setup/restore",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 202: { body: "json" } },
+      codes: backupsSetupRestoreCodes,
+      noEffect: ["invalid_body", "backup_folder_gone", "backup_unknown", "backup_running", "backup_not_agreed", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "store_full", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Asked => {
+    if (status !== 202) {
+      throw new globalThis.TypeError("$: expected status 202");
+    }
+    return decodeAsked(v);
+  },
+} as const;
+
+/**
+ * Bring a backup back during the setup
+ *
+ * Replaces all data of the app with that of the backup. The app starts again for it. What was there before stays among the earlier states. The state of the backups says how it went, under the time that this call answers.
+ */
+export function backupsSetupRestore(args: BackupsSetupRestoreArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Asked, BackupsSetupRestoreError, 202>> {
+  return clientRequest<Asked, BackupsSetupRestoreError, 202>(buildSpec(() => backupsSetupRestoreEndpoint.request(args)), backupsSetupRestoreEndpoint.decode, opts);
+}
+
+const backupsSetupRunsCodes = ["backup_folder_gone", "backup_running", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type BackupsSetupRunsError = (typeof backupsSetupRunsCodes)[number];
+
+export type BackupsSetupRunsFieldCode = BackupsSetupRunsError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read which backups there are during the setup
+ *
+ * Answers each backup with when, why and by whom it was made, how much is in it, what is not, and whether this version can take it back. The newest is first.
+ */
+export const backupsSetupRunsEndpoint = {
+  name: "backups.setup.runs",
+  method: "GET",
+  path: "/api/backups/setup/runs",
+  codes: backupsSetupRunsCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/backups/setup/runs",
+      operation: "backups.setup.runs",
+      route: "GET /api/backups/setup/runs",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: backupsSetupRunsCodes,
+      noEffect: ["backup_folder_gone", "backup_running", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Runs => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeRuns(v);
+  },
+} as const;
+
+/**
+ * Read which backups there are during the setup
+ *
+ * Answers each backup with when, why and by whom it was made, how much is in it, what is not, and whether this version can take it back. The newest is first.
+ */
+export function backupsSetupRuns(opts?: ClientOpts): globalThis.Promise<ClientResult<Runs, BackupsSetupRunsError, 200>> {
+  return clientRequest<Runs, BackupsSetupRunsError, 200>(buildSpec(() => backupsSetupRunsEndpoint.request()), backupsSetupRunsEndpoint.decode, opts);
+}
+
+const backupsSetupStateCodes = ["backup_running", "backup_folder_gone", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type BackupsSetupStateError = (typeof backupsSetupStateCodes)[number];
+
+export type BackupsSetupStateFieldCode = BackupsSetupStateError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read how the backups stand during the setup
+ *
+ * Answers when the last good one was made, whether one is being made, what is wrong, how many of each thing there are now, in which time zone the hour of the nightly one is, and how the last way back went.
+ */
+export const backupsSetupStateEndpoint = {
+  name: "backups.setup.state",
+  method: "GET",
+  path: "/api/backups/setup/state",
+  codes: backupsSetupStateCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/backups/setup/state",
+      operation: "backups.setup.state",
+      route: "GET /api/backups/setup/state",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: backupsSetupStateCodes,
+      noEffect: ["backup_running", "backup_folder_gone", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "accounts_unavailable", "auth_setup_refused", "host_not_allowed", "loopback_only", "non_canonical_path", "auth_https_required", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): BackupState => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeBackupState(v);
+  },
+} as const;
+
+/**
+ * Read how the backups stand during the setup
+ *
+ * Answers when the last good one was made, whether one is being made, what is wrong, how many of each thing there are now, in which time zone the hour of the nightly one is, and how the last way back went.
+ */
+export function backupsSetupState(opts?: ClientOpts): globalThis.Promise<ClientResult<BackupState, BackupsSetupStateError, 200>> {
+  return clientRequest<BackupState, BackupsSetupStateError, 200>(buildSpec(() => backupsSetupStateEndpoint.request()), backupsSetupStateEndpoint.decode, opts);
+}
+
 const backupsStateCodes = ["backup_running", "backup_folder_gone", "backup_unknown", "backup_newer", "backup_older", "backup_damaged", "backup_other_app", "outcome_unknown", "store_full", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
 export type BackupsStateError = (typeof backupsStateCodes)[number];
@@ -5735,6 +5980,11 @@ export const ENDPOINTS = {
   "backups.runs": backupsRunsEndpoint,
   "backups.runs.delete": backupsRunsDeleteEndpoint,
   "backups.settings": backupsSettingsEndpoint,
+  "backups.setup.folders": backupsSetupFoldersEndpoint,
+  "backups.setup.move": backupsSetupMoveEndpoint,
+  "backups.setup.restore": backupsSetupRestoreEndpoint,
+  "backups.setup.runs": backupsSetupRunsEndpoint,
+  "backups.setup.state": backupsSetupStateEndpoint,
   "backups.state": backupsStateEndpoint,
   "backups.withdraw": backupsWithdrawEndpoint,
   "bootstrap.get": bootstrapGetEndpoint,
@@ -5877,6 +6127,7 @@ export const ERROR_CODES = {
   "backup_recent": { status: 429, remediation: "Use the backup that was made a moment ago, or wait for the time that is given.", noEffect: true, preLookup: false },
   "backup_folder_closed": { status: 409, remediation: "Let the app write into this folder, or choose another one.", noEffect: true, preLookup: false },
   "right_missing": { status: 403, remediation: "Ask an administrator for the right that the message names.", noEffect: true, preLookup: false },
+  "auth_setup_refused": { status: 403, remediation: "Send the setup code that the app's command on the server prints. It works for one day, and the command prints a new one. After the setup, sign in instead.", noEffect: true, preLookup: true },
   "bad_release_key": { status: 400, remediation: "Send release_key as 32 lowercase hexadecimal characters.", noEffect: true, preLookup: false },
   "nothing_to_dismiss": { status: 409, remediation: "Reload the entry; it has no finding to dismiss.", noEffect: true, preLookup: false },
   "finding_changed": { status: 409, remediation: "Reload the entry; SeaDex's recommendation changed.", noEffect: true, preLookup: false },

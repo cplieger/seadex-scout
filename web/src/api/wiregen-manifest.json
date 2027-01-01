@@ -858,6 +858,16 @@
         "name": "Folders"
       },
       "ts": {
+        "file": "client.gen.ts",
+        "export": "backupsSetupFoldersEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Folders"
+      },
+      "ts": {
         "file": "decoders.gen.ts",
         "export": "decodeFolders"
       }
@@ -890,6 +900,16 @@
       "ts": {
         "file": "client.gen.ts",
         "export": "backupsMoveEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Move"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "backupsSetupMoveEndpoint"
       }
     },
     {
@@ -1108,6 +1128,16 @@
         "name": "Runs"
       },
       "ts": {
+        "file": "client.gen.ts",
+        "export": "backupsSetupRunsEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "Runs"
+      },
+      "ts": {
         "file": "decoders.gen.ts",
         "export": "decodeRuns"
       }
@@ -1180,6 +1210,16 @@
       "ts": {
         "file": "arbitraries.gen.ts",
         "export": "arbBackupState"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "State"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "backupsSetupStateEndpoint"
       }
     },
     {

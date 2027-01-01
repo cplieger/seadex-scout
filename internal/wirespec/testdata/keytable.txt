@@ -1,7 +1,8 @@
 # Every row of the product table: name, method, path, who may call it, and the
 # right it asks for. "public" asks for no sign-in, "both" takes the owner or an
 # API key and "person" the owner alone; with "+fresh" the owner signed in or
-# confirmed it a moment ago. The calls over all settings ask inside for the right to
+# confirmed it a moment ago. "setup" takes the code of the first setup alone, while nobody
+# has set the app up. The calls over all settings ask inside for the right to
 # the connections too. The rows under "not mounted" are access's, which the app does not offer.
 
 # The app's own rows.
@@ -91,6 +92,11 @@ backups.back             POST   /api/backups/back                   person+fresh
 backups.withdraw         POST   /api/backups/withdraw               person+fresh settings
 backups.folders          GET    /api/backups/folders                person+fresh settings
 backups.move             POST   /api/backups/move                   person+fresh settings
+backups.setup.runs       GET    /api/backups/setup/runs             setup -
+backups.setup.state      GET    /api/backups/setup/state            setup -
+backups.setup.folders    GET    /api/backups/setup/folders          setup -
+backups.setup.move       POST   /api/backups/setup/move             setup -
+backups.setup.restore    POST   /api/backups/setup/restore          setup -
 document.get             GET    /api/openapi.json                   public -
 document.reference       GET    /api/reference                      public -
 document.version         GET    /api/version                        public -

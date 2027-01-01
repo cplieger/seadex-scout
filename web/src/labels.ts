@@ -114,6 +114,8 @@ const ERROR_CODE: Labels<ErrorCode> = {
   accounts_unavailable: "Nobody can sign in right now. The log says why.",
   person_required: "This needs a signed-in browser session",
   auth_recent_auth_required: "Sign in again to make this change",
+  auth_setup_refused:
+    "The setup code is missing, wrong or over, or seadex-scout has an account already",
   auth_https_required: "This works only at the HTTPS address",
   queue_full: "Too many checks are waiting. Try again when one finishes.",
   cooldown_active: "This ran moments ago. Wait a few seconds and try again.",

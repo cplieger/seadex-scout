@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
@@ -63,6 +64,8 @@ func className(a httpwire.Access) (who, right string) {
 	switch {
 	case a.Class == httpwire.Public:
 		return "public", right
+	case slices.Equal(a.Schemes, accesswire.SetupAccess().Schemes):
+		return "setup", right
 	case key && !a.PersonOnly:
 		who = "both"
 	default:

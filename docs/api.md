@@ -107,6 +107,22 @@ When the store of today is damaged, `asks` in the list has `today_unreadable:sea
 
 The calls work while the store of the findings cannot be opened, too, so you can bring a backup back then without the command on the server. Type the API keys of Sonarr, Radarr and Prowlarr again after that, because no backup holds a key. `GET /api/health` answers then as well, with what is wrong in the component `store`.
 
+### A backup in the first setup
+
+While nobody has set seadex-scout up, five of these calls work with the setup code alone. They lie below `/api/backups/setup/`: `runs`, `state`, `folders`, `move` and `restore`. So you can bring a backup back on a new server without stopping the container. Print the code on the server and send it in the header `X-Auth-Setup-Token`:
+
+```sh
+CODE=$(docker exec seadex-scout /seadex-scout admin setup-token)
+curl --cacert bundle.pem -H "X-Auth-Setup-Token: $CODE" https://192.0.2.10:9119/api/backups/setup/folders
+```
+
+1. Read `folders`, and send the folder with your backups to `move`, such as `{"folder":"nas"}`. New backups go there too. Leave this step out if they lie in `data/backups`.
+2. Read `runs`, and send the `run` to `restore` with a `wish` and with `"agreed":["other_store"]`, because another store made that backup.
+3. After the restart, print a new code, because a restore ends the old one. `state` says in `change` how it went.
+4. Set up your account with the new code.
+
+A call without the code, or with a wrong one, gets `403` `auth_setup_refused`, and so does every call once seadex-scout has an account. `reason` says which it was. Do not send `Account-Expect` with these calls, because nobody has an account yet.
+
 ## Refusals
 
 A request the gate refuses runs nothing:
@@ -120,6 +136,7 @@ A request the gate refuses runs nothing:
 | `403` | `auth_right_required` | the key does not have the right |
 | `403` | `person_required` | a key on a route for the owner alone |
 | `403` | `auth_recent_auth_required` | the owner has not signed in recently enough |
+| `403` | `auth_setup_refused` | a call of the first setup without the right setup code, or after the setup |
 | `403` | `auth_https_required` | a credential or a change over plain HTTP |
 | `429` | `rate_limited` | the key is over its request rate. Wait the `Retry-After` delay |
 | `429` | `held_limit` | the live lists only: 16 lines are already open for this session or key, or 64 in all. Close one, then reconnect |

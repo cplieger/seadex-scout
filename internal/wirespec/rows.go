@@ -66,7 +66,7 @@ func Table(guard *accesswire.Guard, rate httpwire.KeyLimiter, behind *SettingsBe
 	return &httpwire.Table{
 		Catalog:   Catalog,
 		Prefix:    Prefix,
-		Schemes:   guard.Schemes(),
+		Schemes:   append(guard.Schemes(), accesswire.SetupScheme()),
 		Areas:     areas(),
 		Endpoints: ownRows(),
 		Lists:     view,

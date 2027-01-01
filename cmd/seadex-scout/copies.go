@@ -97,15 +97,15 @@ func (c *copies) begin(ctx context.Context, st *store.Store, re *reach, zone set
 }
 
 // note writes down who is about to do what to the backups: in the log, and in the security log
-// of the accounts, which a restore leaves as it is. An error stops the act.
+// of the accounts, which a restore leaves as it is once there is an owner. An error stops the act.
 func (c *copies) note(ctx context.Context, a backupapi.Act) error { //nolint:gocritic // hugeParam: the library's own form
 	what := logattr.Text(cmp.Or(string(a.Run), string(a.State), string(a.Folder), "the app's own folder"))
-	slog.InfoContext(ctx, "somebody acts on the backups", "act", string(a.Does), "by", server.Who(ctx), "what", what)
+	slog.InfoContext(ctx, "somebody acts on the backups", "act", string(a.Does), "by", cmp.Or(server.Who(ctx), "the code of the setup"), "what", what)
 	if people := c.people.Load(); people != nil {
 		p, _ := accesswire.Principal(ctx)
 		return people.Note(ctx, p, "backup."+string(a.Does), what)
 	}
-	return nil // nobody could have made the call
+	return nil
 }
 
 // mostKept is how many backups stay of each kind while none is to be removed.

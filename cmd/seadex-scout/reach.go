@@ -220,7 +220,8 @@ func (r *reach) sayHowToSetUp(ctx context.Context, lost bool) {
 	if lost {
 		slog.Error("the store is gone, and a backup or the key file of it is still here. To bring a backup back, stop the container, " +
 			"find it with `docker compose run --rm seadex-scout store backups` and take it back with `docker compose run --rm seadex-scout store restore <backup>`. " +
-			"To begin with nothing, set seadex-scout up in the web UI with the code that `docker exec <container> /seadex-scout admin setup-token` prints")
+			"To begin with nothing, set seadex-scout up in the web UI with the code that `docker exec <container> /seadex-scout admin setup-token` prints. " +
+			"With that code the calls under /api/backups/setup/ bring a backup back too, while seadex-scout runs")
 		return
 	}
 	accessadmin.LogSetup(ctx, slog.Default(), r.accounts(), "docker exec <container> /seadex-scout", cmp.Or(r.openedAt(), r.byNumber))

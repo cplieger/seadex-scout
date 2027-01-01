@@ -50,7 +50,7 @@ func Backups(b *BackupsBehind) (*backupapi.Calls, error) {
 	return backupapi.New(backupapi.Config{
 		Backups: b.Files.Backups, Open: b.Files.Set, Store: b.Files.Config(), Section: b.Section, SettingsFile: store.FileName, Place: b.Place,
 		Who: b.Who, Before: b.Before, Restart: b.Restart, Zone: b.Zone, Counts: counts, Changes: listBackups,
-		Read: configure, Make: configure, Settings: replacing, Restore: replacing,
+		Read: configure, Make: configure, Settings: replacing, Restore: replacing, Setup: accesswire.SetupAccess(),
 	})
 }
 
