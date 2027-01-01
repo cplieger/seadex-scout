@@ -21,9 +21,11 @@ import (
 	"github.com/cplieger/go/core/envx"
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/health/v2"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/status"
 )
 
 func mode(t *testing.T, path string) fs.FileMode {
@@ -63,8 +65,8 @@ func TestFirstStartCreatesTheKeyFile(t *testing.T) {
 	}
 }
 
-// TestAStartWithoutItsKeyFile: the key file is gone, or that of another installation lies in
-// its place before the app has started a second time. The app goes on and says which file it
+// TestAStartWithoutItsKeyFile: the key file is gone or holds no key, or that of another
+// installation lies in its place before the app has started a second time. The app goes on and says which file it
 // needs. Who is signed in and who has an API key goes on. A code of an authenticator app lets
 // nobody in and is the server's fault, no new secret is stored and no key is made. With the
 // right file back all is as before.
@@ -76,12 +78,13 @@ func TestAStartWithoutItsKeyFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, tc := range map[string]struct {
-		put  []byte
-		code string
-		line capture.Message
+		put          []byte
+		code, reason string
+		line         capture.Message
 	}{
 		"gone":                    {code: "key_file_missing", line: "store.key.missing"},
 		"of another installation": {put: foreign, code: "key_file_foreign", line: "store.key.foreign"},
+		"damaged":                 {put: []byte("made-up rubbish"), code: "key_file_unusable", line: "store.key.unread", reason: "damaged"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			keys := harnessKeys
@@ -119,6 +122,10 @@ func TestAStartWithoutItsKeyFile(t *testing.T) {
 				t.Errorf("the conditions = %+v, want %s alone", got, tc.code)
 			} else if at, _ := got[0].Facts.Text("path"); at != p.deps.keyPath {
 				t.Errorf("the condition names %q, want the path", at)
+			} else if why, _ := got[0].Facts.Text("reason"); why != tc.reason {
+				t.Errorf("the condition says why %q, want %q", why, tc.reason)
+			} else if err := status.Codes().Check(got[0]); err != nil {
+				t.Error(err)
 			}
 			if got := p.unhealthy(); !slices.ContainsFunc(got, func(r string) bool { return strings.HasPrefix(r, "the key file is missing") }) {
 				t.Errorf("/healthz says %q, want the key file", got)
@@ -176,6 +183,23 @@ func TestAStartWithoutItsKeyFile(t *testing.T) {
 				t.Errorf("with the right file back the code = %+v, want to be signed in", s)
 			}
 		})
+	}
+}
+
+// TestEachUselessKeyFileHasItsStep: each reason that a key file is of no use asks for another
+// step, so each has words of its own.
+func TestEachUselessKeyFileHasItsStep(t *testing.T) {
+	said := map[string]string{}
+	for _, f := range health.KeyFileUnusable().Facts {
+		for _, reason := range f.Values {
+			if was, is := said[useless(reason)]; is {
+				t.Errorf("%s and %s have the same words", was, reason)
+			}
+			said[useless(reason)] = reason
+		}
+	}
+	if len(said) != 4 {
+		t.Errorf("%d reasons have words, want 4: look whether the library has another one", len(said))
 	}
 }
 
@@ -307,10 +331,10 @@ func TestMissingKeyFileBesideEitherSealedValue(t *testing.T) {
 	}
 }
 
-// TestHeldKeyFileIsAnOutage: a start whose key file another process holds
-// waits keyWait for the lease, then runs without a key: one ERROR naming the
-// path, sign-in unavailable, and the start goes on.
-func TestHeldKeyFileIsAnOutage(t *testing.T) {
+// TestAHeldKeyFileIsOfNoUse: a start whose key file another process holds
+// waits keyWait for the lease, then runs without a key, as beside a damaged
+// one: one ERROR naming the path, and the condition with the reason other.
+func TestAHeldKeyFileIsOfNoUse(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	p.close(t)
 	holder, err := sealed.OpenKeyFile(t.Context(), p.deps.keyPath)
@@ -330,8 +354,13 @@ func TestHeldKeyFileIsAnOutage(t *testing.T) {
 	if !rec.HasAttr("store.key.unread", "path", p.deps.keyPath) {
 		t.Errorf("no key file line names %s: %v", p.deps.keyPath, rec.Messages())
 	}
-	if p.c.reach.people != nil {
-		t.Error("people can sign in with no key")
+	if got := p.c.reach.conditions(t.Context()); len(got) != 1 || got[0].Code != "key_file_unusable" {
+		t.Errorf("the conditions = %+v, want key_file_unusable alone", got)
+	} else if why, _ := got[0].Facts.Text("reason"); why != "other" {
+		t.Errorf("the condition says why %q, want other", why)
+	}
+	if !p.c.reach.lockedOut() {
+		t.Error("something may go by its age while the owner cannot sign in")
 	}
 }
 

@@ -195,6 +195,8 @@ tests:
         values: "1x5"
       - series: 'seadex_scout_condition{instance="f:8119",code="key_file_foreign"}'
         values: "1x5"
+      - series: 'seadex_scout_condition{instance="g:8119",code="key_file_unusable"}'
+        values: "1x5"
     alert_rule_test:
       - eval_time: 5m
         alertname: SeadexScoutFault
@@ -205,7 +207,7 @@ tests:
           - exp_labels: {severity: warning, instance: "a:8119", code: accounts_unavailable}
             exp_annotations:
               summary: "Nobody can sign in to seadex-scout"
-              description: "accounts.db or the key file cannot be read, or accounts.db is damaged. Checks and the feed go on. The log says which. With the container stopped, `docker compose run --rm seadex-scout store check` says what helps."
+              description: "accounts.db cannot be read or is damaged, or no key file could be made. Checks and the feed go on. The log says which. With the container stopped, `docker compose run --rm seadex-scout store check` says what helps."
           - exp_labels: {severity: warning, instance: "b:8119", code: tls_root_expiring}
             exp_annotations:
               summary: "seadex-scout's own certificate ends within 90 days"
@@ -222,6 +224,10 @@ tests:
             exp_annotations:
               summary: "seadex-scout has the key file of another installation"
               description: "The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and no authenticator app is accepted. Stop it, put the right file back at the path in the log, and start it, or run `admin new-key`."
+          - exp_labels: {severity: warning, instance: "g:8119", code: key_file_unusable}
+            exp_annotations:
+              summary: "seadex-scout cannot use its key file"
+              description: "The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and no authenticator app is accepted. The file holds no key, or belongs to another user. `store.key.unread` in the log says what helps."
 
   - name: SeadexScoutFault resolves when the component recovers
     interval: 1m

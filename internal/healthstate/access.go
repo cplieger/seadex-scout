@@ -24,9 +24,9 @@ func AccessCodes() health.Codes {
 	codes := slices.DeleteFunc(slices.Concat(httpserver.ConditionCodes(), accesswire.ConditionCodes()), func(c health.Code) bool {
 		return strings.HasPrefix(c.Name, "tls_files_") || strings.HasPrefix(c.Name, "login_service_")
 	})
-	return append(codes, health.KeyFileMissing(), health.KeyFileForeign(), health.Code{
+	return append(codes, health.KeyFileMissing(), health.KeyFileForeign(), health.KeyFileUnusable(), health.Code{
 		Name: CodeAccountsUnavailable, Level: health.LevelProblem,
-		Meaning: "The accounts are gone, cannot be read or are damaged, or their key file cannot be read, so nobody can sign in and API keys do not work. The checks and the feed go on.",
+		Meaning: "The accounts are gone, cannot be read or are damaged, or no key file could be made for them, so nobody can sign in and API keys do not work. The checks and the feed go on.",
 	})
 }
 

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -24,24 +25,41 @@ type keyFile struct {
 	// sealer holds no key while err or lost is set: nothing stored opens then, and nothing new
 	// is sealed, which would leave values of two keys in the store.
 	sealer *sealed.Sealer
-	// err is why there is a key file that cannot be used, or none could be made.
+	// err is why a first start could make none.
 	err error
 	// set are the open files of the store, nil while none is open.
 	set *sqlitestore.Set
 	// path is where it lies.
 	path string
-	// lost is the code of what stands since then, health's for a key file that is missing or of
-	// another installation, "" for the right one.
-	lost  string
-	since time.Time
+	// lost is the code of what stands since then, health's for a key file that is missing, of
+	// another installation or of no use, "" for the right one. useless is why it is of no use.
+	lost, useless string
+	since         time.Time
+}
+
+// useless is what each reason of health.KeyFileUnusable means and what helps.
+func useless(reason string) string {
+	const so, restart = ", so no stored key opens and no authenticator app is accepted; ", ", then start the container again"
+	switch reason {
+	case "damaged":
+		return "there is no key in the key file" + so + "stop the container and put your copy back at this path" + restart + ". " +
+			"If no copy is left, move the file away, and `docker exec <container> /seadex-scout admin new-key` makes a new one"
+	case "wrong_owner":
+		return "the key file, its folder or the lock file beside it belongs to another user than seadex-scout's" + so +
+			fmt.Sprintf("run `chown -R %d:%d` as root on that folder of the server", os.Getuid(), os.Getgid()) + restart
+	case "no_access":
+		return fmt.Sprintf("user %d may not read the key file, or not write in its folder", os.Getuid()) + so + "give it these rights" + restart
+	}
+	return "the key file cannot be used" + so + "error_kind says why: repair that" + restart
 }
 
 // settleKeys finds out what the key file kf at path is to set, and makes one on a first start
 // alone: a new key opens none of the stored values. openErr is why kf did not open.
 func settleKeys(ctx context.Context, set *sqlitestore.Set, path string, kf *sealed.KeyFile, openErr error, now time.Time) *keyFile {
-	k := &keyFile{sealer: kf.Sealer(), err: openErr, set: set, path: path, since: now}
+	k := &keyFile{sealer: kf.Sealer(), set: set, path: path, since: now}
 	if openErr != nil {
-		slog.Error("store.key.unread", "detail", "key file unreadable; sign-in and every stored secret are unavailable until it is fixed", "path", path, "error", openErr)
+		k.lost, k.useless = health.KeyFileUnusable().Name, sealed.UnusableReason(openErr)
+		slog.Error("store.key.unread", "detail", useless(k.useless), "path", path, "reason", k.useless, "error", openErr)
 		return k
 	}
 	is, err := k.fits(ctx, k.sealer)
@@ -117,13 +135,16 @@ func (k *keyFile) cursors() *sealed.Sealer {
 	return k.sealer
 }
 
-// conditions say that the key file is missing or another one.
+// conditions say that the key file is missing, another one or of no use.
 func (k *keyFile) conditions() []health.Condition {
 	if k.lost == "" {
 		return nil
 	}
 	c := health.Condition{Code: k.lost, Level: health.LevelProblem, Since: k.since.UTC().Truncate(time.Second)}
 	c.Facts.SetText("path", health.Text(k.path))
+	if k.useless != "" {
+		c.Facts.SetText("reason", health.Text(k.useless))
+	}
 	return []health.Condition{c}
 }
 

@@ -39,7 +39,7 @@ var errorLines = map[string]string{
 	"poll.socket.unanswered":       ends,
 	"poll.connection.lost":         ends,
 	"poll.request.unsent":          ends,
-	"store.key.unread":             "accounts_unavailable",
+	"store.key.unread":             "key_file_unusable",
 	"store.key.unchecked":          "key_file_missing",
 	"store.key.missing":            "key_file_missing",
 	"store.key.create_failed":      "accounts_unavailable",
