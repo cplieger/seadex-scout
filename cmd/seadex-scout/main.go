@@ -333,7 +333,13 @@ func run(dir string) (err error) {
 		}
 	}()
 	defer c.cleanup()
-	listeners, err := c.server.Listen(ctx)
+	srv, err := c.server()
+	if err != nil {
+		sockets.close()
+		c.indexer.cleanup()
+		return err
+	}
+	listeners, err := srv.Listen(ctx)
 	if err != nil {
 		sockets.close()
 		c.indexer.cleanup()

@@ -109,6 +109,7 @@ func TestDismissalRoutes(t *testing.T) {
 	owner := p.ownerSession(t, time.Now())
 	key := keys[finding]
 	action := p.copies(t)[finding].Judged.Action
+	p.ports(t) // a server just built can have a line of its own
 
 	var first wire.Dismissal
 	t.Run("a dismissal with the copy's key is stored and answered", func(t *testing.T) {

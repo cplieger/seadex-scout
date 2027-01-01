@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
+	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
@@ -72,6 +73,7 @@ func (p *passHarness) lastChange(t *testing.T, c credential) backupapi.Change {
 // people and keys of today, to the row what the command on the server makes of the same
 // folder.
 func TestARestoreOverTheAPI(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
 	b := p.atHomeBrowser()
 	b.setUp(t, "")
@@ -184,7 +186,7 @@ func (p *passHarness) heldFiles(t *testing.T) (files *store.Files, end func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.c.reach, p.c.server = re, srv
+	p.c.reach, p.c.server = re, func() (*server.Server, error) { return srv, nil }
 	return oerr.Files, func() {
 		if err := errors.Join(re.close(), oerr.Release()); err != nil {
 			t.Error(err)
@@ -198,6 +200,7 @@ func (p *passHarness) heldFiles(t *testing.T) (files *store.Files, end func()) {
 // so the owner still signs in, sees the state of the backups and brings one back by the calls.
 // They have to agree that what only today's file has is lost.
 func TestARestoreBesideADamagedStore(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
 	p.atHomeBrowser().setUp(t, "")
 	owner := p.ownerSession(t, time.Now())

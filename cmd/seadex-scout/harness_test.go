@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -170,6 +171,7 @@ func wantAPIStore(t harnessT, rd *server.Reads, what string, state wire.HealthSt
 // builds reaches a network until a pass runs.
 func storeDeps(t testing.TB, dir string, marks *healthmark.Status) composeDeps {
 	t.Helper()
+	layEmptyStore(t, dir)
 	return composeDeps{
 		marks:    marks,
 		clock:    passes.WallClock{},
@@ -385,7 +387,12 @@ type passHarness struct {
 	// token, for its writes' Account-Expect.
 	hints   map[string]string
 	hintsMu sync.Mutex
-	closed  bool
+	// https and plain are the ports of portsOf: each call of Handlers would register a gate
+	// more with the certificates.
+	https, plain http.Handler
+	portsOf      *server.Server
+	portsMu      sync.Mutex
+	closed       bool
 }
 
 var errFeedFault = errors.New("harness: feed rebuild fault")
@@ -452,6 +459,7 @@ func newPassHarness(t testing.TB, up *upstreamFakes, o harnessOptions) *passHarn
 
 // emptyStore is each file of a store just made, by its name. Making the
 // tables takes longer than opening a store and judging a library in it.
+// TestMain asks for it first, since no synctest bubble may make it.
 var emptyStore = sync.OnceValues(func() (map[string][]byte, error) {
 	dir, err := os.MkdirTemp("", "empty-store")
 	if err != nil {
@@ -504,7 +512,7 @@ func layEmptyStore(t harnessT, dir string) {
 func openPassHarness(t harnessT, dir string, up *upstreamFakes, o harnessOptions) *passHarness {
 	t.Helper()
 	p := &passHarness{up: up, clock: newHarnessClock(), armed: &armedFault{}, dir: dir}
-	if !o.inBubble && !o.emptyFolder {
+	if !o.emptyFolder {
 		layEmptyStore(t, dir)
 	}
 	p.compose(t, o)

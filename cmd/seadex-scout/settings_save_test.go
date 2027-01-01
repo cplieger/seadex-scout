@@ -622,6 +622,7 @@ func TestKeepDaysDecideWhatGoes(t *testing.T) {
 // TestAShorterHistoryWaitsADay: for a day after a save of fewer days nothing goes, so
 // whoever has mistyped the number sets it right.
 func TestAShorterHistoryWaitsADay(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	c := p.ownerSession(t, time.Now())
 	now := p.clock.now()

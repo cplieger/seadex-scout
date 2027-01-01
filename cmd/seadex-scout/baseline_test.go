@@ -48,6 +48,7 @@ func feedRelease(alID int, view string) seadex.Entry {
 // TestFirstBootBaseline runs on the daemon's schema: the first
 // boot's empty ledger takes every current release at 0, so no grab storm.
 func TestFirstBootBaseline(t *testing.T) {
+	t.Parallel()
 	t.Run("feed", func(t *testing.T) {
 		ss, st := newStoreSchema(time.Now), storetest.Open(t)
 		current := []seadex.Entry{feedRelease(1, "1"), feedRelease(2, "2")}

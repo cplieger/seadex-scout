@@ -32,11 +32,13 @@ func (p *passHarness) unhealthy() (reasons []string) {
 // a backup goes, and the container is unhealthy. Nothing goes either after a start that could
 // not look whether somebody has confirmed the settings.
 func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
+	t.Parallel()
 	for name, how := range map[string]struct{ lost, running, notLooked bool }{
 		"with the accounts": {}, "without them": {lost: true}, "taken away while it runs": {lost: true, running: true},
 		"after a start that could not look": {notLooked: true},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			lost := how.lost
 			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 			owner := p.ownerSession(t, time.Now())
@@ -140,6 +142,7 @@ func TestUnhealthyPastTheDeadline(t *testing.T) {
 
 // TestTheHourOfTheNightIsOfTheZone: the saved zone gives the hour of the nightly backup.
 func TestTheHourOfTheNightIsOfTheZone(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	zone := func() string { _, z := p.c.copies.calls.Night(); return z.String() }
 	if got := zone(); got != time.Local.String() {

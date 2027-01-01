@@ -13,6 +13,7 @@ import (
 // A page of the composed daemon carries the app tree's frame and referrer
 // headers and go/httpserver's SPA policy as its one Content-Security-Policy.
 func TestUIPageCarriesTheChainsHeaders(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	w := httptest.NewRecorder()
 	p.serve(t, w, httptest.NewRequest(http.MethodGet, secureURL+"/library", nil))

@@ -23,12 +23,16 @@ type lived struct {
 }
 
 // life drives the composed daemon minute by minute as its timer and its arr watch do, with a
-// quick check every quarter of an hour.
+// quick check every hour. passes.TestNextFull and its neighbours have the rule itself, case by
+// case and without a store.
 type life struct {
 	*passHarness
 	t     *testing.T
 	began time.Time
 	lived
+	// facts are what the next full check depends on, as they stood at the last check, the last
+	// round of the watch and the last save.
+	facts passes.Facts
 }
 
 func newLife(t *testing.T) *life {
@@ -66,19 +70,30 @@ func (l *life) start() {
 func (l *life) minutes(n int, each func(minute int) (changed bool)) {
 	l.t.Helper()
 	loop := watchLoop(l.c, nil)
+	look := func() {
+		if err := l.c.db.db.View(l.t.Context(), func(r *store.ReadTx) (err error) { l.facts, err = l.c.fullFacts(r); return err }); err != nil {
+			l.t.Fatal(err)
+		}
+	}
 	for m := 1; m <= n; m++ {
 		l.clock.advance(time.Minute)
 		if each != nil && each(m) || m == 1 {
 			l.watchRound(l.t)
+			look()
 		}
 		loop.After(l.t.Context(), l.clock.now())
+		l.facts.Round = l.clock.now()
+		if quiet := l.clock.now().Before(passes.NextFull(&l.facts, true).At); quiet && m%60 != 0 {
+			continue
+		}
 		if due, repeat := l.c.fullDue(true, false); due {
 			l.clock.advance(time.Second) // a check ends after it began
 			l.check(passes.KindFull, repeat)
 			l.clock.advance(-time.Second)
-		} else if m%15 == 0 {
+		} else if m%60 == 0 {
 			l.check(passes.KindQuick, false)
 		}
+		look()
 	}
 }
 
@@ -305,8 +320,8 @@ func TestTheStartsFullCheckEndsWithoutAResult(t *testing.T) {
 					t.Fatalf("the quick check %v after the start ended %s: %s", r.Started.Sub(l.began)-5*time.Hour, r.Result, strings.Join(r.Reasons, ", "))
 				}
 			}
-			if quick < 70 || len(l.fulls) == 0 || (l.fulls[0]-tc.next).Abs() > 2*time.Minute {
-				t.Errorf("%d quick checks, and full ones began at %v; want about 80 and the first at %v", quick, l.fulls, tc.next)
+			if quick < 15 || len(l.fulls) == 0 || (l.fulls[0]-tc.next).Abs() > 2*time.Minute {
+				t.Errorf("%d quick checks, and full ones began at %v; want about 20 and the first at %v", quick, l.fulls, tc.next)
 			}
 		})
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -953,6 +954,11 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	again.Pause = time.Millisecond
+	_, err := emptyStore()
+	if err = errors.Join(err, flag.Set("rapid.checks", rapidRounds)); err != nil { // before the command line, which wins
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	os.Exit(m.Run())
 }
 

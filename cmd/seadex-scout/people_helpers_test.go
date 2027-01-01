@@ -147,11 +147,19 @@ func (p *passHarness) sessionOf(t harnessT, c credential) (s access.Session, fou
 // ports are the daemon's two ports as they serve.
 func (p *passHarness) ports(t harnessT) (https, plain http.Handler) {
 	t.Helper()
-	https, plain, err := p.c.server.Handlers(9119)
+	srv, err := p.c.server()
 	if err != nil {
-		t.Fatalf("the ports: %v", err)
+		t.Fatalf("the server: %v", err)
 	}
-	return https, plain
+	p.portsMu.Lock()
+	defer p.portsMu.Unlock()
+	if p.portsOf != srv {
+		if p.https, p.plain, err = srv.Handlers(9119); err != nil {
+			t.Fatalf("the ports: %v", err)
+		}
+		p.portsOf = srv
+	}
+	return p.https, p.plain
 }
 
 // serve answers r on the port its URL names. A request over plain HTTP that

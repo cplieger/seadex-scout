@@ -1455,6 +1455,7 @@ func (p *passHarness) saveDuringModelCheck(t *rapid.T, part any) (full passes.Re
 // every input again, changes no copy, exports what was exported, and leaves the
 // announcements and the feed as they were.
 func TestARestoreTellsNothingAgain(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	o := harnessOptions{feed: true}
 	p := newPassHarness(t, up, o)

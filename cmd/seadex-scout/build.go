@@ -295,11 +295,12 @@ type composed struct {
 	// started is when this process was composed.
 	started time.Time
 	// round is when the arr watch's last whole round began.
-	round   atomic.Pointer[time.Time]
-	clock   passes.Clock
-	ex      *passes.Executor
-	scout   *scout.Scout
-	server  *server.Server
+	round atomic.Pointer[time.Time]
+	clock passes.Clock
+	ex    *passes.Executor
+	scout *scout.Scout
+	// server builds what the ports serve, once.
+	server  func() (*server.Server, error)
 	reads   *server.Reads
 	pass    passes.RunFunc
 	cleanup func()
@@ -446,10 +447,9 @@ func stopOnUnknownCommit(d *composeDeps, cancel context.CancelCauseFunc) (happen
 
 // compose runs the start steps: the key file, the store open or its hold
 // state, the start transaction, the seed, the settings read, the work loops,
-// the feed, the scout, the pass executor, the listener and the saves' hooks.
+// the feed, the scout, the pass executor and the saves' hooks.
 // An open that fails answers its *store.OpenError with nothing left open but
-// the file's lock, which the error keeps, and a listener whose endpoint table
-// does not bind is an error. On success the caller calls cleanup, which
+// the file's lock, which the error keeps. On success the caller calls cleanup, which
 // releases the upstream clients, then closes db, then closeKeyFile(keyFile)
 // last.
 func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, error) {
@@ -586,23 +586,18 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 		}
 		b.cleanup()
 	}
-	srv, err := buildServer(d, &bi, &listenerParts{
-		reads: reads, metrics: metrics, reach: c.reach, keys: keys,
-		passes: ex, entries: c.entryLocks, ignores: c, settings: c, file: db.db.File, keyRW: c, overrides: c, backups: c.copies.calls,
-		verify:     entryVerifier{scout: b.scout, state: db.state},
-		preview:    overridePreviewer{scout: b.scout, state: db.state},
-		dismissals: d.schema.triage.Commands(db.db, d.clock.Now),
-		conn:       fetch,
-		health:     c.checks,
+	c.reads = reads
+	c.server = sync.OnceValues(func() (*server.Server, error) {
+		return buildServer(d, &bi, &listenerParts{
+			open: open, reads: reads, metrics: metrics, reach: c.reach, keys: keys,
+			passes: ex, entries: c.entryLocks, ignores: c, settings: c, file: db.db.File, keyRW: c, overrides: c, backups: c.copies.calls,
+			verify:     entryVerifier{scout: b.scout, state: db.state},
+			preview:    overridePreviewer{scout: b.scout, state: db.state},
+			dismissals: d.schema.triage.Commands(db.db, d.clock.Now),
+			conn:       fetch,
+			health:     c.checks,
+		})
 	})
-	if err != nil {
-		c.cleanup()
-		bi.cleanup()
-		_ = db.Close()
-		return nil, nil, err
-	}
-	c.server, c.reads = srv, reads
-	open.s.Store(srv)
 	d.schema.overrides.Bind(overrides.Hooks{
 		Rejudge: func(tx *store.Tx) (overrides.Rejudged, error) {
 			rj, err := b.scout.Rejudge(tx, db.state)
@@ -1154,6 +1149,8 @@ func newReads(s *storeSchema, db *store.Store, src *readSources) *server.Reads {
 
 // listenerParts are what the listeners serve beside the feed.
 type listenerParts struct {
+	// open gets the server, which the pages that are open hang on.
+	open       *pages
 	reads      *server.Reads
 	metrics    *obs.Metrics
 	reach      *reach
@@ -1191,7 +1188,11 @@ func buildServer(d *composeDeps, bi *builtIndexer, p *listenerParts) (*server.Se
 	cfg.Deps.Metrics, cfg.Deps.RecordHTTP = p.metrics.Handler(), p.metrics.RecordHTTP
 	cfg.Deps.Health = p.health
 	cfg.Torznab = bi.indexer.Handler()
-	return server.New(&cfg)
+	srv, err := server.New(&cfg)
+	if err == nil {
+		p.open.s.Store(srv)
+	}
+	return srv, err
 }
 
 // listenerConfig is the listeners' configuration in both modes.

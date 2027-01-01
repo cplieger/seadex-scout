@@ -26,6 +26,7 @@ var findingLabel = regexp.MustCompile(`^[0-9a-f]{12}$`)
 // composed daemon: the publish and the settings and triage routes write
 // the alert ledger, and each case is read back from /metrics and from its rows.
 func TestAlertGating(t *testing.T) {
+	t.Parallel()
 	o := harnessOptions{}
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, o)
