@@ -1,13 +1,13 @@
 # Monitoring and alerts
 
-seadex-scout serves a Prometheus metrics page on port `8119` and ships its alert rules in [`alerts/promql.yaml`](../alerts/promql.yaml). A metric store that runs alert rules, such as Prometheus, reads the page and checks the rules, and your Alertmanager sends the alerts. seadex-scout ships no log rules and no Grafana dashboard. Its web UI shows the findings and the state of everything it depends on.
+seadex-scout serves a Prometheus metrics page on port `8119` and ships alert rules for it in [`alerts/promql.yaml`](../alerts/promql.yaml). If you run Loki and no Prometheus, [`alerts/logql.yaml`](../alerts/logql.yaml) gives you the same alerts from the log. Your Alertmanager sends them. seadex-scout ships no Grafana dashboard. Its web UI shows the findings and the state of everything it depends on.
 
 ## What you get
 
 | You run | You get | You set up |
 | --- | --- | --- |
 | Prometheus, Mimir or VictoriaMetrics, with Alertmanager (the monitoring guide's starting stack adds Loki) | every alert in the [table below](#alerting), with one message per new release finding | a scrape of `/metrics` on port `8119` as the job `seadex-scout`, the rules in `alerts/promql.yaml`, and [the release route](#the-release-route) |
-| Loki and Alertmanager, no metric store | no seadex-scout alert, because seadex-scout ships no log rules. Findings show only in the web UI. | a metric store, as the monitoring guide's [Coming from the logs-only stack](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#coming-from-the-logs-only-stack) shows |
+| Loki and Alertmanager, no metric store | the same alerts, but for `SeadexScoutDown` and `SeadexScoutFeedNotRead`. A container that stopped is told after 3 hours of silence, by `SeadexScoutScanStalled` | the rules in `alerts/logql.yaml`, the log level at `info`, and [the release route](#the-release-route). [Alerts from the log](#alerts-from-the-log) has what to look at |
 | Grafana-managed alerting only | the same alerts, from the rules imported into Grafana | a Prometheus data source that holds the scrape, and `alerts/promql.yaml` imported unchanged |
 | Docker or Unraid only | the web UI, and Docker health, which notifies nobody | an uptime prober on `/healthz`, or something that watches Docker health |
 
@@ -101,7 +101,7 @@ seadex-scout cannot see your alert pipeline, which leaves these limits:
 
 ## Logs
 
-seadex-scout writes its log to standard output, as JSON by default or as text with `LOG_FORMAT=text`, at the level that Settings, Log sets, `info` by default. A line names an error by its kind in `error_kind`, such as `canceled`, `upstream_refused` or `open: permission denied`, and never by its text, because that text can hold an address, a key or a stored value. A failed call to another service has its cause in `cause`: `dns`, `refused`, `reset`, `timeout`, `tls` or `too_large`. A path or an address that you need to find the cause has a field of its own, such as `path` for the key file or `leads_to` for the server that a refused redirect points at. The `msg` of each line is a name that never changes with the case, such as `scan.pass.finished`, and `detail` has a sentence where the name alone does not say what it means for you. No alert rule reads the log. Every line is for diagnosis and may change in any release. These lines help when something is wrong, and [the last part of this section](#every-line) lists all of them:
+seadex-scout writes its log to standard output, as JSON by default or as text with `LOG_FORMAT=text`, at the level that Settings, Log sets, `info` by default. A line names an error by its kind in `error_kind`, such as `canceled`, `upstream_refused` or `open: permission denied`, and never by its text, because that text can hold an address, a key or a stored value. A failed call to another service has its cause in `cause`: `dns`, `refused`, `reset`, `timeout`, `tls` or `too_large`. A path or an address that you need to find the cause has a field of its own, such as `path` for the key file or `leads_to` for the server that a refused redirect points at. The `msg` of each line is a name that never changes with the case, such as `scan.pass.finished`, and `detail` has a sentence where the name alone does not say what it means for you. The rules in `alerts/logql.yaml` read some of these lines, and a release that changes one of those changes the rules with it. Every other line is for diagnosis and may change in any release. These lines help when something is wrong, and [the last part of this section](#every-line) lists all of them:
 
 - `lifecycle.app.started` is the first line of each start and has the `version`, also when the start fails.
 - `arr.api.reachable` at start, or `arr.api.check_failed` when the address is wrong or the app is down. `arr` is `sonarr` or `radarr`.
@@ -121,12 +121,12 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 - `feed.request.answered` is one line for each search, each read of the RSS feed and each question what the indexer can do (`t` is `caps` then): the tracker in `scope`, the words of the search in `q`, `season` and `ep`, and in `returned` how many releases it answered.
 - `httpclient.response.slow`, at `warn`, when Prowlarr took more than 10 seconds to answer for a tracker, with the tracker in `upstream` and the time in `duration`.
 - `seadex.changes.out_of_reach`, at `warn`, when no check has read SeaDex for about two days. The indexer stays as it is until the next full pass, because changes in between could be missing.
-- `condition.state.began`, `condition.state.changed` and `condition.state.ended` tell when something is wrong, when what is known of it changes, and when it is over. They tell of the same things as `conditions` at [`GET /api/status`](api.md#what-is-wrong-now). `code` and `id` name one from its beginning to its end. `detail` says what it means, `condition_level` whether it is a `problem` or a `warning`, and `stood_seconds` how long it stood. `standing` is `0` in the line of its end and `1` in the others. A problem begins at `error` and a warning at `warn`. After a restart each one that still stands begins once more. That the checks are late is told once one since the start is late, because the server can have been off.
+- `condition.state.began`, `condition.state.changed` and `condition.state.ended` tell when something is wrong, when what is known of it changes, and when it is over. They tell of the same things as `conditions` at [`GET /api/status`](api.md#what-is-wrong-now). `code` and `id` name one from its beginning to its end. `detail` says what it means, `condition_level` whether it is a `problem` or a `warning`, and `stood_seconds` how long it stood. `standing` is `0` in the line of its end and `1` in the others. A problem begins at `error` and a warning at `warn`. After a restart each one that still stands begins once more. `condition.state.stands` repeats it every 20 minutes while it is there, for the log rules. That the checks are late is told once one since the start is late, because the server can have been off.
 - `component.health.degraded`, at `warn`, tells once that a part works less well than it should, and `component.health.recovered` that it works again, after `duration_ms`. `component` names the part, and `reason` is one of [these words](#parts-that-are-degraded). What lasts becomes a condition.
 - `auth.sign_in.succeeded` and `auth.sign_in.refused` are one line for each sign-in, with the address in `client_ip` and, for a refused one, why in `reason`. `auth.credential.refused` tells of a session or an API key that is no good any more, and `auth.method.locked`, at `warn`, that too many wrong tries locked a way to sign in. Every change of the account has a line too, such as `auth.password.changed`. [access's page about its log](https://github.com/cplieger/access/blob/dev/docs/log-lines.md) lists them all. None has a password, a key or a name that somebody typed.
 - `memlimit.limit.near`, at `warn`, once after a start, when seadex-scout comes close to the memory limit of its container. Give the container more memory.
 - `backup.made`, `backup.removed` and `backup.failed` name each file of the [backups](../README.md#backups). `backup.act.asked` says who brings one back, deletes one or chooses their folder, with the act in `act`. After a restore was asked for, `app.restart.wanted` follows, and the next start says `store.restore.done`.
-- `finding.release.exported`, at `warn` for a better release, tells a finding once, when it is found, and `finding.release.resolved` that it is over. Both have the `class`, `al_id`, `arr`, `season` and `finding` of its series. The first also has what you need to get the release: `title`, `recommended_group`, `held_groups` for the groups you have, `seadex_tags`, `info_hash`, the trackers in `public_tracker` and `ab_tracker`, and the links in `seadex_url`, `arr_url`, `nyaa_url`, `public_url`, `ab_url` and `entry_url`. One that does not apply is empty.
+- `finding.release.exported`, at `warn` for a better release, tells a finding once, when it is found, and `finding.release.resolved` that it is over. In between, `finding.release.stands` repeats it every 5 hours and after each start, at the level of the first line, for the log rules. `standing` is `0` in the line of its end and `1` in the others. All three have the `class`, `al_id`, `arr`, `season`, `finding`, `cause` and `order` of its series, and what you need to get the release: `title`, `recommended_group`, `held_groups` for the groups you have, `seadex_tags`, `info_hash`, the trackers in `public_tracker` and `ab_tracker`, and the links in `seadex_url`, `arr_url`, `nyaa_url`, `public_url`, `ab_url` and `entry_url`. One that does not apply is empty.
 
 ### Every line
 
@@ -160,6 +160,7 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 | Line | Level | What it says |
 | --- | --- | --- |
 | `app.server.started` | info | seadex-scout serves. `cadence` is how often it checks |
+| `app.last_run.cut_off` | warn | The last run ended though nobody had stopped it, as [`SeadexScoutCrashing`](#notes-on-each-alert) explains. `check` and `check_started_at` name the check that was running |
 | `app.server.stopped` | info, warn | seadex-scout has ended, and `cause` says why. At `warn` after a save whose end nobody knows |
 | `app.server.start_failed` | error | The start failed. `fix` says what to do where that is known |
 | `app.server.start_interrupted` | warn | The container was stopped during the start |
@@ -310,6 +311,7 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 | `scan.start_facts.unread` | warn | The store could not say how the last check ended, so a full one begins |
 | `scan.runs.unread` | warn | The finished checks could not be read, so the deadlines count from this start |
 | `finding.release.exported` | warn, info | A finding has an alert from now on. At `warn` for a release that is better than yours, and at `info` for one that you look at by hand |
+| `finding.release.stands` | warn, info | A finding is still open. The line comes every 5 hours and after each start, at the level of the first one |
 | `finding.release.resolved` | info | A finding is over |
 | `finding.release.baselined` | info | What was there at the first check has no alert |
 | `finding.copy.dismissed` | info | Somebody dismissed a finding |
@@ -402,23 +404,29 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 | `feed.harvest.skipped` | debug | The titles of a show were known already |
 | `feed.harvest.restarted` | warn | The place where the search for titles stopped could not be read, so it starts again |
 
-The three `condition.state` lines and those of `component.health` stand above. A build for the tests alone also has `app.test_control.opened`, `app.test_control.stopped`, `app.test_control.unavailable`, `app.test_hooks.refused`, `app.test_upstreams.started`.
+The four `condition.state` lines and those of `component.health` stand above. A build for the tests alone also has `app.test_control.opened`, `app.test_control.stopped`, `app.test_control.unavailable`, `app.test_hooks.refused`, `app.test_upstreams.started`.
 
 ## Alerting
 
-Load [`alerts/promql.yaml`](../alerts/promql.yaml) into Prometheus, Mimir, vmalert or Grafana-managed alerting, as the monitoring guide's [Loading metric alert rules](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#loading-metric-alert-rules) shows. Firing alerts go to your Alertmanager. It is the only rule file, so there is nothing to load beside it.
+Load one of two files. With both, each alert comes twice.
+
+- [`alerts/promql.yaml`](../alerts/promql.yaml) is for Prometheus, Mimir, vmalert or Grafana-managed alerting, as the monitoring guide's [Loading metric alert rules](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#loading-metric-alert-rules) shows. Take it if you can, because it also tells within 5 minutes that seadex-scout is down.
+- [`alerts/logql.yaml`](../alerts/logql.yaml) is for Loki without a metric store, as the guide's [Loading an app's alert rules](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#loading-an-apps-alert-rules) shows.
+
+Firing alerts go to your Alertmanager.
 
 | Alert | Fires when | Severity |
 | --- | --- | --- |
-| `SeadexScoutDown` | the scrape of the job `seadex-scout` has failed or found no target for 5 minutes | warning |
+| `SeadexScoutDown` | the scrape of the job `seadex-scout` has failed or found no target for 5 minutes. In `promql.yaml` alone | warning |
+| `SeadexScoutCycleError` | seadex-scout logs an error that no other alert tells of. In `logql.yaml` alone | warning |
 | `SeadexScoutFault` | a check, a library read or the feed fails, or an upstream rejects a key | warning |
 | `SeadexScoutStoreFault` | the store is lost, damaged, gone, full or cannot save, its disk is nearly full, a backup is late or has no folder, or the settings wait for your yes | warning |
 | `SeadexScoutBackupFailed` | every backup has failed for an hour | warning |
 | `SeadexScoutAccessFault` | people or programs cannot reach seadex-scout as they should: the accounts cannot be read, its certificate needs you, or an entry of `ALLOWED_HOSTS` or `TRUSTED_PROXIES` cannot be used | warning |
 | `SeadexScoutUpstreamUnavailable` | SeaDex, AniList or the anime ID map keeps failing | warning |
 | `SeadexScoutLibraryDegraded` | Sonarr or Radarr keeps returning an incomplete or empty library | warning |
-| `SeadexScoutFeedNotRead` | Sonarr or Radarr read the feed before, but not in the last 8 hours | warning |
-| `SeadexScoutScanStalled` | no check finished by the deadline its cadence sets | warning |
+| `SeadexScoutFeedNotRead` | Sonarr or Radarr read the feed before, but not in the last 8 hours. In `promql.yaml` alone, because the log does not say whether the indexer is still on | warning |
+| `SeadexScoutScanStalled` | no check finished by the deadline its cadence sets. From the log: no check began or ended for 3 hours | warning |
 | `SeadexScoutReconcileStalled` | no full check completed in 72 hours | warning |
 | `SeadexScoutStoreUnavailable` | seadex-scout cannot open its store and runs no checks | warning |
 | `SeadexScoutCrashing` | seadex-scout ended 3 times in an hour, or 4 times in a day, though nobody had stopped it | warning |
@@ -427,6 +435,15 @@ Load [`alerts/promql.yaml`](../alerts/promql.yaml) into Prometheus, Mimir, vmale
 | `SeadexScoutReleaseUnverifiable` | SeaDex recommends a release for a Sonarr series whose episode order seadex-scout cannot map | info |
 
 Thresholds, `for:` windows and `severity` labels are starting points. seadex-scout applies its own thresholds before it sets a condition to `1`, so each condition rule adds only `for: 5m`. Only `SeadexScoutDown` names the scrape job, so keep the job name `seadex-scout` or change its matchers to yours. Route the warning rules to a receiver that sends resolved notifications, so you hear when a problem ends.
+
+### Alerts from the log
+
+The rules in `alerts/logql.yaml` find the log by `{service_name="seadex-scout"}`. Loki 3 sets this label by itself, from a label of your collector such as `container`, so a container named `seadex-scout` needs nothing more. If yours has another name, change the selector in every rule. Both log formats work.
+
+- **Keep the log level at `info`.** At `warn`, `SeadexScoutScanStalled` and `SeadexScoutReconcileStalled` fire all the time, and `SeadexScoutMixedGroupManual` and `SeadexScoutReleaseUnverifiable` never do, because their lines are missing. Drop these four before you raise the level. The others work at `warn` and end later, because the line that says so is at `info`. In this version, an alert over a condition needs `info` as well: at `warn` it ends after an hour though the cause is still there.
+- When quick checks come less often than once an hour, widen the 3 hours of `SeadexScoutScanStalled` to three of your intervals. With `trigger_only` set in Checks, make it 28 hours.
+- An alert ends with the line that says it is over. When seadex-scout itself stops, the alerts of the findings end 12 hours after their last line and the others after an hour, and they come again once it runs.
+- After you change `LOG_FORMAT`, an alert that ends within the next hour can stay until that hour is over, and that of a finding until 12 hours are.
 
 ### The release route
 
@@ -459,6 +476,7 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
 ### Notes on each alert
 
 - `SeadexScoutFault` fires once per `code` and `id`. The codes are `pass_failed`, `walk_failed`, `no_feed_key`, `prowlarr_key_missing` and `secret_rejected`. `prowlarr_key_missing` says that Prowlarr refused a search while no API key is saved that seadex-scout can send: none was entered, or it has to be typed again after a restore. `walk_failed` names the arr in `id`. `secret_rejected` fires once per key seadex-scout has turned off, named in `id`: a turned-off `prowlarr_key` fires once, not once per tracker. A key that is refused with `401` waits: nothing is sent with it for 5 minutes, then for 30 minutes after a second refusal, and the third refusal in a row turns it off. The log then has one ERROR line, `callgate.credential.disabled`. seadex-scout reads each enabled arr's download queue every minute, so a rotated Sonarr or Radarr key is turned off about 35 minutes after its first refusal. A waiting key shows as Degraded in the web UI's Credentials status and fires no alert. A `403` never touches the key, because a reverse proxy's access rule answers it too. A turned-off key is never sent again, across restarts too, and every call that would use it fails at once with nothing sent. The alert resolves when Test connection passes, or when a save replaces or clears the key in Settings: Connections for Sonarr and Radarr, from the next check; Indexer for Prowlarr, at once. It also resolves when you turn that Sonarr or Radarr off, and fires again when you turn it back on with the same key. The container stays healthy through these.
+- `SeadexScoutCycleError` names the line of the log in `msg`, and [Every line](#every-line) says what it means. It leaves out each error whose trouble has an alert of its own, such as `store.key.missing`, which `SeadexScoutAccessFault` tells. Errors of a command that you run with `docker exec` go to your terminal and raise no alert.
 - `SeadexScoutStoreFault` tells you what is wrong with the store, its [backups](../README.md#backups) and the settings in it. It fires once per `code`. The Store component in the web UI has the same code, and `GET /api/status` says which file it is, since when, and how much room is left. The container stays healthy but for `store_lost`, and the checks and the feed go on as far as they can.
   - `store_lost`: seadex-scout started without its store, and a backup or the key file of it is still there. Another disk is mounted at `/data`, or the store was deleted. [Bring a backup back](../README.md#move-to-a-new-server), or set seadex-scout up anew. Until then it makes no backup and deletes none.
   - `store_gone`: the file of the store was deleted or replaced while seadex-scout runs, or its disk is gone. seadex-scout goes on with what it has read and saves nothing. When the same folder is back in its place, such as after a cable was loose, saves go on by themselves. A folder that was deleted and made again, or a disk that was mounted anew, is another one: Docker shows it to the container only after a restart. If the store is lost, restart the container and take a backup back.
@@ -487,10 +505,10 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
 - `SeadexScoutLibraryDegraded` carries the `code` `library_walk_partial` or `library_walk_empty`, and the arr in `id`. With `library_walk_partial`, Sonarr did not return the episodes of a series, or Radarr says that a film has a file and does not say which: let Radarr scan that film again. With `library_walk_empty`, check that arr's library and the `arr_tags` settings.
 - `SeadexScoutFeedNotRead` fires for Sonarr or Radarr when it read the feed in the last week but not in the last 8 hours, with any feed key. The longest RSS interval Sonarr and Radarr accept is 2 hours. It ends when the app reads again or is turned off, or after a week. If you use the feed for manual searches only, leave this rule out.
 - `SeadexScoutScanStalled` fires when no check finished by its deadline: three quick-check intervals after the last finished check, and at least 3 hours, or 27 hours after the last full check when that comes first. With `trigger_only` set in Checks, it is 27 hours after the last full check. `/healthz` turns `503` at the same time, and the container is unhealthy.
-- `SeadexScoutReconcileStalled` counts from the process start until a first full check completes, so a new install does not fire it at once.
-- `SeadexScoutCrashing` counts the ends that nobody asked for. The likeliest is a container with too little memory: it is killed, which leaves no line in the log. Others are a power cut, a hard kill such as `docker kill`, a disk that failed in the middle of a save, and a crash of seadex-scout itself. A stop, a restart after a restore, and a start that never got as far as to serve do not count. That last one is `SeadexScoutDown`. The alert fires at the third in an hour or the fourth in a day, because a container that dies in each full check comes to its next one later and later. It resolves once the past hour has fewer than three and the past day fewer than four. A full disk or a `/data` that cannot be written stops no running seadex-scout: a save is refused then, and the alert is `SeadexScoutStoreFault`. When the disk fails in the middle of a save, nobody knows whether it was saved: the answer is `502` with the code `outcome_unknown`, seadex-scout logs `store.write.failed` at `error` and exits with status `1`, and the next start reads what is there. That line names the write in `op` and the fault in `error`. A request that arrives while it stops answers `503` `store_unavailable`.
+- `SeadexScoutReconcileStalled` from the log is silent for the first hour of a new install. From the metrics, it counts from the process start until a first full check completes, so a new install does not fire it at once.
+- `SeadexScoutCrashing` counts the ends that nobody asked for. The likeliest is a container with too little memory: it is killed, which leaves no line in the log. Others are a power cut, a hard kill such as `docker kill`, a disk that failed in the middle of a save, and a crash of seadex-scout itself. A stop, a restart after a restore, and a start that never got as far as to serve do not count. That last one is `SeadexScoutDown`, and from the log `SeadexScoutCycleError`. The alert fires at the third in an hour or the fourth in a day, because a container that dies in each full check comes to its next one later and later. It resolves once the past hour has fewer than three and the past day fewer than four. The next start logs each such end as `app.last_run.cut_off`, with the check that was running. A full disk or a `/data` that cannot be written stops no running seadex-scout: a save is refused then, and the alert is `SeadexScoutStoreFault`. When the disk fails in the middle of a save, nobody knows whether it was saved: the answer is `502` with the code `outcome_unknown`, seadex-scout logs `store.write.failed` at `error` and exits with status `1`, and the next start reads what is there. That line names the write in `op` and the fault in `error`. A request that arrives while it stops answers `503` `store_unavailable`.
 - `SeadexScoutReleaseUnverifiable` fires once each time SeaDex newly recommends something for a series whose [episode order](how-it-works.md#series-in-another-episode-order) seadex-scout cannot map, and names the best of what is new. It cannot see that you got the release, so the alert ends only when SeaDex changes what it recommends, when your filters hide it, when the order can be mapped, or when you ignore the entry, which silences the next one too. An untagged release you have to check by hand raises no alert.
-- The release rules read the last value of the past 12 hours. A restart or a dead app keeps an open finding firing, and a real resolution exports `0`, which resolves the alert at the next evaluation.
+- The release rules read the last value of the past 12 hours, or the last line. A restart or a dead app keeps an open finding firing, and a real resolution exports `0` and logs `standing=0`, which resolves the alert at the next evaluation.
 
 ## Knowing the app is alive
 
@@ -528,7 +546,7 @@ A port another program holds stops the start. seadex-scout retries it for 5 seco
 | You run | A dead app | A wedged app |
 | --- | --- | --- |
 | Prometheus with these rules | `SeadexScoutDown` | `SeadexScoutScanStalled`, and `/healthz` turns `503` once a work loop stops |
-| Loki only | an uptime prober on `/healthz`, because seadex-scout ships no log rules | the same |
+| Loki with the log rules | `SeadexScoutScanStalled` after 3 hours, or sooner an uptime prober on `/healthz` | the same |
 | Docker or Unraid only | an uptime prober on `/healthz`, or something that watches Docker health | the same |
 
 **Probing from outside.** Check `GET http://<host>:8119/healthz` and pass on status 200 only. Do not match the body. Use a 5-second timeout, check every 60 seconds, alert after 3 failures, and wait 15 seconds after a first start. Address seadex-scout by an IP address or a name in `ALLOWED_HOSTS`, or it refuses the probe with `403`. The monitoring guide's [Knowing that an app is alive](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#knowing-that-an-app-is-alive) shows a probe for the starting stack.

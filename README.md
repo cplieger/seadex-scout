@@ -56,7 +56,7 @@ services:
 2. Run `docker compose up -d`. Then open `https://<server>:9119` from a device in your home network, with the IP address of your server, such as `https://192.0.2.10:9119`. Your browser warns you, because seadex-scout made its certificate itself. To be sure it is the right one, run `docker exec seadex-scout /seadex-scout admin fingerprint` and compare the line `certificate` with the SHA-256 fingerprint the browser shows. Then accept the warning. You do this once.
 3. Set up your account: a mail address as your user name, such as `anna@example.com`, a password, and an authenticator app as the second factor. seadex-scout sends no mail today. If the page asks for a setup code, run `docker exec seadex-scout /seadex-scout admin setup-token` on the server and enter the code it prints. It asks everybody who does not come straight from your home network by the IP address ([The first account](docs/hardening.md#the-first-account)).
 4. In Settings, turn on Sonarr and enter its address and API key, then save. The address is the one you open Sonarr at from another device on your network, such as `http://192.0.2.10:8989`, not `localhost`. The API key is on Sonarr's Settings, General page. Add Radarr the same way.
-5. To get a message for each new upgrade, publish port `8119` to your monitoring network as the comment in `compose.yaml` shows, scrape `http://<host>:8119/metrics`, load [`alerts/promql.yaml`](alerts/promql.yaml) into your metric store, and add the [release route](docs/monitoring.md#the-release-route) to your Alertmanager. With Loki and no metric store, you get no seadex-scout alerts. This step is optional.
+5. To get a message for each new upgrade, publish port `8119` to your monitoring network as the comment in `compose.yaml` shows, scrape `http://<host>:8119/metrics`, load [`alerts/promql.yaml`](alerts/promql.yaml) into your metric store, and add the [release route](docs/monitoring.md#the-release-route) to your Alertmanager. With Loki and no metric store, load [`alerts/logql.yaml`](alerts/logql.yaml) in its place and leave out the port. This step is optional.
 
 The findings appear in the web UI once the next check finishes. If **Test** in Settings fails, the address or the key is wrong, or Sonarr is down.
 
@@ -230,7 +230,7 @@ If you start seadex-scout beside your backups before you take one back, it waits
 
 ## Monitoring
 
-seadex-scout serves Prometheus metrics at `/metrics` on port `8119`. Its alert rules ship in [`alerts/promql.yaml`](alerts/promql.yaml) and need a metric store, such as Prometheus. Loki alone gets no seadex-scout alert. [Monitoring and alerts](docs/monitoring.md) lists the metrics and the rules, gives the route for the release alerts, and says who tells you when the container stops.
+seadex-scout serves Prometheus metrics at `/metrics` on port `8119`. Alert rules for Prometheus and for Loki ship in [`alerts/`](alerts/). Load one of the two files. [Monitoring and alerts](docs/monitoring.md) lists the metrics and the rules, gives the route for the release alerts, and says who tells you when the container stops.
 
 ## Documentation
 

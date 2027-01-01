@@ -34,6 +34,8 @@ require (
 )
 
 require (
+	github.com/VictoriaMetrics/metrics v1.45.1 // indirect
+	github.com/VictoriaMetrics/metricsql v0.87.6 // indirect
 	github.com/cplieger/go/proxyrule v1.0.0-dev.4 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.31 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
@@ -44,6 +46,9 @@ require (
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/srwiley/oksvg v0.1.0 // indirect
 	github.com/srwiley/rasterx v0.0.0-20261128054241-78f2104be592 // indirect
+	github.com/valyala/fastrand v1.1.0 // indirect
+	github.com/valyala/histogram v1.2.0 // indirect
+	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/image v0.49.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect

@@ -1,0 +1,217 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"maps"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"text/template"
+
+	"github.com/cplieger/go/apptest/alertrules"
+	"github.com/cplieger/go/core/slogx"
+	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/seadex-scout/internal/alerting"
+	"github.com/cplieger/seadex-scout/internal/passes"
+	"github.com/cplieger/seadex-scout/internal/status"
+	"github.com/cplieger/seadex-scout/internal/store"
+)
+
+var alertsDir = filepath.Join(repoRoot, "alerts")
+
+// oneFileOnly are the alerts that only one of the two rule files has, each with the one that
+// covers it in the other.
+var oneFileOnly = map[string]string{
+	"SeadexScoutDown":        "SeadexScoutScanStalled", // Loki sees no scrape, and a dead app writes nothing
+	"SeadexScoutFeedNotRead": "SeadexScoutScanStalled", // the log does not say whether the indexer is still on
+	"SeadexScoutCycleError":  "SeadexScoutFault",
+}
+
+// libraryErrors are the ERROR lines of libraries whose trouble has an alert of its own.
+var libraryErrors = map[string]string{
+	"callgate.credential.disabled": "secret_rejected",
+	"sqlitestore.damage.found":     "store_damaged",
+	"backup.failed":                "backup_failed",
+	"backup.remove_failed":         "backup_old_stay",
+}
+
+// worked are the names of the lines that errorLines has by their function.
+var worked = map[string]string{"func sayUnread": "settings.section.unread", "func finishLine": "scan.pass.finished"}
+
+// linesForTheRules runs what writes each line that alerts/logql.yaml reads, and answers them as
+// the app writes them in both formats.
+func linesForTheRules(t *testing.T) []string {
+	t.Helper()
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	p.write(t, func(tx *store.Tx) error {
+		for i, class := range []alerting.Class{"better_release", "mixed_group", alerting.Unverifiable} {
+			if _, err := tx.Exec("insert into alerts (finding, al_id, arr, releases, facts, announced_at) values (?, ?, 'sonarr', '[]', ?, 1)",
+				"finding"+string(class), i+1, store.JSON(&alerting.Release{Class: class, Arr: "sonarr", Title: "A *show* [1]", AniListID: i + 1})); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err := p.c.db.db.Serving(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	p.close(t)
+
+	var out bytes.Buffer
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	asJSON, _ := slogx.NewHandler(slogx.Options{Format: slogx.JSON, Output: &out})
+	asText, _ := slogx.NewHandler(slogx.Options{Format: slogx.Text, Output: &out})
+	slog.SetDefault(slog.New(errorKindHandler{slog.NewMultiHandler(asJSON, asText)}))
+
+	p.compose(t, harnessOptions{noSeed: true})
+	p.runExecuted(t, passes.KindFull)
+	p.c.tell(t.Context())
+	var wrong []health.Condition
+	for _, c := range status.Codes() {
+		wrong = append(wrong, health.Condition{Code: c.Name, ID: "sonarr", Level: c.Level})
+	}
+	newConditionLog().Record(wrong)
+	over, cancel := context.WithCancel(t.Context())
+	cancel()
+	serveHold(over, &p.deps, &store.OpenError{Reason: store.ReasonUnreadable, Err: errors.New("made-up"), Files: p.c.db.db.Files()})
+	if code := runPollClient(t.Context(), nil, filepath.Join(t.TempDir(), "nobody.sock")); code == 0 {
+		t.Error("poll exits 0 though nobody listens")
+	}
+	return slices.Collect(strings.Lines(out.String()))
+}
+
+// TestLogRules: alerts/logql.yaml reads lines that the app writes, in both formats, and has the
+// alerts of alerts/promql.yaml under the same names and with the same words.
+func TestLogRules(t *testing.T) {
+	released := maps.Clone(shippedAlerts)
+	released["SeadexScoutCycleError"] = ""
+	for _, name := range []string{"SeadexScoutDown", "SeadexScoutFeedNotRead"} {
+		delete(released, name)
+	}
+	released["SeadexScoutFeedNotPolled"] = "removed: the log does not say whether the indexer is still on"
+	alertrules.CheckLogQL(t, alertsDir, alertrules.LogQL{
+		Released: released, Unpaired: oneFileOnly, Lines: linesForTheRules(t), Codes: status.Codes(), Alternative: true,
+	})
+
+	inLog := map[string]alertrules.Rule{}
+	for _, r := range alertrules.Load(t, filepath.Join(alertsDir, "logql.yaml")) {
+		inLog[r.Alert] = r
+	}
+	for _, r := range alertrules.Load(t, filepath.Join(alertsDir, "promql.yaml")) {
+		got, ok := inLog[r.Alert]
+		if !ok {
+			continue // CheckLogQL holds the names
+		}
+		for name, text := range r.Annotations {
+			for _, code := range append(strings.Split(strings.Join(codesIn(r.Expr), "|"), "|"), "a code of tomorrow") {
+				if said, want := worded(t, got.Annotations[name], code, inTheLog), worded(t, text, code, inALabel); said != want {
+					t.Errorf("the %s of %s for %q is\n%s\nin logql.yaml and\n%s\nin promql.yaml", name, r.Alert, code, said, want)
+				}
+			}
+		}
+		if !maps.Equal(got.Labels, r.Labels) {
+			t.Errorf("%s has the labels %v in logql.yaml and %v in promql.yaml", r.Alert, got.Labels, r.Labels)
+		}
+		if codes := codesIn(got.Expr); !slices.Equal(codes, codesIn(r.Expr)) {
+			t.Errorf("%s reads the codes %q in logql.yaml and %q in promql.yaml", r.Alert, codes, codesIn(r.Expr))
+		}
+	}
+}
+
+// What somebody else has named a show, and how a label of the metrics carries it. The log has it
+// as it is, so the rules over it escape it themselves.
+const (
+	inTheLog = "a\\b`c*d_e[f](g)~h|i"
+	inALabel = "a\\\\b\\`c\\*d\\_e\\[f\\]\\(g\\)\\~h\\|i"
+)
+
+// worded is an annotation as a ruler writes it for a code, with text for what others have named.
+func worded(t *testing.T, annotation, code, text string) string {
+	t.Helper()
+	tmpl, err := template.New("").Funcs(template.FuncMap{
+		"reReplaceAll": func(pattern, with, in string) string { return regexp.MustCompile(pattern).ReplaceAllString(in, with) },
+	}).Parse("{{ $labels := . }}" + annotation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := tmpl.Execute(&out, map[string]string{
+		"code": code, "id": "sonarr", "arr": "sonarr", "title": text, "recommended_group": text, "public_tracker": text, "ab_tracker": text,
+		"season": "2", "seadex_tags": "best", "cause": "order_no_sonarr_id", "order": "dvd", "finding": "0123456789ab",
+		"seadex_url": "https://seadex.moe/1/", "arr_url": "http://sonarr:8989/series/1", "nyaa_url": "https://nyaa.si/view/1",
+		"public_url": "https://animetosho.org/view/1", "ab_url": "https://animebytes.tv/torrents.php?id=1", "entry_url": "https://scout.example/entries/1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out.String()
+}
+
+// codesIn are the codes that each pipeline of expr selects, once.
+func codesIn(expr string) []string {
+	var out []string
+	for _, m := range regexp.MustCompile("code=~?[\"`]([^\"`]+)[\"`]").FindAllStringSubmatch(expr, -1) {
+		out = append(out, m[1])
+	}
+	return slices.Compact(out)
+}
+
+// TestCycleErrorLeavesOutWhatHasAnAlert: each ERROR line whose trouble has an alert in
+// logql.yaml rings there alone, and every other one rings as SeadexScoutCycleError.
+func TestCycleErrorLeavesOutWhatHasAnAlert(t *testing.T) {
+	t.Parallel()
+	rules := alertrules.Load(t, filepath.Join(alertsDir, "logql.yaml"))
+	var cycle string
+	others := ""
+	for _, r := range rules {
+		if r.Alert == "SeadexScoutCycleError" {
+			cycle = r.Expr
+			continue
+		}
+		others += r.Alert + " " + r.Expr + "\n"
+	}
+	want := []string{"condition.state.began", "condition.state.changed", "condition.state.stands"}
+	for _, lines := range []map[string]string{errorLines, libraryErrors} {
+		for name, alarm := range lines {
+			if w, ok := worked[name]; ok {
+				name = w
+			}
+			if strings.Contains(others, alarm) {
+				want = append(want, name)
+			}
+		}
+	}
+	slices.Sort(want)
+	for arm := range strings.SplitSeq(cycle, "\n  or\n") {
+		var left []string
+		for _, m := range regexp.MustCompile("msg!~`([^`]+)`").FindAllStringSubmatch(arm, -1) {
+			for name := range strings.SplitSeq(m[1], "|") {
+				left = append(left, strings.ReplaceAll(name, `\.`, "."))
+			}
+		}
+		slices.Sort(left)
+		if !slices.Equal(left, want) {
+			t.Errorf("SeadexScoutCycleError leaves out\n%q\nwant those with an alert of their own\n%q", left, want)
+		}
+	}
+}
+
+// TestGroupedLabelsAreSorted: Loki 3 sorts the names in a grouping in place while it sends the
+// query to its other nodes, and a swap in that moment can end the process
+// (https://github.com/grafana/loki/issues/23376).
+func TestGroupedLabelsAreSorted(t *testing.T) {
+	t.Parallel()
+	for _, r := range alertrules.Load(t, filepath.Join(alertsDir, "logql.yaml")) {
+		for _, m := range regexp.MustCompile(`\b(?:by|without)\s*\(([^)]*)\)`).FindAllStringSubmatch(r.Expr, -1) {
+			names := strings.Split(strings.ReplaceAll(m[1], " ", ""), ",")
+			if !slices.IsSorted(names) {
+				t.Errorf("%s groups by %q, which are not in alphabetical order", r.Alert, names)
+			}
+		}
+	}
+}

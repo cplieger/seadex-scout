@@ -15,6 +15,7 @@ import (
 	sqltest "github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/status"
+	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // TestEachToldConditionHasASentence: a code that a library adds does not reach the log without
@@ -53,6 +54,61 @@ func TestTheLogTellsWhatIsWrongWithTheStore(t *testing.T) {
 	}
 	if n := rec.CountLevel(slog.LevelInfo, "condition.state.ended"); n != 1 {
 		t.Errorf("%d lines say that it has room again, want one: %v", n, rec.Messages())
+	}
+}
+
+// TestAnOpenFindingIsToldAgain: at a start and every 5 hours, so that a rule over the log hears
+// of it for as long as it is open, and not each time somebody looks.
+func TestAnOpenFindingIsToldAgain(t *testing.T) {
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{})
+	f := sweepLibrary()
+	firstFullCheck(t, p, &f)
+	f.copies = append(f.copies, fixtureCopy{ID: 3, Group: otherGroup, Size: gib})
+	p.clock.advance(time.Hour)
+	f.serve(t, up, p.clock.now())
+	p.runFull(t, "the full check that finds a better release")
+	rec := capture.Default(t)
+	p.reopen(t, harnessOptions{noSeed: true})
+	for i, step := range []struct {
+		later time.Duration
+		want  int
+	}{{0, 1}, {time.Minute, 1}, {5*time.Hour - 2*time.Minute, 1}, {time.Minute, 2}, {time.Minute, 2}} {
+		p.clock.advance(step.later)
+		p.c.tell(t.Context())
+		if n := rec.CountLevel(slog.LevelWarn, "finding.release.stands"); n != step.want {
+			t.Errorf("step %d: the open finding was told again %d times, want %d: %v", i, n, step.want, rec.Messages())
+		}
+	}
+}
+
+// TestALastRunThatWasCutOffIsTold: with the check it was at, and not after a stop.
+func TestALastRunThatWasCutOffIsTold(t *testing.T) {
+	const line = "app.last_run.cut_off"
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	began := time.Date(2026, 12, 31, 3, 0, 0, 0, time.UTC)
+	serve := func(is bool) {
+		t.Helper()
+		if err := p.c.db.db.Serving(t.Context(), is); err != nil {
+			t.Fatal(err)
+		}
+	}
+	serve(true)
+	p.write(t, func(tx *store.Tx) error {
+		return p.deps.schema.runs.Begin(tx, &passes.Record{ID: 7, Kind: passes.KindFull, Trigger: passes.SourceTimer, Queued: began, Started: began})
+	})
+	rec := capture.Default(t)
+	p.reopen(t, harnessOptions{noSeed: true})
+	v, _ := rec.Attr(line, "check_started_at")
+	since, _ := v.Any().(time.Time)
+	if n := rec.CountLevel(slog.LevelWarn, line); n != 1 || !rec.HasAttr(line, "check", string(passes.KindFull)) || !since.Equal(began) {
+		t.Errorf("%d lines say that the last run was cut off, the check since %v, want one with the full check since %v: %v", n, v, began, rec.Messages())
+	}
+	serve(true)
+	serve(false)
+	p.reopen(t, harnessOptions{noSeed: true})
+	if n := rec.Count(line); n != 1 {
+		t.Errorf("after a stop %d lines say that the last run was cut off, want no second one", n)
 	}
 }
 

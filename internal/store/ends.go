@@ -13,7 +13,12 @@ import (
 // UncleanEnds is how often the app has ended so, as this start has found it.
 func (st *Store) UncleanEnds() uint64 { return st.uncleanEnds }
 
-const readUncleanEnds = "select unclean_ends + serving from meta"
+// CutOff is whether the last run ended so.
+func (st *Store) CutOff() bool { return st.cutOff }
+
+func (st *Store) readEnds(r *ReadTx) error {
+	return Each(r, func(scan Scan) error { return scan(&st.uncleanEnds, &st.cutOff) }, "select unclean_ends + serving, serving from meta")
+}
 
 // countEnd takes the end of the last run into the count.
 func countEnd(tx *Tx) error {

@@ -3,14 +3,24 @@ package main
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/seadex-scout/internal/status"
+	"github.com/cplieger/seadex-scout/internal/store"
+)
+
+// What stands is told again while it does, for alerts/logql.yaml: conditions twice within the
+// hour that its rules look back, and findings twice within their 12 hours, each with room for a
+// line that gets lost.
+const (
+	repeatConditions = 20 * time.Minute
+	repeatFindings   = 5 * time.Hour
 )
 
 func newConditionLog() *health.ConditionLog {
 	codes := status.Codes()
-	l, err := health.NewConditionLog(codes, health.ConditionLogOptions{Detail: meaningOf(codes)})
+	l, err := health.NewConditionLog(codes, health.ConditionLogOptions{Detail: meaningOf(codes), Repeat: repeatConditions})
 	if err != nil {
 		panic(err) // it refuses a negative Repeat alone
 	}
@@ -28,7 +38,7 @@ func meaningOf(codes health.Codes) func(code string) string {
 }
 
 // tell writes what of GET /api/status's conditions has begun, changed or ended since the last
-// call. Only one loop may call it. That checks are late is told once one since the start is:
+// call, and what stands again when it is time. Only one loop may call it. That checks are late is told once one since the start is:
 // the server can have been off, and the first check is under way.
 func (c *composed) tell(ctx context.Context) {
 	wrong, unknown := c.reads.Wrong(ctx)
@@ -38,4 +48,9 @@ func (c *composed) tell(ctx context.Context) {
 		})
 	}
 	c.conditions.Record(wrong, unknown...)
+	if now := c.clock.Now(); now.Sub(c.toldOpen) >= repeatFindings {
+		if err := c.db.db.View(ctx, func(r *store.ReadTx) error { return c.schema.alerts.Repeat(ctx, r, now) }); err == nil { // else the store's own condition is told
+			c.toldOpen = now
+		}
+	}
 }

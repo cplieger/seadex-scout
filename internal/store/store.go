@@ -174,6 +174,8 @@ type Store struct {
 	stopping atomic.Bool
 	// uncleanEnds is what UncleanEnds answers.
 	uncleanEnds uint64
+	// cutOff is what CutOff answers.
+	cutOff bool
 	// broughtBack is that one of the files came from a backup.
 	broughtBack bool
 }
@@ -264,8 +266,7 @@ func (f *Files) Open(ctx context.Context, earlier func(context.Context) bool) (*
 		if off, err = Value[Millis](r, "select feed_keys_off_at from meta"); err != nil {
 			return err
 		}
-		st.uncleanEnds, err = Value[uint64](r, readUncleanEnds)
-		return err
+		return st.readEnds(r)
 	}); err != nil {
 		return nil, f.classifyOpen(err)
 	}

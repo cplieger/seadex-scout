@@ -1,0 +1,591 @@
+# Recommended LogQL alert rules for seadex-scout, for Loki's ruler.
+# Alternative to alerts/promql.yaml: the same alerts under the same names. Load
+# one of the two files, not both. SeadexScoutDown and SeadexScoutFeedNotRead are
+# in the other file alone, and SeadexScoutScanStalled tells here that the
+# container is silent. SeadexScoutCycleError is in this one alone. Keep the log
+# level at info. Both log formats work. The selector is the label service_name,
+# which docs/monitoring.md shows how to set. It explains each alert as well.
+# Thresholds, `for:` windows and severities are starting points.
+groups:
+  - name: seadex-scout
+    rules:
+      # Each ERROR line but those whose trouble has an alert of its own in this file.
+      # It has no counterpart in promql.yaml.
+      - alert: SeadexScoutCycleError
+        expr: |
+          (
+            sum by (msg) (count_over_time(
+              {service_name="seadex-scout"} |= `"level":"ERROR"` | json
+                | msg!~`condition\.state\.began|condition\.state\.changed|condition\.state\.stands`
+                | msg!~`arr\.client\.refused|arr\.gate\.code_unknown|arr\.key\.missing|arr\.key\.unopened|callgate\.credential\.disabled|connection\.address\.unchanged`
+                | msg!~`feed\.request\.refused|scan\.pass\.finished|scan\.pass\.panicked|settings\.section\.unread|settings\.store\.unread`
+                | msg!~`auth\.accounts\.unavailable|reach\.host\.refused|reach\.proxy\.refused`
+                | msg!~`store\.key\.create_failed|store\.key\.foreign|store\.key\.missing|store\.key\.unchecked|store\.key\.unread`
+                | msg!~`store\.data\.missing|store\.file\.damaged|store\.file\.open_failed|store\.write\.no_room|sqlitestore\.damage\.found`
+                | msg!~`backup\.failed|backup\.list\.unread|backup\.remove_failed`
+                [1h]
+            ))
+            or
+            sum by (msg) (count_over_time(
+              {service_name="seadex-scout"} |= `level=ERROR` | logfmt
+                | msg!~`condition\.state\.began|condition\.state\.changed|condition\.state\.stands`
+                | msg!~`arr\.client\.refused|arr\.gate\.code_unknown|arr\.key\.missing|arr\.key\.unopened|callgate\.credential\.disabled|connection\.address\.unchanged`
+                | msg!~`feed\.request\.refused|scan\.pass\.finished|scan\.pass\.panicked|settings\.section\.unread|settings\.store\.unread`
+                | msg!~`auth\.accounts\.unavailable|reach\.host\.refused|reach\.proxy\.refused`
+                | msg!~`store\.key\.create_failed|store\.key\.foreign|store\.key\.missing|store\.key\.unchecked|store\.key\.unread`
+                | msg!~`store\.data\.missing|store\.file\.damaged|store\.file\.open_failed|store\.write\.no_room|sqlitestore\.damage\.found`
+                | msg!~`backup\.failed|backup\.list\.unread|backup\.remove_failed`
+                [1h]
+            ))
+          ) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "seadex-scout logged the error {{ $labels.msg }}"
+          description: >-
+            It is an error that no other alert here tells of. Search the log for
+            it: `detail` says what it means, and docs/monitoring.md lists each
+            line. The alert ends an hour after the last one.
+
+      # A condition is told when it begins, every 20 minutes while it stands, and
+      # when it ends, each time with `standing` at 1 or 0. The rule reads the
+      # newest of them, by the code and the one thing it names (id).
+      - alert: SeadexScoutFault
+        expr: |
+          (
+            last_over_time(
+              {service_name="seadex-scout"} |= `"msg":"condition.state.`
+                | json | code=~`pass_failed|walk_failed|no_feed_key|prowlarr_key_missing|secret_rejected` | unwrap standing [1h]
+            ) by (code, id)
+            or
+            last_over_time(
+              {service_name="seadex-scout"} |= `msg=condition.state.`
+                | logfmt | code=~`pass_failed|walk_failed|no_feed_key|prowlarr_key_missing|secret_rejected` | unwrap standing [1h]
+            ) by (code, id)
+          ) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ if eq $labels.code "pass_failed" -}}
+            seadex-scout's last check failed
+            {{- else if eq $labels.code "walk_failed" -}}
+            seadex-scout could not read the {{ $labels.id }} library
+            {{- else if eq $labels.code "no_feed_key" -}}
+            seadex-scout's Torznab feed has no key, so it refuses every read
+            {{- else if eq $labels.code "prowlarr_key_missing" -}}
+            Prowlarr wants an API key that seadex-scout does not have
+            {{- else if eq $labels.code "secret_rejected" -}}
+            An upstream rejected seadex-scout's {{ $labels.id }}
+            {{- else -}}
+            seadex-scout reports a fault: {{ $labels.code }}
+            {{- end }}
+          description: >-
+            {{ if eq $labels.code "pass_failed" -}}
+            The last check failed, so findings and the Torznab feed stay as
+            the previous check left them. The Checks status block in the web
+            UI names the cause. It resolves when a check succeeds.
+            {{- else if eq $labels.code "walk_failed" -}}
+            The last full check could not read the {{ $labels.id }} list, so
+            it kept that library as last read. The {{ $labels.id }} status
+            block in the web UI's Connections settings names the failure.
+            {{- else if eq $labels.code "no_feed_key" -}}
+            A Prowlarr Torznab URL is set but no feed key exists, so the feed
+            answers every request with an "API Disabled" error. Create a feed
+            key in the web UI's Indexer settings and give it to the indexer
+            that reads the feed.
+            {{- else if eq $labels.code "prowlarr_key_missing" -}}
+            Prowlarr refuses every search, because no API key is saved that
+            seadex-scout can send. Enter it in the web UI's Indexer settings.
+            The RSS feed goes on.
+            {{- else if eq $labels.code "secret_rejected" -}}
+            The last use of the {{ $labels.id }} setting was rejected, so
+            the calls that need it fail. Replace its value. The Credentials
+            status block in the web UI's Security settings names the upstream.
+            {{- else -}}
+            seadex-scout reports the fault {{ $labels.code }}. The
+            status indicator in the web UI names the component and its cause.
+            {{- end }}
+
+      # The files of the store, their backups and the settings in them.
+      - alert: SeadexScoutStoreFault
+        expr: |
+          (
+            last_over_time(
+              {service_name="seadex-scout"} |= `"msg":"condition.state.`
+                | json | code=~`store_lost|store_gone|store_end_unknown|store_damaged|store_saves_failing|store_limit_reached|store_limit_near|store_disk_low|store_log_long|settings_unconfirmed|settings_invalid|backup_late|backup_folder_gone|backup_old_stay` | unwrap standing [1h]
+            ) by (code, id)
+            or
+            last_over_time(
+              {service_name="seadex-scout"} |= `msg=condition.state.`
+                | logfmt | code=~`store_lost|store_gone|store_end_unknown|store_damaged|store_saves_failing|store_limit_reached|store_limit_near|store_disk_low|store_log_long|settings_unconfirmed|settings_invalid|backup_late|backup_folder_gone|backup_old_stay` | unwrap standing [1h]
+            ) by (code, id)
+          ) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ if eq $labels.code "store_lost" -}}
+            seadex-scout's data is gone, and it waits for you
+            {{- else if eq $labels.code "store_gone" -}}
+            seadex-scout's data folder is gone, so nothing is saved
+            {{- else if eq $labels.code "store_damaged" -}}
+            seadex-scout's store is damaged
+            {{- else if eq $labels.code "store_saves_failing" -}}
+            seadex-scout cannot save anything
+            {{- else if or (eq $labels.code "store_limit_reached") (eq $labels.code "store_limit_near") -}}
+            seadex-scout's store has little or no room left
+            {{- else if eq $labels.code "store_disk_low" -}}
+            The disk with seadex-scout's data is nearly full
+            {{- else if eq $labels.code "store_log_long" -}}
+            The log of seadex-scout's store does not get shorter
+            {{- else if eq $labels.code "settings_unconfirmed" -}}
+            seadex-scout asks whether its settings are right
+            {{- else if eq $labels.code "settings_invalid" -}}
+            seadex-scout cannot use a stored setting
+            {{- else if eq $labels.code "backup_late" -}}
+            seadex-scout's nightly backup is over 2 hours late
+            {{- else if eq $labels.code "backup_folder_gone" -}}
+            seadex-scout cannot find the folder for its backups
+            {{- else if eq $labels.code "backup_old_stay" -}}
+            seadex-scout cannot remove an old backup
+            {{- else -}}
+            seadex-scout reports a fault of its store: {{ $labels.code }}
+            {{- end }}
+          description: >-
+            {{ if eq $labels.code "store_lost" -}}
+            It started without its store, and a backup or the key file of it is
+            still there. Bring a backup back with `docker compose run --rm
+            seadex-scout store restore <backup>`, or set seadex-scout up anew.
+            {{- else if eq $labels.code "store_gone" -}}
+            The store's file was deleted or replaced while seadex-scout runs, or
+            its disk is gone. Put the folder back, and saves go on by
+            themselves. If it is lost, restart the container and take a backup
+            back.
+            {{- else if eq $labels.code "store_damaged" -}}
+            A file of the store is damaged. Stop the container and take a
+            backup back with `docker compose run --rm seadex-scout store
+            restore <backup>`. The same command with `store backups` lists
+            them.
+            {{- else if eq $labels.code "store_saves_failing" -}}
+            The disk has refused every save for 2 minutes. Check the free space
+            and the permissions of /data. Saves go on by themselves once it
+            takes them again.
+            {{- else if or (eq $labels.code "store_limit_reached") (eq $labels.code "store_limit_near") -}}
+            The file of the store has a limit, and it is nearly or fully used.
+            Keep finished checks for fewer days in the Checks settings.
+            {{- else if eq $labels.code "store_disk_low" -}}
+            An update or a backup may not fit. Free some space on the disk of
+            /data.
+            {{- else if eq $labels.code "store_log_long" -}}
+            It is longer than 64 MB, because the disk is slow or a read does not
+            end. Restart the container.
+            {{- else if eq $labels.code "settings_unconfirmed" -}}
+            The settings came with a backup, or an update brought new ones.
+            seadex-scout deletes nothing by its age until somebody has looked at
+            them and confirmed them in Settings.
+            {{- else if eq $labels.code "settings_invalid" -}}
+            A stored setting is not valid any more, such as after an update. What
+            rests on it waits. The Store status block in the web UI names the
+            section. Save that section again in Settings.
+            {{- else if eq $labels.code "backup_late" -}}
+            No backup was made since the hour of the last nightly one. Restart
+            the container, because seadex-scout makes a missed backup right
+            after a start.
+            {{- else if eq $labels.code "backup_folder_gone" -}}
+            The folder chosen for the backups was not there at the last try,
+            so nothing was written. Check that its share is mounted.
+            seadex-scout tries again every 15 minutes.
+            {{- else if eq $labels.code "backup_old_stay" -}}
+            A backup that is too old could not be removed, so the folder grows.
+            Check the permissions of the folder for the backups.
+            {{- else -}}
+            seadex-scout reports the fault {{ $labels.code }}. The Store status
+            block in the web UI names it.
+            {{- end }}
+
+      # The next try comes after 15 minutes, so one that fails once is no alarm.
+      - alert: SeadexScoutBackupFailed
+        expr: |
+          (
+            last_over_time(
+              {service_name="seadex-scout"} |= `"msg":"condition.state.`
+                | json | code=~`backup_failed` | unwrap standing [1h]
+            ) by (code, id)
+            or
+            last_over_time(
+              {service_name="seadex-scout"} |= `msg=condition.state.`
+                | logfmt | code=~`backup_failed` | unwrap standing [1h]
+            ) by (code, id)
+          ) > 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "seadex-scout could not back up its store for an hour"
+          description: >-
+            Every try of the last hour failed, most often because the disk of
+            the backups is full or cannot be written. seadex-scout tries again
+            every 15 minutes, and the alert resolves with the next good backup.
+
+      # How people and programs reach the app: the file of the accounts, the key
+      # file, the certificate and the two lists given at the start.
+      - alert: SeadexScoutAccessFault
+        expr: |
+          (
+            last_over_time(
+              {service_name="seadex-scout"} |= `"msg":"condition.state.`
+                | json | code=~`accounts_unavailable|key_file_missing|key_file_foreign|key_file_unusable|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused` | unwrap standing [1h]
+            ) by (code, id)
+            or
+            last_over_time(
+              {service_name="seadex-scout"} |= `msg=condition.state.`
+                | logfmt | code=~`accounts_unavailable|key_file_missing|key_file_foreign|key_file_unusable|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused` | unwrap standing [1h]
+            ) by (code, id)
+          ) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ if eq $labels.code "accounts_unavailable" -}}
+            Nobody can sign in to seadex-scout
+            {{- else if eq $labels.code "key_file_missing" -}}
+            seadex-scout's key file is missing
+            {{- else if eq $labels.code "key_file_foreign" -}}
+            seadex-scout has the key file of another installation
+            {{- else if eq $labels.code "key_file_unusable" -}}
+            seadex-scout cannot use its key file
+            {{- else if eq $labels.code "tls_root_expiring" -}}
+            seadex-scout's own certificate ends within 90 days
+            {{- else if eq $labels.code "trusted_proxies_refused" -}}
+            seadex-scout ignores an entry of TRUSTED_PROXIES
+            {{- else if eq $labels.code "host_list_refused" -}}
+            seadex-scout ignores an entry of ALLOWED_HOSTS
+            {{- else -}}
+            seadex-scout reports a fault of its address: {{ $labels.code }}
+            {{- end }}
+          description: >-
+            {{ if eq $labels.code "accounts_unavailable" -}}
+            accounts.db cannot be read or is damaged, or no key file could be
+            made. Checks and the feed go on. The log says which. With the
+            container stopped, `docker compose run --rm seadex-scout store
+            check` says what helps.
+            {{- else if or (eq $labels.code "key_file_missing") (eq $labels.code "key_file_foreign") -}}
+            The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and
+            no authenticator app is accepted. Stop it, put the right file back
+            at the path in the log, and start it, or run `admin new-key`.
+            {{- else if eq $labels.code "key_file_unusable" -}}
+            The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and
+            no authenticator app is accepted. The file holds no key, or belongs
+            to another user. `store.key.unread` in the log says what helps.
+            {{- else if eq $labels.code "tls_root_expiring" -}}
+            Every device that trusts it needs the next one before then. Make
+            one with `docker exec seadex-scout /seadex-scout admin stage-root`,
+            trust it, then run `admin activate-root <fingerprint>`.
+            {{- else if eq $labels.code "trusted_proxies_refused" -}}
+            An entry is no address or network, or it names everybody, so that
+            proxy is not trusted. Correct it and restart the container.
+            {{- else if eq $labels.code "host_list_refused" -}}
+            An entry is no host name, so seadex-scout does not answer under
+            it. Correct it and restart the container.
+            {{- else -}}
+            seadex-scout reports the fault {{ $labels.code }}. GET
+            /api/status says since when, and the log says why.
+            {{- end }}
+
+      # The app raises a condition only after its own escalation threshold,
+      # so the rule adds only `for:`.
+      - alert: SeadexScoutUpstreamUnavailable
+        expr: |
+          (
+            last_over_time(
+              {service_name="seadex-scout"} |= `"msg":"condition.state.`
+                | json | code=~`seadex_unreachable|seadex_catalogue_fetch_failing|seadex_window_oversize|anilist_lookups_failing|mapping_stale` | unwrap standing [1h]
+            ) by (code, id)
+            or
+            last_over_time(
+              {service_name="seadex-scout"} |= `msg=condition.state.`
+                | logfmt | code=~`seadex_unreachable|seadex_catalogue_fetch_failing|seadex_window_oversize|anilist_lookups_failing|mapping_stale` | unwrap standing [1h]
+            ) by (code, id)
+          ) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ if eq $labels.code "seadex_unreachable" -}}
+            SeaDex is not answering, so seadex-scout cannot see new releases
+            {{- else if eq $labels.code "seadex_catalogue_fetch_failing" -}}
+            seadex-scout cannot download the full SeaDex catalogue
+            {{- else if eq $labels.code "seadex_window_oversize" -}}
+            SeaDex changed too much at once for the quick check
+            {{- else if eq $labels.code "anilist_lookups_failing" -}}
+            AniList is not answering title lookups
+            {{- else if eq $labels.code "mapping_stale" -}}
+            The animap map has not updated for over 8 checks
+            {{- else -}}
+            seadex-scout reports a lasting upstream problem: {{ $labels.code }}
+            {{- end }}
+          description: >-
+            {{ if eq $labels.code "seadex_unreachable" -}}
+            seadex-scout has not reached SeaDex at seadex.moe for about 2
+            hours, usually an outage at SeaDex itself. Findings and the Torznab
+            feed are kept, and the alert resolves on its own. If other websites
+            fail too, check this host's network.
+            {{- else if eq $labels.code "seadex_catalogue_fetch_failing" -}}
+            The last 2 full SeaDex catalogue downloads failed, so releases
+            removed or edited on SeaDex are missed. Findings are kept. The
+            SeaDex status block in the web UI names the failure. It clears
+            after the next full check.
+            {{- else if eq $labels.code "seadex_window_oversize" -}}
+            SeaDex reported more changes than the quick check downloads at
+            once, so new releases can take a day to appear. Findings are kept.
+            It usually clears on its own. If it lasts over a day, check the
+            container's clock.
+            {{- else if eq $labels.code "anilist_lookups_failing" -}}
+            Title lookups at AniList failed on the last 2 full checks. Anime
+            that need a lookup are not compared and keep their findings.
+            AniList is usually down or rate limiting. If other websites fail
+            too, check this host's network.
+            {{- else if eq $labels.code "mapping_stale" -}}
+            seadex-scout could not load a new animap release for over 8
+            checks, because the download failed or animap's checks refused it.
+            It keeps using the map it has. The mapping status block in the web
+            UI's Sources settings shows since when, the release it could not
+            load and why.
+            {{- else -}}
+            seadex-scout reports the lasting condition {{ $labels.code }}.
+            The status indicator in the web UI names the component.
+            {{- end }}
+
+      - alert: SeadexScoutLibraryDegraded
+        expr: |
+          (
+            last_over_time(
+              {service_name="seadex-scout"} |= `"msg":"condition.state.`
+                | json | code=~`library_walk_partial|library_walk_empty` | unwrap standing [1h]
+            ) by (code, id)
+            or
+            last_over_time(
+              {service_name="seadex-scout"} |= `msg=condition.state.`
+                | logfmt | code=~`library_walk_partial|library_walk_empty` | unwrap standing [1h]
+            ) by (code, id)
+          ) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ if eq $labels.code "library_walk_partial" -}}
+            {{ $labels.id }} could not return the files of some titles
+            {{- else if eq $labels.code "library_walk_empty" -}}
+            {{ $labels.id }} listed no item on the last 2 full checks
+            {{- else -}}
+            seadex-scout reports a lasting library problem: {{ $labels.code }}
+            {{- end }}
+          description: >-
+            {{ if eq $labels.code "library_walk_partial" -}}
+            On the last 2 full checks, {{ $labels.id }} did not return some
+            series' episodes or films' files. Those titles are not compared
+            and keep their findings. The {{ $labels.id }} status block in the web
+            UI's Connections settings lists them.
+            {{- else if eq $labels.code "library_walk_empty" -}}
+            On the last 2 full checks, {{ $labels.id }} answered its series or
+            movie list with no item, so seadex-scout kept that library as last
+            read. Check the library in {{ $labels.id }} and its tag filters.
+            {{- else -}}
+            seadex-scout reports the lasting condition {{ $labels.code }}
+            for {{ $labels.id }}. Its status block in the web UI's Connections
+            settings names the cause.
+            {{- end }}
+
+      # The window is three quick checks of an hour. Widen it to three of yours
+      # when they come less often. A store that cannot be opened has its own alert.
+      - alert: SeadexScoutScanStalled
+        expr: |
+          absent_over_time(
+            {service_name="seadex-scout"} |~ `scan\.pass\.(started|finished)|store\.file\.open_failed` [3h]
+          )
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "seadex-scout missed its check deadline"
+          description: >-
+            No check finished by the deadline its cadence sets, so findings and
+            the Torznab feed stop updating. The check loop may be stuck. The
+            Checks status block in the web UI shows the last pass; restart if
+            it stays.
+
+      # Quick checks keep the rule above quiet, so this watches the full check
+      # alone. The window is three of them.
+      - alert: SeadexScoutReconcileStalled
+        expr: |
+          absent_over_time(
+            {service_name="seadex-scout"} |~ `scan\.pass\.finished.*\bkind"?[:=]"?full\b.*\boutcome"?[:=]"?(ok|degraded)\b` [72h]
+          )
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "seadex-scout has not completed a full check in 72h"
+          description: >-
+            No full check completed in 72h, so the daily full check is failing
+            or not running. Removed or edited SeaDex releases are missed, and a
+            release you already upgraded keeps being reported. The Checks status
+            block names the failures.
+
+      # A start that cannot open the store writes its line every 10 minutes. One that
+      # cannot be read while seadex-scout runs is a condition.
+      - alert: SeadexScoutStoreUnavailable
+        expr: |
+          (
+            sum by (code) (count_over_time(
+              {service_name="seadex-scout"} |= `"msg":"store.file.open_failed"`
+                | json reason="reason" | label_format code=reason [30m]
+            ))
+            or
+            sum by (code) (count_over_time(
+              {service_name="seadex-scout"} |= `msg=store.file.open_failed`
+                | logfmt | label_format code=reason [30m]
+            ))
+            or
+            last_over_time(
+              {service_name="seadex-scout"} |= `"msg":"condition.state.`
+                | json | code=~`store_unreadable|store_format|store_update_failed` | unwrap standing [1h]
+            ) by (code)
+            or
+            last_over_time(
+              {service_name="seadex-scout"} |= `msg=condition.state.`
+                | logfmt | code=~`store_unreadable|store_format|store_update_failed` | unwrap standing [1h]
+            ) by (code)
+          ) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "seadex-scout cannot open its store and runs no checks"
+          description: >-
+            {{ if eq $labels.code "store_format" -}}
+            Another version wrote it. Start that version, or take a backup of
+            this one back.
+            {{- else if eq $labels.code "store_update_failed" -}}
+            An update of it did not go through, most often because /data is
+            full. Free some space and restart the container.
+            {{- else -}}
+            seadex-scout writes nothing, and the web UI and the Torznab feed
+            answer 503. Stop the container, then run `docker compose run --rm
+            seadex-scout store check`, which says what is wrong and what to do.
+            {{- end }}
+
+      # Each start tells that the last run ended though nobody had stopped it. The
+      # restart policy starts it again, so the third time in an hour is a loop. One
+      # that dies in each full check is slower, since these come ever later.
+      - alert: SeadexScoutCrashing
+        expr: |
+          sum(count_over_time({service_name="seadex-scout"} |= `app.last_run.cut_off` [1h])) > 2.5
+          or sum(count_over_time({service_name="seadex-scout"} |= `app.last_run.cut_off` [24h])) > 3.5
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "seadex-scout keeps ending though nobody stopped it"
+          description: >-
+            It ended 3 times within an hour or 4 within a day. Usually its
+            container has too little memory, which leaves no log line. A power
+            cut or a hard kill counts too. Else the last log lines say why.
+
+      # A finding is told once, again every 5 hours and at each start while it is
+      # open, and when it is over, with the same fields each time and `standing` at 1
+      # or 0. So it rings once and stays. reReplaceAll escapes Markdown in the texts
+      # of others.
+      - alert: SeadexScoutBetterReleaseFound
+        expr: |
+          (
+            last_over_time(
+              {service_name="seadex-scout"} |= `"msg":"finding.release.` |= `"class":"better_release"`
+                | json | unwrap standing [12h]
+            ) by (ab_tracker, ab_url, al_id, arr, arr_url, entry_url, finding, info_hash, nyaa_url, public_tracker, public_url, recommended_group, seadex_tags, seadex_url, season, title)
+            or
+            last_over_time(
+              {service_name="seadex-scout"} |= `msg=finding.release.` |= `class=better_release`
+                | logfmt | unwrap standing [12h]
+            ) by (ab_tracker, ab_url, al_id, arr, arr_url, entry_url, finding, info_hash, nyaa_url, public_tracker, public_url, recommended_group, seadex_tags, seadex_url, season, title)
+          ) > 0
+        for: 0m
+        labels:
+          severity: info
+        annotations:
+          summary: '{{ reReplaceAll "([\\\\`*_\\[\\]()~|])" "\\$1" $labels.title }}: new SeaDex release'
+          description: >-
+            [New release]({{ $labels.seadex_url }}) for {{ reReplaceAll "([\\\\`*_\\[\\]()~|])" "\\$1" $labels.title }}
+            {{- if $labels.season }} season {{ $labels.season }}{{ end }}
+            ({{ reReplaceAll "([\\\\`*_\\[\\]()~|])" "\\$1" $labels.recommended_group }}
+            {{- if $labels.seadex_tags }}, {{ $labels.seadex_tags }}{{ end }}) in
+            {{ if $labels.arr_url }}[{{ $labels.arr }}]({{ $labels.arr_url }}){{ else }}{{ $labels.arr }}{{ end }}.
+            {{- if $labels.nyaa_url }} [Nyaa]({{ $labels.nyaa_url }}){{ end }}
+            {{- if $labels.public_url }} [{{ reReplaceAll "([\\\\`*_\\[\\]()~|])" "\\$1" $labels.public_tracker }}]({{ $labels.public_url }}){{ end }}
+            {{- if $labels.ab_url }} [{{ reReplaceAll "([\\\\`*_\\[\\]()~|])" "\\$1" $labels.ab_tracker }}]({{ $labels.ab_url }}){{ end }}
+            {{- if $labels.entry_url }} [Open]({{ $labels.entry_url }}){{ end }}
+
+      - alert: SeadexScoutMixedGroupManual
+        expr: |
+          (
+            last_over_time(
+              {service_name="seadex-scout"} |= `"msg":"finding.release.` |= `"class":"mixed_group"`
+                | json | unwrap standing [12h]
+            ) by (al_id, arr, arr_url, entry_url, finding, recommended_group, seadex_tags, seadex_url, season, title)
+            or
+            last_over_time(
+              {service_name="seadex-scout"} |= `msg=finding.release.` |= `class=mixed_group`
+                | logfmt | unwrap standing [12h]
+            ) by (al_id, arr, arr_url, entry_url, finding, recommended_group, seadex_tags, seadex_url, season, title)
+          ) > 0
+        for: 0m
+        labels:
+          severity: info
+        annotations:
+          summary: '{{ reReplaceAll "([\\\\`*_\\[\\]()~|])" "\\$1" $labels.title }}: SeaDex release needs manual review'
+          description: >-
+            [SeaDex]({{ $labels.seadex_url }}) recommends {{ reReplaceAll "([\\\\`*_\\[\\]()~|])" "\\$1" $labels.recommended_group }}
+            {{- if $labels.seadex_tags }} ({{ $labels.seadex_tags }}){{ end }} for
+            {{ reReplaceAll "([\\\\`*_\\[\\]()~|])" "\\$1" $labels.title }}
+            {{- if $labels.season }} season {{ $labels.season }}{{ end }} in
+            {{ if $labels.arr_url }}[{{ $labels.arr }}]({{ $labels.arr_url }}){{ else }}{{ $labels.arr }}{{ end }}.
+            Your files span several release groups, so check by hand which one
+            you have.
+            {{- if $labels.entry_url }} [Open]({{ $labels.entry_url }}){{ end }}
+
+      - alert: SeadexScoutReleaseUnverifiable
+        expr: |
+          (
+            last_over_time(
+              {service_name="seadex-scout"} |= `"msg":"finding.release.` |= `"class":"unverifiable"`
+                | json | unwrap standing [12h]
+            ) by (al_id, arr, arr_url, cause, entry_url, finding, order, recommended_group, seadex_url, season, title)
+            or
+            last_over_time(
+              {service_name="seadex-scout"} |= `msg=finding.release.` |= `class=unverifiable`
+                | logfmt | unwrap standing [12h]
+            ) by (al_id, arr, arr_url, cause, entry_url, finding, order, recommended_group, seadex_url, season, title)
+          ) > 0
+        for: 0m
+        labels:
+          severity: info
+        annotations:
+          summary: '{{ reReplaceAll "([\\\\`*_\\[\\]()~|])" "\\$1" $labels.title }}: new SeaDex release seadex-scout cannot verify'
+          description: >-
+            [SeaDex]({{ $labels.seadex_url }}) recommends {{ reReplaceAll "([\\\\`*_\\[\\]()~|])" "\\$1" $labels.recommended_group }}
+            for {{ reReplaceAll "([\\\\`*_\\[\\]()~|])" "\\$1" $labels.title }}
+            {{- if $labels.season }} season {{ $labels.season }}{{ end }}, but
+            {{ if $labels.arr_url }}[{{ $labels.arr }}]({{ $labels.arr_url }}){{ else }}{{ $labels.arr }}{{ end }}
+            numbers it by {{ $labels.order }}
+            {{- if eq $labels.cause "order_no_sonarr_id" }} and lacks an episode's TVDB ID, so refresh the series there.
+            {{- else if eq $labels.cause "order_no_mapping_id" }} and animap lacks an episode's TVDB ID.
+            {{- else }}, which SeaDex's episodes do not map to.
+            {{- end }} Check by hand which release you have.
+            {{- if $labels.entry_url }} [Open]({{ $labels.entry_url }}){{ end }}

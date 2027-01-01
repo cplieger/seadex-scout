@@ -319,6 +319,12 @@ func (*Tables) Tally(r *store.ReadTx, since time.Time, p Place) (Tally, error) {
 	return t, err
 }
 
+// LeftOpen is the last run that the previous process began and did not end, before
+// CloseInterrupted has closed it.
+func (*Tables) LeftOpen(r *store.ReadTx) (run Record, found bool, err error) {
+	return store.One(r, scanRun, selectRuns+"where finished_at = 0 order by id desc limit 1")
+}
+
 // CloseInterrupted is the runs' part of the start transaction: it finishes
 // every run the previous process left open as interrupted, at the phase it
 // reached, and queues its scan.pass.finished line for after the commit.

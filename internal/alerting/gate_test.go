@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -461,8 +462,13 @@ func TestReleaseFindingLines(t *testing.T) {
 	f.gate(t, judgement{Now: t0, Copies: []judged{b1, b2}})
 	f.gate(t, judgement{Now: t0, Copies: []judged{b1, b2}})
 	f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+	repeat := func() {
+		storetest.Read(t, f.st, func(r *store.ReadTx) error { return f.t.Repeat(t.Context(), r, t0.Add(time.Hour)) })
+	}
+	repeat()
 	f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{quiet(c)}})
 	f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{mixed}})
+	repeat()
 
 	var lines []map[string]any
 	for l := range strings.SplitSeq(strings.TrimSpace(buf.String()), "\n") {
@@ -478,15 +484,17 @@ func TestReleaseFindingLines(t *testing.T) {
 	}{
 		{"finding.release.baselined", "INFO", map[string]any{"forfeited": float64(2)}},
 		{"finding.release.exported", "WARN", map[string]any{
-			"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": keyOf(21, "sonarr", "f1"),
+			"standing": float64(1), "class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": keyOf(21, "sonarr", "f1"),
 			"title": "A *show* forged", "recommended_group": "[Group]", "held_groups": "Other, Third",
 			"seadex_tags": "best · 1080p · dual-audio", "info_hash": "0123456789abcdef0123456789abcdef01234567",
 			"public_tracker": "AnimeTosho", "ab_tracker": "AnimeBytes", "seadex_url": "https://releases.moe/21",
 			"arr_url": "http://sonarr:8989/series/a-show", "nyaa_url": "https://nyaa.si/view/%281%29", "public_url": "https://animetosho.org/view/1",
 			"ab_url": "https://animebytes.tv/torrents.php?id=1&torrentid=2", "entry_url": "https://scout.example/entries/21",
 		}},
-		{"finding.release.resolved", "INFO", map[string]any{"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": keyOf(21, "sonarr", "f1")}},
+		{"finding.release.stands", "WARN", map[string]any{"standing": float64(1), "stood_seconds": float64(3600)}},
+		{"finding.release.resolved", "INFO", map[string]any{"standing": float64(0)}},
 		{"finding.release.exported", "INFO", map[string]any{"class": "mixed_group", "al_id": "40"}},
+		{"finding.release.stands", "INFO", map[string]any{"class": "mixed_group", "al_id": "40", "standing": float64(1)}},
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("logged %d lines %v, want %d", len(lines), lines, len(want))
@@ -503,5 +511,18 @@ func TestReleaseFindingLines(t *testing.T) {
 	}
 	if _, ok := lines[0]["class"]; ok {
 		t.Errorf("baseline line carries finding attributes: %v", lines[0])
+	}
+	// A rule over the log takes another set of labels for another finding, which would never end.
+	same := func(line map[string]any) map[string]any {
+		out := maps.Clone(line)
+		for _, k := range []string{"time", "level", "msg", "standing", "stood_seconds"} {
+			delete(out, k)
+		}
+		return out
+	}
+	for _, i := range []int{2, 3} {
+		if got, want := same(lines[i]), same(lines[1]); !maps.Equal(got, want) {
+			t.Errorf("%s carries %v, want the fields of its first line %v", lines[i]["msg"], got, want)
+		}
 	}
 }

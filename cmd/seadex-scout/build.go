@@ -155,6 +155,17 @@ func startTransaction(ctx context.Context, st *store.Store, s *storeSchema, c *c
 	return st.Start(store.WithActor(ctx, store.ActorScout), func(tx *store.Tx) error {
 		sctx, sq := tx.Read().SQL()
 		return set.Begin(sctx, sq, old)
+	}, func(tx *store.Tx) error {
+		if !st.CutOff() {
+			return nil
+		}
+		args := []any{"detail", "the last run ended though nobody had stopped it: its container had too little memory, it was killed, the power went, or its own last lines say why"}
+		check, found, err := s.runs.LeftOpen(tx.Read())
+		if found {
+			args = append(args, "check", check.Kind, "check_started_at", check.Started)
+		}
+		tx.Log().Warn("app.last_run.cut_off", args...)
+		return err
 	}, s.runs.CloseInterrupted)
 }
 
@@ -317,6 +328,8 @@ type composed struct {
 	// check has (checkEnded).
 	conditions *health.ConditionLog
 	ended      chan struct{}
+	// toldOpen is when tell told each open finding last.
+	toldOpen time.Time
 	// keyFile is the key file every sealed value opens under; the caller
 	// closes it with closeKeyFile after db.
 	keyFile *sealed.KeyFile
