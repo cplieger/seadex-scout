@@ -407,9 +407,10 @@ groups:
             Prowlarr, and that it sends a feed key still in use.
 
       # The deadline is the pass executor's own, so a wedged check loop
-      # whose /metrics still answers fires this rule.
+      # whose /metrics still answers fires this rule. It is 0 while no check
+      # can come: the data is gone, and nobody has chosen yet how to go on.
       - alert: SeadexScoutScanStalled
-        expr: time() > seadex_scout_scan_deadline_timestamp_seconds
+        expr: time() > (seadex_scout_scan_deadline_timestamp_seconds > 0)
         for: 5m
         labels:
           severity: warning

@@ -47,7 +47,7 @@ func New(version string) *Metrics {
 	m := &Metrics{
 		reg: measure.NewRegistry("seadex_scout"),
 		deadline: measure.NewGauge("scan_deadline_timestamp_seconds",
-			"Unix time by which the next guaranteed pass must have finished; 0 until set.", measure.UnitSeconds),
+			"Unix time by which the next guaranteed pass must have finished; 0 for none.", measure.UnitSeconds),
 		fullCheck: measure.NewGauge("last_full_check_timestamp_seconds",
 			"Unix time the last full check completed; 0 before the first.", measure.UnitSeconds),
 		conditions: conditionDesc(),

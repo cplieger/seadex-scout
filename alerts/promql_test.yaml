@@ -411,6 +411,16 @@ tests:
               summary: "seadex-scout missed its check deadline"
               description: "No check finished by the deadline its cadence sets, so findings and the Torznab feed stop updating. The check loop may be stuck. The Checks status block in the web UI shows the last pass; restart if it stays."
 
+  - name: SeadexScoutScanStalled stays quiet while there is no deadline
+    interval: 1m
+    input_series:
+      - series: 'seadex_scout_scan_deadline_timestamp_seconds{job="seadex-scout",instance="a:29301"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: SeadexScoutScanStalled
+        exp_alerts: []
+
   - name: A trigger-only scout whose daily full checks complete raises neither clock alert
     interval: 1m
     input_series:

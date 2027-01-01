@@ -204,8 +204,12 @@ func (c *composed) setUp(ctx context.Context) bool {
 	if !is {
 		return false
 	}
-	if err = c.db.db.StartFresh(ctx); err != nil && !store.NoSaves(err) {
-		slog.Warn("store.loss.unsettled", "detail", "somebody has set the app up anew, and the store could not note it; the next try comes in a minute", "error", err)
+	if err = c.db.db.StartFresh(ctx); err != nil {
+		if !store.NoSaves(err) {
+			slog.Warn("store.loss.unsettled", "detail", "somebody has set the app up anew, and the store could not note it; the next try comes in a minute", "error", err)
+		}
+		return false
 	}
-	return err == nil
+	c.observeSchedule() // from now on a check has a deadline
+	return true
 }

@@ -519,6 +519,25 @@ func TestExecutor_NoPassWhileNothingCanBeSaved(t *testing.T) {
 	if n := rec.CountLevel(slog.LevelWarn, "") + rec.CountLevel(slog.LevelError, ""); n != 1 {
 		t.Errorf("%d WARN and ERROR lines for three passes that did not run, want the store's one: %v", n, rec.Messages())
 	}
+	if n := rec.CountLevel(slog.LevelInfo, "scan.pass.finished"); n != 1 || !rec.HasAttr("scan.pass.finished", "outcome", "skipped") || !rec.AttrContains("scan.pass.finished", "reasons", "store_not_saving") {
+		t.Errorf("%d INFO lines say that passes of the timer were skipped and why, want one an hour: %v", n, rec.Messages())
+	}
+	var both []*passes.Ticket
+	for range 2 {
+		ticket, err := ex.Submit(passes.Request{Kind: passes.KindFull, Source: passes.SourcePoll})
+		if err != nil {
+			t.Fatal(err)
+		}
+		both = append(both, ticket)
+	}
+	for i, ticket := range both {
+		if r := <-ticket.Result(); r.OK || r.Reason != "store_not_saving" {
+			t.Errorf("request %d of two that waited together = %+v, want each refused", i+1, r)
+		}
+	}
+	if n := rec.CountLevel(slog.LevelInfo, "scan.pass.finished"); n != 3 {
+		t.Errorf("%d INFO lines after two more that somebody asked for, want one each: %v", n-1, rec.Messages())
+	}
 	if err := os.Rename(away, store.LiveDir(dir)); err != nil {
 		t.Fatal(err)
 	}

@@ -77,8 +77,9 @@ type Executor struct {
 	beat     func()
 	fullDue  func() (due, repeat bool)
 	clock    Clock
-	// notBegun tells of passes whose start could not be saved, once an hour.
-	notBegun *slogx.Limited
+	// notBegun tells of passes whose start could not be saved, and skipped of those of the timer
+	// that did not run for it, once an hour each.
+	notBegun, skipped *slogx.Limited
 
 	// current is the running pass; its ref is nil while none runs.
 	current Request
@@ -129,6 +130,7 @@ func NewExecutor(run RunFunc, db *store.Store, runs *Tables, opts ...Option) *Ex
 		fullDue: func() (due, repeat bool) { return false, false },
 
 		notBegun: slogx.NewLimited(time.Hour, 1),
+		skipped:  slogx.NewLimited(time.Hour, 2),
 	}
 	for _, o := range opts {
 		o(e)
@@ -405,8 +407,12 @@ func (e *Executor) Deadline(src *CadenceSource) time.Time {
 	return e.DeadlineAt(&l, src)
 }
 
-// DeadlineAt is Deadline as it stands once runs_latest is l.
+// DeadlineAt is Deadline as it stands once runs_latest is l. It is zero, for none, while the store
+// is in the place of one that is gone: no pass runs before somebody has chosen how to go on.
 func (e *Executor) DeadlineAt(l *Latest, src *CadenceSource) time.Time {
+	if e.db.Lost() {
+		return time.Time{}
+	}
 	c, changed, _ := src.watch()
 	lastFinished, lastFull, since := l.Finished, l.Full, e.countsFrom()
 	if lastFinished.IsZero() {
@@ -426,7 +432,8 @@ func (e *Executor) Overdue(src *CadenceSource, now time.Time) bool {
 	e.mu.Unlock()
 	since := e.countsFrom()
 	l.Finished, l.Full = latest(l.Finished, since), latest(l.Full, since)
-	return now.After(e.DeadlineAt(&l, src))
+	end := e.DeadlineAt(&l, src)
+	return !end.IsZero() && now.After(end)
 }
 
 func (e *Executor) countsFrom() time.Time {
@@ -519,11 +526,11 @@ func (e *Executor) dispatch(ctx context.Context, job *trigger.Job[Request], cove
 	case req.Kind == KindFull:
 		// Every job in the channel now was queued before this full check
 		// started, so its result answers them too, unless a save overtook
-		// it and it published nothing.
+		// it and it published nothing, or it did not run.
 		waiting := len(e.queue.Jobs())
 		out := e.runOne(ctx, job, req)
 		cover = coverage{}
-		if !out.reevaluate {
+		if !out.reevaluate && !out.notRun {
 			cover = coverage{remaining: waiting, out: trigger.Result{
 				OK:     out.OK,
 				Reason: "covered by the full check at " + out.started.Format("15:04"),
@@ -572,6 +579,8 @@ type ranOutcome struct {
 	trigger.Result
 	// reevaluate: the pass finished asking for a re-evaluate.
 	reevaluate bool
+	// notRun: nothing ran.
+	notRun bool
 }
 
 // runOne runs req, the running pass of job, writing its start row first, and
@@ -634,18 +643,25 @@ const (
 )
 
 // notRun ends req, whose pass would be for nothing. Nobody can expect one then, so the deadline
-// of Overdue counts anew.
+// of Overdue counts anew. Its line is the sign of life that alerts/logql.yaml reads: what keeps
+// the pass from running has an alert of its own.
 func (e *Executor) notRun(ctx context.Context, req Request, started time.Time, why string) ranOutcome {
 	e.ended(ctx, req)
 	e.mu.Lock()
 	req.ref.closed = true
 	e.started = e.clock.Now()
+	rec := e.record(req, &Finish{At: e.started, Result: ResultSkipped, Reasons: []string{why}})
 	e.mu.Unlock()
+	if level, args := finishLine(&rec, false); req.Source == SourceTimer { // which asks again each minute
+		e.skipped.Log(ctx, slog.Default(), level, why, "scan.pass.finished", args...)
+	} else {
+		slog.Log(ctx, level, "scan.pass.finished", args...)
+	}
 	if e.beat != nil {
 		e.beat()
 	}
 	e.changed()
-	return ranOutcome{started: started, Reason: why}
+	return ranOutcome{started: started, notRun: true, Reason: why}
 }
 
 // QueueReevaluate queues a re-evaluate from source unless one is queued.

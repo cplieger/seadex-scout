@@ -163,6 +163,16 @@ func TestALostStoreIsNoFirstStart(t *testing.T) {
 			}
 			p.c.reach.people = people
 			p.runComposedExecutor(t)
+			deadline := func(when string, want bool) {
+				t.Helper()
+				if got := p.c.ex.Deadline(p.c.cadence); got.IsZero() == want || p.c.ex.Overdue(p.c.cadence, p.clock.now().Add(1000*time.Hour)) != want {
+					t.Errorf("%s the next check has to be done by %v, want a deadline: %t", when, got, want)
+				}
+				if page, _ := p.scrape(t).value(seriesDeadline, nil); (page != 0) != want {
+					t.Errorf("%s /metrics has the deadline %v, want one: %t", when, page, want)
+				}
+			}
+			deadline("before anybody has chosen", false)
 			if got := p.asked(t); got.OK || got.Reason != "store_lost" || len(p.runRows(t)) != 0 {
 				t.Errorf("a check before anybody has chosen = %+v with %d rows, want it refused without one", got, len(p.runRows(t)))
 			}
@@ -191,6 +201,7 @@ func TestALostStoreIsNoFirstStart(t *testing.T) {
 			if after := len(p.backupFiles(t)); after <= before {
 				t.Errorf("%d backups within two minutes of the setup, want more than the %d of before", after, before)
 			}
+			deadline("after the choice", true)
 			if got := p.asked(t); got.Reason == "store_lost" {
 				t.Error("after the choice a check is still refused")
 			}
