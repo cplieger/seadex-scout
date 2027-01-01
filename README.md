@@ -213,7 +213,7 @@ A restore replaces what was saved since the backup, with these exceptions:
 - The settings of the backups and of the log stay as they are now, and on a new server they begin anew. `restore` lists what the backup has for them, such as how many backups stay, and Settings offers it: it counts once you save it.
 - The library and the SeaDex catalogue are empty until the full check that follows the next start.
 
-After a restore seadex-scout deletes no finished check and no old backup before you have looked at the settings and confirmed them, because the numbers in them can be older than what you chose since. After your yes everything stays for one more day.
+After a restore that brings settings back, seadex-scout deletes no finished check and no old backup before you have looked at the settings and confirmed them, because the numbers in them can be older than what you chose since. After your yes everything stays for one more day. A restore of the account alone changes no setting, so it asks for no new yes.
 
 If the current store is damaged, `restore` says so and changes nothing. Add `--without-today=seadex-scout` to go on without it, as the command says itself. Then type the API keys of Sonarr, Radarr and Prowlarr and every other secret again, because no backup holds a key, and a damaged or lost store cannot give them back. The same holds for a restore after a reset.
 

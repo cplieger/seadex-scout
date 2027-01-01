@@ -109,17 +109,42 @@ The calls work while the store of the findings cannot be opened, too, so you can
 
 ### A backup in the first setup
 
-While nobody has set seadex-scout up, five of these calls work with the setup code alone. They lie below `/api/backups/setup/`: `runs`, `state`, `folders`, `move` and `restore`. So you can bring a backup back on a new server without stopping the container. Print the code on the server and send it in the header `X-Auth-Setup-Token`:
+While nobody has set seadex-scout up, five of these calls work with the setup code alone. They lie below `/api/backups/setup/`: `runs`, `state`, `folders`, `move` and `restore`. So you can bring a backup back on a new server without stopping the container. Print the code on the server and send it in the header `X-Auth-Setup-Token`. The function `setup` does that here:
 
 ```sh
+URL=https://192.0.2.10:9119
 CODE=$(docker exec seadex-scout /seadex-scout admin setup-token)
-curl --cacert bundle.pem -H "X-Auth-Setup-Token: $CODE" https://192.0.2.10:9119/api/backups/setup/folders
+setup() { curl --cacert bundle.pem -H "X-Auth-Setup-Token: $CODE" -H "Content-Type: application/json" "$@"; }
 ```
 
-1. Read `folders`, and send the folder with your backups to `move`, such as `{"folder":"nas"}`. New backups go there too. Leave this step out if they lie in `data/backups`.
-2. Read `runs`, and send the `run` to `restore` with a `wish` and with `"agreed":["other_store"]`, because another store made that backup.
-3. After the restart, print a new code, because a restore ends the old one. `state` says in `change` how it went.
-4. Set up your account with the new code.
+1. Read the folders, and choose the one with your backups, such as `nas`. New backups go there too. Leave this step out if they lie in `data/backups`.
+
+   ```sh
+   setup $URL/api/backups/setup/folders
+   setup -d '{"folder":"nas"}' $URL/api/backups/setup/move
+   ```
+
+2. List the backups, and bring one back by its `run`. Another store made that backup, so you have to agree to `other_store`.
+
+   ```sh
+   setup $URL/api/backups/setup/runs
+   setup -d '{"run":"<run>","wish":"<16 to 64 random characters>","agreed":["other_store"]}' $URL/api/backups/setup/restore
+   ```
+
+3. After the restart, print a new code, because a restore ends the old one. Then `change` in the state says how it went.
+
+   ```sh
+   CODE=$(docker exec seadex-scout /seadex-scout admin setup-token)
+   setup $URL/api/backups/setup/state
+   ```
+
+4. Set up your account with the new code, in the web UI or with these calls. The first answers a `ticket`. The second takes it and answers the `uri` that you add to your authenticator app. The third takes the `ticket` and a code of the app, and answers your recovery code.
+
+   ```sh
+   setup -d "{\"username\":\"anna@example.com\",\"password\":\"<your password>\",\"token\":\"$CODE\"}" $URL/api/auth/setup/password
+   setup -d '{"ticket":"<ticket>"}' $URL/api/auth/pending/totp/begin
+   setup -d '{"ticket":"<ticket>","code":"<code of the app>"}' $URL/api/auth/pending/totp/finish
+   ```
 
 A call without the code, or with a wrong one, gets `403` `auth_setup_refused`, and so does every call once seadex-scout has an account. `reason` says which it was. Do not send `Account-Expect` with these calls, because nobody has an account yet.
 

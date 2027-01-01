@@ -164,7 +164,7 @@ A copy of `/data` carries the key with the values it seals, so encrypt it. The [
 
 A start that finds no key file beside something sealed, in the store or in the accounts, makes no new one. When it finds the key file of another installation, it leaves that file alone and does not use it. The container is unhealthy, and the log and the alert `SeadexScoutAccessFault` name the path. Stop the container, put your copy back at that path, then start it. Until then:
 
-- Browsers that are signed in, API keys and passkeys work as before. A code of your authenticator app answers `503` with `auth_second_factor_unavailable`, and your password alone never lets you in.
+- Browsers that are signed in, API keys and passkeys work as before. A code of your authenticator app answers `503` with `auth_second_factor_unavailable`, and your recovery code is refused too. Your password alone does not let you in while a second factor is asked for or an authenticator app is set up.
 - The checks do not ask Sonarr, Radarr or Prowlarr, because their API keys do not open. The Torznab feed keeps serving. No secret can be saved.
 - seadex-scout deletes no finished check and no old backup, because you may be locked out.
 
@@ -173,7 +173,7 @@ If you have lost every copy, make a new key file:
 1. If the key file of another installation lies at the path, move it away.
 2. Run `docker exec seadex-scout /seadex-scout admin new-key`. It says how many stored values no longer open.
 3. Restart the container.
-4. If you have no passkey, run `docker exec seadex-scout /seadex-scout admin temporary-password <user> --reset-second-factor`. Sign in with the password it prints, choose your own, and set up a new authenticator app.
+4. Sign in with your recovery code and set up a new authenticator app. With a passkey, sign in with it instead, remove the old authenticator app, then set up a new one. If you have neither, run `docker exec seadex-scout /seadex-scout admin temporary-password <user> --reset-second-factor --keep-keys`. Sign in with the password it prints, choose your own, and set up a new authenticator app. Without `--keep-keys` every API key of seadex-scout ends.
 5. In Settings, type the API keys of Sonarr, Radarr and Prowlarr and the AnimeBytes passkey again.
 6. Keep a copy of the new key file.
 

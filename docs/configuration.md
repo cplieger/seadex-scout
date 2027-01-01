@@ -138,7 +138,7 @@ Only you change them, signed in a moment ago, and no API key. After a save with 
 
 ### Sign-in
 
-Your account and its API keys are no settings. [Security](hardening.md#your-account) describes them. The times of a sign-in, a reverse proxy's name and single sign-on are not settings in this version.
+Your account and its API keys are no settings. [Security](hardening.md#your-account) describes them. How long a sign-in lasts, whether a second factor is asked for, and the address of seadex-scout are [settings of the sign-in](api.md#the-settings-of-the-sign-in). Single sign-on is not part of this version.
 
 ## Calls to the arrs, Prowlarr and the other services
 
