@@ -90,7 +90,7 @@ func openReach(ctx context.Context, d *composeDeps, in *reachInputs) (r *reach, 
 		}
 	}()
 	for _, at := range refused {
-		slog.Error("reach.proxy.refused", "detail", "ignored a trusted proxy that is no address or network, or that names everybody", "variable", envTrustedProxies.String(), "position", at+1)
+		slog.Error("envx.value.malformed", "detail", "ignored a trusted proxy that is no address or network, or that names everybody", "key", envTrustedProxies.String(), "position", at+1)
 	}
 	for i, h := range d.listen.hosts {
 		if h != "" { // what a variable that is not set reads as
@@ -99,7 +99,7 @@ func openReach(ctx context.Context, d *composeDeps, in *reachInputs) (r *reach, 
 	}
 	_, r.names = httpserver.NewAuthorities(nil, r.hosts)
 	for _, at := range r.names.Aliases {
-		slog.Error("reach.host.refused", "detail", "ignored an allowed host entry that no host name can match", "variable", wire.AllowedHostsVar, "position", at+1)
+		slog.Error("envx.value.malformed", "detail", "ignored an allowed host entry that no host name can match", "key", wire.AllowedHostsVar, "position", at+1)
 	}
 	r.openPeople(ctx, d, in) // first, since the certificate has the names of their settings
 	r.certs, err = httpserver.OpenCerts(ctx, httpserver.CertConfig{

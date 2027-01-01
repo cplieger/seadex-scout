@@ -50,65 +50,65 @@ func TestErrorAttrIsKind(t *testing.T) {
 		key  string
 		kind string
 	}{
-		{"an upstream URL error names its cause", func(l *slog.Logger) { l.Warn("probe", "error", refused) }, "error_kind", "upstream_refused"},
+		{"an upstream URL error names its cause", func(l *slog.Logger) { l.Warn("probe", "error", refused) }, "error_type", "upstream_refused"},
 		{"a failed call has its cause beside it", func(l *slog.Logger) { l.Warn("probe", "error", refused) }, "cause", "refused"},
 		{"a cause of the line's own stands", func(l *slog.Logger) { l.Warn("probe", "error", refused, "cause", "own") }, "cause", "own"},
 		{"an error that is no failed call has none", func(l *slog.Logger) { l.Error("probe", "error", pathErr) }, "cause", ""},
-		{"a path error names its op and errno", func(l *slog.Logger) { l.Error("probe", "error", pathErr) }, "error_kind", "open: permission denied"},
+		{"a path error names its op and errno", func(l *slog.Logger) { l.Error("probe", "error", pathErr) }, "error_type", "open: permission denied"},
 		{"stored bytes around ErrFull name the store's sentinel", func(l *slog.Logger) {
 			l.Error("probe", "error", fmt.Errorf("put row %q at /data/seadex-scout.db: %w", "stored-bytes-SECRET", store.ErrFull))
-		}, "error_kind", "store.ErrFull"},
+		}, "error_type", "store.ErrFull"},
 		{"a wrapped deadline", func(l *slog.Logger) {
 			l.Warn("probe", "error", fmt.Errorf("GET https://h/api?apikey=SECRET: %w", context.DeadlineExceeded))
-		}, "error_kind", "deadline_exceeded"},
-		{"an error inside a group", func(l *slog.Logger) { l.Error("probe", slog.Group("call", "error", pathErr)) }, "call.error_kind", "open: permission denied"},
-		{"an error in a logger's own attrs", func(l *slog.Logger) { l.With("error", pathErr).Error("probe") }, "error_kind", "open: permission denied"},
-		{"an error under a logger's group", func(l *slog.Logger) { l.WithGroup("call").Error("probe", "error", pathErr) }, "call.error_kind", "open: permission denied"},
+		}, "error_type", "deadline_exceeded"},
+		{"an error inside a group", func(l *slog.Logger) { l.Error("probe", slog.Group("call", "error", pathErr)) }, "call.error_type", "open: permission denied"},
+		{"an error in a logger's own attrs", func(l *slog.Logger) { l.With("error", pathErr).Error("probe") }, "error_type", "open: permission denied"},
+		{"an error under a logger's group", func(l *slog.Logger) { l.WithGroup("call").Error("probe", "error", pathErr) }, "call.error_type", "open: permission denied"},
 		{"an owner sentinel comes before the context", func(l *slog.Logger) {
 			l.Warn("probe", "error", fmt.Errorf("save SECRET: %w: %w", libsettings.ErrInvalid, context.Canceled))
-		}, "error_kind", "settings.ErrInvalid"},
-		{"a canceled context", func(l *slog.Logger) { l.Info("probe", "error", fmt.Errorf("SECRET: %w", context.Canceled)) }, "error_kind", "canceled"},
-		{"an httpclient status", func(l *slog.Logger) { l.Warn("probe", "error", &httpclient.StatusError{Code: 503}) }, "error_kind", "upstream_status_503"},
+		}, "error_type", "settings.ErrInvalid"},
+		{"a canceled context", func(l *slog.Logger) { l.Info("probe", "error", fmt.Errorf("SECRET: %w", context.Canceled)) }, "error_type", "canceled"},
+		{"an httpclient status", func(l *slog.Logger) { l.Warn("probe", "error", &httpclient.StatusError{Code: 503}) }, "error_type", "upstream_status_503"},
 		{"a wrapped httpclient status", func(l *slog.Logger) {
 			l.Warn("probe", "error", fmt.Errorf("SECRET: %w", httpclient.NewStatusError(401, 0)))
-		}, "error_kind", "upstream_status_401"},
+		}, "error_type", "upstream_status_401"},
 		{"an httpclient cause", func(l *slog.Logger) {
 			l.Warn("probe", "error", fmt.Errorf("SECRET: %w", httpclient.NewResponseTooLargeError(1)))
-		}, "error_kind", "upstream_too_large"},
+		}, "error_type", "upstream_too_large"},
 		{"a filesafe owner refusal comes before its permission error", func(l *slog.Logger) {
 			l.Error("probe", "error", refusal(filesafe.ErrNotOwned, pathErr))
-		}, "error_kind", "filesafe.ErrNotOwned"},
+		}, "error_type", "filesafe.ErrNotOwned"},
 		{"a raced symlink names the symlink, not the race", func(l *slog.Logger) {
 			l.Error("probe", "error", refusal(filesafe.ErrSymlinkTarget, errors.Join(filesafe.ErrRaced, pathErr)))
-		}, "error_kind", "filesafe.ErrSymlinkTarget"},
+		}, "error_type", "filesafe.ErrSymlinkTarget"},
 		{"a raced occupant names what it found, not the race", func(l *slog.Logger) {
 			l.Error("probe", "error", refusal(filesafe.ErrNotDirectory, errors.Join(filesafe.ErrRaced, pathErr)))
-		}, "error_kind", "filesafe.ErrNotDirectory"},
-		{"filesafe.ErrEmptyPath", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrEmptyPath, nil)) }, "error_kind", "filesafe.ErrEmptyPath"},
-		{"filesafe.ErrUnsafePath", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrUnsafePath, nil)) }, "error_kind", "filesafe.ErrUnsafePath"},
-		{"filesafe.ErrInvalidArgument", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrInvalidArgument, nil)) }, "error_kind", "filesafe.ErrInvalidArgument"},
-		{"filesafe.ErrFileTooLarge", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrFileTooLarge, nil)) }, "error_kind", "filesafe.ErrFileTooLarge"},
-		{"filesafe.ErrSymlinkTarget", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrSymlinkTarget, nil)) }, "error_kind", "filesafe.ErrSymlinkTarget"},
-		{"filesafe.ErrRaced", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrRaced, nil)) }, "error_kind", "filesafe.ErrRaced"},
-		{"filesafe.ErrNotRegular", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrNotRegular, nil)) }, "error_kind", "filesafe.ErrNotRegular"},
-		{"filesafe.ErrNotDirectory", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrNotDirectory, nil)) }, "error_kind", "filesafe.ErrNotDirectory"},
-		{"filesafe.ErrNotOwned", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrNotOwned, nil)) }, "error_kind", "filesafe.ErrNotOwned"},
-		{"filesafe.ErrLeaseHeld", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrLeaseHeld, nil)) }, "error_kind", "filesafe.ErrLeaseHeld"},
-		{"filesafe.ErrModeNotStored", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrModeNotStored, nil)) }, "error_kind", "filesafe.ErrModeNotStored"},
-		{"filesafe.ErrParentNotSynced", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrParentNotSynced, nil)) }, "error_kind", "filesafe.ErrParentNotSynced"},
-		{"filesafe.ErrAborted", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrAborted, nil)) }, "error_kind", "filesafe.ErrAborted"},
-		{"filesafe.ErrFileBusy", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrFileBusy, nil)) }, "error_kind", "filesafe.ErrFileBusy"},
-		{"filesafe.ErrModeUnsupported", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrModeUnsupported, nil)) }, "error_kind", "filesafe.ErrModeUnsupported"},
+		}, "error_type", "filesafe.ErrNotDirectory"},
+		{"filesafe.ErrEmptyPath", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrEmptyPath, nil)) }, "error_type", "filesafe.ErrEmptyPath"},
+		{"filesafe.ErrUnsafePath", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrUnsafePath, nil)) }, "error_type", "filesafe.ErrUnsafePath"},
+		{"filesafe.ErrInvalidArgument", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrInvalidArgument, nil)) }, "error_type", "filesafe.ErrInvalidArgument"},
+		{"filesafe.ErrFileTooLarge", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrFileTooLarge, nil)) }, "error_type", "filesafe.ErrFileTooLarge"},
+		{"filesafe.ErrSymlinkTarget", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrSymlinkTarget, nil)) }, "error_type", "filesafe.ErrSymlinkTarget"},
+		{"filesafe.ErrRaced", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrRaced, nil)) }, "error_type", "filesafe.ErrRaced"},
+		{"filesafe.ErrNotRegular", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrNotRegular, nil)) }, "error_type", "filesafe.ErrNotRegular"},
+		{"filesafe.ErrNotDirectory", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrNotDirectory, nil)) }, "error_type", "filesafe.ErrNotDirectory"},
+		{"filesafe.ErrNotOwned", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrNotOwned, nil)) }, "error_type", "filesafe.ErrNotOwned"},
+		{"filesafe.ErrLeaseHeld", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrLeaseHeld, nil)) }, "error_type", "filesafe.ErrLeaseHeld"},
+		{"filesafe.ErrModeNotStored", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrModeNotStored, nil)) }, "error_type", "filesafe.ErrModeNotStored"},
+		{"filesafe.ErrParentNotSynced", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrParentNotSynced, nil)) }, "error_type", "filesafe.ErrParentNotSynced"},
+		{"filesafe.ErrAborted", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrAborted, nil)) }, "error_type", "filesafe.ErrAborted"},
+		{"filesafe.ErrFileBusy", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrFileBusy, nil)) }, "error_type", "filesafe.ErrFileBusy"},
+		{"filesafe.ErrModeUnsupported", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrModeUnsupported, nil)) }, "error_type", "filesafe.ErrModeUnsupported"},
 		{"a backup that failed names why", func(l *slog.Logger) {
 			l.Error("probe", "error", fmt.Errorf("copy SECRET: %w", sqlitestore.ErrGone))
-		}, "error_kind", "sqlitestore.ErrGone"},
+		}, "error_type", "sqlitestore.ErrGone"},
 		{"a log that stands alone comes before its missing file", func(l *slog.Logger) {
 			l.Error("probe", "error", fmt.Errorf("%w: %w", sqlitestore.ErrMissing, sqlitestore.ErrLogAlone))
-		}, "error_kind", "sqlitestore.ErrLogAlone"},
-		{"an end for a restore", func(l *slog.Logger) { l.Info("probe", "cause", errAgain) }, "cause_kind", "restore_asked"},
-		{"a bare errno", func(l *slog.Logger) { l.Warn("probe", "error", fmt.Errorf("SECRET: %w", syscall.ENOENT)) }, "error_kind", "no such file or directory"},
-		{"else the innermost type", func(l *slog.Logger) { l.Warn("probe", "error", syntaxErr) }, "error_kind", "*json.SyntaxError"},
-		{"an error under another key", func(l *slog.Logger) { l.Warn("probe", "cause", errors.New("SECRET")) }, "cause_kind", "*errors.errorString"},
+		}, "error_type", "sqlitestore.ErrLogAlone"},
+		{"an end for a restore", func(l *slog.Logger) { l.Info("probe", "cause", errAgain) }, "cause_type", "restore_asked"},
+		{"a bare errno", func(l *slog.Logger) { l.Warn("probe", "error", fmt.Errorf("SECRET: %w", syscall.ENOENT)) }, "error_type", "no such file or directory"},
+		{"else the innermost type", func(l *slog.Logger) { l.Warn("probe", "error", syntaxErr) }, "error_type", "*json.SyntaxError"},
+		{"an error under another key", func(l *slog.Logger) { l.Warn("probe", "cause", errors.New("SECRET")) }, "cause_type", "*errors.errorString"},
 	}
 	for format, name := range map[slogx.Format]string{slogx.JSON: "json", slogx.Text: "text"} {
 		t.Run(name, func(t *testing.T) {
@@ -170,8 +170,8 @@ func TestPathErrorKindIsOpAndReason(t *testing.T) {
 			if lineHolds(t, line, file) {
 				t.Errorf("line holds the path: %s", line)
 			}
-			if got := attrOf(t, slogx.JSON, line, "error_kind"); got != tc.kind {
-				t.Errorf("error_kind = %q, want %q in %s", got, tc.kind, line)
+			if got := attrOf(t, slogx.JSON, line, "error_type"); got != tc.kind {
+				t.Errorf("error_type = %q, want %q in %s", got, tc.kind, line)
 			}
 		})
 	}

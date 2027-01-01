@@ -87,12 +87,12 @@ type WalkOutcome string
 const (
 	WalkComplete WalkOutcome = "complete"
 	WalkPartial  WalkOutcome = "partial"
-	WalkFailed   WalkOutcome = "walk-failed"
-	WalkEmpty    WalkOutcome = "walk-empty"
+	WalkFailed   WalkOutcome = "walk_failed"
+	WalkEmpty    WalkOutcome = "walk_empty"
 )
 
 // ArrFacts are one arr's walk component's facts: the last full check's walk
-// and the consecutive full checks that ended walk-empty and partial. Unread
+// and the consecutive full checks that ended walk_empty and partial. Unread
 // are the series that walk could not fetch episodes for; the stored facts
 // keep the unreadKept lowest item ids and count the rest in UnreadMore.
 // Failure is a failed walk's own class, FailedAt when that was stored, and Heard that the arr has

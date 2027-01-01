@@ -27,7 +27,7 @@ import (
 
 // TestASaveDuringAPassPublishesNothing commits a save while a full check
 // fetches: the check's publish writes only its finish, skipped with
-// settings-changed, and the re-evaluate the executor queues after it judges
+// settings_changed, and the re-evaluate the executor queues after it judges
 // the stored inputs under the saved part without an upstream call. A check
 // no save overtook publishes and queues nothing.
 func TestASaveDuringAPassPublishesNothing(t *testing.T) {
@@ -196,7 +196,7 @@ func (p *passHarness) waitRuns(t *testing.T, done func([]passes.Record) bool) []
 }
 
 // wantSkippedForTheSave checks that s's full check finished skipped with
-// settings-changed, judged nothing, and that nothing since the save wrote a
+// settings_changed, judged nothing, and that nothing since the save wrote a
 // pass input: the check dropped what it fetched, and the re-evaluate after
 // it keeps the stored inputs.
 func wantSkippedForTheSave(t *testing.T, p *passHarness, s *overtaken) {

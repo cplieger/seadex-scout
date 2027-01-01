@@ -23,5 +23,6 @@ var Pages = []httpserver.Page{
 	{Name: "settingsPart", Pattern: "/settings/{part}"},
 	{Name: "setup", Pattern: "/setup"},
 	{Name: "setupStep", Pattern: "/setup/{step}"},
-	{Name: "login", Pattern: "/login", Shell: "login.html"},
+	{Name: "account", Pattern: "/account"},
+	{Name: "signIn", Pattern: "/sign-in", Shell: "sign-in.html"},
 }

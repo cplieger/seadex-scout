@@ -73,19 +73,19 @@ func TestFeedKeyRoutes(t *testing.T) {
 		}
 	}
 
-	if got := p.feedRead(t, "ssf_unknown"); got != "910" {
+	if got := p.feedRead(t, "seadex_scout_feed_unknown"); got != "910" {
 		t.Fatalf("a feed read before any key exists = %s, want API Disabled (910)", got)
 	}
 	sonarr := decodeAnswer[wire.FeedKeyCreated](t, "create Sonarr", create(t, "Sonarr"), http.StatusCreated)
 	radarr := decodeAnswer[wire.FeedKeyCreated](t, "create Radarr", create(t, "Radarr"), http.StatusCreated)
 
 	t.Run("the created key is shown once, then only by its ends", func(t *testing.T) {
-		if !strings.HasPrefix(sonarr.Key, "ssf_") || len(sonarr.Key) != len("ssf_")+64 {
-			t.Fatalf("created key %q, want ssf_ and 64 hex characters", sonarr.Key)
+		if !strings.HasPrefix(sonarr.Key, "seadex_scout_feed_") || len(sonarr.Key) != len("seadex_scout_feed_")+64 {
+			t.Fatalf("created key %q, want seadex_scout_feed_ and 64 hex characters", sonarr.Key)
 		}
 		if sonarr.Name != "Sonarr" || sonarr.ID == 0 || sonarr.RevokedAt != nil ||
-			sonarr.Prefix != sonarr.Key[:8] || sonarr.Suffix != sonarr.Key[len(sonarr.Key)-4:] {
-			t.Errorf("created %+v, want Sonarr with the key's first 8 and last 4 characters", sonarr.FeedKey)
+			sonarr.Prefix != sonarr.Key[:len("seadex_scout_feed_")+4] || sonarr.Suffix != sonarr.Key[len(sonarr.Key)-4:] {
+			t.Errorf("created %+v, want Sonarr with 4 characters after seadex_scout_feed_ and the last 4", sonarr.FeedKey)
 		}
 		l, body := list(t)
 		if strings.Contains(body, sonarr.Key) || strings.Contains(body, radarr.Key) {

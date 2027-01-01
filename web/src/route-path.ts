@@ -38,7 +38,6 @@ export const SETTINGS_PARTS = [
   "filters",
   "indexer",
   "overrides",
-  "account",
   "security",
   "data",
   "about",
@@ -81,7 +80,8 @@ export type Route =
   /** `null` opens the first unfinished step. */
   | { name: "setup"; step: SetupStep | null }
   /** `next` is a same-origin path or `null`. */
-  | { name: "login"; next: string | null };
+  | { name: "account" }
+  | { name: "signIn"; next: string | null };
 
 export function defaultLibraryQuery(): LibraryQuery {
   return {
@@ -214,17 +214,18 @@ export function parseRoute(location: string): Route {
         : OVERVIEW;
     case "activity":
     case "releases":
+    case "account":
       return sub === undefined ? { name: head } : OVERVIEW;
     case "settings":
       return { name: "settings", part: pick(SETTINGS_PARTS, sub) ?? "connections" };
     case "setup":
       return { name: "setup", step: pick(SETUP_STEPS, sub) };
-    case "login": {
+    case "sign-in": {
       if (sub !== undefined) {
         return OVERVIEW;
       }
       const next = p.get("next");
-      return { name: "login", next: next !== null && isSameOriginPath(next) ? next : null };
+      return { name: "signIn", next: next !== null && isSameOriginPath(next) ? next : null };
     }
     default:
       return OVERVIEW;
@@ -309,12 +310,13 @@ export function buildPath(route: Route): string {
       return `/findings/${route.finding}`;
     case "activity":
     case "releases":
+    case "account":
       return `/${route.name}`;
     case "settings":
       return `/settings/${route.part}`;
     case "setup":
       return route.step === null ? "/setup" : `/setup/${route.step}`;
-    case "login":
-      return route.next === null ? "/login" : `/login?next=${encodeURIComponent(route.next)}`;
+    case "signIn":
+      return route.next === null ? "/sign-in" : `/sign-in?next=${encodeURIComponent(route.next)}`;
   }
 }

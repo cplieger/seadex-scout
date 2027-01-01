@@ -41,8 +41,8 @@ func seedActivity(t *testing.T, f *readsFixture) {
 		for _, rec := range []passes.Record{
 			{
 				ID: 1, Kind: passes.KindFull,
-				At: readsT0.Add(-3 * time.Minute), Result: passes.ResultDegraded, Reasons: []string{"walk-failed"},
-				Skipped: []passes.Skip{{Arr: "sonarr", Reason: "walk-failed", Failure: *leakyFailure()}},
+				At: readsT0.Add(-3 * time.Minute), Result: passes.ResultDegraded, Reasons: []string{"walk_failed"},
+				Skipped: []passes.Skip{{Arr: "sonarr", Reason: "walk_failed", Failure: *leakyFailure()}},
 				Counts:  passes.Counts{Judged: 5, Changed: 1, Removed: 2, Findings: 1}, Feed: passes.FeedCounts{New: 3},
 			},
 			{ID: 2, Kind: passes.KindQuick, At: readsT0.Add(-2 * time.Minute), Result: passes.ResultOK, Counts: passes.Counts{Removed: 1}},

@@ -542,7 +542,7 @@ func TestReleaseFindingLines(t *testing.T) {
 	}{
 		{"finding.release.baselined", "INFO", map[string]any{"forfeited": float64(2)}},
 		{"finding.release.exported", "WARN", map[string]any{
-			"standing": float64(1), "class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": keyOf(21, "sonarr", "f1"),
+			"standing": float64(1), "class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding_id": keyOf(21, "sonarr", "f1"),
 			"title": "A *show* forged", "recommended_group": "[Group]", "held_groups": "Other, Third",
 			"seadex_tags": "best · 1080p · dual-audio", "info_hash": "0123456789abcdef0123456789abcdef01234567",
 			"public_tracker": "AnimeTosho", "ab_tracker": "AnimeBytes", "seadex_url": "https://releases.moe/21",

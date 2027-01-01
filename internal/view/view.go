@@ -273,7 +273,7 @@ func stateLine(tx *store.Tx, k Key, r *copyRow) {
 		args = append(args, "season", j.Scope.Season)
 	}
 	args = append(args, "title", logattr.Text(r.Title), "action", j.Action,
-		"recommended_group", logattr.Text(j.RecommendedGroup()), "held_group", logattr.Texts(slices.Sorted(slices.Values(j.Holds.Groups))))
+		"recommended_group", logattr.Text(j.RecommendedGroup()), "held_groups", logattr.Texts(slices.Sorted(slices.Values(j.Holds.Groups))))
 	if j.BySize {
 		args = append(args, "by_size", true)
 	}

@@ -56,7 +56,7 @@ func (d *daemon) wantNoSockets(t *testing.T, run string) {
 	t.Helper()
 	const msg = "admin.socket.unavailable"
 	r := d.logs.wait(t, msg, 1, func(r logRecord) bool { return r.level() == "WARN" && strings.HasPrefix(r.msg(), msg) })
-	if r.str("commands") != "poll, admin" || r.str("error_kind") == "" || r.str("error") != "" {
+	if r.str("commands") != "poll, admin" || r.str("error_type") == "" || r.str("error") != "" {
 		t.Errorf("%s: %v, want both commands, the refusal's kind and no error text", msg, r)
 	}
 	for _, name := range []string{"poll.sock", "admin.sock"} {

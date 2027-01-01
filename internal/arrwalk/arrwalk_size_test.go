@@ -62,7 +62,7 @@ func TestEpisodeFileIDMissingFromFileListIsUnknown(t *testing.T) {
 			t.Errorf("Walk = SeasonEpisodes %v, Listed %+v, Failed %v, Partial %v, Groups %v; want unknown sizes and season 1 unlisted on a comparable item",
 				it.SeasonEpisodes, it.Listed, it.Failed, snap.Partial, it.Groups)
 		}
-		if !rec.HasAttr(placeWarn, "id", "1") {
+		if !rec.HasAttr(placeWarn, "series_id", "1") {
 			t.Errorf("messages = %q, want the unplaced-file WARN naming series 1", rec.Messages())
 		}
 		if it.Specials[1].Group != "b" {
@@ -85,7 +85,7 @@ func TestEpisodeFileIDMissingFromFileListIsUnknown(t *testing.T) {
 			t.Errorf("Walk = Specials %+v, SeasonEpisodes %v, Failed %v, Partial %v; want unknown specials and sizes on a comparable item",
 				it.Specials, it.SeasonEpisodes, it.Failed, snap.Partial)
 		}
-		if !rec.HasAttr(specialsWarn, "id", "1") || !rec.HasAttr(placeWarn, "id", "1") {
+		if !rec.HasAttr(specialsWarn, "series_id", "1") || !rec.HasAttr(placeWarn, "series_id", "1") {
 			t.Errorf("messages = %q, want the specials and unplaced-file WARNs naming series 1", rec.Messages())
 		}
 		if want := map[int]library.ListedEpisode{1: {Group: "a", HasFile: true, Absolute: 1}}; !maps.Equal(it.Listed[1], want) {
@@ -171,7 +171,7 @@ func TestUpgradeBetweenReadsIsUnknown(t *testing.T) {
 			t.Errorf("Walk = SeasonEpisodes %v, Listed %+v, Failed %v, Partial %v, SeasonGroups %v; want unknown sizes and season 1 unlisted on a comparable item",
 				it.SeasonEpisodes, it.Listed, it.Failed, snap.Partial, it.SeasonGroups)
 		}
-		if !rec.HasAttr(placeWarn, "id", "1") {
+		if !rec.HasAttr(placeWarn, "series_id", "1") {
 			t.Errorf("messages = %q, want the unplaced-file WARN naming series 1", rec.Messages())
 		}
 		if want := map[int]library.ListedEpisode{1: {Group: "b", HasFile: true}}; !maps.Equal(it.Specials, want) {
@@ -194,7 +194,7 @@ func TestUpgradeBetweenReadsIsUnknown(t *testing.T) {
 			t.Errorf("Walk = Specials %+v, SeasonEpisodes %v, Failed %v, Partial %v; want unknown specials and sizes on a comparable item",
 				it.Specials, it.SeasonEpisodes, it.Failed, snap.Partial)
 		}
-		if !rec.HasAttr(specialsWarn, "id", "1") || !rec.HasAttr(placeWarn, "id", "1") {
+		if !rec.HasAttr(specialsWarn, "series_id", "1") || !rec.HasAttr(placeWarn, "series_id", "1") {
 			t.Errorf("messages = %q, want the specials and unplaced-file WARNs naming series 1", rec.Messages())
 		}
 		if want := map[int]library.ListedEpisode{1: {Group: "a", HasFile: true, Absolute: 1}}; !maps.Equal(it.Listed[1], want) {
@@ -234,7 +234,7 @@ func TestFirstSpecialImportedBetweenReadsIsUnknown(t *testing.T) {
 				t.Errorf("Walk = SpecialsUnknown %v, Specials %+v, Failed %v, Partial %v; want unknown specials on a comparable item",
 					it.SpecialsUnknown(), it.Specials, it.Failed, snap.Partial)
 			}
-			if !rec.HasAttr(specialsWarn, "id", "1") || !rec.HasAttr(placeWarn, "id", "1") {
+			if !rec.HasAttr(specialsWarn, "series_id", "1") || !rec.HasAttr(placeWarn, "series_id", "1") {
 				t.Errorf("messages = %q, want the specials and unplaced-file WARNs naming series 1", rec.Messages())
 			}
 			if want := map[int]library.ListedEpisode{1: {Group: "a", HasFile: true, Absolute: 1}}; !maps.Equal(it.Listed[1], want) {
@@ -300,7 +300,7 @@ func TestWalkSonarrEpisodeHoldingAnUnplacedFileLeavesSizesUnknown(t *testing.T) 
 				t.Errorf("Walk(%s) = SeasonEpisodes %v, Groups %v, Failed %v, Partial %v, want nil map on a comparable item",
 					tc.name, got.SeasonEpisodes, got.Groups, got.Failed, snap.Partial)
 			}
-			if !rec.HasAttr("library.series.file_unplaced", "id", "1") {
+			if !rec.HasAttr("library.series.file_unplaced", "series_id", "1") {
 				t.Errorf("Walk(%s) messages = %q, want the unplaced-file WARN naming series 1", tc.name, rec.Messages())
 			}
 		})

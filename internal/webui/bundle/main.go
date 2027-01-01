@@ -55,7 +55,7 @@ func configAt(src, out string) (webbundle.Config, error) {
 	return webbundle.Config{
 		Src:       src,
 		Out:       out,
-		Shells:    []string{"index.html", "login.html"},
+		Shells:    []string{"index.html", "sign-in.html"},
 		Pages:     pages(),
 		APIPrefix: webui.APIPrefix,
 		Entries: []webbundle.Entry{

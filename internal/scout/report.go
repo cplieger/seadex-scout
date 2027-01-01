@@ -15,8 +15,8 @@ type SkipReason string
 
 // The skip reasons, as the run row records them.
 const (
-	SkipWalkFailed SkipReason = "walk-failed"
-	skipWalkEmpty  SkipReason = "walk-empty"
+	SkipWalkFailed SkipReason = "walk_failed"
+	skipWalkEmpty  SkipReason = "walk_empty"
 )
 
 // skippedArr is one arr a pass skipped: its stored library rows and its
@@ -136,4 +136,4 @@ func (s *Scout) logComplete(name string, attrs ...any) {
 
 // reasonNoStoredCatalogue degrades a re-evaluate that had no stored
 // catalogue to judge against.
-const reasonNoStoredCatalogue = "no-stored-catalogue"
+const reasonNoStoredCatalogue = "no_stored_catalogue"

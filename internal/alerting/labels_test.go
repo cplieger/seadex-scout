@@ -36,7 +36,7 @@ func fullRelease() Release {
 
 func TestLabelNames(t *testing.T) {
 	want := []string{
-		"class", "al_id", "arr", "season", "finding", "title", "recommended_group",
+		"class", "al_id", "arr", "season", "finding_id", "title", "recommended_group",
 		"public_tracker", "ab_tracker", "seadex_url", "arr_url", "nyaa_url", "public_url",
 		"ab_url", "entry_url", "seadex_tags", "cause", "order",
 	}

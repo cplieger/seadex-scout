@@ -437,7 +437,7 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 		up := p.up
 		up.editEntry(5, p.clock.now(), toOneFilePack)
 		up.failLists(0, http.StatusServiceUnavailable, 0)
-		if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "walk-failed" {
+		if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "walk_failed" {
 			t.Fatalf("the full check with Sonarr down = %+v, want a pass that skips Sonarr", rep)
 		}
 		after := entryCopy(t, p, owner, ovaKey)

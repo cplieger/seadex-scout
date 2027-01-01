@@ -228,18 +228,18 @@ func (c *curation) acceptScopedKeys(scope string, urls []string, m *curationMatc
 // false-empty 200 a zero-valued flag would produce (an arr records that as a
 // clean no-match). Its answer is a code-900 refusal at status.
 type torznabFault struct {
-	summary string
-	detail  string
-	status  int
+	code   string
+	detail string
+	status int
 }
 
 // snapshotUnavailableFault is the one fault for "no snapshot to serve from": the
 // start snapshot could not be read and no pass has published since.
 func snapshotUnavailableFault() *torznabFault {
 	return &torznabFault{
-		summary: "feed snapshot unavailable",
-		status:  http.StatusServiceUnavailable,
-		detail:  "feed snapshot unavailable: the stored SeaDex feed could not be read; results unavailable until the next pass publishes",
+		code:   "feed_snapshot_unavailable",
+		status: http.StatusServiceUnavailable,
+		detail: "feed snapshot unavailable: the stored SeaDex feed could not be read; results unavailable until the next pass publishes",
 	}
 }
 
@@ -364,9 +364,9 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 		return items, stats, nil
 	}
 	return items, stats, &torznabFault{
-		summary: "upstream query failed",
-		status:  http.StatusOK,
-		detail:  "upstream Prowlarr query failed; search results unavailable",
+		code:   "upstream_query_failed",
+		status: http.StatusOK,
+		detail: "upstream Prowlarr query failed; search results unavailable",
 	}
 }
 

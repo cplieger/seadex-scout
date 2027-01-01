@@ -549,7 +549,7 @@ func putCopies(tx *store.Tx, cw copyWriter, j *Judgement, kept map[view.Key]stri
 		}
 		w.add(ch)
 		if j.notPlaced[k] {
-			tx.Log().Info("library.copy.unplaced", "anilist_id", k.AniListID, "arr", k.Arr, "title", logattr.Text(c.Title),
+			tx.Log().Info("library.copy.unplaced", "al_id", k.AniListID, "arr", k.Arr, "title", logattr.Text(c.Title),
 				"place_cause", c.Judged.PlaceCause, "order", logattr.Text(c.Judged.OrderName), "order_type", logattr.Text(c.Judged.OrderType))
 		}
 	}

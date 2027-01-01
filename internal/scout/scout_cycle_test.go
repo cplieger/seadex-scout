@@ -179,7 +179,7 @@ func TestAPassComparesTheConnectionsItsWalkWasBuiltFrom(t *testing.T) {
 // transient lookup failure among N entries no longer suppresses the whole
 // cycle's findings. The ID-resolved majority (which needs no lookup) compares
 // and emits normally, and the cycle closes healthy and degraded with reason
-// anilist-degraded. The carry-forward of the affected entry's own row is pinned
+// anilist_degraded. The carry-forward of the affected entry's own row is pinned
 // by TestCycleReportCarriesForwardIncompleteEvidence.
 func TestCycleAniListDegradedComparesMajority(t *testing.T) {
 	logger, _ := capture.New()
@@ -229,8 +229,8 @@ func TestCycleAniListDegradedComparesMajority(t *testing.T) {
 	if n := len(judgedFindings(store.st.Judgement)); n != 1 {
 		t.Errorf("majority finding notification count = %d, want 1 (the compare must run on the unaffected entries)", n)
 	}
-	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "anilist-degraded" {
-		t.Errorf("degraded reasons = %v, want [anilist-degraded]", reasons)
+	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "anilist_degraded" {
+		t.Errorf("degraded reasons = %v, want [anilist_degraded]", reasons)
 	}
 }
 
@@ -270,7 +270,7 @@ func TestCycleEmptySeaDexEntriesReportsNothing(t *testing.T) {
 // per-item Partial-aware compare: a walk where one series' episode fetch
 // failed (a Failed placeholder item) and one walked cleanly must still run the
 // compare on the clean item (its finding is emitted) and close the cycle
-// degraded with reason partial-walk. The failed item's own carry-forward is pinned by
+// degraded with reason partial_walk. The failed item's own carry-forward is pinned by
 // TestCycleReportCarriesForwardIncompleteEvidence.
 func TestCyclePartialWalkComparesCleanSubset(t *testing.T) {
 	logger, _ := capture.New()
@@ -377,8 +377,8 @@ func TestCycleSeaDexFailureWarnsOncePerPass(t *testing.T) {
 			if got, ok := recorder.AttrValue("seadex.fetch.failed", "condition"); ok {
 				t.Errorf("condition = %q, want none (the problem's line names the condition)", got)
 			}
-			if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "seadex-fetch-failed" {
-				t.Errorf("degraded reasons = %v, want [seadex-fetch-failed]", reasons)
+			if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "seadex_fetch_failed" {
+				t.Errorf("degraded reasons = %v, want [seadex_fetch_failed]", reasons)
 			}
 		})
 	}
@@ -414,8 +414,8 @@ func TestHandlePreCompareGateSeaDexStreakAdvancesBehindWinningMappingGate(t *tes
 	if got := healthstate.SeaDex(st.Observed.SeaDex); got.State != healthstate.Failing || got.Condition != degradation.SeaDexCatalogueFetchFailing {
 		t.Errorf("SeaDex verdict = %+v, want Failing with seadex-catalogue-fetch-failing at the threshold", got)
 	}
-	if s.degraded != "mapping-unusable" {
-		t.Errorf("degraded reason = %q, want mapping-unusable (the winning gate owns the pass's reason)", s.degraded)
+	if s.degraded != "mapping_unusable" {
+		t.Errorf("degraded reason = %q, want mapping_unusable (the winning gate owns the pass's reason)", s.degraded)
 	}
 }
 
@@ -642,7 +642,7 @@ func (c *ctxCancellingAniList) FetchMany(context.Context, []int) (anilist.BatchR
 // shutdown line: when the degradation is caused by the cycle context
 // being cancelled (a redeploy), the cycle must keep the whole-cycle skip (the
 // truncated match set has nothing safe to compare) and log "cycle interrupted
-// by shutdown during matching" - never the anilist-degraded reason, which
+// by shutdown during matching" - never the anilist_degraded reason, which
 // would blame a healthy upstream and count an interrupted cycle as completed -
 // stay healthy, and preserve prior findings.
 func TestCycleShutdownDuringMatchingWarnsShutdownNotAniList(t *testing.T) {
@@ -858,8 +858,8 @@ func TestCycleStaleMapStillComparesAndRebuildsFeed(t *testing.T) {
 	if n := len(judgedFindings(store.st.Judgement)); n != 1 {
 		t.Errorf("finding notification count = %d, want 1", n)
 	}
-	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "mapping-stale" {
-		t.Errorf("degraded reasons = %v, want [mapping-stale]", reasons)
+	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "mapping_stale" {
+		t.Errorf("degraded reasons = %v, want [mapping_stale]", reasons)
 	}
 	if _, ok := recordAttr(recorder, "anime_map.refresh.failed", "stale_reason"); !ok {
 		t.Error("\"anime_map.refresh.failed\" WARN carries no stale_reason attribute; StaleMapError.LogAttrs was not appended")
@@ -951,7 +951,7 @@ func TestCycleDegradedEarlyReturnsReportTheirGate(t *testing.T) {
 	}{
 		{
 			name:       "mapping unusable",
-			wantReason: "mapping-unusable",
+			wantReason: "mapping_unusable",
 			deps: func(t *testing.T, logger *slog.Logger) *Deps {
 				t.Helper()
 				return &Deps{
@@ -965,7 +965,7 @@ func TestCycleDegradedEarlyReturnsReportTheirGate(t *testing.T) {
 		},
 		{
 			name:       "seadex fetch failed",
-			wantReason: "seadex-fetch-failed",
+			wantReason: "seadex_fetch_failed",
 			deps: func(t *testing.T, logger *slog.Logger) *Deps {
 				t.Helper()
 				return &Deps{
@@ -979,7 +979,7 @@ func TestCycleDegradedEarlyReturnsReportTheirGate(t *testing.T) {
 		},
 		{
 			name:       "seadex zero entries",
-			wantReason: "seadex-zero-entries",
+			wantReason: "seadex_zero_entries",
 			deps: func(t *testing.T, logger *slog.Logger) *Deps {
 				t.Helper()
 				return &Deps{
@@ -1127,8 +1127,8 @@ func TestCycleReportCarriesForwardIncompleteEvidence(t *testing.T) {
 	if majority := (view.Key{Arr: library.ArrSonarr, AniListID: 154587}); keeps(j, majority) || judgedFindings(j)[majority] == "" {
 		t.Errorf("the degraded cycle judged the majority %v as %v, want its finding judged afresh", majority, judgedFindings(j))
 	}
-	if reasons := degradedReasons(t, second); len(reasons) != 1 || reasons[0] != "partial-walk" {
-		t.Errorf("degraded reasons = %v, want [partial-walk] (the switch's first arm wins the combined degradation)", reasons)
+	if reasons := degradedReasons(t, second); len(reasons) != 1 || reasons[0] != "partial_walk" {
+		t.Errorf("degraded reasons = %v, want [partial_walk] (the switch's first arm wins the combined degradation)", reasons)
 	}
 }
 
@@ -1290,8 +1290,8 @@ func TestCycleUndegradedCycleResetsAniListDegradedStreak(t *testing.T) {
 // TestCycleAniListDegradedWinsMappingStale pins the untested
 // pair of the order of completionReasons (partial walk, then AniList
 // degradation, then a stale map): a cycle that is BOTH AniList-degraded and
-// running on a stale-but-usable map must close with reason anilist-degraded,
-// never mapping-stale, and store the POST-update streak (1 on the first
+// running on a stale-but-usable map must close with reason anilist_degraded,
+// never mapping_stale, and store the POST-update streak (1 on the first
 // degraded cycle).
 func TestCycleAniListDegradedWinsMappingStale(t *testing.T) {
 	logger := scoutTestLogger()
@@ -1315,8 +1315,8 @@ func TestCycleAniListDegradedWinsMappingStale(t *testing.T) {
 	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (stale map + AniList degradation is degraded, not unhealthy)")
 	}
-	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "anilist-degraded" {
-		t.Errorf("degraded reasons = %v, want [anilist-degraded] (the AniList arm outranks mapping-stale)", reasons)
+	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "anilist_degraded" {
+		t.Errorf("degraded reasons = %v, want [anilist_degraded] (the AniList arm outranks mapping_stale)", reasons)
 	}
 	if got := store.st.AniListDegraded; got != 1 {
 		t.Errorf("persisted AniListDegraded = %d, want 1 (the post-update streak)", got)
@@ -1325,9 +1325,9 @@ func TestCycleAniListDegradedWinsMappingStale(t *testing.T) {
 
 // TestCycleAniListFailsWhenPartialWalkWinsTheReason pins that the AniList
 // streak advances on EVERY completed AniList-degraded full check, INCLUDING
-// one whose degraded reason the partial-walk arm wins - otherwise a sustained
+// one whose degraded reason the partial_walk arm wins - otherwise a sustained
 // AniList outage beside a persistent partial walk would never turn AniList
-// Failing. The reason stays partial-walk (the switch's first arm).
+// Failing. The reason stays partial_walk (the switch's first arm).
 func TestCycleAniListFailsWhenPartialWalkWinsTheReason(t *testing.T) {
 	logger, recorder := capture.New()
 	store := &fakeStore{st: State{
@@ -1361,8 +1361,8 @@ func TestCycleAniListFailsWhenPartialWalkWinsTheReason(t *testing.T) {
 	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (partial walk + AniList degradation is degraded, not unhealthy)")
 	}
-	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "partial-walk" {
-		t.Errorf("degraded reasons = %v, want [partial-walk] (the switch's first arm wins the reason)", reasons)
+	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "partial_walk" {
+		t.Errorf("degraded reasons = %v, want [partial_walk] (the switch's first arm wins the reason)", reasons)
 	}
 	if got := healthstate.AniList(store.st.Observed.AniList); got.State != healthstate.Failing || got.Condition != degradation.AniListLookupsFailing {
 		t.Errorf("AniList verdict = %+v, want Failing with anilist-lookups-failing", got)

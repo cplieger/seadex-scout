@@ -26,7 +26,7 @@ func TestTheStartSaysTheSettingsInForce(t *testing.T) {
 	capture.SwapDefault(t, slog.New(slog.NewJSONHandler(&out, nil)))
 	p.c.sayInForce(t.Context())
 	var line map[string]json.RawMessage
-	if err := json.Unmarshal(out.Bytes(), &line); err != nil || string(line["msg"]) != `"settings.values.in_force"` || string(line["level"]) != `"INFO"` {
+	if err := json.Unmarshal(out.Bytes(), &line); err != nil || string(line["msg"]) != `"settings.values.loaded"` || string(line["level"]) != `"INFO"` {
 		t.Fatalf("the start wrote %s (%v), want one INFO line", out.String(), err)
 	}
 	for _, name := range p.deps.schema.settings.All.Names() {

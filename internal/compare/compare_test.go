@@ -1047,7 +1047,7 @@ func TestCompareAniListExcludedEntryEmitsNothing(t *testing.T) {
 	if n := rec.CountLevel(slog.LevelDebug, msg); n != 1 {
 		t.Fatalf("Debug records %q = %d, want 1", msg, n)
 	}
-	for key, want := range map[capture.AttrName]string{"anilist_id": "20", "series": "Code Geass", "series_anilist_ids": "[1575 2904]"} {
+	for key, want := range map[capture.AttrName]string{"al_id": "20", "series": "Code Geass", "series_anilist_ids": "[1575 2904]"} {
 		if v, _ := rec.AttrValueExact(msg, key); v != want {
 			t.Errorf("%s = %q, want %q", key, v, want)
 		}

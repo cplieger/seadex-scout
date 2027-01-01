@@ -464,11 +464,11 @@ func TestRefusedURLKeepsStartRunning(t *testing.T) {
 	log, rec := capture.New()
 	refused, sound := URLs{Sonarr: "http://user:secret@sonarr.test/", Radarr: "http://radarr.test/"}, URLs{Radarr: "http://radarr.test/"}
 	newFixture(t, refused, func(o *Options) { o.Logger = log })
-	if n := rec.CountLevel(slog.LevelError, "connection.address.refused"); n != 1 || rec.Contains("secret") {
+	if n := rec.CountLevel(slog.LevelError, "settings.value.refused"); n != 1 || rec.Contains("secret") {
 		t.Errorf("the log = %v, want one line that tells of it and not what was typed", rec.Messages())
 	}
 	newFixture(t, sound, func(o *Options) { o.Logger, o.Bases = log, Bases{} })
-	if n := rec.Count("connection.address.refused"); n != 1 {
+	if n := rec.Count("settings.value.refused"); n != 1 {
 		t.Errorf("%d lines once every address somebody enters is sound, want the one of before", n)
 	}
 }

@@ -50,7 +50,7 @@
         "outcome": "degraded",
         "phase": "publishing",
         "reasons": [
-          "walk-failed"
+          "walk_failed"
         ],
         "skipped": [
           {
@@ -59,7 +59,7 @@
               "cause": "refused"
             },
             "arr": "sonarr",
-            "reason": "walk-failed"
+            "reason": "walk_failed"
           }
         ],
         "phase_durations": [

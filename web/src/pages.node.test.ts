@@ -31,7 +31,8 @@ const ROUTE_OF: Readonly<Record<PageName, Route["name"]>> = {
   settingsPart: "settings",
   setup: "setup",
   setupStep: "setup",
-  login: "login",
+  account: "account",
+  signIn: "signIn",
 };
 
 const SAMPLES: { readonly [N in Route["name"]]: readonly Extract<Route, { name: N }>[] } = {
@@ -46,7 +47,8 @@ const SAMPLES: { readonly [N in Route["name"]]: readonly Extract<Route, { name: 
     { name: "setup", step: null },
     { name: "setup", step: "account" },
   ],
-  login: [{ name: "login", next: null }],
+  account: [{ name: "account" }],
+  signIn: [{ name: "signIn", next: null }],
 };
 
 function isPage(name: string): name is PageName {

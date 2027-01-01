@@ -418,7 +418,7 @@ func TestLoadStateCanceledContextIsNotAFault(t *testing.T) {
 // TestCycleLibraryWalkFailureIsDegraded pins the failed-walk lines
 // for an alert-only deployment (no feed): an arr outage is not the app's own
 // fault, so the cycle stays healthy (degraded), logs the walk-failure ERROR,
-// and reports reason walk-failed.
+// and reports reason walk_failed.
 func TestCycleLibraryWalkFailureIsDegraded(t *testing.T) {
 	logger, recorder := capture.New()
 	store := &fakeStore{}
@@ -434,8 +434,8 @@ func TestCycleLibraryWalkFailureIsDegraded(t *testing.T) {
 	if n := recorder.CountExact("library.walk.failed"); n != 1 {
 		t.Errorf("walk-failure ERROR count = %d, want 1", n)
 	}
-	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "walk-failed" {
-		t.Errorf("degraded reasons = %v, want [walk-failed]", reasons)
+	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "walk_failed" {
+		t.Errorf("degraded reasons = %v, want [walk_failed]", reasons)
 	}
 }
 

@@ -118,7 +118,7 @@ func TestRestoredCopiesStandUntilTheArrIsRead(t *testing.T) {
 	}
 	p.compose(t, harnessOptions{})
 	p.up.failLists(0, http.StatusServiceUnavailable, 0)
-	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "walk-failed" {
+	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || rep.Degraded != "walk_failed" {
 		t.Fatalf("the check after the restore = %+v, want Sonarr alone skipped", rep)
 	}
 	p.wantKnown(t, "after the check", library.ArrSonarr, want[library.ArrSonarr])

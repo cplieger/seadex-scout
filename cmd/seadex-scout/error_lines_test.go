@@ -31,7 +31,7 @@ var errorLines = map[string]string{
 	"app.sign_in.stop_failed":      ends,
 	"store.key.close_failed":       ends,
 	"store.file.close_failed":      ends,
-	"app.server.start_failed":      ends,
+	"app.start.failed":             ends,
 	"app.command.refused":          ends,
 	"app.test_hooks.refused":       ends,
 	"app.web_ui.unread":            ends,
@@ -46,8 +46,7 @@ var errorLines = map[string]string{
 	"store.key.older":              "key_file_older",
 	"store.key.foreign":            "key_file_foreign",
 	"auth.accounts.unavailable":    "accounts_unavailable",
-	"reach.proxy.refused":          "trusted_proxies_refused",
-	"reach.host.refused":           "host_list_refused",
+	"envx.value.malformed":         "host_list_refused", // or trusted_proxies_refused
 	"store.file.open_failed":       "SeadexScoutStoreUnavailable",
 	"backup.list.unread":           "SeadexScoutStoreUnavailable", // it is written beside the line above alone
 	"settings.store.unread":        "pass_failed",
@@ -59,16 +58,16 @@ var errorLines = map[string]string{
 	"app.health.stopped":           unhealthy,
 	"app.listener.failed":          "SeadexScoutDown",
 	// internal
-	"arr.gate.code_unknown":      "walk_failed",
-	"connection.address.refused": kept,
-	"feed.request.refused":       "no_feed_key",
-	"scan.pass.panicked":         "pass_failed",
-	"func finishLine":            "pass_failed",
-	"app.api.unbound":            ends,
-	"store.file.damaged":         "store_damaged",
-	"store.data.missing":         "store_lost",
-	"store.write.failed":         ends,
-	"store.write.no_room":        "pass_failed", // the next check fails for the same reason
+	"arr.gate.code_unknown":  "walk_failed",
+	"settings.value.refused": kept,
+	"feed.request.refused":   "no_feed_key",
+	"scan.pass.panicked":     "pass_failed",
+	"func finishLine":        "pass_failed",
+	"app.api.unbound":        ends,
+	"store.file.damaged":     "store_damaged",
+	"store.data.missing":     "store_lost",
+	"store.write.failed":     ends,
+	"store.write.no_room":    "pass_failed", // the next check fails for the same reason
 }
 
 // TestEveryErrorLineHasAnAlarm: each ERROR line has a condition or an alert that stands with

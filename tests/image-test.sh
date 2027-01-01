@@ -36,7 +36,7 @@ stops() {
     [ "$rc" = 1 ] || fail "it ends with $rc with $what, want 1"
     [ "$start" = second ] || docker start "$ID" >/dev/null
   done
-  [ "$(docker logs "$ID" 2>&1 | grep -cE '"msg":"app.server.start_failed".*"fix":"the data folder is not mounted.*'"$why")" = 2 ] \
+  [ "$(docker logs "$ID" 2>&1 | grep -cE '"msg":"app.start.failed".*"fix":"the data folder is not mounted.*'"$why")" = 2 ] \
     || fail "the log does not say at each start what to do with $what"
   docker rm -f -v "$ID" >/dev/null
   printf 'refused: %s\n' "$what"

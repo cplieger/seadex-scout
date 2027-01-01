@@ -50,7 +50,7 @@ func useless(reason string) string {
 	case "no_access":
 		return fmt.Sprintf("user %d may not read the key file, or not write in its folder", os.Getuid()) + so + "give it these rights" + restart
 	}
-	return "the key file cannot be used" + so + "error_kind says why: repair that" + restart
+	return "the key file cannot be used" + so + "error_type says why: repair that" + restart
 }
 
 // settleKeys finds out what the key file kf at path is to set, and makes one on a first start

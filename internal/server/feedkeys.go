@@ -31,9 +31,13 @@ type FeedKeyWriter interface {
 // FeedKeyRead reads key id inside the write that changed it.
 type FeedKeyRead func(r *store.ReadTx, id uint64) error
 
-// feedKeyPrefix starts every feed key, so one is told apart from a UI API
-// key on sight.
-const feedKeyPrefix = "ssf_"
+// feedKeyPrefix starts every new feed key, so one is told apart from an API key on sight. One
+// from before, with another beginning, goes on working: only its hash counts. feedKeyShown is
+// how many characters after it the page shows.
+const (
+	feedKeyPrefix = "seadex_scout_feed_"
+	feedKeyShown  = 4
+)
 
 // feedKeyRoutes are feed_keys.create, feed_keys.rename and feed_keys.delete.
 type feedKeyRoutes struct {
@@ -43,19 +47,20 @@ type feedKeyRoutes struct {
 
 func (fr *feedKeyRoutes) create(ctx context.Context, c httpwire.Call[none, none, wire.FeedKeyName, none]) (httpwire.Status[wire.FeedKeyCreated], error) {
 	var out httpwire.Status[wire.FeedKeyCreated]
-	g, err := access.GenerateAPIKey(feedKeyPrefix)
+	g, err := access.GenerateAPIKey("") // whose own beginning is shorter
 	if err != nil {
 		return out, err
 	}
+	key := feedKeyPrefix + g.Plaintext.Reveal()
 	var k feedkeys.Key
 	err = fr.keys.CreateFeedKey(ctx, &feedkeys.New{
-		Name: c.Body.Name, Prefix: g.DisplayPrefix, Suffix: g.DisplaySuffix, Hash: []byte(g.Hash.Reveal()),
+		Name: c.Body.Name, Prefix: key[:len(feedKeyPrefix)+feedKeyShown], Suffix: g.DisplaySuffix, Hash: []byte(access.APIKeyHash(key).Reveal()),
 	}, readFeedKey(fr.rd.FeedKeys, &k))
 	if err != nil {
 		return out, err
 	}
 	out.Code, out.Location = http.StatusCreated, wirespec.Prefix+"/feed/keys/"+strconv.FormatUint(k.ID, 10)
-	out.Body = wire.FeedKeyCreated{Key: g.Plaintext.Reveal(), FeedKey: projectFeedKey(&k, nil)}
+	out.Body = wire.FeedKeyCreated{Key: key, FeedKey: projectFeedKey(&k, nil)}
 	return out, nil
 }
 

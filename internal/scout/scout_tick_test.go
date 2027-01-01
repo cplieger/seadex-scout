@@ -774,7 +774,7 @@ func TestEveryTickExitReportsItsOutcome(t *testing.T) {
 					countFn: func(context.Context, time.Time) (int, error) { return 0, boom },
 				}
 			},
-			want: "probe-failed",
+			want: "probe_failed",
 		},
 		"a failed window fetch degrades": {
 			sea: func() *fakeSeaDex {
@@ -784,7 +784,7 @@ func TestEveryTickExitReportsItsOutcome(t *testing.T) {
 					countFn:   func(context.Context, time.Time) (int, error) { return 3, nil },
 				}
 			},
-			want: "window-fetch-failed",
+			want: "window_fetch_failed",
 		},
 		"an oversized window degrades": {
 			sea: func() *fakeSeaDex {
@@ -795,7 +795,7 @@ func TestEveryTickExitReportsItsOutcome(t *testing.T) {
 					},
 				}
 			},
-			want: "window-oversize",
+			want: "window_oversize",
 		},
 	}
 	for name, tc := range tests {
@@ -843,8 +843,8 @@ func TestAQuickCheckBeforeTheFirstPublishOnlyAsksSeaDex(t *testing.T) {
 	sea.countFn = func(context.Context, time.Time) (int, error) { return 0, down }
 	pass(passes.KindQuick, passes.MissingSeaDex)
 	sea.err, sea.countFn = nil, nil
-	if rep := pass(passes.KindQuick); rep.Degraded != "awaiting-first-reconcile" {
-		t.Errorf("the quick check that reached SeaDex is degraded %q, want awaiting-first-reconcile", rep.Degraded)
+	if rep := pass(passes.KindQuick); rep.Degraded != "awaiting_first_reconcile" {
+		t.Errorf("the quick check that reached SeaDex is degraded %q, want awaiting_first_reconcile", rep.Degraded)
 	}
 	if window := countWindows(sea); window != 0 || len(sea.countSince) != 2 || store.saves != saves {
 		t.Errorf("%d windows, %d probes and %d saves of quick checks, want 0, 2 and 0", window, len(sea.countSince), store.saves-saves)
@@ -956,7 +956,7 @@ func TestTheScoutWritesNoCompletionLine(t *testing.T) {
 	}{
 		"a clean full check":    {&fakeSeaDex{entries: seadexFrierenEntry()}, 1, ""},
 		"a degraded full check": {&fakeSeaDex{err: errors.New("seadex down"), entries: seadexFrierenEntry()}, 1, reasonSeaDexFetchFailed},
-		"an empty full check":   {&fakeSeaDex{}, 1, "seadex-zero-entries"},
+		"an empty full check":   {&fakeSeaDex{}, 1, "seadex_zero_entries"},
 		"a clean quick check":   {&fakeSeaDex{entries: seadexFrierenEntry()}, 2, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1000,7 +1000,7 @@ func (m *rejectingAfterFirstMapping) Load(_ context.Context, prev *mapping.Cache
 // that are all silent when they break. With no usable mapping index nothing can be
 // matched, so comparing anyway would judge every entry the window carried as
 // unmatched and resolve findings still true.
-// The pass reports reason mapping-unusable, so its scan.pass.finished line says
+// The pass reports reason mapping_unusable, so its scan.pass.finished line says
 // why it compared nothing. And the refused tag the mapping block shows must
 // still be persisted, with the mapping observation the age rule reads.
 func TestTickWithAnUnusableMapSkipsComparisonAndKeepsEveryRow(t *testing.T) {
@@ -1023,8 +1023,8 @@ func TestTickWithAnUnusableMapSkipsComparisonAndKeepsEveryRow(t *testing.T) {
 		t.Fatal("tick healthy=false, want true (a restart cannot fix a mapping outage)")
 	}
 
-	if got := lastReport(t, s).Degraded; got != "mapping-unusable" {
-		t.Errorf("tick Report.Degraded = %q, want mapping-unusable", got)
+	if got := lastReport(t, s).Degraded; got != "mapping_unusable" {
+		t.Errorf("tick Report.Degraded = %q, want mapping_unusable", got)
 	}
 	if n := recorder.CountExact("scan.comparison.skipped"); n != 1 {
 		t.Errorf("'scan.comparison.skipped' emitted %d times, want 1", n)

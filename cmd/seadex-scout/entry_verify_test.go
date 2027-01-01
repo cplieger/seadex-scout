@@ -229,8 +229,8 @@ func TestEntryVerifyRoute(t *testing.T) {
 		}
 		submitAny(t, h.c.ex, passes.Request{Kind: passes.KindEntry, AniListIDs: []int{1001}, Source: passes.SourceUI})
 		run := h.lastRun(t)
-		if run.Result != passes.ResultDegraded || !slices.Equal(run.Reasons, []string{"item-read-failed"}) {
-			t.Errorf("the re-check ended %s %v, want degraded, item-read-failed", run.Result, run.Reasons)
+		if run.Result != passes.ResultDegraded || !slices.Equal(run.Reasons, []string{"item_read_failed"}) {
+			t.Errorf("the re-check ended %s %v, want degraded, item_read_failed", run.Result, run.Reasons)
 		}
 		if after := h.copies(t)[movie]; after.Shape != before.Shape || !reflect.DeepEqual(after.Judged, before.Judged) {
 			t.Errorf("the re-check left the copy\n%+v\nwant it judged as before\n%+v", after, before)

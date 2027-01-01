@@ -80,8 +80,8 @@ func TestFeedKeyWritesKeepTheirCommit(t *testing.T) {
 	t.Run("a request that ends at the commit gets the committed key", func(t *testing.T) {
 		w := newFeedKeyWrites(t)
 		created := decodeAnswer[wire.FeedKeyCreated](t, "create", w.call(t, http.MethodPost, "/api/feed/keys", nameBody("Sonarr"), true), http.StatusCreated)
-		if !strings.HasPrefix(created.Key, "ssf_") || created.Name != "Sonarr" || created.LastUsed != nil {
-			t.Errorf("created %q as %+v, want an ssf_ key named Sonarr, never used", created.Key, created.FeedKey)
+		if !strings.HasPrefix(created.Key, "seadex_scout_feed_") || created.Name != "Sonarr" || created.LastUsed != nil {
+			t.Errorf("created %q as %+v, want a seadex_scout_feed_ key named Sonarr, never used", created.Key, created.FeedKey)
 		}
 		if code := w.p.feedRead(t, created.Key); code != "feed" {
 			t.Errorf("a feed read with the created key = %s, want the feed", code)

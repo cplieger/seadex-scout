@@ -27,7 +27,7 @@ var committedSrc = filepath.Join("..", src)
 
 // committedInputs are the files under web/ a build reads besides the
 // entries' sources and node_modules.
-var committedInputs = []string{"index.html", "login.html", themeFile, pagesFile, corpusFile, "brand"}
+var committedInputs = []string{"index.html", "sign-in.html", themeFile, pagesFile, corpusFile, "brand"}
 
 // standIns are the entries' sources and a @cplieger/ui holding what they
 // import, a font its stylesheet names by url() and its licence files, so a

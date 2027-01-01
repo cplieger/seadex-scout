@@ -98,8 +98,8 @@ func TestGatedRoutesOverHTTP(t *testing.T) {
 			return decodeAs[wire.FeedKeyCreated](t, "the created feed key", body)
 		}
 		created, other := create("Sonarr"), create("Radarr")
-		if !strings.HasPrefix(created.Key, "ssf_") || created.Prefix != created.Key[:8] || created.Suffix != created.Key[len(created.Key)-4:] {
-			t.Fatalf("created %+v, want an ssf_ key with its first 8 and last 4 characters", created)
+		if !strings.HasPrefix(created.Key, "seadex_scout_feed_") || created.Prefix != created.Key[:len("seadex_scout_feed_")+4] || created.Suffix != created.Key[len(created.Key)-4:] {
+			t.Fatalf("created %+v, want a seadex_scout_feed_ key with 4 characters after that and its last 4", created)
 		}
 		resp, body = script.send(t, http.MethodGet, "/api/feed/keys/all", nil, bearer(admin))
 		if resp.StatusCode != http.StatusOK || strings.Contains(string(body), created.Key) || !strings.Contains(string(body), created.Prefix) {

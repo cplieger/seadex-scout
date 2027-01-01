@@ -161,7 +161,7 @@ func TestALostStoreIsNoFirstStart(t *testing.T) {
 			}
 			p.c.reach.people = people
 			p.runComposedExecutor(t)
-			if got := p.asked(t); got.OK || got.Reason != "store-lost" || len(p.runRows(t)) != 0 {
+			if got := p.asked(t); got.OK || got.Reason != "store_lost" || len(p.runRows(t)) != 0 {
 				t.Errorf("a check before anybody has chosen = %+v with %d rows, want it refused without one", got, len(p.runRows(t)))
 			}
 			if tc.unsigned {
@@ -189,7 +189,7 @@ func TestALostStoreIsNoFirstStart(t *testing.T) {
 			if after := len(p.backupFiles(t)); after <= before {
 				t.Errorf("%d backups within two minutes of the setup, want more than the %d of before", after, before)
 			}
-			if got := p.asked(t); got.Reason == "store-lost" {
+			if got := p.asked(t); got.Reason == "store_lost" {
 				t.Error("after the choice a check is still refused")
 			}
 		})

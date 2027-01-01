@@ -410,7 +410,7 @@ func TestAReadThatChangesIsTold(t *testing.T) {
 		{
 			name: "a feed request with no known key", row: "status.component.get", target: at("/api/status/components/credentials"),
 			do: func(t *testing.T, p *passHarness) {
-				p.feedRead(t, "ssf_unknown")
+				p.feedRead(t, "seadex_scout_feed_unknown")
 				p.c.feedRound(t.Context())
 			},
 		},

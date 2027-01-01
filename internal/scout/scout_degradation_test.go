@@ -45,7 +45,7 @@ func secondSeaDexEntry() seadex.Entry {
 	}
 }
 
-// TestCyclePartialWalkStreak pins the persisted partial-walk streak: each
+// TestCyclePartialWalkStreak pins the persisted partial_walk streak: each
 // completed partial full check advances it, the arr is Degraded below the
 // threshold and Failing with library-walk-partial at it, because a
 // permanently failing series never self-heals. The scout writes no ERROR for
@@ -96,7 +96,7 @@ func TestCyclePartialWalkStreak(t *testing.T) {
 			})
 
 			if healthy := timerPass(t.Context(), s); !healthy {
-				t.Fatal("partial-walk cycle healthy=false, want true (a partial walk is degraded, not unhealthy)")
+				t.Fatal("partial_walk cycle healthy=false, want true (a partial walk is degraded, not unhealthy)")
 			}
 			if got := store.st.Arrs[library.ArrSonarr].PartialStreak; got != tc.priorStreak+1 {
 				t.Errorf("persisted sonarr PartialStreak = %d, want %d (the streak must advance and persist)", got, tc.priorStreak+1)
@@ -107,8 +107,8 @@ func TestCyclePartialWalkStreak(t *testing.T) {
 			if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
 				t.Errorf("ERROR lines = %d, want 0 (a partial walk is WARN at most)", n)
 			}
-			if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "partial-walk" {
-				t.Errorf("degraded reasons = %v, want [partial-walk]", reasons)
+			if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "partial_walk" {
+				t.Errorf("degraded reasons = %v, want [partial_walk]", reasons)
 			}
 
 			// A completed WHOLE walk ends the streak: the failing series
@@ -130,7 +130,7 @@ func TestCyclePartialWalkStreak(t *testing.T) {
 // TestCycleSeaDexFailureSanitizesLoggedError pins the emit-boundary
 // reduction on the SeaDex failure path: the client's error can embed raw
 // upstream bytes (the keyset-cursor arms format rejected created/id values with
-// %q, bounded only by the 48 MB page cap), so the seadex-fetch-failed WARN must
+// %q, bounded only by the 48 MB page cap), so the seadex_fetch_failed WARN must
 // render it bounded, single-line and rune-sanitized, or every degraded cycle
 // pays a multi-megabyte render. The honest part of the message survives.
 func TestCycleSeaDexFailureSanitizesLoggedError(t *testing.T) {
@@ -178,7 +178,7 @@ func TestCycleSeaDexFailureSanitizesLoggedError(t *testing.T) {
 // TestCycleTagFilterEmptiedSideClosesDegraded pins the pass's verdict
 // for a side arr_tags filtering emptied: the walk succeeded, so the cycle stays
 // HEALTHY (a config typo must not restart-loop the container), but it finishes
-// degraded with reason walk-empty AND the arr in its skipped arrs, since a
+// degraded with reason walk_empty AND the arr in its skipped arrs, since a
 // reason that does not say which arr leaves an operator with nothing to fix.
 func TestCycleTagFilterEmptiedSideClosesDegraded(t *testing.T) {
 	newScout := func(logger *slog.Logger, sonarr *fakeSonarr, include []string) *Scout {
@@ -210,8 +210,8 @@ func TestCycleTagFilterEmptiedSideClosesDegraded(t *testing.T) {
 	}
 	// A list the filter empties is a list with no items: the arr is skipped,
 	// so a tag change can never delete its library.
-	if reasons := degradedReasons(t, filtered); len(reasons) != 1 || reasons[0] != "walk-empty" {
-		t.Errorf("degraded reasons = %v, want [walk-empty]", reasons)
+	if reasons := degradedReasons(t, filtered); len(reasons) != 1 || reasons[0] != "walk_empty" {
+		t.Errorf("degraded reasons = %v, want [walk_empty]", reasons)
 	}
 	// Only Sonarr is enabled here, so Radarr must not appear.
 	if got := skippedNames(filtered.skipped); !slices.Equal(got, []string{library.ArrSonarr}) {

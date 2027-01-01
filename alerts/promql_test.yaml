@@ -530,7 +530,7 @@ tests:
     interval: 1h
     input_series:
       # Open at 0h and 1h, gone from the scrape from 2h to 7h, back at 8h.
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="better_release",al_id="154587",arr="sonarr",season="1",finding="0123456789ab",title="Frieren",recommended_group="SubsPlease",public_tracker="AniDex",ab_tracker="AnimeBytes",seadex_url="https://releases.moe/154587/",arr_url="https://sonarr.example/series/frieren",nyaa_url="https://nyaa.si/view/1",public_url="https://anidex.info/torrent/2",ab_url="https://animebytes.tv/torrent/3",entry_url="https://scout.example/entries/154587",seadex_tags="Dual Audio"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="better_release",al_id="154587",arr="sonarr",season="1",finding_id="0123456789ab",title="Frieren",recommended_group="SubsPlease",public_tracker="AniDex",ab_tracker="AnimeBytes",seadex_url="https://releases.moe/154587/",arr_url="https://sonarr.example/series/frieren",nyaa_url="https://nyaa.si/view/1",public_url="https://anidex.info/torrent/2",ab_url="https://animebytes.tv/torrent/3",entry_url="https://scout.example/entries/154587",seadex_tags="Dual Audio"}'
         values: "1 1 stale _x5 1x3"
       - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url="https://scout.example"}'
         values: "1 1 stale _x5 1x3"
@@ -538,7 +538,7 @@ tests:
       - eval_time: 5h
         alertname: SeadexScoutBetterReleaseFound
         exp_alerts:
-          - exp_labels: &frieren {severity: info, job: seadex-scout, instance: "a:29301", class: better_release, al_id: "154587", arr: sonarr, season: "1", finding: 0123456789ab, title: Frieren, recommended_group: SubsPlease, public_tracker: AniDex, ab_tracker: AnimeBytes, seadex_url: "https://releases.moe/154587/", arr_url: "https://sonarr.example/series/frieren", nyaa_url: "https://nyaa.si/view/1", public_url: "https://anidex.info/torrent/2", ab_url: "https://animebytes.tv/torrent/3", entry_url: "https://scout.example/entries/154587", app_url: "https://scout.example", seadex_tags: Dual Audio}
+          - exp_labels: &frieren {severity: info, job: seadex-scout, instance: "a:29301", class: better_release, al_id: "154587", arr: sonarr, season: "1", finding_id: 0123456789ab, title: Frieren, recommended_group: SubsPlease, public_tracker: AniDex, ab_tracker: AnimeBytes, seadex_url: "https://releases.moe/154587/", arr_url: "https://sonarr.example/series/frieren", nyaa_url: "https://nyaa.si/view/1", public_url: "https://anidex.info/torrent/2", ab_url: "https://animebytes.tv/torrent/3", entry_url: "https://scout.example/entries/154587", app_url: "https://scout.example", seadex_tags: Dual Audio}
             exp_annotations: &frieren-text
               summary: "Frieren: new SeaDex release"
               description: "[New release](https://releases.moe/154587/) for Frieren season 1 (SubsPlease, Dual Audio) in [sonarr](https://sonarr.example/series/frieren). [Nyaa](https://nyaa.si/view/1) [AniDex](https://anidex.info/torrent/2) [AnimeBytes](https://animebytes.tv/torrent/3) [Open](https://scout.example/entries/154587) [Finding](https://scout.example/findings/0123456789ab)"
@@ -552,7 +552,7 @@ tests:
     interval: 1h
     input_series:
       # Open at 0h and 1h, gone from 2h to 15h, back at 16h.
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="better_release",al_id="154587",arr="sonarr",season="1",finding="0123456789ab",title="Frieren",recommended_group="SubsPlease",public_tracker="AniDex",ab_tracker="AnimeBytes",seadex_url="https://releases.moe/154587/",arr_url="https://sonarr.example/series/frieren",nyaa_url="https://nyaa.si/view/1",public_url="https://anidex.info/torrent/2",ab_url="https://animebytes.tv/torrent/3",entry_url="https://scout.example/entries/154587",seadex_tags="Dual Audio"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="better_release",al_id="154587",arr="sonarr",season="1",finding_id="0123456789ab",title="Frieren",recommended_group="SubsPlease",public_tracker="AniDex",ab_tracker="AnimeBytes",seadex_url="https://releases.moe/154587/",arr_url="https://sonarr.example/series/frieren",nyaa_url="https://nyaa.si/view/1",public_url="https://anidex.info/torrent/2",ab_url="https://animebytes.tv/torrent/3",entry_url="https://scout.example/entries/154587",seadex_tags="Dual Audio"}'
         values: "1 1 stale _x13 1x2"
       - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url="https://scout.example"}'
         values: "1 1 stale _x13 1x2"
@@ -575,7 +575,7 @@ tests:
     interval: 1m
     input_series:
       # The app exports 0 for 12 hours after the finding resolves.
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="mixed_group",al_id="154587",arr="sonarr",season="1",finding="0123456789ab",title="Frieren",recommended_group="SubsPlease",seadex_url="https://releases.moe/154587/",arr_url="https://sonarr.example/series/frieren",entry_url="https://scout.example/entries/154587",seadex_tags="Dual Audio"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="mixed_group",al_id="154587",arr="sonarr",season="1",finding_id="0123456789ab",title="Frieren",recommended_group="SubsPlease",seadex_url="https://releases.moe/154587/",arr_url="https://sonarr.example/series/frieren",entry_url="https://scout.example/entries/154587",seadex_tags="Dual Audio"}'
         values: "1x3 0x10"
       - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url="https://scout.example"}'
         values: "1x14"
@@ -583,7 +583,7 @@ tests:
       - eval_time: 2m
         alertname: SeadexScoutMixedGroupManual
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: mixed_group, al_id: "154587", arr: sonarr, season: "1", finding: 0123456789ab, title: Frieren, recommended_group: SubsPlease, seadex_url: "https://releases.moe/154587/", arr_url: "https://sonarr.example/series/frieren", entry_url: "https://scout.example/entries/154587", app_url: "https://scout.example", seadex_tags: Dual Audio}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: mixed_group, al_id: "154587", arr: sonarr, season: "1", finding_id: 0123456789ab, title: Frieren, recommended_group: SubsPlease, seadex_url: "https://releases.moe/154587/", arr_url: "https://sonarr.example/series/frieren", entry_url: "https://scout.example/entries/154587", app_url: "https://scout.example", seadex_tags: Dual Audio}
             exp_annotations:
               summary: "Frieren: SeaDex release needs manual review"
               description: "[SeaDex](https://releases.moe/154587/) recommends SubsPlease (Dual Audio) for Frieren season 1 in [sonarr](https://sonarr.example/series/frieren). Your files span several release groups, so check by hand which one you have. [Open](https://scout.example/entries/154587) [Finding](https://scout.example/findings/0123456789ab)"
@@ -596,7 +596,7 @@ tests:
     input_series:
       # The app serves the labels it froze at first export, so an AniList
       # title edit at 3h leaves the one series as it was.
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="better_release",al_id="154587",arr="sonarr",season="1",finding="0123456789ab",title="Frieren",recommended_group="SubsPlease",public_tracker="AniDex",ab_tracker="AnimeBytes",seadex_url="https://releases.moe/154587/",arr_url="https://sonarr.example/series/frieren",nyaa_url="https://nyaa.si/view/1",public_url="https://anidex.info/torrent/2",ab_url="https://animebytes.tv/torrent/3",entry_url="https://scout.example/entries/154587",seadex_tags="Dual Audio"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="better_release",al_id="154587",arr="sonarr",season="1",finding_id="0123456789ab",title="Frieren",recommended_group="SubsPlease",public_tracker="AniDex",ab_tracker="AnimeBytes",seadex_url="https://releases.moe/154587/",arr_url="https://sonarr.example/series/frieren",nyaa_url="https://nyaa.si/view/1",public_url="https://anidex.info/torrent/2",ab_url="https://animebytes.tv/torrent/3",entry_url="https://scout.example/entries/154587",seadex_tags="Dual Audio"}'
         values: "1x8"
       - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url="https://scout.example"}'
         values: "1x8"
@@ -635,7 +635,7 @@ tests:
     input_series:
       # Empty labels are absent: a film has no season, and entry_url is set
       # only when the public URL is.
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="better_release",al_id="21519",arr="radarr",finding="ba9876543210",title="Your Name",recommended_group="Kametsu",public_tracker="",seadex_url="https://releases.moe/21519/",arr_url="https://radarr.example/movie/your-name",nyaa_url="https://nyaa.si/view/9",season="",entry_url=""}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="better_release",al_id="21519",arr="radarr",finding_id="ba9876543210",title="Your Name",recommended_group="Kametsu",public_tracker="",seadex_url="https://releases.moe/21519/",arr_url="https://radarr.example/movie/your-name",nyaa_url="https://nyaa.si/view/9",season="",entry_url=""}'
         values: "1x3"
       - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url=""}'
         values: "1x3"
@@ -643,7 +643,7 @@ tests:
       - eval_time: 1m
         alertname: SeadexScoutBetterReleaseFound
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: better_release, al_id: "21519", arr: radarr, finding: ba9876543210, title: Your Name, recommended_group: Kametsu, seadex_url: "https://releases.moe/21519/", arr_url: "https://radarr.example/movie/your-name", nyaa_url: "https://nyaa.si/view/9"}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: better_release, al_id: "21519", arr: radarr, finding_id: ba9876543210, title: Your Name, recommended_group: Kametsu, seadex_url: "https://releases.moe/21519/", arr_url: "https://radarr.example/movie/your-name", nyaa_url: "https://nyaa.si/view/9"}
             exp_annotations:
               summary: "Your Name: new SeaDex release"
               description: "[New release](https://releases.moe/21519/) for Your Name (Kametsu) in [radarr](https://radarr.example/movie/your-name). [Nyaa](https://nyaa.si/view/9)"
@@ -651,7 +651,7 @@ tests:
   - name: SeadexScoutReleaseUnverifiable names the order and the cause
     interval: 1m
     input_series:
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="unverifiable",al_id="5081",arr="sonarr",season="1",finding="00112233aabb",title="Bakemonogatari",recommended_group="Okay-Subs",seadex_url="https://releases.moe/5081/",arr_url="https://sonarr.example/series/monogatari",entry_url="https://scout.example/entries/5081",cause="order_not_in_order",order="DVD Order"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="unverifiable",al_id="5081",arr="sonarr",season="1",finding_id="00112233aabb",title="Bakemonogatari",recommended_group="Okay-Subs",seadex_url="https://releases.moe/5081/",arr_url="https://sonarr.example/series/monogatari",entry_url="https://scout.example/entries/5081",cause="order_not_in_order",order="DVD Order"}'
         values: "1x3"
       - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url="https://scout.example"}'
         values: "1x3"
@@ -659,7 +659,7 @@ tests:
       - eval_time: 1m
         alertname: SeadexScoutReleaseUnverifiable
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: unverifiable, al_id: "5081", arr: sonarr, season: "1", finding: 00112233aabb, title: Bakemonogatari, recommended_group: Okay-Subs, seadex_url: "https://releases.moe/5081/", arr_url: "https://sonarr.example/series/monogatari", entry_url: "https://scout.example/entries/5081", app_url: "https://scout.example", cause: order_not_in_order, order: DVD Order}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: unverifiable, al_id: "5081", arr: sonarr, season: "1", finding_id: 00112233aabb, title: Bakemonogatari, recommended_group: Okay-Subs, seadex_url: "https://releases.moe/5081/", arr_url: "https://sonarr.example/series/monogatari", entry_url: "https://scout.example/entries/5081", app_url: "https://scout.example", cause: order_not_in_order, order: DVD Order}
             exp_annotations:
               summary: "Bakemonogatari: new SeaDex release seadex-scout cannot verify"
               description: "[SeaDex](https://releases.moe/5081/) recommends Okay-Subs for Bakemonogatari season 1, but [sonarr](https://sonarr.example/series/monogatari) numbers it by DVD Order, which SeaDex's episodes do not map to. Check by hand which release you have. [Open](https://scout.example/entries/5081) [Finding](https://scout.example/findings/00112233aabb)"
@@ -667,7 +667,7 @@ tests:
   - name: SeadexScoutReleaseUnverifiable sends to Sonarr for the IDs it lacks
     interval: 1m
     input_series:
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="unverifiable",al_id="5081",arr="sonarr",season="1",finding="00112233aabb",title="Bakemonogatari",recommended_group="Okay-Subs",seadex_url="https://releases.moe/5081/",arr_url="https://sonarr.example/series/monogatari",entry_url="https://scout.example/entries/5081",cause="order_no_sonarr_id",order="DVD Order"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="unverifiable",al_id="5081",arr="sonarr",season="1",finding_id="00112233aabb",title="Bakemonogatari",recommended_group="Okay-Subs",seadex_url="https://releases.moe/5081/",arr_url="https://sonarr.example/series/monogatari",entry_url="https://scout.example/entries/5081",cause="order_no_sonarr_id",order="DVD Order"}'
         values: "1x3"
       - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url="https://scout.example"}'
         values: "1x3"
@@ -675,7 +675,7 @@ tests:
       - eval_time: 1m
         alertname: SeadexScoutReleaseUnverifiable
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: unverifiable, al_id: "5081", arr: sonarr, season: "1", finding: 00112233aabb, title: Bakemonogatari, recommended_group: Okay-Subs, seadex_url: "https://releases.moe/5081/", arr_url: "https://sonarr.example/series/monogatari", entry_url: "https://scout.example/entries/5081", app_url: "https://scout.example", cause: order_no_sonarr_id, order: DVD Order}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: unverifiable, al_id: "5081", arr: sonarr, season: "1", finding_id: 00112233aabb, title: Bakemonogatari, recommended_group: Okay-Subs, seadex_url: "https://releases.moe/5081/", arr_url: "https://sonarr.example/series/monogatari", entry_url: "https://scout.example/entries/5081", app_url: "https://scout.example", cause: order_no_sonarr_id, order: DVD Order}
             exp_annotations:
               summary: "Bakemonogatari: new SeaDex release seadex-scout cannot verify"
               description: "[SeaDex](https://releases.moe/5081/) recommends Okay-Subs for Bakemonogatari season 1, but [sonarr](https://sonarr.example/series/monogatari) numbers it by DVD Order and lacks an episode's TVDB ID, so refresh the series there. Check by hand which release you have. [Open](https://scout.example/entries/5081) [Finding](https://scout.example/findings/00112233aabb)"
@@ -683,7 +683,7 @@ tests:
   - name: A public address set later joins the link, and the newest address counts
     interval: 1h
     input_series:
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="mixed_group",al_id="21519",arr="radarr",finding="ba9876543210",title="Your Name",recommended_group="Kametsu",seadex_url="https://releases.moe/21519/",public_url="https://anidex.info/torrent/2"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="mixed_group",al_id="21519",arr="radarr",finding_id="ba9876543210",title="Your Name",recommended_group="Kametsu",seadex_url="https://releases.moe/21519/",public_url="https://anidex.info/torrent/2"}'
         values: "1x8"
       # None at 0h and 1h, one address at 2h and 3h, another from 4h on.
       - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301"}'
@@ -696,21 +696,21 @@ tests:
       - eval_time: 1h
         alertname: SeadexScoutMixedGroupManual
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: mixed_group, al_id: "21519", arr: radarr, finding: ba9876543210, title: Your Name, recommended_group: Kametsu, seadex_url: "https://releases.moe/21519/", public_url: "https://anidex.info/torrent/2"}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: mixed_group, al_id: "21519", arr: radarr, finding_id: ba9876543210, title: Your Name, recommended_group: Kametsu, seadex_url: "https://releases.moe/21519/", public_url: "https://anidex.info/torrent/2"}
             exp_annotations:
               summary: "Your Name: SeaDex release needs manual review"
               description: "[SeaDex](https://releases.moe/21519/) recommends Kametsu for Your Name in radarr. Your files span several release groups, so check by hand which one you have."
       - eval_time: 3h
         alertname: SeadexScoutMixedGroupManual
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: mixed_group, al_id: "21519", arr: radarr, finding: ba9876543210, title: Your Name, recommended_group: Kametsu, seadex_url: "https://releases.moe/21519/", public_url: "https://anidex.info/torrent/2", app_url: "https://old.example"}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: mixed_group, al_id: "21519", arr: radarr, finding_id: ba9876543210, title: Your Name, recommended_group: Kametsu, seadex_url: "https://releases.moe/21519/", public_url: "https://anidex.info/torrent/2", app_url: "https://old.example"}
             exp_annotations:
               summary: "Your Name: SeaDex release needs manual review"
               description: "[SeaDex](https://releases.moe/21519/) recommends Kametsu for Your Name in radarr. Your files span several release groups, so check by hand which one you have. [Finding](https://old.example/findings/ba9876543210)"
       - eval_time: 5h
         alertname: SeadexScoutMixedGroupManual
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: mixed_group, al_id: "21519", arr: radarr, finding: ba9876543210, title: Your Name, recommended_group: Kametsu, seadex_url: "https://releases.moe/21519/", public_url: "https://anidex.info/torrent/2", app_url: "https://new.example"}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: mixed_group, al_id: "21519", arr: radarr, finding_id: ba9876543210, title: Your Name, recommended_group: Kametsu, seadex_url: "https://releases.moe/21519/", public_url: "https://anidex.info/torrent/2", app_url: "https://new.example"}
             exp_annotations:
               summary: "Your Name: SeaDex release needs manual review"
               description: "[SeaDex](https://releases.moe/21519/) recommends Kametsu for Your Name in radarr. Your files span several release groups, so check by hand which one you have. [Finding](https://new.example/findings/ba9876543210)"
@@ -718,9 +718,9 @@ tests:
   - name: Each finding links to its own page, and an instance's address stays its own
     interval: 1m
     input_series:
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="unverifiable",al_id="1",arr="sonarr",finding="aaaaaaaaaaaa",title="One",recommended_group="G",seadex_url="https://releases.moe/1/",cause="order_not_in_order",order="DVD Order"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="unverifiable",al_id="1",arr="sonarr",finding_id="aaaaaaaaaaaa",title="One",recommended_group="G",seadex_url="https://releases.moe/1/",cause="order_not_in_order",order="DVD Order"}'
         values: "1x3"
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="b:29301",class="unverifiable",al_id="2",arr="sonarr",finding="bbbbbbbbbbbb",title="Two",recommended_group="G",seadex_url="https://releases.moe/2/",cause="order_not_in_order",order="DVD Order"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="b:29301",class="unverifiable",al_id="2",arr="sonarr",finding_id="bbbbbbbbbbbb",title="Two",recommended_group="G",seadex_url="https://releases.moe/2/",cause="order_not_in_order",order="DVD Order"}'
         values: "1x3"
       - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url="https://a.example"}'
         values: "1x3"
@@ -730,11 +730,11 @@ tests:
       - eval_time: 1m
         alertname: SeadexScoutReleaseUnverifiable
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: unverifiable, al_id: "1", arr: sonarr, finding: aaaaaaaaaaaa, title: One, recommended_group: G, seadex_url: "https://releases.moe/1/", cause: order_not_in_order, order: DVD Order, app_url: "https://a.example"}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: unverifiable, al_id: "1", arr: sonarr, finding_id: aaaaaaaaaaaa, title: One, recommended_group: G, seadex_url: "https://releases.moe/1/", cause: order_not_in_order, order: DVD Order, app_url: "https://a.example"}
             exp_annotations:
               summary: "One: new SeaDex release seadex-scout cannot verify"
               description: "[SeaDex](https://releases.moe/1/) recommends G for One, but sonarr numbers it by DVD Order, which SeaDex's episodes do not map to. Check by hand which release you have. [Finding](https://a.example/findings/aaaaaaaaaaaa)"
-          - exp_labels: {severity: info, job: seadex-scout, instance: "b:29301", class: unverifiable, al_id: "2", arr: sonarr, finding: bbbbbbbbbbbb, title: Two, recommended_group: G, seadex_url: "https://releases.moe/2/", cause: order_not_in_order, order: DVD Order}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "b:29301", class: unverifiable, al_id: "2", arr: sonarr, finding_id: bbbbbbbbbbbb, title: Two, recommended_group: G, seadex_url: "https://releases.moe/2/", cause: order_not_in_order, order: DVD Order}
             exp_annotations:
               summary: "Two: new SeaDex release seadex-scout cannot verify"
               description: "[SeaDex](https://releases.moe/2/) recommends G for Two, but sonarr numbers it by DVD Order, which SeaDex's episodes do not map to. Check by hand which release you have."

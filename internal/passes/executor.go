@@ -378,7 +378,7 @@ func (e *Executor) Serve(ctx context.Context, ln net.Listener) error {
 			e.track(req)
 		},
 		OnRejected: func(req Request, err error) {
-			slog.Warn("poll.request.refused", "kind", req.Kind, "reason", err)
+			slog.Warn("poll.request.refused", "kind", req.Kind, "error", err)
 		},
 	}
 	return srv.Serve(ctx, ln)
@@ -629,8 +629,8 @@ func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request], req Re
 // Why a pass that was asked for did not run: the store takes no saves, or it is in the place of
 // one that is gone and nobody has chosen yet how to go on.
 const (
-	notSaving = "store-not-saving"
-	lostStore = "store-lost"
+	notSaving = "store_not_saving"
+	lostStore = "store_lost"
 )
 
 // notRun ends req, whose pass would be for nothing. Nobody can expect one then, so the deadline

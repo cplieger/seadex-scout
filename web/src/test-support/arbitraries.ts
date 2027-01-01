@@ -66,5 +66,6 @@ export const arbRoute: fc.Arbitrary<Route> = fc.oneof(
   fc
     .option(fc.constantFrom(...SETUP_STEPS), { nil: null })
     .map<Route>((step) => ({ name: "setup", step })),
-  arbNext.map<Route>((next) => ({ name: "login", next })),
+  fc.constant<Route>({ name: "account" }),
+  arbNext.map<Route>((next) => ({ name: "signIn", next })),
 );

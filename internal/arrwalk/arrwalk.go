@@ -448,7 +448,7 @@ func (w *Walker) episodeItems(kept []sonarr.Series, reads []seriesRead) (items [
 			// can also produce this shape and a placeholder would suppress it.
 			if s.FileCount > 0 && !r.item.HasFile {
 				w.log.Warn("library.series.files_missing", "detail", "sonarr series declares episode files but its episode-file list came back empty; it compares as fileless",
-					"series", logattr.Text(s.Title), "id", s.ID, "declared_files", s.FileCount)
+					"series", logattr.Text(s.Title), "series_id", s.ID, "declared_files", s.FileCount)
 			}
 			items = append(items, *r.item)
 		case r.err != nil:
@@ -485,7 +485,7 @@ func versionChanged(err error) bool {
 
 // seriesFailureAttrs is a failed read's line attributes for series s.
 func seriesFailureAttrs(s *sonarr.Series, err error) []any {
-	return append([]any{"series", logattr.Text(s.Title), "id", s.ID}, LogAttrs(Classify(err))...)
+	return append([]any{"series", logattr.Text(s.Title), "series_id", s.ID}, LogAttrs(Classify(err))...)
 }
 
 func hasSpecialsFile(files []sonarr.EpisodeFile) bool {
@@ -500,7 +500,7 @@ func (w *Walker) joinEpisodes(s *sonarr.Series, files []sonarr.EpisodeFile, epis
 	seasonEpisodes, placed := episodeFiles(episodes, byID)
 	if !placed {
 		w.log.Warn("library.series.file_unplaced", "detail", "sonarr episode list marks a file it does not place; this series' upgrade sizes are unknown",
-			"series", logattr.Text(s.Title), "id", s.ID)
+			"series", logattr.Text(s.Title), "series_id", s.ID)
 	}
 	item.SeasonEpisodes = seasonEpisodes
 	item.Listed = listedEpisodes(episodes, byID)
@@ -590,10 +590,10 @@ func (w *Walker) specials(s *sonarr.Series, specials map[int]library.ListedEpiso
 	switch {
 	case !ok:
 		w.log.Warn("library.specials.file_missing", "detail", "sonarr specials episode list marks a file it does not send; the series' films and specials stay uncompared",
-			"series", logattr.Text(s.Title), "id", s.ID)
+			"series", logattr.Text(s.Title), "series_id", s.ID)
 	case specials == nil:
 		w.log.Warn("library.specials.episode_missing", "detail", "sonarr specials episode list names no season-0 episode beside a season-0 file; the series' films and specials stay uncompared",
-			"series", logattr.Text(s.Title), "id", s.ID)
+			"series", logattr.Text(s.Title), "series_id", s.ID)
 	}
 	return specials
 }
@@ -723,7 +723,7 @@ func (w *Walker) walkRadarr(ctx context.Context) (sideResult, error) {
 	}
 	if len(ids) > 0 {
 		w.log.Warn("library.movies.files_missing", "detail", "radarr movies report a file but carry no file payload; they are kept as placeholders with no comparable file state - re-scan those movies in Radarr",
-			"movies", len(ids), "ids", ids[:min(len(ids), 20)], "kept", len(items))
+			"movies", len(ids), "movie_ids", ids[:min(len(ids), 20)], "kept", len(items))
 	}
 	w.warnFilteredEmpty(library.ArrRadarr, len(movies), len(items), includeIDs != nil || excludeIDs != nil)
 	if err := ctx.Err(); err != nil {

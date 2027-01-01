@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/server"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/signin"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
@@ -146,7 +147,7 @@ func (c *copies) noteSignIn(ctx context.Context) {
 func (c *copies) setZone(zone settingsapi.TimeZone) {
 	at, err := zone.Location()
 	if err != nil {
-		slog.Warn("settings.time_zone.unknown", "detail", "the time zone of the settings is not known here; the clock of the container counts", "time_zone", string(zone), "error", err)
+		slog.Warn("settings.value.refused", "setting", settings.SectionGeneral+".time_zone", "detail", "the time zone of the settings is not known here; the clock of the container counts", "time_zone", string(zone), "error", err)
 	}
 	c.zone.Store(at)
 }

@@ -16,7 +16,7 @@ import (
 // the app tree's unmatched route.
 func TestNoUIAnswersNotFoundOffTheAPI(t *testing.T) {
 	s, _ := testServer(t, &Config{})
-	for _, target := range []string{"/", "/login", "/library/42", "/assets/app-5WQ3RUJN.js"} {
+	for _, target := range []string{"/", "/sign-in", "/library/42", "/assets/app-5WQ3RUJN.js"} {
 		w := serve(secure(t, s), http.MethodGet, "127.0.0.1:29300", target, nil)
 		if env := decodeEnvelope(t, w.Body); w.Code != http.StatusNotFound || env.Code != wire.CodeNotFound {
 			t.Errorf("GET %s = %d %s, want 404 not_found", target, w.Code, env.Code)
@@ -30,7 +30,7 @@ func TestUIHandlerAnswersOnlyOffTheAPI(t *testing.T) {
 		w.WriteHeader(http.StatusTeapot)
 	})
 	s, _ := testServer(t, &Config{UI: ui})
-	for _, target := range []string{"/", "/login", "/library/42", "/assets/app-5WQ3RUJN.js"} {
+	for _, target := range []string{"/", "/sign-in", "/library/42", "/assets/app-5WQ3RUJN.js"} {
 		w := serve(secure(t, s), http.MethodGet, "127.0.0.1:29300", target, nil)
 		if w.Code != http.StatusTeapot || w.Header().Get("X-Test-Ui") != "served" {
 			t.Errorf("GET %s = %d, want the UI handler's answer", target, w.Code)

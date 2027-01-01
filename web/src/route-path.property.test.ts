@@ -77,7 +77,7 @@ const arbPathname = fc.oneof(
     "/setup",
     "/setup/alerts",
     "/setup/nope",
-    "/login",
+    "/sign-in",
     "/nowhere",
   ),
   fc.string({ maxLength: 10 }).map((s) => "/" + s),
@@ -149,14 +149,14 @@ describe("parseRoute and buildPath", () => {
   });
 
   it("keep only a same-origin path as the sign-in return", () => {
-    expect(parseRoute("/login?next=%2F%2Fevil.example")).toEqual({ name: "login", next: null });
-    expect(parseRoute("/login?next=%2F%5Cevil.example")).toEqual({ name: "login", next: null });
-    expect(parseRoute("/login?next=https%3A%2F%2Fevil.example")).toEqual({
-      name: "login",
+    expect(parseRoute("/sign-in?next=%2F%2Fevil.example")).toEqual({ name: "signIn", next: null });
+    expect(parseRoute("/sign-in?next=%2F%5Cevil.example")).toEqual({ name: "signIn", next: null });
+    expect(parseRoute("/sign-in?next=https%3A%2F%2Fevil.example")).toEqual({
+      name: "signIn",
       next: null,
     });
-    expect(parseRoute("/login?next=%2Flibrary%3Fneed%3Dany")).toEqual({
-      name: "login",
+    expect(parseRoute("/sign-in?next=%2Flibrary%3Fneed%3Dany")).toEqual({
+      name: "signIn",
       next: "/library?need=any",
     });
   });

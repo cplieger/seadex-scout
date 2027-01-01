@@ -1,8 +1,8 @@
 {
-  "key": "ssf_test-key",
+  "key": "seadex_scout_feed_test-key",
   "created_at": "2026-11-09T12:00:00Z",
   "name": "Sonarr",
-  "prefix": "ssf_test",
+  "prefix": "seadex_scout_feed_test",
   "suffix": "-key",
   "id": 3
 }

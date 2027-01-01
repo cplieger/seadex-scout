@@ -106,12 +106,12 @@ func TestAlertGating(t *testing.T) {
 				t.Errorf("label %s = %q, want %q", name, s.labels[name], v)
 			}
 		}
-		if !findingLabel.MatchString(s.labels["finding"]) || s.labels["entry_url"] != "" {
-			t.Errorf("finding %q, entry_url %q; want 12 hex digits and no entry link with no public URL", s.labels["finding"], s.labels["entry_url"])
+		if !findingLabel.MatchString(s.labels["finding_id"]) || s.labels["entry_url"] != "" {
+			t.Errorf("finding %q, entry_url %q; want 12 hex digits and no entry link with no public URL", s.labels["finding_id"], s.labels["entry_url"])
 		}
 		labels1 = s.labels
 		var told wire.Finding
-		p.readAPI(t, owner, "/api/findings/"+s.labels["finding"], &told)
+		p.readAPI(t, owner, "/api/findings/"+s.labels["finding_id"], &told)
 		if told.ALID != 1 || told.Arr != wire.ArrSonarr || told.RecommendedGroup != "Newer" || told.ResolvedAt != nil || !told.AnnouncedAt.Equal(p.clock.now().Truncate(time.Millisecond)) {
 			t.Errorf("the finding of the series' id = %+v, want series 1's, open since now", told)
 		}
@@ -147,7 +147,7 @@ func TestAlertGating(t *testing.T) {
 			t.Errorf("at the resolve: %+v (present %t), want 0 with its labels", s, ok)
 		}
 		var told wire.Finding
-		p.readAPI(t, owner, "/api/findings/"+labels1["finding"], &told)
+		p.readAPI(t, owner, "/api/findings/"+labels1["finding_id"], &told)
 		if told.ResolvedAt == nil || !told.ResolvedAt.Equal(p.clock.now().Truncate(time.Millisecond)) {
 			t.Errorf("the finding resolved at %v, want now", told.ResolvedAt)
 		}

@@ -336,7 +336,7 @@ func (p *passHarness) otherRows(t *testing.T) string {
 }
 
 // TestDamagedStoreWhileServing: a pass that meets damage in the file fails
-// store-corrupt and writes only its run and what it saw of health; the store
+// store_corrupt and writes only its run and what it saw of health; the store
 // component turns Failing, open pages hear of it once, and one ERROR says
 // what to do. The process goes on, since no write's end is in doubt.
 func TestDamagedStoreWhileServing(t *testing.T) {
@@ -356,7 +356,7 @@ func TestDamagedStoreWhileServing(t *testing.T) {
 		out := submit(t, ex, kind)
 		undo()
 		if run := p.lastRun(t); out.OK || run.Kind != kind || run.Result != passes.ResultFailed || !slices.Equal(run.Reasons, []string{passes.ReasonStoreCorrupt}) {
-			t.Errorf("a %s pass over a damaged file = %+v, run %s %q %v; want failed store-corrupt", kind, out, run.Kind, run.Result, run.Reasons)
+			t.Errorf("a %s pass over a damaged file = %+v, run %s %q %v; want failed store_corrupt", kind, out, run.Kind, run.Result, run.Reasons)
 		}
 		if i == 0 {
 			s.wantStoreHealth(t, "the first pass over the damaged file")

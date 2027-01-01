@@ -45,14 +45,14 @@ const builtLogin = `<!doctype html><html class="cp" lang="en"><head><meta charse
 func builtTree(t *testing.T) fstest.MapFS {
 	t.Helper()
 	files := map[string]string{
-		"index.html":  builtIndex,
-		"login.html":  builtLogin,
-		builtApp:      "export {};\n",
-		builtStyle:    ":root{color-scheme:light dark}\n",
-		builtPrepaint: "document.documentElement.dataset.theme=\"light\";\n",
-		olderApp:      "export const old = 1;\n",
-		".gitignore":  "*\n!.gitignore\n",
-		"assets.json": `{"app.js":"` + olderApp + `"}`,
+		"index.html":   builtIndex,
+		"sign-in.html": builtLogin,
+		builtApp:       "export {};\n",
+		builtStyle:     ":root{color-scheme:light dark}\n",
+		builtPrepaint:  "document.documentElement.dataset.theme=\"light\";\n",
+		olderApp:       "export const old = 1;\n",
+		".gitignore":   "*\n!.gitignore\n",
+		"assets.json":  `{"app.js":"` + olderApp + `"}`,
 	}
 	tree := fstest.MapFS{}
 	for name, body := range files {
@@ -66,7 +66,7 @@ func builtTree(t *testing.T) fstest.MapFS {
 			{Name: "prepaint", Kind: httpserver.BundleClassic, Path: builtPrepaint},
 		},
 	}
-	for _, name := range []string{"index.html", "login.html", builtApp, builtStyle, builtPrepaint} {
+	for _, name := range []string{"index.html", "sign-in.html", builtApp, builtStyle, builtPrepaint} {
 		sum := sha256.Sum256([]byte(files[name]))
 		b.Files[name] = hex.EncodeToString(sum[:])
 	}
@@ -134,8 +134,8 @@ func samplePath(pattern string) string {
 
 func TestClientPathAnswersItsShell(t *testing.T) {
 	h := uiHandler(t, builtTree(t))
-	shells := map[string]string{"index.html": builtIndex, "login.html": builtLogin}
-	targets := map[string]string{"/library?need=any": "index.html", "/login?next=%2F": "login.html"}
+	shells := map[string]string{"index.html": builtIndex, "sign-in.html": builtLogin}
+	targets := map[string]string{"/library?need=any": "index.html", "/sign-in?next=%2F": "sign-in.html"}
 	for _, p := range Pages {
 		targets[samplePath(p.Pattern)] = cmp.Or(p.Shell, "index.html")
 	}
@@ -199,7 +199,7 @@ func TestEveryPagePassesTheShellCheck(t *testing.T) {
 			t.Errorf("web/%s: %v", filepath.Base(p), err)
 		}
 	}
-	if want := []string{"index.html", "login.html"}; !slices.Equal(names, want) {
+	if want := []string{"index.html", "sign-in.html"}; !slices.Equal(names, want) {
 		t.Errorf("web shells = %q, want %q", names, want)
 	}
 }

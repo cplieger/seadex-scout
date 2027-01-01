@@ -456,38 +456,73 @@
   },
   {
     "params": {},
-    "path": "/login",
-    "name": "login"
+    "path": "/account",
+    "name": "account"
   },
   {
-    "path": "/login/"
+    "path": "/account/"
   },
   {
-    "path": "/./login",
-    "redirect": "/login",
+    "path": "/./account",
+    "redirect": "/account",
     "serverOnly": true
   },
   {
-    "path": "/x/../login",
-    "redirect": "/login",
+    "path": "/x/../account",
+    "redirect": "/account",
     "serverOnly": true
   },
   {
-    "path": "/login/%2e%2e",
+    "path": "/account/%2e%2e",
     "serverOnly": true
   },
   {
-    "path": "//login",
-    "redirect": "/login"
+    "path": "//account",
+    "redirect": "/account"
   },
   {
     "params": {},
-    "path": "/login?q=1",
-    "name": "login"
+    "path": "/account?q=1",
+    "name": "account"
   },
   {
-    "path": "//login?q=1",
-    "redirect": "/login?q=1"
+    "path": "//account?q=1",
+    "redirect": "/account?q=1"
+  },
+  {
+    "params": {},
+    "path": "/sign-in",
+    "name": "signIn"
+  },
+  {
+    "path": "/sign-in/"
+  },
+  {
+    "path": "/./sign-in",
+    "redirect": "/sign-in",
+    "serverOnly": true
+  },
+  {
+    "path": "/x/../sign-in",
+    "redirect": "/sign-in",
+    "serverOnly": true
+  },
+  {
+    "path": "/sign-in/%2e%2e",
+    "serverOnly": true
+  },
+  {
+    "path": "//sign-in",
+    "redirect": "/sign-in"
+  },
+  {
+    "params": {},
+    "path": "/sign-in?q=1",
+    "name": "signIn"
+  },
+  {
+    "path": "//sign-in?q=1",
+    "redirect": "/sign-in?q=1"
   },
   {
     "path": "/no-such-page"

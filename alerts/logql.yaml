@@ -24,7 +24,7 @@ groups:
                 | msg!~`condition\.state\.began|condition\.state\.changed|condition\.state\.stands`
                 | msg!~`arr\.client\.refused|arr\.gate\.code_unknown|arr\.key\.missing|arr\.key\.unopened|callgate\.credential\.disabled|connection\.address\.unchanged`
                 | msg!~`feed\.request\.refused|scan\.pass\.finished|scan\.pass\.panicked|settings\.section\.unread|settings\.store\.unread`
-                | msg!~`auth\.accounts\.unavailable|reach\.host\.refused|reach\.proxy\.refused`
+                | msg!~`auth\.accounts\.unavailable|envx\.value\.malformed`
                 | msg!~`store\.key\.create_failed|store\.key\.foreign|store\.key\.missing|store\.key\.older|store\.key\.unchecked|store\.key\.unread`
                 | msg!~`store\.data\.missing|store\.file\.damaged|store\.file\.open_failed|store\.write\.no_room|sqlitestore\.damage\.found`
                 | msg!~`backup\.failed|backup\.list\.unread|backup\.remove_failed`
@@ -36,7 +36,7 @@ groups:
                 | msg!~`condition\.state\.began|condition\.state\.changed|condition\.state\.stands`
                 | msg!~`arr\.client\.refused|arr\.gate\.code_unknown|arr\.key\.missing|arr\.key\.unopened|callgate\.credential\.disabled|connection\.address\.unchanged`
                 | msg!~`feed\.request\.refused|scan\.pass\.finished|scan\.pass\.panicked|settings\.section\.unread|settings\.store\.unread`
-                | msg!~`auth\.accounts\.unavailable|reach\.host\.refused|reach\.proxy\.refused`
+                | msg!~`auth\.accounts\.unavailable|envx\.value\.malformed`
                 | msg!~`store\.key\.create_failed|store\.key\.foreign|store\.key\.missing|store\.key\.older|store\.key\.unchecked|store\.key\.unread`
                 | msg!~`store\.data\.missing|store\.file\.damaged|store\.file\.open_failed|store\.write\.no_room|sqlitestore\.damage\.found`
                 | msg!~`backup\.failed|backup\.list\.unread|backup\.remove_failed`
@@ -575,12 +575,12 @@ groups:
             last_over_time(
               {service_name="seadex-scout"} |~ `"msg"\s*:\s*"finding\.release\.`
                 | json | class=`better_release` | unwrap standing | __error__=`` [12h]
-            ) by (ab_tracker, ab_url, al_id, arr, arr_url, entry_url, finding, info_hash, nyaa_url, public_tracker, public_url, recommended_group, seadex_tags, seadex_url, season, title)
+            ) by (ab_tracker, ab_url, al_id, arr, arr_url, entry_url, finding_id, info_hash, nyaa_url, public_tracker, public_url, recommended_group, seadex_tags, seadex_url, season, title)
             or
             last_over_time(
               {service_name="seadex-scout"} |~ `^time=\S+ level=[A-Z]+ msg=finding\.release\.`
                 | logfmt | class=`better_release` | unwrap standing | __error__=`` [12h]
-            ) by (ab_tracker, ab_url, al_id, arr, arr_url, entry_url, finding, info_hash, nyaa_url, public_tracker, public_url, recommended_group, seadex_tags, seadex_url, season, title)
+            ) by (ab_tracker, ab_url, al_id, arr, arr_url, entry_url, finding_id, info_hash, nyaa_url, public_tracker, public_url, recommended_group, seadex_tags, seadex_url, season, title)
           ) > 0
         for: 0m
         labels:
@@ -604,12 +604,12 @@ groups:
             last_over_time(
               {service_name="seadex-scout"} |~ `"msg"\s*:\s*"finding\.release\.`
                 | json | class=`mixed_group` | unwrap standing | __error__=`` [12h]
-            ) by (al_id, arr, arr_url, entry_url, finding, recommended_group, seadex_tags, seadex_url, season, title)
+            ) by (al_id, arr, arr_url, entry_url, finding_id, recommended_group, seadex_tags, seadex_url, season, title)
             or
             last_over_time(
               {service_name="seadex-scout"} |~ `^time=\S+ level=[A-Z]+ msg=finding\.release\.`
                 | logfmt | class=`mixed_group` | unwrap standing | __error__=`` [12h]
-            ) by (al_id, arr, arr_url, entry_url, finding, recommended_group, seadex_tags, seadex_url, season, title)
+            ) by (al_id, arr, arr_url, entry_url, finding_id, recommended_group, seadex_tags, seadex_url, season, title)
           ) > 0
         for: 0m
         labels:
@@ -632,12 +632,12 @@ groups:
             last_over_time(
               {service_name="seadex-scout"} |~ `"msg"\s*:\s*"finding\.release\.`
                 | json | class=`unverifiable` | unwrap standing | __error__=`` [12h]
-            ) by (al_id, arr, arr_url, cause, entry_url, finding, order, recommended_group, seadex_url, season, title)
+            ) by (al_id, arr, arr_url, cause, entry_url, finding_id, order, recommended_group, seadex_url, season, title)
             or
             last_over_time(
               {service_name="seadex-scout"} |~ `^time=\S+ level=[A-Z]+ msg=finding\.release\.`
                 | logfmt | class=`unverifiable` | unwrap standing | __error__=`` [12h]
-            ) by (al_id, arr, arr_url, cause, entry_url, finding, order, recommended_group, seadex_url, season, title)
+            ) by (al_id, arr, arr_url, cause, entry_url, finding_id, order, recommended_group, seadex_url, season, title)
           ) > 0
         for: 0m
         labels:

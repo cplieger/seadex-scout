@@ -11,6 +11,7 @@ export const PAGES = {
   settingsPart: "/settings/{part}",
   setup: "/setup",
   setupStep: "/setup/{step}",
-  login: "/login",
+  account: "/account",
+  signIn: "/sign-in",
 } as const;
 export const API_PREFIX = "/api";

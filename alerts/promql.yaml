@@ -480,7 +480,7 @@ groups:
             {{- if $labels.public_url }} [{{ $labels.public_tracker }}]({{ $labels.public_url }}){{ end }}
             {{- if $labels.ab_url }} [{{ $labels.ab_tracker }}]({{ $labels.ab_url }}){{ end }}
             {{- if $labels.entry_url }} [Open]({{ $labels.entry_url }}){{ end }}
-            {{- if $labels.app_url }} [Finding]({{ $labels.app_url }}/findings/{{ $labels.finding }}){{ end }}
+            {{- if $labels.app_url }} [Finding]({{ $labels.app_url }}/findings/{{ $labels.finding_id }}){{ end }}
 
       - alert: SeadexScoutMixedGroupManual
         expr: >-
@@ -502,7 +502,7 @@ groups:
             Your files span several release groups, so check by hand which one
             you have.
             {{- if $labels.entry_url }} [Open]({{ $labels.entry_url }}){{ end }}
-            {{- if $labels.app_url }} [Finding]({{ $labels.app_url }}/findings/{{ $labels.finding }}){{ end }}
+            {{- if $labels.app_url }} [Finding]({{ $labels.app_url }}/findings/{{ $labels.finding_id }}){{ end }}
 
       # cause and order are frozen with the other labels, so a later Sonarr
       # refresh that changes the cause neither resolves nor refires it.
@@ -528,4 +528,4 @@ groups:
             {{- else }}, which SeaDex's episodes do not map to.
             {{- end }} Check by hand which release you have.
             {{- if $labels.entry_url }} [Open]({{ $labels.entry_url }}){{ end }}
-            {{- if $labels.app_url }} [Finding]({{ $labels.app_url }}/findings/{{ $labels.finding }}){{ end }}
+            {{- if $labels.app_url }} [Finding]({{ $labels.app_url }}/findings/{{ $labels.finding_id }}){{ end }}

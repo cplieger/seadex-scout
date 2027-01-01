@@ -36,12 +36,12 @@ const (
 )
 
 // ReasonStoreCorrupt fails a run whose publish met a damaged store.
-const ReasonStoreCorrupt = "store-corrupt"
+const ReasonStoreCorrupt = "store_corrupt"
 
 // ReasonSettingsChanged skips a pass whose publish found a settings save
 // committed since the pass read its policy: it published nothing, and the
 // executor queues a re-evaluate.
-const ReasonSettingsChanged = "settings-changed"
+const ReasonSettingsChanged = "settings_changed"
 
 // Phase is how far a run got. The executor names PhaseQueued for a request
 // that never started and PhaseStarted; a pass names its own phases after

@@ -1581,8 +1581,8 @@ func TestWalkRadarrMissingFilePayloadWarns(t *testing.T) {
 		v, _ := rec.AttrValue(msg, "movies")
 		t.Errorf("no-payload warning movies attr = %q, want 1 (only the payload-less movie counts)", v)
 	}
-	if !rec.HasAttr(msg, "ids", "[10]") {
-		v, _ := rec.AttrValue(msg, "ids")
+	if !rec.HasAttr(msg, "movie_ids", "[10]") {
+		v, _ := rec.AttrValue(msg, "movie_ids")
 		t.Errorf("no-payload warning ids attr = %q, want the movie named", v)
 	}
 	if !rec.HasAttr(msg, "kept", "3") {

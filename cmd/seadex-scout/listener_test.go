@@ -198,7 +198,7 @@ func TestStartListener(t *testing.T) {
 		if !ended.Load() {
 			t.Error("stop returned while the request still ran")
 		}
-		if n := rec.CountLevel(slog.LevelWarn, "app.listener.cut"); n != 1 {
+		if n := rec.CountLevel(slog.LevelWarn, "lifecycle.part.cut"); n != 1 {
 			t.Errorf("drain WARN lines = %d, want 1: %v", n, rec.Messages())
 		}
 	})
@@ -218,7 +218,7 @@ func TestLogListenerStop(t *testing.T) {
 	}{
 		"the shutdown grace expired": {
 			ctx: cancelled, err: fmt.Errorf("server: %w", context.DeadlineExceeded),
-			wantMsg: "app.listener.cut", wantLevel: slog.LevelWarn,
+			wantMsg: "lifecycle.part.cut", wantLevel: slog.LevelWarn,
 		},
 		"the shutdown ended it": {
 			ctx: cancelled, err: fmt.Errorf("server: %w", context.Canceled),
@@ -289,7 +289,7 @@ func TestBadListEntriesAreNamedByPlace(t *testing.T) {
 		for _, r := range rec.Records() {
 			attrs := map[string]string{}
 			r.Attrs(func(a slog.Attr) bool { attrs[a.Key] = a.Value.String(); return true })
-			if r.Level == slog.LevelError && attrs["variable"] == variable {
+			if r.Level == slog.LevelError && attrs["key"] == variable {
 				at = append(at, attrs["position"])
 			}
 		}

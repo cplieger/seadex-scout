@@ -26,7 +26,7 @@ import (
 // gated arm: when every configured arr's walk fails the pass cannot
 // establish its set, so it rebuilds no feed, saves only its walks and a
 // degraded, uncompared finish, keeps the stored library, and closes healthy
-// with reason walk-failed.
+// with reason walk_failed.
 func TestCycleWalkFailureOfEveryArrStoresOnlyItsWalks(t *testing.T) {
 	logger, recorder := capture.New()
 	feed := &fakeFeed{}
@@ -46,8 +46,8 @@ func TestCycleWalkFailureOfEveryArrStoresOnlyItsWalks(t *testing.T) {
 	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle healthy=false, want true: every arr's walk failing is degraded, not the app's fault")
 	}
-	if f := store.st.Finish; f == nil || f.Result != passes.ResultDegraded || f.Compared || !slices.Equal(f.Reasons, []string{"walk-failed"}) {
-		t.Errorf("finish = %+v, want degraded, walk-failed, not compared", f)
+	if f := store.st.Finish; f == nil || f.Result != passes.ResultDegraded || f.Compared || !slices.Equal(f.Reasons, []string{"walk_failed"}) {
+		t.Errorf("finish = %+v, want degraded, walk_failed, not compared", f)
 	}
 	if feed.calls != 0 {
 		t.Errorf("feed Rebuild calls = %d, want 0 (a pass that cannot establish its set changes no feed row)", feed.calls)
@@ -68,8 +68,8 @@ func TestCycleWalkFailureOfEveryArrStoresOnlyItsWalks(t *testing.T) {
 	if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
 		t.Errorf("ERROR lines = %d, want 0 (a failed walk is WARN; the arr's problem is the ERROR)", n)
 	}
-	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "walk-failed" {
-		t.Errorf("degraded reasons = %v, want [walk-failed]", reasons)
+	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "walk_failed" {
+		t.Errorf("degraded reasons = %v, want [walk_failed]", reasons)
 	}
 }
 
@@ -335,7 +335,7 @@ func TestCycleShutdownDuringFeedRebuildStaysSilent(t *testing.T) {
 	}
 }
 
-// TestCycleUnusableMapWithSeaDexOutageWarnsFeedKept pins the mapping-unusable
+// TestCycleUnusableMapWithSeaDexOutageWarnsFeedKept pins the mapping_unusable
 // arm's feed-outage contract: with a feed configured, a cycle whose map is
 // unusable AND whose SeaDex fetch failed silently kept the previous feed - the
 // SeaDex WARN must still fire so the double outage does not read as
@@ -400,8 +400,8 @@ func TestCycleUnusableMapWithSeaDexOutageWarnsFeedKept(t *testing.T) {
 			if kept, ok := recordAttr(recorder, "scan.comparison.skipped", "feed_kept"); !ok || kept != "true" {
 				t.Errorf("unusable-map WARN feed_kept = %q (found=%t), want \"true\"", kept, ok)
 			}
-			if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "mapping-unusable" {
-				t.Errorf("degraded reasons = %v, want [mapping-unusable]", reasons)
+			if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "mapping_unusable" {
+				t.Errorf("degraded reasons = %v, want [mapping_unusable]", reasons)
 			}
 		})
 	}

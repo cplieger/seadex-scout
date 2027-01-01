@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/apptest/alertrules"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -54,13 +55,67 @@ func TestAlertsReadExportedFamilies(t *testing.T) {
 			}
 			for _, name := range names {
 				// up is the scraper's own series, never on the page.
-				if name != "up" && !exported[name] {
+				if name != "up" && exported[name] == nil {
 					t.Errorf("reads %s, which /metrics does not export", name)
 				}
 			}
 		})
 	}
 }
+
+// TestTheRulesReadLabelsOfOurFigures: promtool is content with a rule over a label that no figure
+// has, as long as the series made up for it have that label too.
+func TestTheRulesReadLabelsOfOurFigures(t *testing.T) {
+	t.Parallel()
+	exported := exportedFamilies(t)
+	raw, err := os.ReadFile(filepath.Join(alertsDir, "promql_test.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var made int
+	for _, m := range regexp.MustCompile(`(?m)^\s*- series: '(\w+)\{([^}]*)\}'`).FindAllStringSubmatch(string(raw), -1) {
+		made++
+		for _, l := range promLabel.FindAllStringSubmatch(m[2], -1) {
+			if m[1] != "up" && !scraped[l[1]] && !exported[m[1]][l[1]] {
+				t.Errorf("promql_test.yaml has %s with the label %s, which /metrics does not export", m[1], l[1])
+			}
+		}
+	}
+	if made == 0 {
+		t.Fatal("no series in promql_test.yaml")
+	}
+	var read int
+	for _, r := range alertrules.Load(t, filepath.Join(alertsDir, "promql.yaml")) {
+		has := maps.Clone(scraped)
+		for _, name := range promMetricNames(r.Expr) {
+			maps.Copy(has, exported[name])
+		}
+		for _, m := range regexp.MustCompile(`label_replace\([^"]*"(\w+)"`).FindAllStringSubmatch(promMatchers.ReplaceAllString(r.Expr, " "), -1) {
+			has[m[1]] = true
+		}
+		used := regexp.MustCompile(`\$labels\.(\w+)`).FindAllStringSubmatch(strings.Join(slices.Collect(maps.Values(r.Annotations)), " "), -1)
+		for _, in := range promMatchers.FindAllString(r.Expr, -1) {
+			used = append(used, promLabel.FindAllStringSubmatch(in, -1)...)
+		}
+		for _, in := range promLabels.FindAllString(r.Expr, -1) {
+			for _, name := range promToken.FindAllString(in[strings.Index(in, "(")+1:], -1) {
+				used = append(used, []string{in, name})
+			}
+		}
+		for _, l := range used {
+			read++
+			if !has[l[1]] {
+				t.Errorf("%s reads the label %s, which its figures do not have", r.Alert, l[1])
+			}
+		}
+	}
+	if read == 0 {
+		t.Fatal("no label read in promql.yaml")
+	}
+}
+
+// scraped are the labels that a scraper puts on each series.
+var scraped = map[string]bool{"job": true, "instance": true}
 
 func TestShippedAlertsLeaveByARecordedDecision(t *testing.T) {
 	t.Parallel()
@@ -85,9 +140,9 @@ func TestShippedAlertsLeaveByARecordedDecision(t *testing.T) {
 	}
 }
 
-// exportedFamilies are the family names on the page of a composed daemon that told a
-// release finding and whose feed was read: the page leaves out a family with no samples.
-func exportedFamilies(t *testing.T) map[string]bool {
+// exportedFamilies are the families with their labels on the page of a composed daemon that told
+// a release finding and whose feed was read: the page leaves out a family with no samples.
+func exportedFamilies(t *testing.T) map[string]map[string]bool {
 	t.Helper()
 	keys := harnessKeys
 	keys.feedKey = "test-key"
@@ -104,9 +159,14 @@ func exportedFamilies(t *testing.T) map[string]bool {
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET %s = %d %s", sonarrIndexerTest, w.Code, w.Body)
 	}
-	out := map[string]bool{}
+	out := map[string]map[string]bool{}
 	for _, s := range p.scrape(t) {
-		out[s.name] = true
+		if out[s.name] == nil {
+			out[s.name] = map[string]bool{}
+		}
+		for l := range s.labels {
+			out[s.name][l] = true
+		}
 	}
 	return out
 }
@@ -148,6 +208,7 @@ var (
 	promString   = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 	promMatchers = regexp.MustCompile(`\{[^}]*\}|\[[^\]]*\]`)
 	promLabels   = regexp.MustCompile(`\b(?:by|without|on|ignoring|group_left|group_right)\s*\([^)]*\)`)
+	promLabel    = regexp.MustCompile(`(\w+)\s*(?:=~|!~|!=|=)\s*"`)
 	promToken    = regexp.MustCompile(`[A-Za-z_:][A-Za-z0-9_:]*(\s*\()?|[0-9][0-9A-Za-z_.]*`)
 	promKeywords = map[string]bool{
 		"and": true, "or": true, "unless": true, "offset": true, "bool": true,

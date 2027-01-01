@@ -385,7 +385,7 @@ func TestSetupLogging(t *testing.T) {
 	if first["msg"] != "lifecycle.app.started" || first["version"] != "v9.8.7" {
 		t.Errorf("the first line is %v, want lifecycle.app.started with the version", first)
 	}
-	if line["variable"] != "LOG_FORMAT" || strings.Contains(fmt.Sprint(line), "leaked-secret") {
+	if line["key"] != "LOG_FORMAT" || strings.Contains(fmt.Sprint(line), "leaked-secret") {
 		t.Errorf("the warning %v, want it to name LOG_FORMAT and no value", line)
 	}
 }
@@ -917,17 +917,17 @@ func TestLogFailure(t *testing.T) {
 		"shutdown": {
 			err:       fmt.Errorf("cycle: %w", context.Canceled),
 			wantLevel: slog.LevelWarn,
-			wantMsg:   "app.server.start_interrupted",
+			wantMsg:   "app.start.cancelled",
 		},
 		"operation timeout is a genuine fault": {
 			err:       fmt.Errorf("walk: %w", context.DeadlineExceeded),
 			wantLevel: slog.LevelError,
-			wantMsg:   "app.server.start_failed",
+			wantMsg:   "app.start.failed",
 		},
 		"plain fault": {
 			err:       errors.New("sonarr unreachable"),
 			wantLevel: slog.LevelError,
-			wantMsg:   "app.server.start_failed",
+			wantMsg:   "app.start.failed",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1086,7 +1086,7 @@ func TestReportIsAnUnknownSubcommand(t *testing.T) {
 				t.Errorf("the line names the typed word %q: %s", word, lines[0])
 			}
 			if line.ErrorKind == "" {
-				t.Errorf("the line has no error_kind: %s", lines[0])
+				t.Errorf("the line has no error_type: %s", lines[0])
 			}
 			if made, err := os.ReadDir(dir); err != nil || len(made) > 0 {
 				t.Errorf("%s made %v in the data folder, %v; want nothing", word, made, err)
@@ -1163,7 +1163,7 @@ func TestAdminResetPasswordIsUnknown(t *testing.T) {
 // invalid-invocation line naming the valid invocations.
 func invalidInvocationLine(t *testing.T, line string) (rec struct {
 	Level, Msg, Valid string
-	ErrorKind         string `json:"error_kind"`
+	ErrorKind         string `json:"error_type"`
 },
 ) {
 	t.Helper()
@@ -1239,7 +1239,7 @@ func TestAFailedStartSaysWhatHelps(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rec := capture.Default(t)
 			logFailure(tc.err, "/data")
-			got, said := rec.AttrValueExact("app.server.start_failed", "fix")
+			got, said := rec.AttrValueExact("app.start.failed", "fix")
 			if said != (tc.want != "") || !strings.HasPrefix(got, tc.want) {
 				t.Errorf("fix = %q (said: %t), want %q", got, said, tc.want)
 			}

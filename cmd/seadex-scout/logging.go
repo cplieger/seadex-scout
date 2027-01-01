@@ -57,12 +57,12 @@ func setupLogging(out io.Writer) {
 	setLogger(slogx.Options{Format: format, Output: out})
 	lifecycle.Begin(nil, program, buildName())
 	if !formatOK {
-		slog.Warn("app.log_format.unknown", "detail", "it is json or text, so the log is json", "variable", envLogFormat.String())
+		slog.Warn("envx.value.malformed", "detail", "it is json or text, so the log is json", "key", envLogFormat.String())
 	}
 }
 
 // errorKindHandler replaces every error-valued attribute, inside a group
-// too, with <key>_kind naming the error by errorKind, so no line carries an
+// too, with <key>_type naming the error by errorKind, so no line carries an
 // error's text: that text holds operands such as a path, a URL
 // with its query or stored bytes. A failed call's "error" also gives the line its
 // cause, as slogx.Options.Cause would, which can only stand behind this handler, where
@@ -115,7 +115,7 @@ func kindAttr(a slog.Attr) slog.Attr {
 		return slog.Attr{Key: a.Key, Value: slog.GroupValue(kindAttrs(v.Group())...)}
 	case slog.KindAny:
 		if err, ok := v.Any().(error); ok && err != nil {
-			return slog.String(a.Key+"_kind", errorKind(err))
+			return slog.String(a.Key+"_type", errorKind(err))
 		}
 	default:
 	}

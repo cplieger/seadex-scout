@@ -429,7 +429,7 @@ func TestFrozenLabelSources(t *testing.T) {
 		{"al_id", "the copy's key", "21"},
 		{"arr", "the copy's key", "sonarr"},
 		{"season", "the copy's scope", "2"},
-		{"finding", "the copy and what its finding recommends", keyOf(21, "sonarr", recommended(&c.Judged))},
+		{"finding_id", "the copy and what its finding recommends", keyOf(21, "sonarr", recommended(&c.Judged))},
 		{"title", "the copy", "One Piece"},
 		{"recommended_group", "the headline row", "Head"},
 		{"public_tracker", "the headline row, which holds the public slot", ""},

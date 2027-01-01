@@ -17,9 +17,9 @@ import (
 
 // The degraded reasons of an entry re-check that wrote nothing.
 const (
-	reasonItemReadFailed  = "item-read-failed"
-	reasonMappingUnusable = "mapping-unusable"
-	reasonSeaDexEmpty     = "seadex-zero-entries"
+	reasonItemReadFailed  = "item_read_failed"
+	reasonMappingUnusable = "mapping_unusable"
+	reasonSeaDexEmpty     = "seadex_zero_entries"
 )
 
 // recheck is the entry re-check of ids: it fetches their SeaDex records, reads

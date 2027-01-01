@@ -167,7 +167,7 @@ func worded(t *testing.T, annotation, code, text string) string {
 	var out strings.Builder
 	if err := tmpl.Execute(&out, map[string]string{
 		"code": code, "id": "sonarr", "arr": "sonarr", "title": text, "recommended_group": text, "public_tracker": text, "ab_tracker": text,
-		"season": "2", "seadex_tags": "best", "cause": "order_no_sonarr_id", "order": "dvd", "finding": "0123456789ab",
+		"season": "2", "seadex_tags": "best", "cause": "order_no_sonarr_id", "order": "dvd", "finding_id": "0123456789ab",
 		"seadex_url": "https://seadex.moe/1/", "arr_url": "http://sonarr:8989/series/1", "nyaa_url": "https://nyaa.si/view/1",
 		"public_url": "https://animetosho.org/view/1", "ab_url": "https://animebytes.tv/torrents.php?id=1", "entry_url": "https://scout.example/entries/1",
 	}); err != nil {

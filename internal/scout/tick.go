@@ -71,13 +71,13 @@ func (s *Scout) tick(ctx context.Context) bool {
 		}
 		// A failed probe is a failed tick, and the fault is the upstream's.
 		return s.tickUnreadableUpstream(ctx,
-			"the probe for changes failed; this quick check is skipped", "probe-failed", err, nil, nil)
+			"the probe for changes failed; this quick check is skipped", "probe_failed", err, nil, nil)
 	}
 	if !s.ready {
 		// No full check has judged the library in this process yet, so a tick
 		// publishes nothing. The probe tells the next full check that SeaDex answers.
 		s.resetUnreachable()
-		s.degrade("awaiting-first-reconcile")
+		s.degrade("awaiting_first_reconcile")
 		return true
 	}
 	switch {
@@ -129,12 +129,12 @@ func (s *Scout) tickUnreadableUpstream(ctx context.Context, detail, reason strin
 func (s *Scout) tickOversizeWindow(ctx context.Context, count int) bool {
 	s.oversizeRun++
 	s.warnOversizeWindow(count)
-	return s.closeDegradedTick(ctx, "window-oversize", nil, nil)
+	return s.closeDegradedTick(ctx, "window_oversize", nil, nil)
 }
 
 // tickMappingUnusable closes a tick with no usable mapping index - CAUSE: mapping
 // unusable. No upstream streak advances, the refreshed cache IS persisted with
-// its refused tag and reason, and the line carries reason=mapping-unusable.
+// its refused tag and reason, and the line carries reason=mapping_unusable.
 // Nothing can be matched without an index, so a compare would report an empty
 // finding set for entries that may well be misaligned. The feed advance is
 // skipped for the same reason rebuildFeed skips it, so the caller gates first.
@@ -205,7 +205,7 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time) bool {
 		// The mapping load above may have accepted a new animap release; discarding
 		// it forces the next tick to download the accepted mapping again.
 		return s.tickUnreadableUpstream(ctx,
-			"the changes could not be fetched; this quick check is skipped", "window-fetch-failed", err,
+			"the changes could not be fetched; this quick check is skipped", "window_fetch_failed", err,
 			&st, &mapCache)
 	}
 	// The fast path READ the upstream, so this is where its unreachability streak

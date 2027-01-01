@@ -248,7 +248,7 @@ func (t *Told) tell(log *slog.Logger, line string, open bool, more ...any) {
 	}
 	l := t.labels(t.ID)
 	log.Log(context.Background(), level, line, append([]any{
-		"class", l.Class, "al_id", l.AniListID, "arr", l.Arr, "season", l.Season, "finding", l.Finding, "standing", standing,
+		"class", l.Class, "al_id", l.AniListID, "arr", l.Arr, "season", l.Season, "finding_id", l.Finding, "standing", standing,
 		"title", logattr.Text(t.Title), "recommended_group", logattr.Text(t.RecommendedGroup), "held_groups", logattr.Texts(t.HeldGroups),
 		"seadex_tags", l.SeadexTags, "info_hash", seadex.ValidInfoHash(t.InfoHash), "cause", l.Cause, "order", l.Order,
 		"public_tracker", logattr.Text(t.PublicTracker), "ab_tracker", logattr.Text(t.ABTracker),

@@ -53,7 +53,7 @@ func TestCopyLines(t *testing.T) {
 		level, attrs := lineOf(t, rec, "library.copy.changed")
 		want := map[string]string{
 			"change": "added", "al_id": "154587", "arr": "sonarr", "season": "2", "title": "Frieren",
-			"action": "better_release", "recommended_group": "SubsPlease", "held_group": "ASW, Judas",
+			"action": "better_release", "recommended_group": "SubsPlease", "held_groups": "ASW, Judas",
 		}
 		if level != slog.LevelDebug || !maps.Equal(attrs, want) {
 			t.Errorf("line = %v %v, want DEBUG %v", level, attrs, want)
@@ -137,9 +137,9 @@ func TestCopyLines(t *testing.T) {
 		c.Judged.Holds.Groups = []string{strings.Repeat("g", 600)}
 		f.put(t, frieren, c, view.PutOptions{Now: t0})
 		_, attrs := lineOf(t, rec, "library.copy.changed")
-		if attrs["title"] != "Frieren level=ERROR msg=forged" || attrs["recommended_group"] != "Sub sPlease" || len(attrs["held_group"]) > 512 {
+		if attrs["title"] != "Frieren level=ERROR msg=forged" || attrs["recommended_group"] != "Sub sPlease" || len(attrs["held_groups"]) > 512 {
 			t.Errorf("title %q, recommended_group %q, held_group %d bytes; want single-line text at most 512 bytes",
-				attrs["title"], attrs["recommended_group"], len(attrs["held_group"]))
+				attrs["title"], attrs["recommended_group"], len(attrs["held_groups"]))
 		}
 	})
 	t.Run("a removed copy is INFO", func(t *testing.T) {

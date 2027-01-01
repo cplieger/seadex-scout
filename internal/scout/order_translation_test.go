@@ -435,7 +435,7 @@ func TestPublishLogsACopyNotPlacedInSeriesOrder(t *testing.T) {
 	if n := rec.CountLevel(slog.LevelInfo, msg); n != 2 {
 		t.Errorf("%q at INFO %d times over two publishes, want 2", msg, n)
 	}
-	for key, want := range map[capture.AttrName]string{"anilist_id": "1", "arr": "sonarr", "place_cause": "order_no_sonarr_id", "order": "DVD Order", "order_type": "dvd"} {
+	for key, want := range map[capture.AttrName]string{"al_id": "1", "arr": "sonarr", "place_cause": "order_no_sonarr_id", "order": "DVD Order", "order_type": "dvd"} {
 		if got := rec.AttrValuesExact(msg, key); !slices.Equal(got, []string{want, want}) {
 			t.Errorf("%q %s = %q, want %q on each line", msg, key, got, want)
 		}

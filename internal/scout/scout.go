@@ -270,7 +270,7 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 	snap, failures, walkErr := s.library.WalkSides(ctx, s.walking)
 	if walkErr != nil || ctx.Err() != nil {
 		// A shutdown cancelled the cycle during or right after the walk: not an arr
-		// fault, so neither the walk-failed ERROR (it would trip the cycle-error
+		// fault, so neither the walk_failed ERROR (it would trip the cycle-error
 		// alert on every redeploy) nor an unhealthy verdict - the rule every later
 		// interruption arm applies.
 		s.log.Warn("scan.pass.interrupted", "detail", "the end of seadex-scout came during the library walk", "cause", context.Cause(ctx))
@@ -619,7 +619,7 @@ func mappingDegradedAttrs(mapErr error, usableRecords int) []any {
 // degraded reason. Always healthy: a redeploy is not an ingest fault.
 func (s *Scout) finishInterruptedMatch(ctx context.Context, start time.Time) bool {
 	s.log.Warn("scan.pass.interrupted", "detail", "the end of seadex-scout came during matching",
-		"cause", context.Cause(ctx), "duration", time.Since(start).Round(time.Millisecond).String())
+		"cause", context.Cause(ctx), "duration_ms", time.Since(start).Milliseconds())
 	return true
 }
 
@@ -699,10 +699,10 @@ func (*Scout) recordAniListDegradation(st *State, result *match.Result) {
 
 // Reasons a completed full check is degraded by, beside the skip reasons.
 const (
-	reasonSeaDexFetchFailed = "seadex-fetch-failed"
-	reasonPartialWalk       = "partial-walk"
-	reasonAniListDegraded   = "anilist-degraded"
-	reasonMappingStale      = "mapping-stale"
+	reasonSeaDexFetchFailed = "seadex_fetch_failed"
+	reasonPartialWalk       = "partial_walk"
+	reasonAniListDegraded   = "anilist_degraded"
+	reasonMappingStale      = "mapping_stale"
 )
 
 // completionReasons are why a completed full check is degraded, the most severe first: a

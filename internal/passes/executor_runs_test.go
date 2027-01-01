@@ -89,13 +89,13 @@ func TestExecutor_RunRows(t *testing.T) {
 	}{
 		"a degraded pass": {
 			run: func(context.Context, passes.Request) passes.Outcome {
-				return passes.Outcome{OK: true, Reason: "anilist-degraded"}
+				return passes.Outcome{OK: true, Reason: "anilist_degraded"}
 			},
-			wantResult: passes.ResultDegraded, wantReasons: []string{"anilist-degraded"}, wantLevel: slog.LevelInfo,
+			wantResult: passes.ResultDegraded, wantReasons: []string{"anilist_degraded"}, wantLevel: slog.LevelInfo,
 		},
 		"a failed pass": {
-			run:        func(context.Context, passes.Request) passes.Outcome { return passes.Outcome{Reason: "walk-failed"} },
-			wantResult: passes.ResultFailed, wantReasons: []string{"walk-failed"}, wantLevel: slog.LevelError,
+			run:        func(context.Context, passes.Request) passes.Outcome { return passes.Outcome{Reason: "walk_failed"} },
+			wantResult: passes.ResultFailed, wantReasons: []string{"walk_failed"}, wantLevel: slog.LevelError,
 		},
 		"a panicking pass": {
 			run:        func(context.Context, passes.Request) passes.Outcome { panic("boom") },
@@ -509,7 +509,7 @@ func TestExecutor_NoPassWhileNothingCanBeSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 3 {
-		if ok, reason := ask(); ok || reason != "store-not-saving" {
+		if ok, reason := ask(); ok || reason != "store_not_saving" {
 			t.Errorf("a pass while nothing can be saved = %t %q, want it refused", ok, reason)
 		}
 	}
@@ -544,7 +544,7 @@ func TestExecutor_NoPassWhoseStartCannotBeSaved(t *testing.T) {
 				for range 3 {
 					tk := submit(t, ex, passes.KindFull)
 					synctest.Wait()
-					if r := result(t, tk); r.OK || r.Reason != "store-not-saving" {
+					if r := result(t, tk); r.OK || r.Reason != "store_not_saving" {
 						t.Errorf("a pass whose start cannot be saved = %+v, want it refused", r)
 					}
 				}

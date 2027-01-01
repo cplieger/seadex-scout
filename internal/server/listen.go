@@ -165,7 +165,7 @@ func (l *Listeners) Serve(ctx context.Context) error {
 	select {
 	case <-idle:
 	case <-time.After(cutOffWait):
-		l.s.log.Warn("app.request.still_running", "detail", "a request still runs after it was cut off; the shutdown goes on")
+		l.s.log.Warn("lifecycle.part.cut", "stage", "ports", "detail", "a request still runs after it was cut off; the shutdown goes on")
 	}
 	return err
 }

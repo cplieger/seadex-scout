@@ -5,7 +5,7 @@ import { checkDOM, type Finding } from "@cplieger/ui/testing";
 import { describe, expect, it } from "vitest";
 
 import indexPage from "../index.html?raw";
-import loginPage from "../login.html?raw";
+import signInPage from "../sign-in.html?raw";
 
 const iconsOption = { base: "/icons/" };
 const icons = createIcons(iconsOption);
@@ -558,7 +558,7 @@ describe("checkDOM over the forms the type checker cannot follow", () => {
 describe("the pages v3 serves", () => {
   it.each([
     ["index.html", indexPage],
-    ["login.html", loginPage],
+    ["sign-in.html", signInPage],
   ])("draw %s with the design language only, before any script runs", (_file, html) => {
     const page = new DOMParser().parseFromString(html, "text/html");
     expect(checkDOM(page, { authored: true, styles: ["/app.css"] })).toEqual([]);

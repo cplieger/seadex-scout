@@ -98,23 +98,23 @@ func TestFullCheckSkipsArr(t *testing.T) {
 		want passes.Skip
 	}{
 		{
-			name: "a 503 is walk-failed with arr_status transient",
+			name: "a 503 is walk_failed with arr_status transient",
 			fail: func(u *upstreamFakes) { u.failLists(0, http.StatusServiceUnavailable, 0) },
-			want: passes.Skip{Arr: library.ArrSonarr, Reason: "walk-failed", Failure: arrwalk.ArrFailure{
+			want: passes.Skip{Arr: library.ArrSonarr, Reason: "walk_failed", Failure: arrwalk.ArrFailure{
 				Code: arrwalk.FailureStatus, Status: http.StatusServiceUnavailable, Transient: true,
 			}},
 		},
 		{
-			name: "a refused port is walk-failed with arr_unreachable refused",
+			name: "a refused port is walk_failed with arr_unreachable refused",
 			fail: func(u *upstreamFakes) { refusePort(t, u.sonarr) },
-			want: passes.Skip{Arr: library.ArrSonarr, Reason: "walk-failed", Failure: arrwalk.ArrFailure{
+			want: passes.Skip{Arr: library.ArrSonarr, Reason: "walk_failed", Failure: arrwalk.ArrFailure{
 				Code: arrwalk.FailureUnreachable, Cause: "refused",
 			}},
 		},
 		{
-			name: "an empty list is walk-empty",
+			name: "an empty list is walk_empty",
 			fail: func(u *upstreamFakes) { u.setSeries() },
-			want: passes.Skip{Arr: library.ArrSonarr, Reason: "walk-empty"},
+			want: passes.Skip{Arr: library.ArrSonarr, Reason: "walk_empty"},
 		},
 	}
 	for _, tc := range skips {
@@ -1312,8 +1312,8 @@ func TestPassesAgainstModel(t *testing.T) {
 				if !mapStored && !anyOverride {
 					// With no stored mapping or override the re-check has no
 					// index to match against and writes only its run row.
-					if rec.Kind != passes.KindEntry || rec.Result != passes.ResultDegraded || !slices.Equal(rec.Reasons, []string{"mapping-unusable"}) {
-						rt.Fatalf("%s: the re-check of %d with no stored mapping finished %s %s %v, want a degraded entry pass, mapping-unusable", label, id, rec.Kind, rec.Result, rec.Reasons)
+					if rec.Kind != passes.KindEntry || rec.Result != passes.ResultDegraded || !slices.Equal(rec.Reasons, []string{"mapping_unusable"}) {
+						rt.Fatalf("%s: the re-check of %d with no stored mapping finished %s %s %v, want a degraded entry pass, mapping_unusable", label, id, rec.Kind, rec.Result, rec.Reasons)
 					}
 					break
 				}
@@ -1996,7 +1996,7 @@ func TestSkippedArrKeepsDismissals(t *testing.T) {
 
 	up.failLists(0, http.StatusServiceUnavailable, 0)
 	p.clock.advance(time.Hour)
-	if rep := p.run(t.Context(), passes.KindFull); rep.Degraded != "walk-failed" {
+	if rep := p.run(t.Context(), passes.KindFull); rep.Degraded != "walk_failed" {
 		t.Fatalf("the full check with Sonarr down = %+v, want it to lack a walk", rep)
 	}
 	if _, ok := p.copies(t)[k]; ok {

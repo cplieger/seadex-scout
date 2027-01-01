@@ -143,10 +143,10 @@ func TestRunRows(t *testing.T) {
 		rec.Phase, rec.Step = "arrs_walked", passes.Step{N: 3, Of: 8}
 		rec.Finish = passes.Finish{
 			At: t0.Add(time.Minute), Result: passes.ResultDegraded,
-			Reasons: []string{"walk-empty", "anilist-degraded", "mapping-stale"},
+			Reasons: []string{"walk_empty", "anilist_degraded", "mapping_stale"},
 			Skipped: []passes.Skip{
-				{Arr: "sonarr", Reason: "walk-failed", Failure: arrwalk.ArrFailure{Code: "arr_unreachable", Cause: "refused"}},
-				{Arr: "radarr", Reason: "walk-empty"},
+				{Arr: "sonarr", Reason: "walk_failed", Failure: arrwalk.ArrFailure{Code: "arr_unreachable", Cause: "refused"}},
+				{Arr: "radarr", Reason: "walk_empty"},
 			},
 			Partial:   map[string]int{"sonarr": 3},
 			Counts:    passes.Counts{Judged: 700, Changed: 4},
@@ -165,12 +165,12 @@ func TestRunRows(t *testing.T) {
 		if rec.Phase != "arrs_walked" || rec.Step != (passes.Step{N: 3, Of: 8}) {
 			t.Errorf("phase = %q %v, want the phase and step it reached, arrs_walked 3 of 8", rec.Phase, rec.Step)
 		}
-		if !slices.Equal(rec.Reasons, []string{"walk-empty", "anilist-degraded", "mapping-stale"}) {
+		if !slices.Equal(rec.Reasons, []string{"walk_empty", "anilist_degraded", "mapping_stale"}) {
 			t.Errorf("reasons = %q, want them in the order given, most severe first", rec.Reasons)
 		}
 		wantSkipped := []passes.Skip{
-			{Arr: "radarr", Reason: "walk-empty"},
-			{Arr: "sonarr", Reason: "walk-failed", Failure: arrwalk.ArrFailure{Code: "arr_unreachable", Cause: "refused"}},
+			{Arr: "radarr", Reason: "walk_empty"},
+			{Arr: "sonarr", Reason: "walk_failed", Failure: arrwalk.ArrFailure{Code: "arr_unreachable", Cause: "refused"}},
 		}
 		if !slices.Equal(rec.Skipped, wantSkipped) {
 			t.Errorf("skipped = %+v, want %+v", rec.Skipped, wantSkipped)
@@ -192,8 +192,8 @@ func TestRunRows(t *testing.T) {
 	t.Run("a skipped arr's episode budget keeps its counts", func(t *testing.T) {
 		f := openRuns(t)
 		id := f.open(t, passes.KindFull, t0, t0.Add(time.Second))
-		budget := passes.Skip{Arr: "sonarr", Reason: "walk-failed", Failure: arrwalk.ArrFailure{Code: arrwalk.FailureEpisodesFailed, Failed: 5, Kept: 40}}
-		f.finish(t, id, &passes.Finish{At: t0.Add(time.Minute), Result: passes.ResultDegraded, Reasons: []string{"walk-failed"}, Skipped: []passes.Skip{budget}})
+		budget := passes.Skip{Arr: "sonarr", Reason: "walk_failed", Failure: arrwalk.ArrFailure{Code: arrwalk.FailureEpisodesFailed, Failed: 5, Kept: 40}}
+		f.finish(t, id, &passes.Finish{At: t0.Add(time.Minute), Result: passes.ResultDegraded, Reasons: []string{"walk_failed"}, Skipped: []passes.Skip{budget}})
 		if got := f.record(t, id).Skipped; !slices.Equal(got, []passes.Skip{budget}) {
 			t.Errorf("skipped = %+v, want %+v", got, []passes.Skip{budget})
 		}
@@ -277,7 +277,7 @@ func TestLatest(t *testing.T) {
 		f.ran(t, passes.KindFull, passes.ResultOK, t0)
 		day := t0.Add(24 * time.Hour)
 		idle := f.open(t, passes.KindFull, day.Add(-2*time.Minute), day.Add(-time.Minute))
-		f.finish(t, idle, &passes.Finish{At: day, Result: passes.ResultDegraded, Reasons: []string{"walk-failed"}})
+		f.finish(t, idle, &passes.Finish{At: day, Result: passes.ResultDegraded, Reasons: []string{"walk_failed"}})
 		want := passes.Latest{Finished: day, FinishedRun: idle, Full: day, CompletedFull: t0}
 		if l := f.latest(t); l != want {
 			t.Errorf("latest = %+v, want %+v", l, want)

@@ -254,7 +254,7 @@ func (c *composed) sayInForce(ctx context.Context) {
 	if err != nil {
 		slog.Warn("settings.start_line.cut", "detail", "the settings of the pages, of the backups and the own mappings could not be read for the line that lists them", "error", err)
 	}
-	slog.Info("settings.values.in_force",
+	slog.Info("settings.values.loaded",
 		settings.SectionSonarr, s.connections.Sonarr, settings.SectionRadarr, s.connections.Radarr, settings.SectionIndexer, s.indexer,
 		settings.SectionChecks, s.checks, settings.SectionFilters, s.filters, settings.SectionDisplay, display, settings.SectionLog, s.log,
 		settings.SectionGeneral, s.general, settings.SectionBackups, backups,
@@ -732,14 +732,6 @@ func goneComponents(f *settings.Follows) (ids []string) {
 	return ids
 }
 
-// addressGates is the gate each address in the settings is the destination of. What refused
-// a key at the old address says nothing of it at the new one, also when the process ends
-// before the save is in force (forget).
-var addressGates = map[string]string{
-	settings.SectionSonarr + ".url": gates.Sonarr, settings.SectionRadarr + ".url": gates.Radarr,
-	settings.SectionIndexer + ".nyaa_torznab_url": gates.ProwlarrNyaa, settings.SectionIndexer + ".ab_torznab_url": gates.ProwlarrAB,
-}
-
 // follow saves in tx what follows from a save of section, and answers how many copies
 // have another state now.
 func (c *composed) follow(tx *store.Tx, section string, changed []string, f *settings.Follows) (copies int, err error) {
@@ -749,7 +741,7 @@ func (c *composed) follow(tx *store.Tx, section string, changed []string, f *set
 		err = c.schema.inputs.ForgetReads(tx, f.Moved)
 	}
 	for _, field := range changed {
-		if gate := addressGates[section+"."+field]; err == nil && gate != "" {
+		if gate := gates.OfAddress[section+"."+field]; err == nil && gate != "" {
 			err = gates.ForgetDisables(tx, gate)
 		}
 	}

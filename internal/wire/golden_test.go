@@ -212,8 +212,8 @@ var goldens = map[string]any{
 					{Phase: wire.PhaseMatching, DurationMS: 3300},
 					{Phase: wire.PhasePublishing, DurationMS: 1800},
 				},
-				Reasons: []string{"walk-failed"}, ID: 88, Judged: 700, Changed: 3, Removed: 2, Findings: 1, NewItems: 4,
-				Skipped: []wire.SkippedArr{{Arr: wire.ArrSonarr, Reason: "walk-failed", Failure: &wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused}}},
+				Reasons: []string{"walk_failed"}, ID: 88, Judged: 700, Changed: 3, Removed: 2, Findings: 1, NewItems: 4,
+				Skipped: []wire.SkippedArr{{Arr: wire.ArrSonarr, Reason: "walk_failed", Failure: &wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused}}},
 			}},
 			{Kind: wire.ActivityGrab, Grab: &imported},
 		}, NextCursor: "c2VhbGVkLW5leHQ", Total: 120},
@@ -268,8 +268,8 @@ var goldens = map[string]any{
 		},
 	},
 	"feed_key_created": wire.FeedKeyCreated{
-		Key:     "ssf_test-key",
-		FeedKey: wire.FeedKey{CreatedAt: at1, Name: "Sonarr", Prefix: "ssf_test", Suffix: "-key", ID: 3},
+		Key:     "seadex_scout_feed_test-key",
+		FeedKey: wire.FeedKey{CreatedAt: at1, Name: "Sonarr", Prefix: "seadex_scout_feed_test", Suffix: "-key", ID: 3},
 	},
 	"component_arr": wire.ComponentDetail{
 		Envelope:  wire.NewEnvelope(90311, "v3.0.0-dev.3"),

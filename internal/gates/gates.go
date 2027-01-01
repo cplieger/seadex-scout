@@ -19,6 +19,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
 	"github.com/cplieger/seadex-scout/internal/indexer"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
@@ -138,11 +139,22 @@ func (gs *Gates) DisabledAt(ctx context.Context, name string, key masked.Secret)
 	return time.Time{}, nil
 }
 
-// tell names the gates that refuse the entered URL. TestTheGateTakesWhatASaveTakes keeps
+// OfAddress is the gate each address in the settings is the destination of. What refused
+// a key at the old address says nothing of it at the new one, also when the process ends
+// before the save is in force.
+var OfAddress = map[string]string{
+	settings.SectionSonarr + ".url": Sonarr, settings.SectionRadarr + ".url": Radarr,
+	settings.SectionIndexer + ".nyaa_torznab_url": ProwlarrNyaa, settings.SectionIndexer + ".ab_torznab_url": ProwlarrAB,
+}
+
+// tell names the addresses that a gate refuses. TestTheGateTakesWhatASaveTakes keeps
 // that from happening.
 func (gs *Gates) tell(refused []string) {
-	if len(refused) > 0 {
-		gs.opts.Logger.Error("connection.address.refused", "detail", "an address in the settings cannot be used, so nothing is sent there; enter it again", "gates", refused)
+	for setting, gate := range OfAddress {
+		if !slices.Contains(refused, gate) {
+			continue
+		}
+		gs.opts.Logger.Error("settings.value.refused", "setting", setting, "detail", "an address in the settings cannot be used, so nothing is sent there; enter it again")
 	}
 }
 

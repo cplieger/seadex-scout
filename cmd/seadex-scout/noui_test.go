@@ -20,7 +20,7 @@ func TestNoUIDaemonServesNoPage(t *testing.T) {
 	get := func(target string) *httptest.ResponseRecorder {
 		return p.serveDaemon(t, httptest.NewRequest(http.MethodGet, secureURL+target, nil))
 	}
-	for _, target := range []string{"/", "/login", "/entry/42", "/settings/display", "/library/42", "/assets/app-X.js"} {
+	for _, target := range []string{"/", "/sign-in", "/entry/42", "/settings/display", "/library/42", "/assets/app-X.js"} {
 		w := get(target)
 		var body httpwire.Envelope
 		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != http.StatusNotFound || body.Code != wire.CodeNotFound {

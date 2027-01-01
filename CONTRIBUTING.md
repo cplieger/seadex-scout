@@ -31,7 +31,7 @@ npm run e2e
 
 The tests run in headless Chromium through Vitest Browser Mode. A file named `*.node.test.ts` runs in Node instead, and `*.touch.test.ts` and `*.pointer.test.ts` each get a browser page of their own. `npm run e2e` runs the Playwright specs in `web/e2e/` in Chromium, Firefox and WebKit, against the real binary built with the `seadex_scout_e2e` tag, which serves the bundle, fakes every upstream in-process and adds test-only routes to start a pass and advance its clock. Then, from the repository root, run `go generate ./internal/webui/...` and `go test ./internal/webui/... .`. A checkout that never ran the bundle skips `TestE2EEmptyPageOverTheEmbeddedBundle` under the `seadex_scout_e2e` tag; the image build runs it right after `go generate` with `SEADEX_SCOUT_REQUIRE_BUNDLE=1`, which turns a missing bundle into a failure.
 
-The `noui` build tag compiles the API with no UI: `/`, `/login` and every other path off `/api/` answer 404 `not_found`, while every API route and the Torznab feed answer as in a UI build. Every API test must pass in it, so run `go test -tags noui ./...` beside `go test ./...`.
+The `noui` build tag compiles the API with no UI: `/`, `/sign-in` and every other path off `/api/` answer 404 `not_found`, while every API route and the Torznab feed answer as in a UI build. Every API test must pass in it, so run `go test -tags noui ./...` beside `go test ./...`.
 
 - `web/src/api/` is generated from the product table by `go generate ./internal/wirespec/...`, run from the repository root. Never edit it by hand.
 - The client composes `@cplieger/ui` elements and writes no look of its own. `src/css/01-app.css` holds only the seed block. No CSS, TypeScript or HTML source holds a colour literal.

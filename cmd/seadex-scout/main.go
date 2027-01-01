@@ -133,12 +133,30 @@ func logFailure(err error, dir string) {
 	ctx := context.Background()
 	switch {
 	case errors.Is(err, context.Canceled):
-		slog.LogAttrs(ctx, slog.LevelWarn, "app.server.start_interrupted", attrs...)
+		slog.LogAttrs(ctx, slog.LevelWarn, "app.start.cancelled", attrs...)
 	case errors.Is(err, errUnknownCommit):
-		slog.LogAttrs(ctx, slog.LevelWarn, "app.server.stopped", append(attrs, slog.String("detail", "nobody knows whether the last save is on the disk; the next start reads what is there"))...)
+		slog.LogAttrs(ctx, slog.LevelWarn, "app.run.failed", append(attrs, slog.String("stage", "store"), slog.String("detail", "nobody knows whether the last save is on the disk; the next start reads what is there"))...)
 	default:
-		slog.LogAttrs(ctx, slog.LevelError, "app.server.start_failed", attrs...)
+		slog.LogAttrs(ctx, slog.LevelError, "app.start.failed", append(attrs, slog.String("stage", stageOf(err)))...)
 	}
+}
+
+// stageOf says at what a start failed.
+func stageOf(err error) string {
+	_, relative := errors.AsType[*relativePathError](err)
+	_, port := errors.AsType[*server.PortError](err)
+	_, file := errors.AsType[*fs.PathError](err)
+	switch {
+	case relative:
+		return "variables"
+	case port:
+		return "ports"
+	case errors.Is(err, sqlitestore.ErrLocked), errors.Is(err, sqlitestore.ErrNetworkFolder):
+		return "store"
+	case file, errors.Is(err, sqlitestore.ErrNotMounted):
+		return "data_folder"
+	}
+	return "start"
 }
 
 // folderFix is what a person can do about err, one of a file below dir that this user may
@@ -280,7 +298,7 @@ func run(dir string) (err error) {
 	normalShutdown := false
 	defer func() {
 		if normalShutdown {
-			slog.Info("app.server.stopped", "cause", context.Cause(ctx))
+			slog.Info("app.stop.finished", "cause", context.Cause(ctx))
 		}
 	}()
 
@@ -564,7 +582,7 @@ func startListener(ctx context.Context, ls *server.Listeners) func() {
 func logListenerStop(ctx context.Context, err error) {
 	switch {
 	case ctx.Err() != nil && errors.Is(err, context.DeadlineExceeded):
-		slog.Warn("app.listener.cut", "detail", "listener shutdown budget expired; in-flight requests aborted", "error", err, "cause", context.Cause(ctx))
+		slog.Warn("lifecycle.part.cut", "stage", "ports", "detail", "the time for the stop was over, so what still ran on the ports was cut off", "error", err, "cause", context.Cause(ctx))
 	case shutdown.Is(ctx, err):
 		slog.Warn("app.listener.stopped", "error", err, "cause", context.Cause(ctx))
 	default:

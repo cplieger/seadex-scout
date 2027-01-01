@@ -122,13 +122,13 @@ func TestEveryLoopExitLogs(t *testing.T) {
 		},
 		"a degraded pass": {
 			script: quickRun(func(context.Context, passes.Request) passes.Outcome {
-				return passes.Outcome{OK: true, Reason: "anilist-degraded"}
+				return passes.Outcome{OK: true, Reason: "anilist_degraded"}
 			}),
-			want: map[uint64]runExit{1: {outcome: passes.ResultDegraded, stored: stored, reasons: []string{"anilist-degraded"}}},
+			want: map[uint64]runExit{1: {outcome: passes.ResultDegraded, stored: stored, reasons: []string{"anilist_degraded"}}},
 		},
 		"a failed pass": {
-			script: quickRun(func(context.Context, passes.Request) passes.Outcome { return passes.Outcome{Reason: "walk-failed"} }),
-			want:   map[uint64]runExit{1: {outcome: passes.ResultFailed, stored: stored, reasons: []string{"walk-failed"}}},
+			script: quickRun(func(context.Context, passes.Request) passes.Outcome { return passes.Outcome{Reason: "walk_failed"} }),
+			want:   map[uint64]runExit{1: {outcome: passes.ResultFailed, stored: stored, reasons: []string{"walk_failed"}}},
 		},
 		"a panicking pass": {
 			script: quickRun(func(context.Context, passes.Request) passes.Outcome { panic("boom") }),

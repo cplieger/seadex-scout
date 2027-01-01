@@ -135,7 +135,7 @@ func TestExportFilesTellWhatTheyRestOn(t *testing.T) {
 		return out
 	}
 	partial := func(missing ...passes.Missing) passes.Finish {
-		return passes.Finish{Result: passes.ResultDegraded, Compared: true, Reasons: []string{"partial-walk"}, Missing: missing}
+		return passes.Finish{Result: passes.ResultDegraded, Compared: true, Reasons: []string{"partial_walk"}, Missing: missing}
 	}
 	want("before a check", "", "No whole check has ended yet.", about{})
 	first := ended(3*time.Hour, passes.Finish{Result: passes.ResultFailed, Reasons: []string{"pass failed"}})
@@ -158,7 +158,7 @@ func TestExportFilesTellWhatTheyRestOn(t *testing.T) {
 	want("after one that lacked more", "-full-check-2026-11-09T1110Z-partial", lacked, about{LastCheck: last, LastWholeCheck: whole})
 
 	ended(30*time.Minute, passes.Finish{Result: passes.ResultInterrupted})
-	later := ended(20*time.Minute, passes.Finish{Result: passes.ResultDegraded, Reasons: []string{"walk-failed"}, Missing: []passes.Missing{passes.MissingLibrary("sonarr"), passes.MissingLibrary("radarr")}})
+	later := ended(20*time.Minute, passes.Finish{Result: passes.ResultDegraded, Reasons: []string{"walk_failed"}, Missing: []passes.Missing{passes.MissingLibrary("sonarr"), passes.MissingLibrary("radarr")}})
 	want("after one that compared nothing", "-full-check-2026-11-09T1110Z-partial",
 		lacked+" A later one ended 2026-11-09 11:40 UTC and compared nothing, because it could not read Sonarr and Radarr.",
 		about{LastCheck: last, LaterCheck: later, LastWholeCheck: whole})

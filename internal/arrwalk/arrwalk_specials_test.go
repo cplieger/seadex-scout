@@ -115,7 +115,7 @@ func TestWalkSonarrSeasonZeroFileWithoutFileIDLeavesSpecialsUnknown(t *testing.T
 		t.Errorf("Walk with hasFile and no file id on S00E09 = specials %+v failed %v partial %v; want unknown specials on a comparable item",
 			it.Specials, it.Failed, snap.Partial)
 	}
-	if !rec.HasAttr("library.specials.file_missing", "id", "1") {
+	if !rec.HasAttr("library.specials.file_missing", "series_id", "1") {
 		t.Errorf("messages = %q, want the file-unknown WARN naming series 1", rec.Messages())
 	}
 }
@@ -134,7 +134,7 @@ func TestWalkSonarrSeasonZeroFileWithNoListedEpisodeWarns(t *testing.T) {
 	if it := snap.Items[0]; !it.SpecialsUnknown() {
 		t.Errorf("Walk with a season-0 file and no positive season-0 episode = specials %+v, want unknown", it.Specials)
 	}
-	if !rec.HasAttr("library.specials.episode_missing", "id", "1") {
+	if !rec.HasAttr("library.specials.episode_missing", "series_id", "1") {
 		t.Errorf("messages = %q, want the empty-list WARN naming series 1", rec.Messages())
 	}
 }

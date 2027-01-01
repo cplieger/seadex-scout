@@ -97,8 +97,8 @@ func TestQueryTotalUpstreamFailureReturnsFault(t *testing.T) {
 	}
 	if fault == nil {
 		t.Errorf("fault = nil, want a torznabFault (a total upstream failure must render a Torznab <error>, not an empty feed)")
-	} else if fault.summary != "upstream query failed" {
-		t.Errorf("fault.summary = %q, want %q", fault.summary, "upstream query failed")
+	} else if fault.code != "upstream_query_failed" {
+		t.Errorf("fault.code = %q, want %q", fault.code, "upstream_query_failed")
 	}
 	if !rec.Contains("feed.search.failed") {
 		t.Errorf("upstream failure not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))

@@ -256,9 +256,9 @@ func TestMonitoringFacts(t *testing.T) {
 		}
 		row, _ := runRowOf(p.passRows(t, owner), run.ID)
 		if !slices.ContainsFunc(row.Skipped, func(s wire.SkippedArr) bool {
-			return s.Arr == wire.ArrSonarr && s.Reason == "walk-failed" && s.Failure != nil
+			return s.Arr == wire.ArrSonarr && s.Reason == "walk_failed" && s.Failure != nil
 		}) {
-			t.Errorf("the pass's row skipped %+v, want sonarr skipped walk-failed with its failure", row.Skipped)
+			t.Errorf("the pass's row skipped %+v, want sonarr skipped walk_failed with its failure", row.Skipped)
 		}
 	})
 

@@ -103,7 +103,7 @@ func TestHealthSubcommand(t *testing.T) {
 func startFailure(t *testing.T, out string) logRecord {
 	t.Helper()
 	for _, r := range parseLines(out) {
-		if r.level() == "ERROR" && r.msg() == "app.server.start_failed" {
+		if r.level() == "ERROR" && r.msg() == "app.start.failed" {
 			return r
 		}
 	}
@@ -155,8 +155,8 @@ func TestHeldPortEndsTheStart(t *testing.T) {
 			if code != 1 {
 				t.Fatalf("exit %d with %s held, want 1; output:\n%s", code, held.Addr(), out)
 			}
-			if r := startFailure(t, out); r.str("error_kind") != "address already in use" || r.str("error") != "" {
-				t.Errorf("the ERROR %v, want error_kind address already in use and no error text", r)
+			if r := startFailure(t, out); r.str("error_type") != "address already in use" || r.str("error") != "" {
+				t.Errorf("the ERROR %v, want error_type address already in use and no error text", r)
 			}
 			if strings.Contains(out, held.Addr().String()) {
 				t.Errorf("the output names the held address %s:\n%s", held.Addr(), out)
@@ -176,8 +176,8 @@ func TestOpsPortOnTheProductPortRefusesStart(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("exit %d, want 1; output:\n%s", code, out)
 	}
-	if r := startFailure(t, out); r.str("error_kind") == "" || r.str("error") != "" {
-		t.Errorf("the ERROR %v, want an error_kind and no error text", r)
+	if r := startFailure(t, out); r.str("error_type") == "" || r.str("error") != "" {
+		t.Errorf("the ERROR %v, want an error_type and no error text", r)
 	}
 }
 

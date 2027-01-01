@@ -211,7 +211,7 @@ func (c *Comparer) compareOne(m *match.Match) Outcome {
 	}
 	if d.Withheld == align.WithheldAniList {
 		c.log.Debug("compare.entry.withheld", "detail", "Sonarr's AniList ids exclude this entry",
-			"anilist_id", entry.AniListID, "series", logattr.Text(m.Item.Title), "series_anilist_ids", m.Item.AniListIDs)
+			"al_id", entry.AniListID, "series", logattr.Text(m.Item.Title), "series_anilist_ids", m.Item.AniListIDs)
 	}
 	switch d.Outcome {
 	case align.OutcomeNoFile:

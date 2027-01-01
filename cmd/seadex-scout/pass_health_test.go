@@ -92,8 +92,8 @@ func TestPublishStoresHealthAndTheFinish(t *testing.T) {
 	f.serve(t, up, p.clock.now())
 
 	run := p.runExecuted(t, passes.KindFull)
-	if run.Result != passes.ResultDegraded || len(run.Skipped) != 1 || run.Skipped[0].Arr != "radarr" || run.Skipped[0].Reason != "walk-empty" {
-		t.Errorf("first run = result %q, skipped %+v; want degraded with radarr skipped walk-empty", run.Result, run.Skipped)
+	if run.Result != passes.ResultDegraded || len(run.Skipped) != 1 || run.Skipped[0].Arr != "radarr" || run.Skipped[0].Reason != "walk_empty" {
+		t.Errorf("first run = result %q, skipped %+v; want degraded with radarr skipped walk_empty", run.Result, run.Skipped)
 	}
 	want := map[string]healthstate.Verdict{
 		"arr:sonarr": {State: healthstate.OK},
@@ -201,7 +201,7 @@ func (p *passHarness) latest(t *testing.T) (l passes.Latest) {
 
 // TestEveryArrWalkFailingIsDegraded runs a full check whose every configured
 // arr's list fails: the
-// run finishes degraded walk-failed and uncompared, the arrs read Failing,
+// run finishes degraded walk_failed and uncompared, the arrs read Failing,
 // the scout reads Degraded, and the run puts the next deadline off, so an arr
 // outage is never the app's own fault. It is no completed full check, so three
 // days of it raise an alert.
@@ -214,8 +214,8 @@ func TestEveryArrWalkFailingIsDegraded(t *testing.T) {
 	up.failLists(0, http.StatusServiceUnavailable, http.StatusServiceUnavailable)
 
 	run := p.runExecuted(t, passes.KindFull)
-	if run.Result != passes.ResultDegraded || run.Compared || !slices.Equal(run.Reasons, []string{"walk-failed"}) || len(run.Skipped) != 2 {
-		t.Errorf("run = result %q, compared %v, reasons %v, skipped %+v; want degraded, uncompared, walk-failed, both arrs skipped",
+	if run.Result != passes.ResultDegraded || run.Compared || !slices.Equal(run.Reasons, []string{"walk_failed"}) || len(run.Skipped) != 2 {
+		t.Errorf("run = result %q, compared %v, reasons %v, skipped %+v; want degraded, uncompared, walk_failed, both arrs skipped",
 			run.Result, run.Compared, run.Reasons, run.Skipped)
 	}
 	for _, id := range []string{"arr:sonarr", "arr:radarr"} {
@@ -283,7 +283,7 @@ func TestAnArrThatAnswersAgainIsNoFaultAnyMore(t *testing.T) {
 
 // TestUnstoredFinishesCarryTheirOutcome reads the run rows the executor
 // writes for passes whose finish the publish did not store: a
-// quick check whose probe fails finishes degraded probe-failed and
+// quick check whose probe fails finishes degraded probe_failed and
 // uncompared, and a re-evaluate whose publish is refused finishes failed.
 func TestUnstoredFinishesCarryTheirOutcome(t *testing.T) {
 	t.Parallel()
@@ -300,8 +300,8 @@ func TestUnstoredFinishesCarryTheirOutcome(t *testing.T) {
 		defer up.failLists(0, 0, 0)
 		p.clock.advance(time.Minute)
 		run := p.runExecuted(t, passes.KindQuick)
-		if run.Result != passes.ResultDegraded || run.Compared || !slices.Equal(run.Reasons, []string{"probe-failed"}) {
-			t.Errorf("run = result %q, compared %v, reasons %v; want degraded, uncompared, probe-failed", run.Result, run.Compared, run.Reasons)
+		if run.Result != passes.ResultDegraded || run.Compared || !slices.Equal(run.Reasons, []string{"probe_failed"}) {
+			t.Errorf("run = result %q, compared %v, reasons %v; want degraded, uncompared, probe_failed", run.Result, run.Compared, run.Reasons)
 		}
 	})
 	t.Run("a re-evaluate whose publish fails", func(t *testing.T) {

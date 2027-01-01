@@ -29,7 +29,7 @@ func WriteTimeout() time.Duration {
 	return searchReplyBudget + time.Minute
 }
 
-// feedKeyNotSet is the API Disabled answer's and its log line's reason.
+// feedKeyNotSet is the API Disabled answer's reason.
 const feedKeyNotSet = "no feed key set: create one in Settings → Indexer"
 
 // notSetUp is the API Disabled reason while no Prowlarr Torznab URL is set.
@@ -216,13 +216,13 @@ func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, a *a
 		// Fail closed: the passkey-bearing feed is never served behind an absent
 		// gate, and "API Disabled" stays distinct from the wrong-key answer, which
 		// an arr shows as an invalid API key.
-		ix.log.Error("feed.request.refused", "reason", feedKeyNotSet, "scope", feedscope.For(r.Host, r.URL.Path))
+		ix.log.Error("feed.request.refused", "code", "no_feed_key", "scope", feedscope.For(r.Host, r.URL.Path))
 		writeDisabled(w, feedKeyNotSet)
 		return false
 	case errors.Is(err, feedkeys.ErrRefused):
 		// The two limiters answer before this line and the access logger, so it is
 		// capped for each address and for the requests without a key.
-		ix.log.Info("feed.request.refused", "reason", "bad apikey", "scope", feedscope.For(r.Host, r.URL.Path), "client_ip", ix.clientIP(r))
+		ix.log.Info("feed.request.refused", "code", "bad_apikey", "scope", feedscope.For(r.Host, r.URL.Path), "client_ip", ix.clientIP(r))
 		writeRefusal(w, http.StatusOK, codeBadCredentials, badCredentials)
 		ix.facts.refuse(ix.now())
 		return false
@@ -244,7 +244,7 @@ func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, a *a
 func (ix *Indexer) requireScope(w http.ResponseWriter, r *http.Request) (string, bool) {
 	scope := feedscope.For(r.Host, r.URL.Path)
 	if scope == "" {
-		ix.log.Info("feed.request.refused", "reason", "no tracker scope", "client_ip", ix.clientIP(r))
+		ix.log.Info("feed.request.refused", "code", "no_tracker_scope", "client_ip", ix.clientIP(r))
 		writeRefusal(w, http.StatusOK, codeNoSuchItem, "No such item: address a tracker feed at /nyaa or /ab")
 		return "", false
 	}
@@ -274,7 +274,7 @@ func (ix *Indexer) rejectMissingABPasskey(w http.ResponseWriter, q url.Values, s
 		return false
 	}
 	WriteError(w, "AnimeBytes passkey not set: save it in Settings → Indexer to serve the AnimeBytes feed")
-	ix.log.Info("feed.request.refused", "scope", scope, "reason", "ab passkey not set")
+	ix.log.Info("feed.request.refused", "scope", scope, "code", "ab_passkey_not_set")
 	return true
 }
 
@@ -289,7 +289,7 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 	// fault cannot be forgotten into a false-empty feed.
 	if fault != nil {
 		writeRefusal(w, fault.status, codeUnknown, fault.detail)
-		ix.log.Info("feed.request.refused", "scope", scope, "reason", fault.summary)
+		ix.log.Info("feed.request.refused", "scope", scope, "code", fault.code)
 		return
 	}
 	doc, rendered := renderFeed(items)
