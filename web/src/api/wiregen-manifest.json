@@ -1645,6 +1645,36 @@
     {
       "go": {
         "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "ChangedTable"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbChangedTable"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "ChangedTable"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeChangedTable"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "ChangedTable"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ChangedTable"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
         "name": "ChangesQuery"
       },
       "ts": {
@@ -1660,6 +1690,46 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "ChangesQuery"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "CheckedFile"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbCheckedFile"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "CheckedFile"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "settingsImportCheckEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "CheckedFile"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeCheckedFile"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "CheckedFile"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CheckedFile"
       }
     },
     {
@@ -1755,31 +1825,31 @@
     {
       "go": {
         "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "ImportQuery"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbImportQuery"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "ImportQuery"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ImportQuery"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
         "name": "Imported"
       },
       "ts": {
         "file": "arbitraries.gen.ts",
         "export": "arbImported"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/go/storewire/settingsapi",
-        "name": "Imported"
-      },
-      "ts": {
-        "file": "client.gen.ts",
-        "export": "settingsImportEndpoint"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/go/storewire/settingsapi",
-        "name": "Imported"
-      },
-      "ts": {
-        "file": "client.gen.ts",
-        "export": "signinImportEndpoint"
       }
     },
     {

@@ -49,8 +49,9 @@ const (
 	contentMarkdown = "text/markdown"
 )
 
-// unmounted is the part of the sign-in the app does not offer: a login service.
-var unmounted = []string{"oidc", "sso"}
+// unmounted is the part of the sign-in the app does not offer: a login service, and what a
+// file of settings would change of the sign-in, which is nothing.
+var unmounted = []string{"oidc", "sso", "signin.import.check"}
 
 // Table answers the product table over guard, served under [Prefix]. The
 // sign-in's rows are access's own, which admit their callers themselves, and
@@ -72,7 +73,7 @@ func Table(guard *accesswire.Guard, rate httpwire.KeyLimiter, behind *SettingsBe
 		Areas:     areas(),
 		Endpoints: ownRows(),
 		Lists:     view,
-		Adapters:  []httpwire.AdapterUse{use(people, true, unmounted), use(set, false, nil), use(behind.Backups.Adapter(), false, nil), use(&self, false, nil)},
+		Adapters:  []httpwire.AdapterUse{use(people, true, unmounted), use(set, false, unmounted), use(behind.Backups.Adapter(), false, nil), use(&self, false, nil)},
 	}, nil
 }
 
@@ -95,13 +96,12 @@ func Owners() []*httpwire.Owner {
 	return out
 }
 
-// use mounts every row of a but those with one of skip among the words of
-// their name.
+// use mounts every row of a but those that skip names, or a word of whose name it has.
 func use(a *httpwire.Adapter, admits bool, skip []string) httpwire.AdapterUse {
 	u := httpwire.AdapterUse{Adapter: a, Admits: admits}
 	for i := range a.Endpoints {
 		name := a.Endpoints[i].Name
-		if slices.ContainsFunc(strings.FieldsFunc(name, func(r rune) bool { return r == '.' || r == '_' }), func(w string) bool { return slices.Contains(skip, w) }) {
+		if slices.ContainsFunc(strings.FieldsFunc(name, func(r rune) bool { return r == '.' || r == '_' }), func(w string) bool { return slices.Contains(skip, w) }) || slices.Contains(skip, name) {
 			u.Skip = append(u.Skip, name)
 		} else {
 			u.Mount = append(u.Mount, name)

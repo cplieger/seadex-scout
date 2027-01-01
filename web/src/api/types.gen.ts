@@ -623,6 +623,18 @@ export interface Change {
   fields: string[];
 }
 
+/**
+ * ChangedTable says how much of a table of the app would change, such as its connections. A
+ * row that would have another value counts in both.
+ */
+export interface ChangedTable {
+  name: string;
+  /** Removed are the rows of now that would not be there as they are. */
+  removed: number;
+  /** Added are the rows that are not there now. */
+  added: number;
+}
+
 /** ChangesQuery pages through the history. */
 export interface ChangesQuery {
   cursor?: string;
@@ -651,6 +663,55 @@ export interface CheckedField {
   range?: EnvelopeRange;
   code?: string;
   closed?: ClosedValue[];
+}
+
+/**
+ * CheckedFile is what would come of a file of settings. Its fields have the paths with which a
+ * refused import names them, such as mail.port. Its warnings say what the new values delete, once
+ * somebody has confirmed them, and what the rules warn of, with the name of the section.
+ */
+export interface CheckedFile {
+  /** Changed are the fields that are new, by the section that was taken in. */
+  changed: { [key: string]: string[] };
+  /**
+   * Unknown counts, by section, the fields this version does not know. The empty
+   * name has the sections and tables it does not know.
+   */
+  unknown: { [key: string]: number };
+  /** Sections were taken in. */
+  sections: string[];
+  /**
+   * Kept belong to this installation and stay as they were. The values of the
+   * file are offered where the caller has the right of the section, but for a key where a
+   * person has to save some of it.
+   */
+  kept: string[];
+  /**
+   * Absent are sections that the file does not hold, since nobody had saved them
+   * where it was written, or whoever wrote it may not read them there. They stay as
+   * they are.
+   */
+  absent: string[];
+  /**
+   * SecretsMissing are the secrets that a person has to type, such as
+   * mail.password.
+   */
+  secrets_missing: string[];
+  /**
+   * Fields are by the path a refused save names them with, such as
+   * sites[2].address.
+   */
+  fields: { [key: string]: CheckedField };
+  warnings: CheckedWarning[];
+  /** After is each section that would change, with the values it would have. */
+  after: { [key: string]: unknown };
+  /** Tables are the tables that would change. */
+  tables: ChangedTable[];
+  /**
+   * Tag is of the file and of all that it was compared with. Send it with the import, which is
+   * refused with stale_version for another file, and when anything has been saved since.
+   */
+  tag: string;
 }
 
 /**
@@ -1453,7 +1514,13 @@ export interface IgnoreSaved {
   changed: number;
 }
 
-/** Imported is what came of a file. */
+/** ImportQuery is what the import of a file takes beside the file. */
+export interface ImportQuery {
+  /** Tag is that of the check whose answer somebody has said yes to. */
+  tag?: string;
+}
+
+/** Imported is what came of a file, or in a check what would. */
 export interface Imported {
   /** Changed are the fields that are new, by the section that was taken in. */
   changed: { [key: string]: string[] };
@@ -2281,7 +2348,7 @@ export interface Sections {
   missing: string[][];
   /**
    * Confirmed is false until somebody has said that the settings are right: the app has data
-   * from before them, or a restore, a file or a new version has changed what it goes by.
+   * from before them, or a restore, the way back to an earlier state, a file or a new version has changed what it goes by.
    * Waits are the effects it leaves alone until then. The set of the sign-in leaves both out.
    */
   confirmed?: boolean;

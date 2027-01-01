@@ -60,6 +60,7 @@ settings.backups.save.check     POST   /api/settings/backups/check            pe
 settings.confirm                POST   /api/settings/confirm                  person+fresh settings
 settings.export                 GET    /api/settings/export                   both settings
 settings.import                 POST   /api/settings/import                   both settings
+settings.import.check           POST   /api/settings/import/check             both settings
 settings.sonarr.test            POST   /api/settings/sonarr/test              both connections
 settings.radarr.test            POST   /api/settings/radarr/test              both connections
 settings.indexer.test           POST   /api/settings/indexer/test             both connections
@@ -189,3 +190,4 @@ signin.import                        POST   /api/signin/import                  
 - auth.oidc.link.delete
 - auth.sso.readiness
 - auth.sso.apply
+- signin.import.check

@@ -45,6 +45,7 @@ The settings are nine sections: `sonarr`, `radarr`, `indexer`, `checks`, `filter
 | `POST /api/settings/confirm` | Says that the settings are right, under the `tag` of that list. Only the owner can, signed in a moment ago |
 | `GET /api/settings/changes` | Answers who changed which fields and when, newest first, the last 1,000 changes. It never has a value |
 | `GET /api/settings/export` | Answers all sections as one JSON file, with no secret in it. It asks for both `settings` and `connections` |
+| `POST /api/settings/import/check` | Says what such a file would change, and saves nothing. It asks for both rights too |
 | `POST /api/settings/import` | Takes such a file, all of it or nothing. It asks for both rights too |
 
 A save sends every field of the section:
@@ -59,6 +60,8 @@ A save sends every field of the section:
 A secret never comes back in an answer. `secrets` says how each one is: `not_set`, `usable`, or `again`, which means that you have to type it again, because it was sealed with another key file or the settings came from a backup. A save that leaves a secret out keeps it. `"clear": ["api_key"]` removes it.
 
 A field that is refused is named in `fields` with its path and a code, such as `value.url` with `address_user_info` for an address with a user name in it.
+
+Ask the check first, with the same file. `changed` and `after` have the fields that would be new with their values, `fields` what the import would refuse, and `warnings` what the app would delete by the new values. Its `tag` goes with the import, as `?tag=`. Then an import of another file, or after somebody has saved something in between, answers `stale_version`, and you check once more.
 
 An import takes the values of the file in the place of those that are there. The sections `log` and `backups` belong to the installation, so an import leaves them as they are and offers the file's values: `GET /api/settings/log` answers them as `offered` until the next save. The file says which secrets there were, and the answer lists in `secrets_missing` those you have to type. The version of seadex-scout that wrote it takes it, and so does every newer one. A file of a newer version is refused with `settings_file_newer`.
 

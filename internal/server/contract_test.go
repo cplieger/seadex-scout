@@ -385,6 +385,8 @@ func productCases(t *testing.T, f *readsFixture, api *httpwire.API, dropped uint
 	add("signin.import", "", owner, http.MethodPost, "/api/signin/import", "", answered(t, f, api, owner, "/api/signin/export"))
 	add("signin.import", "settings_file_foreign", owner, http.MethodPost, "/api/signin/import", "", `{"app":"another"}`)
 	add("settings.import", "", owner, http.MethodPost, "/api/settings/import", "", exported(t, f))
+	add("settings.import.check", "", owner, http.MethodPost, "/api/settings/import/check", "", exported(t, f))
+	add("settings.import.check", "settings_file_foreign", owner, http.MethodPost, "/api/settings/import/check", "", `{"app":"another"}`)
 	add("settings.import", "settings_file_foreign", owner, http.MethodPost, "/api/settings/import", "", `{"app":"another"}`)
 	add("entries.ignore", "", owner, http.MethodPost, "/api/entries/"+al+"/ignore", "", "")
 	add("entries.ignore", access.CodeRightRequired, readKey, http.MethodPost, "/api/entries/"+al+"/ignore", "", "")

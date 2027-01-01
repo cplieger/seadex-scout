@@ -92,7 +92,7 @@ func (st *Store) ofFile(ctx context.Context, name string) (is []health.Condition
 		return nil, nil
 	}
 	s, err := db.State(ctx)
-	if err != nil && ctx.Err() == nil {
+	if err = errors.Join(s.Why, err); err != nil && ctx.Err() == nil {
 		notAsked.Log(ctx, slog.Default(), slog.LevelWarn, name, "store.conditions.unread", "detail", "not all of what can be wrong with the store could be looked at", "file", name, "unknown", s.Unasked, "error", err)
 	}
 	if name == peopleName {
