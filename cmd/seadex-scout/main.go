@@ -560,6 +560,7 @@ func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 		o.Signs = signs(key, backupPlace)
 	}
 	conf := store.BackupConfig(dir, &o)
+	conf.Keep = allStay(conf.Store.Files)
 	code := storecmd.Run(ctx, conf, args, out, errs)
 	if code == storecmd.Done && slices.Equal(args, []string{"backups"}) {
 		tellFolders(ctx, conf, backupPlace, out)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access/accesswire"
+	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/go/storewire/settingsapi"
@@ -129,11 +130,16 @@ func (c *copies) keep(ctx context.Context, lockedOut bool) error {
 	if !lockedOut && c.begun {
 		return err
 	}
+	return errors.Join(err, c.files.Backups.SetKeep(allStay(c.files.Config().Files)))
+}
+
+// allStay has every backup of files stay, for where nobody can say how many the owner wants.
+func allStay(files []sqlitestore.File) map[string]backup.Keep {
 	all := map[string]backup.Keep{}
-	for _, f := range c.files.Config().Files {
+	for _, f := range files {
 		all[f.Name] = backup.Keep{Nightly: mostKept, ByHand: mostKept, ByKey: mostKept}
 	}
-	return errors.Join(err, c.files.Backups.SetKeep(all))
+	return all
 }
 
 // setZone takes over the time zone of the settings.

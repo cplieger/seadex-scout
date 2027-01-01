@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +16,7 @@ import (
 	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -117,4 +120,32 @@ func TestBackupFaultReachesAnOpenPage(t *testing.T) {
 	defer func() { cancel(); loop.Wait() }()
 	loop.Go(func() { runFeedWatch(ctx, p.c) })
 	s.wantStoreHealth(t, "a failed backup")
+}
+
+// TestABackupByCommandRemovesNone: the command does not know how many backups the owner wants
+// to keep, so it leaves every older one.
+func TestABackupByCommandRemovesNone(t *testing.T) {
+	t.Parallel()
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+	files := p.c.db.db.Files()
+	if err := files.Backups.SetKeep(allStay(files.Config().Files)); err != nil {
+		t.Fatal(err)
+	}
+	for range 10 {
+		storetest.Backup(t, p.c.db.db)
+	}
+	before := p.backupFiles(t)
+	p.close(t)
+	if code := runStoreCommand([]string{"backup"}, p.dir, io.Discard, t.Output()); code != 0 {
+		t.Fatalf("store backup exits %d", code)
+	}
+	after := p.backupFiles(t)
+	if len(before) != 20 || len(after) != 22 {
+		t.Errorf("%d files of backups before the command and %d after it, want the 20 of ten and the 22 of eleven", len(before), len(after))
+	}
+	for _, f := range before {
+		if !slices.Contains(after, f) {
+			t.Errorf("%s is gone", filepath.Base(f))
+		}
+	}
 }

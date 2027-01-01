@@ -197,7 +197,7 @@ On the server, first stop the container with `docker compose stop seadex-scout`.
 | Command | What it does |
 | --- | --- |
 | `docker compose run --rm seadex-scout store check` | Reads the whole store and says what is wrong and what to do. |
-| `docker compose run --rm seadex-scout store backup` | Makes a backup now. |
+| `docker compose run --rm seadex-scout store backup` | Makes a backup now, and removes no older one. |
 | `docker compose run --rm seadex-scout store backups` | Lists the backups, and the older stores that can come back. `--from=/backups/nas` lists those of another folder. While there is none in its own, it names the folders below `/backups` that have some. |
 | `docker compose run --rm seadex-scout store restore <backup>` | Takes a backup back, and lists the settings that count then. Give its name from the list. To take back the settings and the account, give both names. Add `--from=/backups/nas` for one that lies in another folder. |
 | `docker compose run --rm seadex-scout store back` | Returns to the store from before the last update, restore or reset, with the API keys it held. The feed keys you have now stay, as after a restore. |
