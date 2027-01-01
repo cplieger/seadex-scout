@@ -107,10 +107,19 @@ func (t *Tables) gateCopy(tx *store.Tx, c *judged, now store.Millis) (forfeit bo
 }
 
 // announce writes rel, whose id is finding, when the ledger does not have it,
-// and reports whether it wrote.
+// and reports whether it wrote. Of one that it has only what the copy holds is
+// written anew, which is no label.
 func (*Tables) announce(tx *store.Tx, finding string, rel *Release, c *judged, now store.Millis) (bool, error) {
-	known, err := store.Value[bool](tx.Read(), "select exists (select 1 from alerts where finding = ?)", finding)
-	if err != nil || known {
+	was, known, err := store.One(tx.Read(), scanTold, "select finding, facts, announced_at, resolved_at from alerts where finding = ?", finding)
+	if err != nil {
+		return false, err
+	}
+	if known {
+		if was.AnnouncedAt.IsZero() || slices.Equal(was.HeldGroups, rel.HeldGroups) {
+			return false, nil
+		}
+		was.HeldGroups = rel.HeldGroups
+		_, err = tx.Exec("update alerts set facts = ? where finding = ?", store.JSON(&was.Release), finding)
 		return false, err
 	}
 	releases := slices.Compact(slices.Sorted(slices.Values(rel.Releases)))

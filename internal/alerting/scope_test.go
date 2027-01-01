@@ -1,6 +1,7 @@
 package alerting
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -77,7 +78,8 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 			RecommendedGroup: "Group", NyaaURL: "https://nyaa.si/view/1",
 			ABTracker: "AB", ABURL: "https://animebytes.tv/torrent/2/group",
 			SeadexURL: "https://seadex.moe/21/", ArrURL: "http://sonarr:8989/series/one-piece",
-			EntryURL: "https://scout.example/entry/21#sonarr", Action: "better_release", FindingIdentity: "f1",
+			EntryURL: "https://scout.example/entry/21#sonarr", Action: "better_release",
+			ReleaseKey: finding.ReleaseKey([]string{"", "https://nyaa.si/view/1", "https://animebytes.tv/torrent/2/group"}),
 		}
 		if r.Labels != want.labels(want.Finding()) {
 			t.Errorf("labels\n%+v\nwant\n%+v", r.Labels, want.labels(want.Finding()))
@@ -87,6 +89,23 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 		}
 		if len(r.Releases) != 2 || r.Releases[0] != "r1" || r.Releases[1] != "r2" {
 			t.Errorf("releases %v, want the best releases [r1 r2]", r.Releases)
+		}
+	})
+
+	t.Run("another file that is no better is no news", func(t *testing.T) {
+		f := newLedger(t)
+		c := storedCopy(wire.ActionBetterRelease)
+		c.Judged.Holds.Groups = []string{"First"}
+		f.putCopy(t, sonarr21, &c, false)
+		f.gateKeys(t, t0, sonarr21)
+		k, first := one(t, f)
+		c.Judged.Finding, c.Judged.Holds.Groups = "f2", []string{"Second"}
+		f.putCopy(t, sonarr21, &c, false)
+		f.gateKeys(t, t0.Add(time.Hour), sonarr21)
+		if again, r := one(t, f); again != k || r.AnnouncedAt != first.AnnouncedAt || r.ResolvedAt != 0 || r.Labels != first.Labels {
+			t.Errorf("the row %+v under %v, want the one of before with its labels: %+v under %v", r, again, first, k)
+		} else if !slices.Equal(r.Facts.HeldGroups, []string{"Second"}) {
+			t.Errorf("its line would name the held groups %q, want those of today", r.Facts.HeldGroups)
 		}
 	})
 
@@ -353,7 +372,7 @@ func TestFrozenLabelSources(t *testing.T) {
 		{"al_id", "the copy's key", "21"},
 		{"arr", "the copy's key", "sonarr"},
 		{"season", "the copy's scope", "2"},
-		{"finding", "the copy and its finding", keyOf(21, "sonarr", "f1")},
+		{"finding", "the copy and what its finding recommends", keyOf(21, "sonarr", recommended(&c.Judged))},
 		{"title", "the copy", "One Piece"},
 		{"recommended_group", "the headline row", "Head"},
 		{"public_tracker", "the headline row, which holds the public slot", ""},

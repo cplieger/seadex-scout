@@ -84,11 +84,9 @@ type Release struct {
 	EntryURL         string `json:"entry_url,omitempty"`
 	Cause            string `json:"cause,omitempty"`
 	Order            string `json:"order,omitempty"`
-	// FindingIdentity is finding.Identity's value; ReleaseKey digests an unplaced
-	// copy's Unplaced, the identity of an Unverifiable finding.
-	FindingIdentity string   `json:"-"`
-	ReleaseKey      string   `json:"-"`
-	Tags            []string `json:"tags,omitempty"`
+	// ReleaseKey digests what the finding recommends and where that can be had, "" for none.
+	ReleaseKey string   `json:"-"`
+	Tags       []string `json:"tags,omitempty"`
 	// HeldGroups are the groups of the files the copy held.
 	HeldGroups []string `json:"held_groups,omitempty"`
 	// InfoHash is the recommended torrent's, "" where SeaDex has none.
@@ -101,15 +99,11 @@ type Release struct {
 }
 
 // Finding is the finding's id, which its series carries as finding: 12 hex
-// digits over its class, its copy and its identity, so two copies with one
-// recommendation have two. An Unverifiable finding is one per recommendation,
-// whatever its cause.
+// digits over its class, its copy and what it recommends, so two copies with one
+// recommendation have two. What the copy holds is no part of it: another file
+// that is no better is no news.
 func (r *Release) Finding() string {
-	identity := r.FindingIdentity
-	if r.Class == Unverifiable {
-		identity = r.ReleaseKey
-	}
-	sum := sha256.Sum256([]byte(keyenc.Join(string(r.Class), strconv.Itoa(r.AniListID), r.Arr, identity)))
+	sum := sha256.Sum256([]byte(keyenc.Join(string(r.Class), strconv.Itoa(r.AniListID), r.Arr, r.ReleaseKey)))
 	return hex.EncodeToString(sum[:6])
 }
 

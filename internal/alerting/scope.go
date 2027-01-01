@@ -102,7 +102,7 @@ func releaseOf(k view.Key, c *view.Copy, arrURL, publicURL string) Release {
 	r := Release{
 		AniListID: k.AniListID, Arr: k.Arr, Title: c.Title, Season: jd.Scope.Season,
 		SeadexURL: seadex.EntryURL(k.AniListID), ArrURL: arrURL,
-		Action: jd.Action, HeldGroups: jd.Holds.Groups, FindingIdentity: jd.Finding,
+		Action: jd.Action, HeldGroups: jd.Holds.Groups,
 		Cause: jd.PlaceCause, Order: cmp.Or(jd.OrderName, jd.OrderType, "another order"), RecommendedGroup: jd.RecommendedGroup(),
 	}
 	if publicURL != "" {
@@ -114,6 +114,9 @@ func releaseOf(k view.Key, c *view.Copy, arrURL, publicURL string) Release {
 		}
 	}
 	offers := jd.Offers
+	if jd.Finding != "" {
+		r.ReleaseKey = recommended(jd)
+	}
 	if len(jd.Unplaced) > 0 {
 		offers, r.Releases = nil, nil
 		for _, h := range jd.Unplaced {
@@ -126,6 +129,18 @@ func releaseOf(k view.Key, c *view.Copy, arrURL, publicURL string) Release {
 	}
 	setLinks(&r, &jd.Headline, offers)
 	return r
+}
+
+// recommended digests the release that jd's finding recommends, with each link where a best
+// can be had.
+func recommended(jd *view.Judged) string {
+	parts := []string{jd.Headline.Release}
+	for i := range jd.Offers {
+		if o := &jd.Offers[i]; o.Best && o.URL != "" {
+			parts = append(parts, o.URL)
+		}
+	}
+	return finding.ReleaseKey(parts)
 }
 
 // linkSlot is the tracker link label a link lands in.

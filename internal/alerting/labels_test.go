@@ -30,7 +30,6 @@ func fullRelease() Release {
 		EntryURL:         "https://scout.example/entries/21",
 		Action:           "better_release",
 		Tags:             []string{"remux", "1080p"},
-		FindingIdentity:  "21|sonarr|better",
 		ReleaseKey:       "0123456789abcdef0123456789abcdef",
 	}
 }
@@ -95,24 +94,24 @@ func TestReleaseLabels(t *testing.T) {
 	})
 }
 
-// TestFinding holds what a finding's id is made of: its class, its copy and its
-// identity, so the id opens that one finding.
+// TestFinding holds what a finding's id is made of: its class, its copy and what it
+// recommends, so the id opens that one finding. Another file that is no better is none.
 func TestFinding(t *testing.T) {
 	unverifiable := func(r *Release) { r.Class = Unverifiable }
 	for name, tc := range map[string]struct {
 		base, change func(*Release)
 		same         bool
 	}{
-		"a better release's identity":            {change: func(r *Release) { r.FindingIdentity = "other" }},
-		"its AniList entry":                      {change: func(r *Release) { r.AniListID = 22 }},
-		"its arr":                                {change: func(r *Release) { r.Arr = "radarr" }},
-		"its class":                              {change: func(r *Release) { r.Class = mixedGroup }},
-		"its release key":                        {change: func(r *Release) { r.ReleaseKey = "other" }, same: true},
-		"its title":                              {change: func(r *Release) { r.Title = "other" }, same: true},
-		"an unverifiable one's release key":      {base: unverifiable, change: func(r *Release) { r.ReleaseKey = "other" }},
-		"an unverifiable one's AniList entry":    {base: unverifiable, change: func(r *Release) { r.AniListID = 22 }},
-		"an unverifiable one's finding identity": {base: unverifiable, change: func(r *Release) { r.FindingIdentity = "other" }, same: true},
-		"an unverifiable one's cause":            {base: unverifiable, change: func(r *Release) { r.Cause = "not_placed" }, same: true},
+		"what it recommends":                  {change: func(r *Release) { r.ReleaseKey = "other" }},
+		"its AniList entry":                   {change: func(r *Release) { r.AniListID = 22 }},
+		"its arr":                             {change: func(r *Release) { r.Arr = "radarr" }},
+		"its class":                           {change: func(r *Release) { r.Class = mixedGroup }},
+		"what the copy holds":                 {change: func(r *Release) { r.HeldGroups = []string{"other"} }, same: true},
+		"its action":                          {change: func(r *Release) { r.Action = "newer_revision" }, same: true},
+		"its title":                           {change: func(r *Release) { r.Title = "other" }, same: true},
+		"an unverifiable one's release key":   {base: unverifiable, change: func(r *Release) { r.ReleaseKey = "other" }},
+		"an unverifiable one's AniList entry": {base: unverifiable, change: func(r *Release) { r.AniListID = 22 }},
+		"an unverifiable one's cause":         {base: unverifiable, change: func(r *Release) { r.Cause = "not_placed" }, same: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := fullRelease()

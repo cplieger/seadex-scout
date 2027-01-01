@@ -95,7 +95,7 @@ func (f *ledgerFixture) scrape(t *testing.T, v Viewer, at time.Time) []measure.S
 
 func release(alID int, arr, identity string) Release {
 	r := fullRelease()
-	r.AniListID, r.Arr, r.FindingIdentity = alID, arr, identity
+	r.AniListID, r.Arr, r.ReleaseKey = alID, arr, identity
 	return r
 }
 

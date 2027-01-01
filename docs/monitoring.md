@@ -70,7 +70,7 @@ A release finding is one series with exactly these 18 labels. A label with no va
 | `seadex_tags` | one line naming the finding and the release it recommends, joined by ` · `. That release is the highest-resolution best you can get (a public tracker first on a tie), and for a newer revision it is the newer revision of the group you hold. The line is `best`, `newer-revision` with that release's revision, `mixed-group` or `unverifiable`, then the release's kind (`remux` or `encode`), its resolution and `dual-audio` when SeaDex marks it, for example `best · remux · 1080p · dual-audio` |
 | `cause`, `order` | `unverifiable` only: why the copy could not be mapped, and the episode order's name |
 
-seadex-scout stores what a finding says when it first exports it and serves the labels unchanged until the finding is gone. A title edit on AniList or SeaDex, or a new arr URL, therefore neither resolves an open alert nor fires a second one. An open finding keeps its old title and links until it resolves.
+seadex-scout stores what a finding says when it exports it and serves the labels unchanged until the finding is gone. A title edit on AniList or SeaDex, or a new arr URL, therefore neither resolves an open alert nor fires a second one. An open finding keeps its old title and links until it resolves.
 
 The series count is the open findings plus those resolved in the last 12 hours, so it follows the size of your library and does not grow over time.
 
@@ -89,7 +89,7 @@ seadex-scout keeps a record of each finding it exported in its store, so each fi
 - A check exports a finding the first time it finds it. The series stays at `1` while the finding holds.
 - The finding resolves when you get the recommended release, when SeaDex recommends something else or drops the entry, or when you add the show to the ignore list in Settings, Filters. The series then reads `0` for 12 hours.
 - A finding that resolved is not exported again when it comes back, for example after you take the show off the ignore list.
-- A new recommendation for the same show is a new finding, with its own `finding` value.
+- A new recommendation for the same show is a new finding, with its own `finding` value. So is another place to get the release. Another file of yours that is no better is none: the alert stays as it is, and the next line in the log names the groups you have then.
 - The first check on a new store, or after seadex-scout rebuilt its stored results, exports nothing for what it finds. A first start therefore sends no burst of old findings, which show in the web UI only.
 - Dismissing a finding in the web UI changes nothing on this page.
 
