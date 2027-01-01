@@ -383,8 +383,8 @@ func (e *Executor) Serve(ctx context.Context, ln net.Listener) error {
 	return srv.Serve(ctx, ln)
 }
 
-// LastCompletedFull is when the last full check that ended ok or degraded
-// finished, as runs_latest holds it; zero before the first.
+// LastCompletedFull is when the last full check that compared something
+// finished; zero before the first.
 func (e *Executor) LastCompletedFull() time.Time {
 	e.mu.Lock()
 	defer e.mu.Unlock()

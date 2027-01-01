@@ -124,7 +124,7 @@ func TestDeadlineAfterARestart(t *testing.T) {
 			t.Errorf("%d beats after it, want none", n)
 		}
 		stop()
-		ex, _, stop = daemon()
+		ex, db, stop = daemon()
 		defer stop()
 		wantDeadline("after the next restart")
 
@@ -132,8 +132,12 @@ func TestDeadlineAfterARestart(t *testing.T) {
 		if n := beats.Load(); n != 1 {
 			t.Errorf("%d beats after a stored finish, want 1", n)
 		}
-		if want = ex.LastCompletedFull().Add(27 * time.Hour); !want.After(lastFull.Add(28 * time.Hour)) {
-			t.Errorf("the stored finish left the last full check at %v", ex.LastCompletedFull())
+		var l passes.Latest
+		if err := db.db.View(t.Context(), func(r *store.ReadTx) (err error) { l, err = s.runs.Latest(r); return err }); err != nil {
+			t.Fatal(err)
+		}
+		if want = l.Full.Add(27 * time.Hour); !want.After(lastFull.Add(28 * time.Hour)) {
+			t.Errorf("the stored finish left the last full check at %v", l.Full)
 		}
 		wantDeadline("after a stored full check")
 	})

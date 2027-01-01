@@ -24,7 +24,7 @@ The page answers only to an IP address, `localhost` and the names in `ALLOWED_HO
 | `seadex_scout_info` | gauge | `public_url` | always `1`. The label is [the address of seadex-scout](hardening.md#the-address-of-seadex-scout), empty while it has none. The alerts of the releases link there |
 | `seadex_scout_build_info` | gauge | `version` | always `1`. The label is the running version |
 | `seadex_scout_scan_deadline_timestamp_seconds` | gauge | none | the time by which the next check must have finished |
-| `seadex_scout_last_full_check_timestamp_seconds` | gauge | none | when the last full check completed, `0` before the first one |
+| `seadex_scout_last_full_check_timestamp_seconds` | gauge | none | when the last full check ended that compared your library, `0` before the first one |
 | `seadex_scout_feed_last_read_timestamp_seconds` | gauge | `class` | when Sonarr or Radarr last read the feed |
 | `seadex_scout_feed_class_enabled` | gauge | `class` | `1` for each class whose app is on |
 | `seadex_scout_store_open` | gauge | none | `1` once the store opened, `0` while it cannot open |
@@ -429,7 +429,7 @@ Firing alerts go to your Alertmanager.
 | `SeadexScoutLibraryDegraded` | Sonarr or Radarr keeps returning an incomplete or empty library | warning |
 | `SeadexScoutFeedNotRead` | Sonarr or Radarr read the feed before, but not in the last 8 hours. In `promql.yaml` alone, because the log does not say whether the indexer is still on | warning |
 | `SeadexScoutScanStalled` | no check finished by the deadline its cadence sets. From the log: no check began or ended for 3 hours | warning |
-| `SeadexScoutReconcileStalled` | no full check completed in 72 hours | warning |
+| `SeadexScoutReconcileStalled` | no full check has compared your library in 72 hours | warning |
 | `SeadexScoutStoreUnavailable` | seadex-scout cannot open its store and runs no checks | warning |
 | `SeadexScoutBetterReleaseFound` | SeaDex recommends a better release than yours, or a newer revision of your group | info |
 | `SeadexScoutMixedGroupManual` | your files span several release groups, so you check by hand which one you have | info |

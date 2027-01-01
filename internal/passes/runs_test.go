@@ -83,7 +83,7 @@ func (f *runsFixture) finishRecord(t *testing.T, rec *passes.Record) (l passes.L
 func (f *runsFixture) ran(t *testing.T, kind passes.Kind, res passes.Result, at time.Time) uint64 {
 	t.Helper()
 	id := f.open(t, kind, at.Add(-2*time.Minute), at.Add(-time.Minute))
-	f.finish(t, id, &passes.Finish{At: at, Result: res})
+	f.finish(t, id, &passes.Finish{At: at, Result: res, Compared: res == passes.ResultOK || res == passes.ResultDegraded})
 	return id
 }
 
@@ -267,6 +267,18 @@ func TestLatest(t *testing.T) {
 		day := t0.Add(24 * time.Hour)
 		skipped := f.ran(t, passes.KindFull, passes.ResultSkipped, day)
 		want := passes.Latest{Finished: day, FinishedRun: skipped, Full: t0, CompletedFull: t0}
+		if l := f.latest(t); l != want {
+			t.Errorf("latest = %+v, want %+v", l, want)
+		}
+	})
+
+	t.Run("a full check that compared nothing is none that was completed", func(t *testing.T) {
+		f := openRuns(t)
+		f.ran(t, passes.KindFull, passes.ResultOK, t0)
+		day := t0.Add(24 * time.Hour)
+		idle := f.open(t, passes.KindFull, day.Add(-2*time.Minute), day.Add(-time.Minute))
+		f.finish(t, idle, &passes.Finish{At: day, Result: passes.ResultDegraded, Reasons: []string{"walk-failed"}})
+		want := passes.Latest{Finished: day, FinishedRun: idle, Full: day, CompletedFull: t0}
 		if l := f.latest(t); l != want {
 			t.Errorf("latest = %+v, want %+v", l, want)
 		}

@@ -125,7 +125,7 @@ func (r *Record) RanToEnd() bool {
 }
 
 // Latest is the last pass of any kind that ended, the last full check that
-// ended and the last completed (ok or degraded) full check. A cancelled or
+// ended and the last completed full check, which compared something. A cancelled or
 // interrupted pass did not finish its work and one that never started did
 // none, so none of those counts: a deadline goes on from the pass before.
 type Latest struct {
@@ -239,7 +239,7 @@ func (*Tables) Latest(r *store.ReadTx) (Latest, error) {
 		return Latest{}, err
 	}
 	l.Full = full.TimeOrZero()
-	at, err := store.Value[store.Millis](r, "select finished_at from runs "+lastOfKind+completed+newest, string(KindFull))
+	at, err := store.Value[store.Millis](r, "select finished_at from runs "+lastOfKind+completed+"and body ->> '$.finish.compared' "+newest, string(KindFull))
 	if err != nil {
 		return Latest{}, err
 	}

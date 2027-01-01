@@ -202,8 +202,9 @@ func (p *passHarness) latest(t *testing.T) (l passes.Latest) {
 // TestEveryArrWalkFailingIsDegraded runs a full check whose every configured
 // arr's list fails: the
 // run finishes degraded walk-failed and uncompared, the arrs read Failing,
-// the scout reads Degraded, and the run counts as a completed full check, so
-// an arr outage is never the app's own fault.
+// the scout reads Degraded, and the run puts the next deadline off, so an arr
+// outage is never the app's own fault. It is no completed full check, so three
+// days of it raise an alert.
 func TestEveryArrWalkFailingIsDegraded(t *testing.T) {
 	t.Parallel()
 	up := newUpstreamFakes(t)
@@ -225,8 +226,8 @@ func TestEveryArrWalkFailingIsDegraded(t *testing.T) {
 	if got := p.condition(t, "scout").Verdict; got != (healthstate.Verdict{State: healthstate.Degraded, Reason: "pass_degraded"}) {
 		t.Errorf("scout = %+v, want degraded pass_degraded", got)
 	}
-	if l := p.latest(t); !l.CompletedFull.Equal(run.At) {
-		t.Errorf("the last completed full check ended %v, want this one's end, %v", l.CompletedFull, run.At)
+	if l := p.latest(t); !l.Full.Equal(run.At) || !l.CompletedFull.IsZero() {
+		t.Errorf("the last full check ended %v and the last completed one %v, want this one's end, %v, and none", l.Full, l.CompletedFull, run.At)
 	}
 }
 
