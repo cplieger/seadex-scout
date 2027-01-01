@@ -1,10 +1,12 @@
 package indexer
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
@@ -32,7 +34,10 @@ func FuzzDerivedTitle_boundedAndTrimmed(f *testing.F) {
 			Files:        []seadex.File{{Name: name1}, {Name: name2}},
 		}
 		got := derivedTitle(tor, &EntryInfo{}, true)
-		if base, named := fileNameBase(tor); named && hasNonTokenText(base) && payload.HasEpisodeEvidence(got) {
+		// A number of the file's name has to go. What only looks like one once a token
+		// before it is gone ("Show - [S01E01] 2006") is the rest of the name.
+		kept := cmp.Or(payload.EpisodeToken.FindString(got), payload.AbsoluteEpisode.FindString(got))
+		if base, named := fileNameBase(tor); named && hasNonTokenText(base) && kept != "" && strings.Contains(multiSpace.ReplaceAllString(base, " "), kept) {
 			t.Errorf("derivedTitle(%q, %q, group %q) = %q, which keeps an unproven number", name1, name2, group, got)
 		}
 		if got != strings.TrimSpace(got) {
@@ -59,13 +64,18 @@ func FuzzDerivedTitle_singleVideoPreservesName(f *testing.F) {
 	f.Add("Season 1/Show - S01E01")
 	f.Add("[Grp] Show S01E01-E12 (1080p)/01")
 	f.Add("S01E01/Movie Cut A")
+	f.Add("Show - S01E01v2 (1080p)")
+	f.Add("Show - S01E01 - (DVD)")
 	f.Fuzz(func(t *testing.T, base string) {
 		tor, meta := &seadex.Torrent{Files: []seadex.File{{Name: base + ".mkv"}}}, &EntryInfo{TvdbID: routedTvdbID}
 		got, placed := derivedTitle(tor, meta, true), tokenFor(tor, meta) != ""
 		components := strings.Split(base, "/")
+		if own := components[len(components)-1]; payload.HasEpisodeEvidence(own) {
+			components = []string{own} // a base name carrying episode evidence headlines
+		}
 		if slices.ContainsFunc(components, func(c string) bool {
 			shown := strings.TrimSpace(multiSpace.ReplaceAllString(c, " "))
-			if seasonMark.MatchString(shown) || emptyBrackets.MatchString(shown) || danglingDash.MatchString(shown) {
+			if !placed && (seasonMark.MatchString(shown) || emptyBrackets.MatchString(shown) || danglingDash.MatchString(shown)) {
 				return true // taken out too: a season on its own, and what a number leaves
 			}
 			// A number that proves no place is taken out or respelled, also one
@@ -75,24 +85,22 @@ func FuzzDerivedTitle_singleVideoPreservesName(f *testing.F) {
 		}) {
 			return
 		}
-		// A component with its spaces made one, or its number spelled anew
-		// ("S1E1" as "S01E01"), is still that component.
-		rest := func(s string) string { return payload.EpisodeToken.ReplaceAllString(s, "") }
-		same := func(c string) bool {
+		if slices.ContainsFunc(components, func(c string) bool {
 			c = strings.TrimSpace(c)
-			return got == c || got == multiSpace.ReplaceAllString(c, " ") ||
-				placed && rest(got) == rest(c) && strings.Contains(got, tokenFor(tor, meta))
-		}
-		if own := components[len(components)-1]; payload.HasEpisodeEvidence(own) {
-			if !same(own) {
-				t.Errorf("derivedTitle(single video %q) = %q, want %q (a base name carrying episode evidence headlines)", base, got, strings.TrimSpace(own))
+			if got == c || got == multiSpace.ReplaceAllString(c, " ") {
+				return true
 			}
+			// Its last number may be spelled anew, "S1E1" as "S01E01", with the revision behind it.
+			l, sxx := payload.FileToken(c)
+			if !placed || !sxx {
+				return false
+			}
+			tok := tokenFor(tor, meta)
+			return got == withRevision(c[:l[2]]+tok+c[l[3]:], l[2]+len(tok), classify.PayloadRevision(tor.Files))
+		}) {
 			return
 		}
-		if slices.ContainsFunc(components, same) {
-			return
-		}
-		t.Errorf("derivedTitle(single video %q) = %q, want a trimmed component of the file's own path", base, got)
+		t.Errorf("derivedTitle(single video %q) = %q, want a trimmed component of the file's own path, out of %q", base, got, components)
 	})
 }
 
