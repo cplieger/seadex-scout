@@ -6236,7 +6236,7 @@ export const ERROR_CODES = {
   "person_required": { status: 403, remediation: "This needs a person's signed-in session.", noEffect: true, preLookup: true },
   "backup_recent": { status: 429, remediation: "Use the backup that was made a moment ago, or wait for the time that is given.", noEffect: true, preLookup: false },
   "backup_folder_closed": { status: 409, remediation: "Let the app write into this folder, or choose another one.", noEffect: true, preLookup: false },
-  "right_missing": { status: 403, remediation: "Ask an administrator for the right that the message names.", noEffect: true, preLookup: false },
+  "right_missing": { status: 403, remediation: "Use a key that has the right which the message names, or make the call as somebody who has it. An owner can give it.", noEffect: true, preLookup: false },
   "auth_setup_refused": { status: 403, remediation: "Send the setup code that the app's command on the server prints. It works for one day, and the command prints a new one. After the setup, sign in instead.", noEffect: true, preLookup: true },
   "bad_release_key": { status: 400, remediation: "Send release_key as 32 lowercase hexadecimal characters.", noEffect: true, preLookup: false },
   "nothing_to_dismiss": { status: 409, remediation: "Reload the entry; it has no finding to dismiss.", noEffect: true, preLookup: false },

@@ -32,7 +32,6 @@ import (
 	"github.com/cplieger/go/ownersock"
 	"github.com/cplieger/go/scheduler/v3/trigger"
 	"github.com/cplieger/go/sqlitestore"
-	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/go/sqlitestore/storecmd"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/indexer"
@@ -571,15 +570,8 @@ func logListenerStop(ctx context.Context, err error) {
 func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	o, began := store.Options{Build: buildName()}, time.Now()
-	if key, err := readKeyPath(dir); err == nil {
-		o.Signs = signs(key, backupPlace)
-	}
-	conf := store.BackupConfig(dir, &o)
-	code := storecmd.Run(ctx, conf, args, out, errs)
-	if code == storecmd.Done && slices.Equal(args, []string{"backups"}) {
-		tellFolders(ctx, conf, out)
-	}
+	o, began := offline(dir, backupPlace), time.Now()
+	code := storecmd.Run(ctx, store.BackupConfig(dir, &o), args, out, errs)
 	if code != storecmd.Done || len(args) == 0 || !slices.Contains([]string{verbRestore, verbReset, verbBack}, args[0]) {
 		return code
 	}
@@ -601,23 +593,14 @@ func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 	return storecmd.Done
 }
 
-// tellFolders names each folder of c's signs that holds backups of c's store into out, while the
-// app's own folder holds none, as on a new server.
-func tellFolders(ctx context.Context, c backup.Config, out io.Writer) { //nolint:gocritic // hugeParam: the library takes it by value
-	c.Open = func() *sqlitestore.Set { return nil }
-	all, err := backup.New(c)
-	if err != nil {
-		return
+// offline is how the command opens the store in dir of a stopped app, whose backups can also lie
+// below place.
+func offline(dir, place string) store.Options {
+	o := store.Options{Build: buildName()}
+	if key, err := readKeyPath(dir); err == nil {
+		o.Signs = signs(key, place)
 	}
-	if own, err := all.List(ctx); err != nil || len(own.Backups) > 0 {
-		return // the command has listed them, or said why not
-	}
-	folders, _ := sqlitestore.Left(ctx, c.Store) // and the key file, which lists none
-	for _, at := range folders {
-		if f, err := all.From(at).List(ctx); err == nil && len(f.Backups) > 0 {
-			fmt.Fprintf(out, "%d backups of seadex-scout lie in %[2]s: store backups --from=%[2]s lists them, and store restore --from=%[2]s NAME takes one back.\n", len(f.Backups), at)
-		}
-	}
+	return o
 }
 
 // The commands of modeStore that put another store in place.

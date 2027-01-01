@@ -2,13 +2,13 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/cplieger/go/sqlitestore/backup"
+	"github.com/cplieger/go/sqlitestore/storecmd"
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
@@ -25,29 +25,33 @@ func (p *passHarness) confirmed(t *testing.T) (is bool) {
 	return is
 }
 
-// TestStoreBackupsNamesTheFoldersThatHaveSome: on a new server the backups lie on a share, and
-// the app's own folder is empty.
-func TestStoreBackupsNamesTheFoldersThatHaveSome(t *testing.T) {
+// TestStoreBackupsListsThoseOfAnotherFolder: on a new server the backups lie on a share, and the
+// app's own folder is empty.
+func TestStoreBackupsListsThoseOfAnotherFolder(t *testing.T) {
 	t.Parallel()
 	place := t.TempDir()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
-	if _, err := p.c.db.db.Files().Backups.Run(t.Context(), backup.ByHand, ""); err != nil {
+	made, err := p.c.db.db.Files().Backups.Run(t.Context(), backup.ByHand, "")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(os.CopyFS(filepath.Join(place, "nas"), os.DirFS(store.BackupsDir(p.dir))), os.Mkdir(filepath.Join(place, "empty"), 0o700)); err != nil {
+	nas := filepath.Join(place, "nas")
+	if err := errors.Join(os.CopyFS(nas, os.DirFS(store.BackupsDir(p.dir))), os.Mkdir(filepath.Join(place, "empty"), 0o700)); err != nil {
 		t.Fatal(err)
 	}
+	p.close(t)
 	tell := func(dir string) string {
 		var out strings.Builder
-		tellFolders(t.Context(), store.BackupConfig(dir, &store.Options{Signs: signs(filepath.Join(dir, "keys", "seadex-scout.key"), place)}), &out)
+		o := offline(dir, place)
+		if code := storecmd.Run(t.Context(), store.BackupConfig(dir, &o), []string{"backups"}, &out, t.Output()); code != storecmd.Done {
+			t.Errorf("store backups exits %d", code)
+		}
 		return out.String()
 	}
-	const want = "2 backups of seadex-scout lie in %[1]s: store backups --from=%[1]s lists them, and store restore --from=%[1]s NAME takes one back.\n"
-	if got := tell(t.TempDir()); got != fmt.Sprintf(want, filepath.Join(place, "nas")) {
-		t.Errorf("with no backup of its own it says %q", got)
-	}
-	if got := tell(p.dir); got != "" {
-		t.Errorf("beside backups of its own it says %q, want nothing", got)
+	for where, said := range map[string]string{"with no backup of its own": tell(t.TempDir()), "beside backups of its own": tell(p.dir)} {
+		if !strings.Contains(said, made[0].Name) || strings.Contains(said, nas) != (where == "with no backup of its own") {
+			t.Errorf("%s it says %q, want %s, and %s where it has none itself", where, said, made[0].Name, nas)
+		}
 	}
 }
 

@@ -198,7 +198,7 @@ On the server, first stop the container with `docker compose stop seadex-scout`.
 | --- | --- |
 | `docker compose run --rm seadex-scout store check` | Reads the whole store and says what is wrong and what to do. |
 | `docker compose run --rm seadex-scout store backup` | Makes a backup now, and removes no older one. |
-| `docker compose run --rm seadex-scout store backups` | Lists the backups, and the older stores that can come back. `--from=/backups/nas` lists those of another folder. While there is none in its own, it names the folders below `/backups` that have some. |
+| `docker compose run --rm seadex-scout store backups` | Lists the backups, and the older stores that can come back. `--from=/backups/nas` lists those of another folder. While there is none in its own, it lists those in the folders below `/backups`, and says in which. |
 | `docker compose run --rm seadex-scout store restore <backup>` | Takes a backup back, and lists the settings that count then. Give its name from the list. To take back the settings and the account, give both names. Add `--from=/backups/nas` for one that lies in another folder. |
 | `docker compose run --rm seadex-scout store back` | Returns to the store from before the last update, restore or reset, with the API keys it held. The feed keys you have now stay, as after a restore. |
 | `docker compose run --rm seadex-scout store reset seadex-scout` | Starts a new, empty store. You enter the settings again. |
@@ -220,7 +220,7 @@ If the current store is damaged, `restore` says so and changes nothing. Add `--w
 #### Move to a new server
 
 1. Create the data folder as for a new install, and mount the folder of your backups below `/backups`, such as `"/mnt/nas/seadex-scout:/backups/nas"`. You can also put the backups into `data/backups`. The user of the container has to be able to read them.
-2. Run `docker compose run --rm seadex-scout store backups`. It names the folder that has backups. With `--from=/backups/nas` it lists them.
+2. Run `docker compose run --rm seadex-scout store backups`. It lists the backups, and says in which folder they lie.
 3. Take back both files of one night with `docker compose run --rm seadex-scout store restore --from=/backups/nas <backup> <accounts backup>`. Leave `--from` out if they lie in `data/backups`. If you have only one of the two, give that one, and `restore` makes the other new and empty.
 4. Start the container with `docker compose up -d seadex-scout`, and print the setup code with `docker exec seadex-scout /seadex-scout admin setup-token`.
 5. Open the web UI and set up your account with the code, under your old user name if you like. A backup holds no secret, so you choose a new password and a new authenticator app.

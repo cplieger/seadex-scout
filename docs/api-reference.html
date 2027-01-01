@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="document-digest" content="709789882f50b96f">
+<meta name="document-digest" content="248e19968efa4d50">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 1.0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -10143,7 +10143,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>person_required</code></td><td>403</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>This needs a person&#39;s signed-in session.</td></tr>
 <tr><td><code>queue_full</code></td><td>503</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the running passes finish.</td></tr>
 <tr><td><code>rate_limited</code></td><td>429</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the Retry-After delay, then retry.</td></tr>
-<tr><td><code>right_missing</code></td><td>403</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Ask an administrator for the right that the message names.</td></tr>
+<tr><td><code>right_missing</code></td><td>403</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Use a key that has the right which the message names, or make the call as somebody who has it. An owner can give it.</td></tr>
 <tr><td><code>sealing_key_unavailable</code></td><td>503</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s sealing key to load, then retry.</td></tr>
 <tr><td><code>secret_in_the_open</code></td><td>422</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Leave this entry out: its name is that of a secret, and it would stand in every backup as plain text.</td></tr>
 <tr><td><code>secret_without_key</code></td><td>503</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The app runs without a key it can use, so it keeps no password. Put its key file right and start it again, or begin with a new key when the file is lost for good. A change that brings no new password can be saved now.</td></tr>
@@ -13750,7 +13750,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <h3 id="shapeTrackerFilter">Shape <code>TrackerFilter</code></h3>
 <p>Type: one of <code>&#34;nyaa&#34;</code>, <code>&#34;ab&#34;</code></p>
 <h3 id="shapeTrouble">Shape <code>Trouble</code></h3>
-<p>Type: one of <code>&#34;running&#34;</code>, <code>&#34;not_kept&#34;</code>, <code>&#34;folder_gone&#34;</code>, <code>&#34;no_room&#34;</code>, <code>&#34;damaged&#34;</code>, <code>&#34;refused&#34;</code>, <code>&#34;unknown&#34;</code>, <code>&#34;failed&#34;</code></p>
+<p>Type: one of <code>&#34;running&#34;</code>, <code>&#34;not_kept&#34;</code>, <code>&#34;folder_gone&#34;</code>, <code>&#34;no_room&#34;</code>, <code>&#34;damaged&#34;</code>, <code>&#34;refused&#34;</code>, <code>&#34;unknown&#34;</code>, <code>&#34;store_lost&#34;</code>, <code>&#34;failed&#34;</code></p>
 <h3 id="shapeUnreachableCause">Shape <code>UnreachableCause</code></h3>
 <p>Type: one of <code>&#34;dns&#34;</code>, <code>&#34;refused&#34;</code>, <code>&#34;reset&#34;</code>, <code>&#34;tls&#34;</code>, <code>&#34;redirect&#34;</code>, <code>&#34;unknown&#34;</code></p>
 <h3 id="shapeUnreadSeries">Shape <code>UnreadSeries</code></h3>

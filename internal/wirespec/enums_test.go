@@ -104,7 +104,7 @@ var wantEnums = map[string][]string{
 	"Why":       {"nightly", "by_hand", "by_key", "unknown"},
 	"Refused":   {"backup_newer", "backup_older", "backup_damaged", "backup_other_app"},
 	"Condition": {"backup_folder_gone", "backup_failed", "backup_late", "backup_old_stay"},
-	"Trouble":   {"running", "not_kept", "folder_gone", "no_room", "damaged", "refused", "unknown", "failed"},
+	"Trouble":   {"running", "store_lost", "not_kept", "folder_gone", "no_room", "damaged", "refused", "unknown", "failed"},
 	"Replacer":  {"update", "restore", "back", "reset"},
 	"Outcome": {
 		"too_late", "cut_short", "unknown", "newer", "older", "damaged", "foreign", "today_unreadable", "no_room", "folder_gone",

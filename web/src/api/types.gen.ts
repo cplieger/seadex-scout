@@ -127,7 +127,7 @@ export type TagState = "in_use" | "not_in_seadex";
 
 export type TrackerFilter = "nyaa" | "ab";
 
-export type Trouble = "running" | "not_kept" | "folder_gone" | "no_room" | "damaged" | "refused" | "unknown" | "failed";
+export type Trouble = "running" | "not_kept" | "folder_gone" | "no_room" | "damaged" | "refused" | "unknown" | "store_lost" | "failed";
 
 export type UnreachableCause = "dns" | "refused" | "reset" | "tls" | "redirect" | "unknown";
 
@@ -198,7 +198,7 @@ export const ENUM_VALUES = {
   Surface: ["findings", "report", "feed"],
   TagState: ["in_use", "not_in_seadex"],
   TrackerFilter: ["nyaa", "ab"],
-  Trouble: ["running", "not_kept", "folder_gone", "no_room", "damaged", "refused", "unknown", "failed"],
+  Trouble: ["running", "not_kept", "folder_gone", "no_room", "damaged", "refused", "unknown", "store_lost", "failed"],
   UnreachableCause: ["dns", "refused", "reset", "tls", "redirect", "unknown"],
   Verdict: ["have_best", "have_alt", "have_older_revision", "have_unlisted", "unverified", "unattributed", "withheld", "no_file", "not_on_seadex"],
   Why: ["nightly", "by_hand", "by_key", "unknown"],
