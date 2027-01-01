@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"os"
@@ -36,6 +37,11 @@ var (
 	refMarkdown = filepath.Join("docs", "api-reference.md")
 )
 
+// overview says what the calls have in common, and how those work together that belong together.
+//
+//go:embed overview.md
+var overview string
+
 func main() {
 	if err := run(context.Background()); err != nil {
 		fmt.Fprintf(os.Stderr, "gen: %v\n", err)
@@ -57,7 +63,7 @@ func run(ctx context.Context) (err error) {
 		Table: product,
 		OpenAPI: wiregen.OpenAPIInfo{
 			Title:       "seadex-scout",
-			Description: "The API of seadex-scout: everything a person can do has a call, and a program does the same with an API key that has the rights for it.",
+			Description: overview,
 		},
 		Enums:  enums(),
 		Unions: unions(),

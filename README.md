@@ -168,7 +168,7 @@ The image has a Docker healthcheck. [Knowing the app is alive](docs/monitoring.m
 - The browser says that the connection is not safe. That is seadex-scout's own certificate, as step 2 of the quick start explains.
 - Behind a reverse proxy, the web UI answers `forwarded_proto_required`. Set the proxy to send the header `X-Forwarded-Proto`, with `https` for a visitor who came over HTTPS.
 - Sonarr runs on the same server and the feed refuses it over plain HTTP. [The Torznab guide](docs/torznab-indexer.md#when-sonarr-runs-on-the-same-server) shows what to do.
-- The web UI and the indexer answer `503` with `seadex-scout's store cannot be opened`, the log repeats `the store cannot be opened` every 10 minutes, and the container is unhealthy. The store in `/data/sqlite-live` is unreadable, was written by another version, or an update could not change it. seadex-scout holds: it runs no check, keeps the store locked and changes nothing in it. The 503 text and the log's `reason` name the cause. With `store_format`, start the version that wrote the store. With `store_update_failed`, free space on `/data` and restart. Otherwise stop the container and run `docker compose run --rm seadex-scout store check`, which says what is wrong and what to do. You can also sign in while it holds and bring a backup back over [the API](docs/api.md#the-backups). [Backups](#backups) has the other commands.
+- The web UI and the indexer answer `503` with `seadex-scout's store cannot be opened`, the log repeats `the store cannot be opened` every 10 minutes, and the container is unhealthy. The store in `/data/sqlite-live` is unreadable, was written by another version, or an update could not change it. seadex-scout holds: it runs no check, keeps the store locked and changes nothing in it. The 503 text and the log's `reason` name the cause. With `store_format`, start the version that wrote the store. With `store_update_failed`, free space on `/data` and restart. Otherwise stop the container and run `docker compose run --rm seadex-scout store check`, which says what is wrong and what to do. You can also sign in while it holds and bring a backup back over [the API](docs/api-reference.md#the-backups). [Backups](#backups) has the other commands.
 
 ### Backups
 
@@ -190,7 +190,7 @@ Let your own backup program copy the folder of the backups and leave out `/data/
 
 #### Bring a backup back
 
-While seadex-scout runs, you bring a backup back over [the API](docs/api.md#the-backups): it asks you to sign in once more, ends, and has the data of the backup after its next start. Every start of the container does the rest, so keep `restart: unless-stopped` in the compose file.
+While seadex-scout runs, you bring a backup back over [the API](docs/api-reference.md#the-backups): it asks you to sign in once more, ends, and has the data of the backup after its next start. Every start of the container does the rest, so keep `restart: unless-stopped` in the compose file.
 
 On the server, first stop the container with `docker compose stop seadex-scout`. Then run one of these commands, and start the container again with `docker compose up -d seadex-scout`.
 
@@ -228,7 +228,7 @@ If the current store is damaged, `restore` says so and changes nothing. Add `--w
 
 The backups you brought along stay until you delete them, whatever number of backups you choose in Settings.
 
-If you start seadex-scout beside your backups before you take one back, it waits for you: it asks everybody for the setup code and makes no backup of its own. Stop it, then go on with step 2. With the setup code you can also bring the backup back while it runs, over [the API](docs/api.md#a-backup-in-the-first-setup).
+If you start seadex-scout beside your backups before you take one back, it waits for you: it asks everybody for the setup code and makes no backup of its own. Stop it, then go on with step 2. With the setup code you can also bring the backup back while it runs, over [the API](docs/api-reference.md#a-backup-in-the-first-setup).
 
 ## Monitoring
 
@@ -242,7 +242,7 @@ seadex-scout serves Prometheus metrics at `/metrics` on port `29301`. Alert rule
 - [Fixing a wrong or missing match](docs/fixing-a-mapping.md) shows how to correct one.
 - [Monitoring and alerts](docs/monitoring.md) covers the metrics, the alert rules, the log and health.
 - [Security](docs/hardening.md) has a hardened compose setup and explains credential handling.
-- [The HTTP API](docs/api.md) says which credential each API route takes, for a script that uses an API key.
+- [The HTTP API](docs/api-reference.md) says how a script signs its requests with an API key, and lists every call with what it takes and answers.
 
 ## Credits
 

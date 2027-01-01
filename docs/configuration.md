@@ -10,9 +10,9 @@ A save is checked before anything is stored. A value that fails a check is refus
 
 A section that cannot be read never stops the container from starting. The log names it, and the Store component of the web UI does. While seadex-scout runs, the values from before go on counting, and finished checks are no longer deleted while the number of days in Checks cannot be read. After a restart nobody knows those values. While Sonarr, Radarr, Filters, Indexer or the overrides cannot be read then, every check fails and changes nothing, and a save that judges the copies again is refused. While Checks cannot be read, the default schedule applies, and while Indexer cannot be read, the feed is not served either. Save the section again, or restore the store from a backup, to clear it.
 
-How you sign in has settings of its own beside your account: the address of seadex-scout, the second factor, and how long a sign-in lasts ([The settings of the sign-in](api.md#the-settings-of-the-sign-in)).
+How you sign in has settings of its own beside your account: the address of seadex-scout, the second factor, and how long a sign-in lasts ([The settings of the sign-in](api-reference.md#the-settings-of-the-sign-in)).
 
-You can take all settings away as one file and bring them into another installation ([The HTTP API](api.md#the-settings)). The file holds no key: you type those again there.
+You can take all settings away as one file and bring them into another installation ([The HTTP API](api-reference.md#the-settings)). The file holds no key: you type those again there.
 
 A save takes effect without a restart:
 
@@ -24,7 +24,7 @@ A save takes effect without a restart:
 - A Log save applies from the next log line and holds across restarts.
 - An Indexer save, its Prowlarr API key and AnimeBytes passkey included, applies from the next feed request and the next check. A check already running stores what it fetched, and its feed follows the saved settings. A search or title harvest already running finishes on the settings it started with, or stops at its next Prowlarr call when the save moved its URL or key; a refusal of the old key then turns nothing off. That tracker's Prowlarr status starts anew too: from the next check it reads Unknown until a search or title harvest reaches the saved URL. A save that turns a tracker on or off, or sets or clears the passkey, also starts a re-evaluate, so each copy shows what the feed offers now.
 
-An API key saves settings over the HTTP API as you do in the web UI, with the right for it: `connections` for Sonarr, Radarr and Indexer, and `settings` for the others ([The HTTP API](api.md)).
+An API key saves settings over the HTTP API as you do in the web UI, with the right for it: `connections` for Sonarr, Radarr and Indexer, and `settings` for the others ([The HTTP API](api-reference.md)).
 
 The addresses of SeaDex, animap and AniList, how often they are asked, and the file locations under `/data` are fixed. They are not settings.
 
@@ -74,7 +74,7 @@ Turning one off also clears its problems, so it never shows as failing.
 | Setting | Default | Description |
 | --- | --- | --- |
 | `quick_interval_minutes` | `15` | How often to check SeaDex for changes, from 15 minutes to 30 days. |
-| `keep_days` | `90` | How many days a finished check stays in the activity log, from 7 days to 3 years. A shorter time deletes the older ones, the first of them a day after the save, so it takes you, signed in a moment ago, and no API key. After a restore nothing is deleted before you have confirmed the settings, and for a day after that ([The HTTP API](api.md#the-settings)). |
+| `keep_days` | `90` | How many days a finished check stays in the activity log, from 7 days to 3 years. A shorter time deletes the older ones, the first of them a day after the save, so it takes you, signed in a moment ago, and no API key. After a restore nothing is deleted before you have confirmed the settings, and for a day after that ([The HTTP API](api-reference.md#the-settings)). |
 | `trigger_only` | off | On hands the quick checks to an outside scheduler, as [Scheduling](#scheduling) shows. |
 
 The daily full check is fixed and is not a setting.
@@ -138,7 +138,7 @@ An API key with the right `settings` may change them too, as long as no backup g
 
 ### Sign-in
 
-Your account and its API keys are no settings. [Security](hardening.md#your-account) describes them. How long a sign-in lasts, whether a second factor is asked for, and the address of seadex-scout are [settings of the sign-in](api.md#the-settings-of-the-sign-in). Single sign-on is not part of this version.
+Your account and its API keys are no settings. [Security](hardening.md#your-account) describes them. How long a sign-in lasts, whether a second factor is asked for, and the address of seadex-scout are [settings of the sign-in](api-reference.md#the-settings-of-the-sign-in). Single sign-on is not part of this version.
 
 ## Calls to the arrs, Prowlarr and the other services
 

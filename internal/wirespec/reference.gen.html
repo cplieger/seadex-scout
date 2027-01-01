@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="document-digest" content="248e19968efa4d50">
+<meta name="document-digest" content="f9c8a938ce203dd4">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 1.0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -674,7 +674,218 @@ footer { margin-top: 3rem; color: var(--muted); }
 <main id="main">
 <section aria-labelledby="overview">
 <h2 id="overview">Overview</h2>
-<p>The API of seadex-scout: everything a person can do has a call, and a program does the same with an API key that has the rights for it.</p>
+<p>The web UI reads and changes everything through this API, and a script can use the same API with an API key. This part says how a request is admitted and how the calls work together. Below it stands every route with its parameters, its answers and the error codes it can answer.</p>
+<h3>Where it is</h3>
+<p>The API is on port <code>29300</code>, under <code>/api/</code>, over HTTPS alone. It answers to the names the web UI answers to (<a href="https://github.com/cplieger/seadex-scout/blob/main/docs/hardening.md#what-the-ports-expose">Security</a>). Over plain HTTP, on port <code>29302</code>, a request with a credential or a change gets <code>403</code> with the code <code>auth_https_required</code>, in the home network too.</p>
+<p>The certificate is seadex-scout&#39;s own, so a script has to trust it. Give it the file <code>/data/tls-public/bundle.pem</code>, such as <code>curl --cacert bundle.pem</code>.</p>
+<p>The API describes itself with no sign-in: <code>/api/reference</code> is this page, and <code>/api/openapi.json</code> is the OpenAPI document for a program. <code>/.well-known/api-catalog</code> leads to both, and every API answer names them in a <code>Link</code> header.</p>
+<h3>Signing a request</h3>
+<p>A request carries one of two credentials, never both:</p>
+<ul>
+<li><strong>A browser session</strong>, the <code>__Host-seadex_scout_session</code> cookie that signing in to the web UI sets.</li>
+<li><strong>An API key</strong>, sent as <code>Authorization: Bearer &lt;key&gt;</code>. The owner makes one on the account page, a key with the right <code>api_keys</code> makes others, or the server prints one with <a href="https://github.com/cplieger/seadex-scout/blob/main/docs/hardening.md#when-you-cannot-sign-in"><code>admin create-key</code></a>. A feed key is not an API key.</li>
+</ul>
+<h3>Rights</h3>
+<p>The owner may do everything. An API key has the rights ticked for it and no others. Each route asks for one of them, which stands with the route below:</p>
+<ul>
+<li><code>view</code>: every read but those of the settings, an override preview and the live lists. A key reads the last-visit mark in <code>GET /api/bootstrap</code>, and only a person sets it.</li>
+<li><code>triage</code>: starting and cancelling checks, checking an entry again, dismissing, hiding, saving, removing and importing overrides.</li>
+<li><code>settings</code>: reading and saving the sections <code>checks</code>, <code>filters</code>, <code>display</code>, <code>log</code>, <code>general</code> and <code>backups</code>, the history and the file of the settings, the check of the store, the list and the state of the backups, making one, and choosing their folder.</li>
+<li><code>connections</code>: reading and saving the sections <code>sonarr</code>, <code>radarr</code> and <code>indexer</code>, their connection tests and the feed keys.</li>
+<li><code>api_keys</code>: listing, making, renaming and deleting API keys, and the security log.</li>
+</ul>
+<p>A request without the right gets <code>403</code> with the code <code>auth_right_required</code>, which names the right. A right that is taken away counts from the next request. Bringing a backup back, deleting one and saving fewer of them take the owner, who signed in a moment ago, and never a key. A key that saves a smaller number in the section <code>backups</code> gets <code>person_required</code>, and <code>fields</code> names each number that is too small. The owner&#39;s own account, such as the password, the sessions and the known browsers, takes the owner too. <code>GET /api/auth/apikeys/self</code> tells a key what it may do and when it ends, with any right.</p>
+<h3>The settings</h3>
+<p>The settings are nine sections: <code>sonarr</code>, <code>radarr</code>, <code>indexer</code>, <code>checks</code>, <code>filters</code>, <code>display</code>, <code>log</code>, <code>general</code> and <code>backups</code>. <a href="https://github.com/cplieger/seadex-scout/blob/main/docs/configuration.md#every-setting">Configuration</a> lists their fields. Each section has calls of its own, which for <code>sonarr</code> are:</p>
+<ul>
+<li><code>GET /api/settings/sonarr</code>: answers the section&#39;s <code>value</code>, its <code>tag</code>, how each secret is, and who saved it last.</li>
+<li><code>PUT /api/settings/sonarr</code>: saves the section whole, against its tag, as &#34;Saves and tags&#34; says.</li>
+<li><code>POST /api/settings/sonarr/check</code>: says what the save would refuse, and saves nothing.</li>
+<li><code>POST /api/settings/sonarr/test</code>: tests the connection as the save would leave it, as &#34;Testing a connection&#34; says. Only <code>sonarr</code>, <code>radarr</code> and <code>indexer</code> have it.</li>
+</ul>
+<p>These are for all sections:</p>
+<ul>
+<li><code>GET /api/settings/sections</code>: lists the sections that were saved, and in <code>missing</code> what seadex-scout cannot work without: one of <code>sonarr</code> and <code>radarr</code>. <code>confirmed</code> is <code>false</code> while somebody has to confirm the settings.</li>
+<li><code>POST /api/settings/confirm</code>: says that the settings are right, under the <code>tag</code> of that list. Only the owner can, signed in a moment ago.</li>
+<li><code>GET /api/settings/changes</code>: answers who changed which fields and when, newest first, the last 1,000 changes. It never has a value.</li>
+<li><code>GET /api/settings/export</code>: answers all sections as one JSON file, with no secret in it. It asks for both <code>settings</code> and <code>connections</code>.</li>
+<li><code>POST /api/settings/import/check</code>: says what such a file would change, and saves nothing. It asks for both rights too.</li>
+<li><code>POST /api/settings/import</code>: takes such a file, all of it or nothing. It asks for both rights too.</li>
+</ul>
+<p>A save sends every field of the section:</p>
+<pre><code>{
+  &#34;value&#34;: { &#34;enabled&#34;: true, &#34;url&#34;: &#34;http://192.0.2.10:8989&#34;, &#34;public_url&#34;: &#34;&#34; },
+  &#34;secrets&#34;: { &#34;api_key&#34;: &#34;...&#34; }
+}</code></pre>
+<p>A secret never comes back in an answer. <code>secrets</code> says how each one is: <code>not_set</code>, <code>usable</code>, or <code>again</code>, which means that you have to type it again, because it was sealed with another key file or the settings came from a backup. A save that leaves a secret out keeps it. <code>&#34;clear&#34;: [&#34;api_key&#34;]</code> removes it.</p>
+<p>A field that is refused is named in <code>fields</code> with its path and a code, such as <code>value.url</code> with <code>address_user_info</code> for an address with a user name in it.</p>
+<p>Ask the check first, with the same file. <code>changed</code> and <code>after</code> have the fields that would be new with their values, <code>fields</code> what the import would refuse, and <code>warnings</code> what the app would delete by the new values. Its <code>tag</code> goes with the import, as <code>?tag=</code>. Then an import of another file, or after somebody has saved something in between, answers <code>stale_version</code>, and you check once more.</p>
+<p>An import takes the values of the file in the place of those that are there. The sections <code>log</code> and <code>backups</code> belong to the installation, so an import leaves them as they are and offers the file&#39;s values: <code>GET /api/settings/log</code> answers them as <code>offered</code> until the next save. The file says which secrets there were, and the answer lists in <code>secrets_missing</code> those you have to type. The version of seadex-scout that wrote it takes it, and so does every newer one. A file of a newer version is refused with <code>settings_file_newer</code>.</p>
+<p>Fewer <code>keep_days</code> delete the older finished checks, so such a save takes a person who has signed in or confirmed it a moment ago. An API key is refused with <code>person_required</code>, and <code>fields</code> names <code>value.keep_days</code>. A key may keep them for a longer time. <code>POST /api/settings/checks/check</code> says before the save what goes, as the warning <code>save_deletes</code> with a <code>count</code> and the oldest in <code>oldest_at</code>. The first of them goes a day after the save, so a mistyped number can be set right.</p>
+<p>After a restore, in a new seadex-scout that finds backups, and after an update that goes by a new number of days, seadex-scout deletes no finished check and no old backup before you have confirmed the settings, and for a day after that. Read <code>GET /api/settings/sections</code>, look at the values, then send its <code>tag</code> in <code>If-Match</code> to <code>POST /api/settings/confirm</code>. How many backups stay is not among what comes back: <code>GET /api/settings/backups</code> has the numbers of the backup in <code>offered</code>, and they count once you save them. Beside each section that deletes, <code>deletes</code> in that list says how many things go and how old the oldest is. When a value has changed since that list, the answer is <code>stale_version</code> and nothing is confirmed.</p>
+<h3>The settings of the sign-in</h3>
+<p>How you sign in has settings of its own, which lie beside your account and stay as they are when a backup comes back:</p>
+<ul>
+<li><code>GET</code> and <code>PUT /api/signin/address</code>: <code>address</code>, where you open seadex-scout, or empty, and <code>aliases</code>, the further names it answers to.</li>
+<li><code>GET</code> and <code>PUT /api/signin/factors</code>: <code>second_factor</code>, whether everybody needs one, <code>true</code> at first, and <code>owner_passwords_only</code>, which changes nothing in an app with one owner.</li>
+<li><code>GET</code> and <code>PUT /api/signin/stay</code>: <code>trusted_days</code>, 7 at first, and <code>other_minutes</code>, 30 at first: how long a sign-in lasts without use.</li>
+</ul>
+<p>They are read and saved like the sections above, with a tag, a <code>check</code> before the save, <code>GET /api/signin/changes</code> for the history, and <code>GET /api/signin/sections</code>. A key with the right <code>settings</code> reads them. Only the owner saves them, signed in a moment ago, and never a key.</p>
+<p>A new <code>address</code> is refused with <code>address_opened_elsewhere</code> at its field unless you send it from a page that was opened there, so a mistyped name never shuts you out. <a href="https://github.com/cplieger/seadex-scout/blob/main/docs/hardening.md#the-address-of-seadex-scout">Security</a> says what the address is for.</p>
+<h3>What is wrong now</h3>
+<p><code>GET /api/status</code> answers with a key that has the right <code>view</code>, and also while the store cannot be opened. <code>conditions</code> lists what is wrong now, and is empty while nothing is:</p>
+<pre><code>{
+  &#34;conditions&#34;: [
+    { &#34;code&#34;: &#34;walk_failed&#34;, &#34;id&#34;: &#34;sonarr&#34;, &#34;level&#34;: &#34;problem&#34;, &#34;since&#34;: &#34;2026-11-09T12:00:00Z&#34; }
+  ]
+}</code></pre>
+<ul>
+<li><code>code</code> says what is wrong, and <code>level</code> whether it is a <code>problem</code> or a <code>warning</code>. Problems come first. A later version can have more codes, so let a program show one it does not know as it is.</li>
+<li><code>id</code> names what it is about, such as <code>sonarr</code>, and is empty where there is only one.</li>
+<li><code>since</code> is when it began. <code>facts</code> has numbers and times where a code has some, such as the room left on a disk.</li>
+</ul>
+<p><code>GET /api/status/codes/all</code> lists every code with its meaning. The metric <code>seadex_scout_condition</code> is at <code>1</code> for each code that stands, but for the two about late checks. <code>deadline_passed</code> stands once the time in <code>seadex_scout_scan_deadline_timestamp_seconds</code> is over, and <code>full_check_stale</code> three days after the time in <code>seadex_scout_last_full_check_timestamp_seconds</code>. The alerts compare <a href="https://github.com/cplieger/seadex-scout/blob/main/docs/monitoring.md#metrics">these two</a> with the clock.</p>
+<p><code>components</code> has the state of each part, such as Sonarr&#39;s library or the indexer, also while it is fine or only degraded. <code>GET /api/status/components/{component}</code> adds its details. <code>time_zone</code> is the time zone that seadex-scout goes by. <code>notices</code> tells of a restore in the last week, and <code>work</code> what runs now and when the next full check comes.</p>
+<h3>The backups</h3>
+<ul>
+<li><code>GET /api/backups/runs</code>: lists the backups, the newest first, with what is in each, what no backup holds, and in <code>asks</code> what you have to agree to before it comes back.</li>
+<li><code>GET /api/backups/state</code>: says when the last good one was made, what is wrong, and in <code>change</code> how the last restore went.</li>
+<li><code>POST /api/backups/make</code>: begins a backup and answers the name of the attempt. An API key makes one in 5 minutes.</li>
+<li><code>GET /api/backups/attempts/{attempt}</code>: says whether that backup is made.</li>
+<li><code>POST /api/backups/restore</code>: brings a backup back.</li>
+<li><code>POST /api/backups/settings</code>: brings only the settings of a backup back. The rest stays, and nothing restarts.</li>
+<li><code>GET /api/backups/replaced</code> and <code>POST /api/backups/back</code>: list what an update, a restore or a reset has replaced, and go back to it.</li>
+<li><code>POST /api/backups/withdraw</code>: takes a restore back that still waits for the restart.</li>
+<li><code>DELETE /api/backups/runs/{run}</code>: deletes a backup.</li>
+<li><code>GET /api/backups/folders</code> and <code>POST /api/backups/move</code>: list the folders below <code>/backups</code>, and choose one for the backups.</li>
+</ul>
+<p>A script makes a backup before an update with a key that has the right <code>settings</code>, and reads the attempt until it has <code>ended</code>:</p>
+<pre><code>curl --cacert bundle.pem -H &#34;Authorization: Bearer $KEY&#34; -X POST https://192.0.2.10:29300/api/backups/make</code></pre>
+<p>A restore replaces what was saved since the backup, as the README&#39;s <a href="https://github.com/cplieger/seadex-scout/blob/main/README.md#backups">Backups</a> lists. Send the <code>run</code> of the list and a random <code>wish</code> of 16 to 64 characters. The answer is <code>202</code> with the time in <code>asked</code>. seadex-scout then ends, and its next start brings the backup back before it opens the store, so the container needs a restart policy. After that <code>change</code> in the state has your <code>wish</code> and an <code>ended</code>. With <code>refused</code> nothing has changed, and the word says why. For a week after a restore <code>GET /api/status</code> has a notice <code>store_restored</code>. Its <code>feed_keys_off</code> says that the feed keys of the backup are off, because the store of that day could not say which of them were revoked since: make a new one and put it into Sonarr and Radarr.</p>
+<p>When the store of today is damaged, <code>asks</code> in the list has <code>today_unreadable:seadex-scout</code>: what only that store holds is lost with the restore. To agree, send the same text in <code>agreed</code>. Without it the answer is <code>409</code> <code>backup_not_agreed</code>, and seadex-scout does not end. When the damage shows only at the next start, <code>refused</code> says <code>today_unreadable</code>. Then send the call again with that text in <code>agreed</code> and a new <code>wish</code>.</p>
+<p>The calls work while the store of the findings cannot be opened, too, so you can bring a backup back then without the command on the server. Type the API keys of Sonarr, Radarr and Prowlarr again after that, because no backup holds a key. <code>GET /api/status</code> answers then as well, with what is wrong with the store in <code>conditions</code>.</p>
+<h4>A backup in the first setup</h4>
+<p>While nobody has set seadex-scout up, five of these calls work with the setup code alone. They lie below <code>/api/backups/setup/</code>: <code>runs</code>, <code>state</code>, <code>folders</code>, <code>move</code> and <code>restore</code>. So you can bring a backup back on a new server without stopping the container. Print the code on the server and send it in the header <code>X-Auth-Setup-Token</code>. The calls that set up the account also want <code>Sec-Fetch-Site</code>, which a browser sends by itself. The function <code>setup</code> sends both here:</p>
+<pre><code>URL=https://192.0.2.10:29300
+CODE=$(docker exec seadex-scout /seadex-scout admin setup-token)
+setup() { curl --cacert bundle.pem -H &#34;X-Auth-Setup-Token: $CODE&#34; -H &#34;Sec-Fetch-Site: same-origin&#34; -H &#34;Content-Type: application/json&#34; &#34;$@&#34;; }</code></pre>
+<p>Read the folders first, and choose the one with your backups, such as <code>nas</code>. New backups go there too. Leave this step out if they lie in <code>data/backups</code>.</p>
+<pre><code>setup $URL/api/backups/setup/folders
+setup -d &#39;{&#34;folder&#34;:&#34;nas&#34;}&#39; $URL/api/backups/setup/move</code></pre>
+<p>Then list the backups, and bring one back by its <code>run</code>. Another store made that backup, so you have to agree to <code>other_store</code>.</p>
+<pre><code>setup $URL/api/backups/setup/runs
+setup -d &#39;{&#34;run&#34;:&#34;&lt;run&gt;&#34;,&#34;wish&#34;:&#34;&lt;16 to 64 random characters&gt;&#34;,&#34;agreed&#34;:[&#34;other_store&#34;]}&#39; $URL/api/backups/setup/restore</code></pre>
+<p>After the restart, print a new code, because a restore ends the old one. Then <code>change</code> in the state says how it went.</p>
+<pre><code>CODE=$(docker exec seadex-scout /seadex-scout admin setup-token)
+setup $URL/api/backups/setup/state</code></pre>
+<p>At the end set up your account with the new code, in the web UI or with these calls. The first answers a <code>ticket</code>. The second takes it and answers the <code>uri</code> that you add to your authenticator app. The third takes the <code>ticket</code> and a code of the app, and answers your recovery code.</p>
+<pre><code>setup -d &#34;{\&#34;username\&#34;:\&#34;anna@example.com\&#34;,\&#34;password\&#34;:\&#34;&lt;your password&gt;\&#34;,\&#34;token\&#34;:\&#34;$CODE\&#34;}&#34; $URL/api/auth/setup/password
+setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;}&#39; $URL/api/auth/pending/totp/begin
+setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt;code of the app&gt;&#34;}&#39; $URL/api/auth/pending/totp/finish</code></pre>
+<p>A call without the code, or with a wrong one, gets <code>403</code> <code>auth_setup_refused</code>, and so does every call once seadex-scout has an account. <code>reason</code> says which it was. Do not send <code>Account-Expect</code> with these calls, because nobody has an account yet.</p>
+<h3>Refusals</h3>
+<p>A request the gate refuses runs nothing:</p>
+<ul>
+<li><code>401</code> <code>auth_required</code>: no session and no key. The answer carries <code>WWW-Authenticate</code>.</li>
+<li><code>401</code> <code>auth_session_expired</code>: the session ended.</li>
+<li><code>401</code> <code>auth_key_invalid</code>: the key is unknown, revoked or expired.</li>
+<li><code>400</code> <code>auth_mixed_credentials</code>: a session and a key on one request.</li>
+<li><code>403</code> <code>auth_right_required</code>: the key does not have the right.</li>
+<li><code>403</code> <code>person_required</code>: a key on a route for the owner alone.</li>
+<li><code>403</code> <code>auth_recent_auth_required</code>: the owner has not signed in recently enough.</li>
+<li><code>403</code> <code>auth_setup_refused</code>: a call of the first setup without the right setup code, or after the setup.</li>
+<li><code>403</code> <code>auth_https_required</code>: a credential or a change over plain HTTP.</li>
+<li><code>429</code> <code>rate_limited</code>: the key is over its request rate. Wait the <code>Retry-After</code> delay.</li>
+<li><code>429</code> <code>held_limit</code>: for the live lists only, 16 lines are already open for this session or key, or 64 in all. Close one, then reconnect.</li>
+<li><code>503</code> <code>accounts_unavailable</code>: the accounts cannot be read. Retry after <code>Retry-After</code>.</li>
+<li><code>503</code> <code>auth_second_factor_unavailable</code>: the key file is gone or cannot be used, so no code of an authenticator app can be checked. <a href="https://github.com/cplieger/seadex-scout/blob/main/docs/hardening.md#when-the-key-file-is-gone">Put it back</a>.</li>
+</ul>
+<p>Every error answer is JSON in one shape: <code>code</code>, <code>message</code>, <code>remediation</code> and <code>request_id</code>, plus <code>reason</code>, <code>fields</code>, <code>retry_after_ms</code> or <code>detail</code> where the code has them. In the OpenAPI document, each route&#39;s error answers list the codes it can answer, with their status and remediation, under <code>x-error-codes</code>.</p>
+<h3>Lists</h3>
+<p>The activity log (<code>GET /api/activity</code>) and the releases list (<code>GET /api/releases</code>) answer one page at a time, newest first. <code>limit</code> sets the page size, 1 to 200, and is 50 when absent. A page answers:</p>
+<ul>
+<li><code>items</code>, the page&#39;s rows;</li>
+<li><code>offset</code>, the number of rows before the page&#39;s first, and <code>total</code>, the number matching the query, both counted in the same read as the page;</li>
+<li><code>next_cursor</code>, absent on the last page, and <code>prev_cursor</code>, absent on the first.</li>
+</ul>
+<p>To read the next or the previous page, send the same query with <code>cursor</code> set to that value. Rows added while you page, and rows that change (a grab whose state moves on), arrive above the first page. The pages you follow never repeat a row. A cursor opens only on the list and the query it was read for, for the person or the key that read it, and stops opening when seadex-scout restarts and after 24 hours. Any other cursor gets <code>400</code> <code>cursor_invalid</code>: read the list again without one.</p>
+<p>The activity log&#39;s <code>kind</code> takes <code>pass</code> or <code>grab</code>, one <code>kind=</code> per kind, in any order: <code>kind=pass&amp;kind=grab</code> keeps runs and grab records. A value outside these, or a parameter the route does not list, gets <code>400</code> <code>bad_query</code>. The releases list&#39;s <code>status</code> works the same way, one <code>status=</code> per status: <code>status=not_grabbed&amp;status=unknown</code> keeps copies with no grab record and copies whose arr&#39;s history cannot be read.</p>
+<h3>The library</h3>
+<p><code>GET /api/library</code> answers the copies a query matches, one page at a time, in the same page shape as the lists above. Each row is a copy with its judgement, its grab record, its dismissal while one is in force, and <code>new</code>, whether it changed since your last-visit mark. Its <code>monitored</code> is <code>true</code> when Sonarr or Radarr monitors the title and something of what the copy covers: the movie, its season or an episode of it, one of its own episodes or specials, or for a whole series one of its seasons. It is <code>false</code> when the title or all of that is not monitored, and absent when no check has read it, as on a hidden copy. It never changes a verdict or a finding. <code>upgrade</code> is the release a finding recommends: its <code>group</code>, <code>tracker</code>, <code>url</code>, <code>revision</code>, <code>kind</code>, <code>resolution</code> and <code>dual_audio</code>. Its <code>bytes</code> is the size of the whole download, which can be several torrents, and <code>current_bytes</code> the size of your files it replaces. A size that is not known is absent, and a copy without a finding has no <code>upgrade</code>. The query takes these parameters, each optional; a list-valued one takes one parameter per value, in any order:</p>
+<ul>
+<li><code>need</code>: <code>any</code>, or one <code>need=</code> per group: <code>upgrade</code>, <code>manual</code>, <code>maybe</code>, <code>withheld</code>. Without it: every copy.</li>
+<li><code>alt</code>: <code>1</code> or <code>0</code>, to count or not to count an upgrade over a copy you hold as an alt. Without it: your display settings.</li>
+<li><code>seen</code>: <code>new</code> or <code>changed</code> since your last-visit mark, or one <code>seen=</code> per change: <code>resolved</code>, <code>verdict</code>, <code>cleared</code>, <code>added</code>, <code>hidden</code>, <code>kept</code>. Without it: no last-visit filter.</li>
+<li><code>q</code>: words, each of which has to stand somewhere in the title, another title or a release group, without case and accents, or an exact AniList id. Words in double quotes are found as they stand. Without it: no text filter.</li>
+<li><code>arr</code>, <code>verdict</code>, <code>action</code>: one code per parameter. Without it: any.</li>
+<li><code>special</code>: <code>1</code> or <code>0</code>. Without it: any.</li>
+<li><code>monitored</code>: <code>1</code> or <code>0</code>; neither lists a copy whose <code>monitored</code> is absent. Without it: any.</li>
+<li><code>ignored</code>, <code>dismissed</code>: <code>1</code> for only the copies of ignored entries, or only the copies with a dismissal in force. Without it: listed, and left out of every <code>need</code> group and of <code>seen=new</code>.</li>
+<li><code>hidden</code>: <code>1</code> for only the copies the matcher hides. Without it: left out.</li>
+<li><code>changes</code>: a <code>seq</code> that the save of an override answered, for the copies that save changed and no later write changed again. Without it: no such filter.</li>
+<li><code>sort</code>: <code>title</code>, <code>arr</code>, <code>verdict</code>, <code>action</code>, <code>size</code>, <code>change</code> or <code>special</code>, with a <code>-</code> prefix for descending. <code>size</code> is <code>bytes</code> less <code>current_bytes</code> of the <code>upgrade</code>, and copies where one is not known come last in either direction. Without it: the most actionable first: by verdict then title, or with <code>need</code> set, new copies first, then newer revisions, then the larger size change. With <code>q</code> set: an equal AniList id first, then titles starting with the text.</li>
+</ul>
+<p><code>GET /api/library/counts</code> takes the same query without <code>sort</code>, <code>limit</code> or <code>cursor</code>, and answers <code>total</code>, the copies the matcher does not hide, <code>matched</code>, the copies the query matches, and <code>facets</code>: for each filter group, the count each of its values would match with that group&#39;s own filter replaced by the value and every other filter kept. A page&#39;s <code>total</code> at a facet value&#39;s query equals that facet&#39;s count in the same read.</p>
+<p><code>GET /api/library/export</code> answers every copy the query matches, in its order, as one file download. Its name tells when it was made and when the last full check that compared your library ended, with <code>-partial</code> when that check could not read everything. It takes the query with <code>sort</code> but no <code>limit</code> or <code>cursor</code>, and <code>format</code>, required: <code>csv</code> (codes), <code>md</code> (a Markdown table in the on-screen words) or <code>json</code>. <code>with_hidden=1</code> adds, after them, the copies <code>hidden=1</code> lists under the same query, each with its <code>hidden_reason</code>.</p>
+<ul>
+<li><code>json</code> is <code>{&#34;generated_at&#34;: &#34;...&#34;, &#34;last_check&#34;: {&#34;ended&#34;: &#34;...&#34;, &#34;outcome&#34;: &#34;ok&#34;}, &#34;last_whole_check&#34;: &#34;...&#34;, &#34;copies&#34;: [...], &#34;schema_version&#34;: 2}</code>. <code>last_check</code> is the last full check that compared your library. Its <code>outcome</code> is <code>ok</code>, or <code>degraded</code> when it could not read everything, with <code>reasons</code>, the codes of its row in the activity log, and <code>missing</code>, what it could not read: <code>seadex</code>, <code>map</code>, <code>anilist</code>, <code>library:sonarr</code> for a whole library, and <code>title:sonarr:7</code> for a title by its id there, or with the id <code>0</code> when it listed none. All of that stands as it was last read. <code>last_whole_check</code> is when the last full check ended that could read everything. <code>later_check</code> is there when a later full check ended without comparing anything. Each of them is absent when there was none, or when its row is older than the history you keep. Each copy has the fields <code>GET /api/library</code> answers for it, without <code>id</code>, <code>version</code>, <code>state_seq</code>, <code>grab</code> and <code>new</code>. It adds <code>special</code>, <code>arr_url</code>, the title&#39;s page in Sonarr or Radarr, and <code>seadex_url</code>, the entry&#39;s page on SeaDex.</li>
+<li><code>csv</code> has one line for each copy, with the same codes. <code>seadex_best</code> lists the groups SeaDex recommends and <code>notes</code> what is wrong with each of them, both in the same order and separated by <code>;</code>. A group whose release has no note reads <code>none</code>, and <code>notes</code> is empty when no group has one. The columns that begin with <code>upgrade_</code> hold the fields of <code>upgrade</code>. <code>reason</code> says why a copy was not compared or not announced. A cell that a spreadsheet would run as a formula begins with <code>&#39;</code>.</li>
+<li><code>md</code> begins with when it was made, when the last full check ended, what that check could not read and, in that case, when the last whole one ended. Then comes the number of copies at each judgement, and a table for each judgement, the one with the most to do first, and explains its words at the end. Beside the group it recommends it says what the upgrade downloads and replaces, such as <code>(24 GB for 12 GB)</code>.</li>
+</ul>
+<pre><code>{
+  &#34;copies&#34;: [
+    {
+      &#34;arr_url&#34;: &#34;http://192.0.2.10:8989/series/example-show&#34;,
+      &#34;seadex_url&#34;: &#34;https://seadex.moe/1/&#34;,
+      &#34;title&#34;: &#34;Example Show&#34;,
+      &#34;shape&#34;: &#34;judged&#34;,
+      &#34;verdict&#34;: &#34;have_older_revision&#34;,
+      &#34;action&#34;: &#34;newer_revision&#34;,
+      &#34;arr&#34;: &#34;sonarr&#34;,
+      &#34;matched_by&#34;: &#34;mapping&#34;,
+      &#34;holds&#34;: { &#34;bytes&#34;: 1503238553, &#34;episodes&#34;: 1, &#34;revision&#34;: &#34;v1&#34;, &#34;newest_revision&#34;: &#34;v2&#34;, &#34;groups&#34;: [&#34;Group&#34;] },
+      &#34;seadex&#34;: [
+        { &#34;group&#34;: &#34;Group&#34;, &#34;tracker&#34;: &#34;Nyaa&#34;, &#34;url&#34;: &#34;https://nyaa.si/view/1&#34;, &#34;best&#34;: true },
+        { &#34;group&#34;: &#34;Other&#34;, &#34;tracker&#34;: &#34;Nyaa&#34;, &#34;url&#34;: &#34;https://nyaa.si/view/2&#34;, &#34;notes&#34;: [&#34;broken&#34;], &#34;best&#34;: true }
+      ],
+      &#34;scope&#34;: { &#34;kind&#34;: &#34;episodes&#34;, &#34;episodes&#34;: [{ &#34;season&#34;: 0, &#34;episode&#34;: 1 }, { &#34;season&#34;: 0, &#34;episode&#34;: 2 }], &#34;missing&#34;: [{ &#34;season&#34;: 0, &#34;episode&#34;: 2 }] },
+      &#34;al_id&#34;: 1,
+      &#34;special&#34;: true
+    }
+  ],
+  &#34;schema_version&#34;: 2
+}</code></pre>
+<p>The example leaves some fields out. What a copy says of the releases SeaDex lists:</p>
+<ul>
+<li><code>seadex[].notes</code>: what is wrong with the release, left out when nothing is. <code>broken</code> and <code>incomplete</code> are SeaDex&#39;s own marks. <code>url_error</code> is an address in SeaDex&#39;s record that is no page of its tracker, and <code>unknown_tracker</code> a tracker this version does not know. <code>unobtainable</code> has no usable link, or is on a tracker you do not use. <code>filtered</code> has a tag that your filters keep out of the report.</li>
+<li><code>hidden_animebytes</code>: how many of the best releases are left out because AnimeBytes is off in the filters.</li>
+<li><code>holds.newest_revision</code>: the newest revision SeaDex lists of a group that you hold at the older <code>holds.revision</code>.</li>
+<li><code>scope.missing</code>: the episodes of the entry without a file.</li>
+<li><code>series_anilist_ids</code>: the AniList entries Sonarr links the series to, on a copy that is not compared because this entry is not among them.</li>
+</ul>
+<h3>Saves and tags</h3>
+<p>Each section of the settings and each override is saved against the copy you read, so a save never overwrites a change made since. The read answers a <code>tag</code>: each section (such as <code>GET /api/settings/sonarr</code>), each row of <code>GET /api/overrides/all</code>, an entry&#39;s <code>override_tag</code> (<code>GET /api/entries/{al_id}</code>), and the preview of an override (<code>POST /api/overrides/{al_id}/preview</code>), which a new override&#39;s first save sends. Each save answers the new tag. Send the tag back quoted in <code>If-Match</code>, such as <code>If-Match: &#34;VZGW6CP4Q7VC6XCIEQXDJXWTIZ&#34;</code>, on the save of a section, such as <code>PUT /api/settings/sonarr</code>, on <code>PUT /api/overrides/{al_id}</code> and on <code>DELETE /api/overrides/{al_id}</code>. A tag is opaque text: compare it whole and never build one.</p>
+<ul>
+<li><code>428</code> <code>if_match_required</code>: the save sent no <code>If-Match</code>.</li>
+<li><code>400</code> <code>if_match_invalid</code>: <code>If-Match</code> is not one quoted tag.</li>
+<li><code>412</code> <code>stale_version</code>: the row changed since the read. Read it again, reapply the change and resend.</li>
+</ul>
+<p>A refused save changes nothing. The same save sent again after a lost answer is done once: seadex-scout answers it with what is stored now. A removal sent again answers <code>404</code>.</p>
+<h3>Hearing that a list changed</h3>
+<p>Each read answers the header <code>List-Version</code>, which names the lists it shows and at which version each is. The OpenAPI document names the lists of each read under <code>x-changes</code>. <code>GET /api/lists/live?kind=library&amp;kind=settings</code> holds a line open and says at which version these lists are: at once, after each change, and at least every 15 seconds. <code>GET /api/lists/now?kind=library&amp;kind=settings</code> says it once. A list at another version than the one you read is read again. The line says that a list changed, never what in it. A list the caller may not read is missing. The line ends with its session or key, and when the caller&#39;s rights change.</p>
+<p>The lists <code>library</code>, <code>activity</code> and <code>start</code> also move when the owner marks something as seen. Each section of the settings is a list of its own, such as <code>settings_sonarr</code>, which takes the right for that section. A save also moves <code>settings</code>, <code>library</code>, <code>start</code>, <code>feed</code>, <code>tags</code>, <code>arr_tags</code> and <code>health</code>.</p>
+<h3>Writes from a script</h3>
+<p>A key sends no <code>Account-Expect</code> header. The web UI sends one with each write, naming the account its page was read for, so a page left open while another account signs in on that browser is refused <code>409</code> <code>account_mismatch</code> instead of acting as the new account.</p>
+<p>A write may name the API version it was built against in <code>Wire-Version</code>. A write naming another version than the server&#39;s gets <code>409</code> <code>wire_mismatch</code> and runs nothing; a write naming none runs.</p>
+<p>Verifying an entry (<code>POST /api/entries/{al_id}/verify</code>) only reads. It asks the arrs for each of the entry&#39;s items and stores nothing. When an item changed or is gone, it queues the entry&#39;s re-check, and that pass stores the change. If that re-check or a full check is already waiting or running, nothing new is queued and the answer is still <code>200</code>; open the entry again once a running check ends.</p>
+<h3>Calls that failed</h3>
+<p>A failed call to Sonarr or Radarr is a <code>failure</code> with its <code>code</code> and, where the call itself failed, a <code>sentence</code> you can show as it is, such as <code>Nothing answers at the server&#39;s address and port.</code> It holds no address, no name and no key. Its words can change in any release, so let a program read <code>code</code>, <code>cause</code> and <code>status</code>. <code>GET /api/status</code> tells the last failed call to Prowlarr, SeaDex, AniList and animap the same way in <code>call</code>, with a <code>sentence</code> and, where it is known, the <code>cause</code>. Its <code>work.next_full_check</code> is when the next full check comes by itself, absent while one is due. After a check that could not read Sonarr, Radarr or SeaDex, one comes sooner once they answer again.</p>
+<h3>Testing a connection</h3>
+<p><code>POST /api/settings/sonarr/test</code>, <code>/api/settings/radarr/test</code> and <code>/api/settings/indexer/test</code> take what a save of the section takes, and save nothing. A key you leave out is the stored one, also for another address, because whoever may test may save that address too. A test with no address or no key gets <code>400</code> <code>invalid_body</code>, naming the field.</p>
+<p>Each test writes one log line before anything is sent, whatever the log level. It names the section and each address as scheme, host and port, unless that text holds a secret seadex-scout holds. When the line cannot be written, nothing is sent. A second test of the same section within 10 seconds gets <code>429</code> <code>cooldown_active</code>.</p>
+<p>For Sonarr and Radarr, the <code>outcome</code> is <code>connected</code>, with the <code>version</code>, the API generation and the size of the library in <code>items</code> (or <code>list_failure</code> when the list call failed), or <code>failed</code>, with the <code>failure</code> and, when the check named one, the <code>reason</code> that says what to fix: <code>key</code>, <code>base_path</code>, <code>url</code>, <code>wrong_app</code>, <code>unsupported</code>, <code>not_arr_api</code> or <code>server</code>. The detection and the list stop at a deadline 25 seconds after the check starts. The wait for the connection slot, and the attempt to clear the key&#39;s records after a pass, stop 27 seconds after it.</p>
+<p>For the indexer, <code>checks</code> has one entry for each address you sent, with its <code>outcome</code> and, when it failed, a <code>class</code> (<code>credentials</code>, <code>rate_limited</code>, <code>malformed</code>, <code>rejected</code> or <code>unavailable</code>), the HTTP <code>status</code> and why the call failed in <code>call</code>. The test asks Prowlarr what the indexer can do, which asks no tracker.</p>
+<p>A passing test of exactly what is saved also clears a key seadex-scout had stopped sending after it was refused, unless the arr&#39;s list call still has the key refused. A test of anything else keeps nothing it learned.</p>
 </section>
 <section aria-labelledby="concepts">
 <h2 id="concepts">Shared concepts</h2>

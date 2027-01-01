@@ -100,7 +100,7 @@ docker exec seadex-scout /seadex-scout admin setup-token
 
 The address is the name you open seadex-scout by, such as `https://scout.example.com`. Passkeys belong to it. If you open a new seadex-scout by its name when you set it up, that name is saved as the address. If you set it up by its IP address, it has none, and works with a password and an authenticator app.
 
-To change the address, seadex-scout first has to answer to the new name. Add it to `aliases`, up to 32 further names, or to `ALLOWED_HOSTS`. Then open seadex-scout by the new name and save it there as the address. Passkeys of the old address stop working, and the check before the save says how many. The old name still works until you remove it from `aliases`. The web UI has no page for this yet, so [the API](api.md#the-settings-of-the-sign-in) shows the calls. If you cannot open seadex-scout by its name at all, save the address on the server:
+To change the address, seadex-scout first has to answer to the new name. Add it to `aliases`, up to 32 further names, or to `ALLOWED_HOSTS`. Then open seadex-scout by the new name and save it there as the address. Passkeys of the old address stop working, and the check before the save says how many. The old name still works until you remove it from `aliases`. The web UI has no page for this yet, so [the API](api-reference.md#the-settings-of-the-sign-in) shows the calls. If you cannot open seadex-scout by its name at all, save the address on the server:
 
 ```sh
 docker exec seadex-scout /seadex-scout admin set-address https://scout.example.com
@@ -110,11 +110,11 @@ The certificate names the address and the further names too. They lie beside you
 
 ### The second factor
 
-Everybody needs a second factor until you turn that off in [the settings of the sign-in](api.md#the-settings-of-the-sign-in). Only you can, right after you signed in, and never an API key. An authenticator app that is set up is asked for all the same. While the second factor is off, keep seadex-scout inside your home network.
+Everybody needs a second factor until you turn that off in [the settings of the sign-in](api-reference.md#the-settings-of-the-sign-in). Only you can, right after you signed in, and never an API key. An authenticator app that is set up is asked for all the same. While the second factor is off, keep seadex-scout inside your home network.
 
 ### Sessions
 
-A sign-in on a device you call trusted lasts 7 days without use, and 30 minutes on any other device. You can [change both times](api.md#the-settings-of-the-sign-in). The session is the cookie `__Host-seadex_scout_session`, which a browser sends over HTTPS alone and no script can read. A restart ends no session.
+A sign-in on a device you call trusted lasts 7 days without use, and 30 minutes on any other device. You can [change both times](api-reference.md#the-settings-of-the-sign-in). The session is the cookie `__Host-seadex_scout_session`, which a browser sends over HTTPS alone and no script can read. A restart ends no session.
 
 ### API keys
 
@@ -128,7 +128,7 @@ A program signs in with an API key, sent as `Authorization: Bearer <key>` over H
 | `connections` | Set the addresses and API keys of Sonarr, Radarr and Prowlarr, and make the keys that open the feed. |
 | `api_keys` | Make API keys with at most the same rights, and read the security log. |
 
-A right that is taken away counts from the next request on. When you change your password, all your API keys end, because somebody who knew the old one could have made a key. A program that changes the password keeps them with `"keep_keys": true` in that call. Over plain HTTP every API key is refused, in the home network too. [The HTTP API](api.md) has the rest.
+A right that is taken away counts from the next request on. When you change your password, all your API keys end, because somebody who knew the old one could have made a key. A program that changes the password keeps them with `"keep_keys": true` in that call. Over plain HTTP every API key is refused, in the home network too. [The HTTP API](api-reference.md) has the rest.
 
 ### When you cannot sign in
 
@@ -146,7 +146,7 @@ Whoever runs the server can always let you back in. The commands talk to the run
 
 If `/data/sqlite-live/accounts.db` cannot be read, nobody can sign in and no API key works, but the checks and the feed go on. The container is unhealthy, and the log and the alert `SeadexScoutAccessFault` say so. Meanwhile seadex-scout deletes no finished check and no old backup, because the good accounts are then only in those. Once you can sign in again, also after a restart, it waits one more day before it deletes any. Restore the newest `seadex-scout-accounts-` file as [Backups](../README.md#backups) shows. Add `--without-today=accounts` when the damaged file is still there. Your account comes back without a password, so set it up again with the code that `admin setup-token` prints. Without a backup, `docker compose run --rm seadex-scout store reset accounts` makes a new, empty file, and you set up a new account the same way.
 
-If the store of the findings cannot be opened, you can still sign in, see the backups and bring one back over [the API](api.md#the-backups). Everything that needs that store answers `503` with the command that helps.
+If the store of the findings cannot be opened, you can still sign in, see the backups and bring one back over [the API](api-reference.md#the-backups). Everything that needs that store answers `503` with the command that helps.
 
 ## Credentials on disk and in logs
 
