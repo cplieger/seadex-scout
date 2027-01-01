@@ -667,6 +667,7 @@ func (s *Scout) finishCompletedCycle(ctx context.Context, p *completedPass) bool
 	s.lacks(result.Degraded, passes.MissingAniList)
 	reasons := completionReasons(p.staleAt, snap, result, p.mapErr, s.skipped)
 	st.Finish = s.fullFinish(reasons, p, failedByArr(result.Matches))
+	st.Finish.Stood = stood(result.Matches, s.skipped)
 	st.Library, st.Mapping, st.Memo = *snap, *p.mapCache, result.Memo
 	st.Mapped, st.MappedIn, st.Unmapped = result.Coverage.Mapped, result.Coverage.Hits, result.Coverage.Unmapped
 	saved := s.publish(ctx, st, func() {
@@ -747,6 +748,18 @@ func failedByArr(matches []match.Match) map[string]int {
 		}
 	}
 	return out
+}
+
+// stood counts the in-library matches of the arrs in skipped, whose library stays as last read, but
+// those that failedByArr counts.
+func stood(matches []match.Match, skipped []skippedArr) (n int) {
+	for i := range matches {
+		m := &matches[i]
+		if m.InLibrary() && m.Item.Comparable() && slices.ContainsFunc(skipped, func(s skippedArr) bool { return s.Arr == m.Arr }) {
+			n++
+		}
+	}
+	return n
 }
 
 // specialsUnread counts the series whose season-0 files the walk could not

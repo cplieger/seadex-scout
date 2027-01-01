@@ -152,7 +152,7 @@ func NewExecutor(run RunFunc, db *store.Store, runs *Tables, opts ...Option) *Ex
 
 // FinishHook runs inside the transaction that stores a run's finish f,
 // with l the runs_latest that transaction leaves; its error rolls the finish
-// back.
+// back. It may set f.Standing for the line, and nothing else of f.
 type FinishHook func(tx *store.Tx, l *Latest, f *Finish) error
 
 // OnFinish sets the hook every stored finish runs; call it before Run.
@@ -810,7 +810,7 @@ func (e *Executor) finish(req Request, f *Finish) {
 // finishLine is the scan.pass.finished line's level and fields. A degraded pass
 // is INFO: its problem's line already carries the WARN or ERROR. A
 // request that never started has no duration, and a pass that compared
-// nothing has no counts.
+// nothing has no counts of its own, only what there is to do in all.
 func finishLine(rec *Record, stored bool) (level slog.Level, args []any) {
 	level = slog.LevelInfo
 	switch rec.Result {
@@ -836,7 +836,7 @@ func finishLine(rec *Record, stored bool) (level slog.Level, args []any) {
 	}
 	if rec.Compared {
 		c := rec.Counts
-		failed := 0
+		failed := rec.Stood
 		for _, n := range rec.Partial {
 			failed += n
 		}

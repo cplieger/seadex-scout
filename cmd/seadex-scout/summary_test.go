@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -70,10 +71,30 @@ func TestAFullCheckSumsUpTheLibrary(t *testing.T) {
 			}
 		}
 	}
+	standing := func(when, findings, upgrades, byHand string) {
+		t.Helper()
+		got, n := map[string]string{}, 0
+		for _, r := range rec.Records() {
+			if r.Message == "scan.pass.finished" {
+				n++
+				clear(got)
+				r.Attrs(func(a slog.Attr) bool { got[a.Key] = a.Value.String(); return true })
+			}
+		}
+		if got["findings"] != findings || got["upgrades"] != upgrades || got["optional_upgrades"] != "0" || got["manual_review"] != byHand {
+			t.Errorf("%s the last line of %d checks = %v, want findings %s, upgrades %s, manual_review %s", when, n, got, findings, upgrades, byHand)
+		}
+		if _, judged := got["judged"]; judged {
+			t.Errorf("%s the line has the counts of a check that compared something: %v", when, got)
+		}
+	}
 	todo("after a full check", "2", "1", "1", "0")
 	p.clock.advance(time.Hour)
 	p.runExecuted(t, passes.KindQuick)
 	todo("after a quick check", "2", "1", "1", "0")
+	p.clock.advance(time.Hour)
+	p.runExecuted(t, passes.KindQuick)
+	standing("after a quick check that found nothing new", "2", "1", "1")
 	if n := rec.CountExact(summaryLine); n != 1 {
 		t.Errorf("%d summaries after a quick check, want the full check's one", n)
 	}
@@ -114,6 +135,29 @@ func TestAFullCheckSumsUpTheLibrary(t *testing.T) {
 	p.runExecuted(t, passes.KindFull)
 	if n := rec.CountExact(summaryLine); n != 3 {
 		t.Errorf("%d summaries after a check that compared nothing, want still three", n)
+	}
+	standing("after a check that could read no library", "0", "0", "0")
+}
+
+// TestACheckThatCannotReadAnAppCountsItsEntries: Sonarr gives no list, so its library stays as last
+// read, and the line counts every entry of it as not read, and not none.
+func TestACheckThatCannotReadAnAppCountsItsEntries(t *testing.T) {
+	rec := capture.Default(t)
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	f := skipFixture()
+	firstFullCheck(t, p, &f)
+	sonarr := 0
+	for k := range p.copies(t) {
+		if k.Arr == "sonarr" {
+			sonarr++
+		}
+	}
+	p.up.failLists(0, http.StatusInternalServerError, 0)
+	p.clock.advance(time.Hour)
+	p.runExecuted(t, passes.KindFull)
+	all := rec.AttrValuesExact("scan.pass.finished", "failed_items")
+	if len(all) == 0 || sonarr == 0 || all[len(all)-1] != strconv.Itoa(sonarr) {
+		t.Errorf("the lines have failed_items %q, want the %d entries of Sonarr in the last", all, sonarr)
 	}
 }
 

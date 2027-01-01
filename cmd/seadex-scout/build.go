@@ -803,7 +803,7 @@ func newPassExecutor(c *composed, cadence *passes.CadenceSource, progress func()
 	ex = passes.NewExecutor(c.pass, c.db.db, c.schema.runs,
 		passes.WithClock(c.clock), passes.WithProgress(progress), passes.WithBeat(beat),
 		passes.WithFullDue(func() (due, repeat bool) { return c.fullDue(true, true) }))
-	observe := observeFinish(c.schema.health, c.scout, ex, cadence, c.metrics, c.started)
+	observe := observeFinish(c.schema.health, c.scout, c.db.state, ex, cadence, c.metrics, c.started)
 	ex.OnFinish(func(tx *store.Tx, l *passes.Latest, f *passes.Finish) error {
 		tx.AfterCommit(c.wake)
 		return observe(tx, l, f)
@@ -824,9 +824,9 @@ func (c *composed) wake() {
 // finish and the last runs it leaves, with the executor's deadline on
 // cadence, and SeaDex's stored facts with the quick check's latches as sc
 // holds them. A skipped or cancelled request did no work and observes
-// nothing. Once the finish commits, m's clocks follow the last runs it
-// left.
-func observeFinish(h *healthstate.Tables, sc *scout.Scout, ex *passes.Executor, cadence *passes.CadenceSource, m *obs.Metrics, started time.Time) passes.FinishHook {
+// nothing. A check that saved no judgement gets what there is to do for its line
+// here. Once the finish commits, m's clocks follow the last runs it left.
+func observeFinish(h *healthstate.Tables, sc *scout.Scout, st *scout.StoreState, ex *passes.Executor, cadence *passes.CadenceSource, m *obs.Metrics, started time.Time) passes.FinishHook {
 	return func(tx *store.Tx, l *passes.Latest, f *passes.Finish) error {
 		latest := *l
 		tx.AfterCommit(func() {
@@ -846,6 +846,11 @@ func observeFinish(h *healthstate.Tables, sc *scout.Scout, ex *passes.Executor, 
 		stored, err := h.SeaDexFacts(tx.Read())
 		if err != nil {
 			return err
+		}
+		if f.Standing == nil && f.Result != passes.ResultInterrupted && !l.CompletedFull.IsZero() {
+			if f.Standing, err = st.Standing(tx); err != nil {
+				return err
+			}
 		}
 		return h.ObserveSeaDex(tx, sc.SeaDexLatches(stored), f.At)
 	}

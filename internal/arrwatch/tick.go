@@ -75,7 +75,7 @@ func New(st *store.Store, src Sources, now func() time.Time) *Watch {
 // after each call answers, and hands the grab log what it read, nothing after
 // a failed read. start is the instant the tick
 // started, before any call. A tick whose ctx ends during its reads changes
-// nothing, and what it read of an address the settings no longer have counts
+// nothing but what the first answer does, and what it read of an address the settings no longer have counts
 // for nothing.
 func (w *Watch) Tick(ctx context.Context, start time.Time, tg Target, beat func()) error {
 	arr := tg.Name

@@ -82,7 +82,7 @@ func (s *standing) all() (listed, best, bestOrAlt int) {
 	return listed, best, bestOrAlt
 }
 
-// stand is how the library stands once tx, a check that compared something, is saved. What the
+// stand is how the library stands once tx, the end of a check, is saved. What the
 // owner dismissed or ignored is nothing to do.
 func (s *StoreState) stand(tx *store.Tx) (*standing, error) {
 	dismissed, err := s.t.Triage.Dismissals(tx.Read())
@@ -107,6 +107,20 @@ func (s *StoreState) stand(tx *store.Tx) (*standing, error) {
 	})
 }
 
+func (s *standing) forLine() *passes.Standing {
+	return &passes.Standing{Findings: s.upgrades + s.optional + s.manual, ManualReview: s.manual, Upgrades: s.upgrades, OptionalUpgrades: s.optional}
+}
+
+// Standing is what there is to do as tx has the library, for the line of a check that ended without
+// saving any judgement of its own.
+func (s *StoreState) Standing(tx *store.Tx) (*passes.Standing, error) {
+	now, err := s.stand(tx)
+	if err != nil {
+		return nil, err
+	}
+	return now.forLine(), nil
+}
+
 // sumUp puts how the library stands into the finish of att, and after a full check into the
 // day's summary.
 func (s *StoreState) sumUp(tx *store.Tx, att *State) error {
@@ -114,9 +128,7 @@ func (s *StoreState) sumUp(tx *store.Tx, att *State) error {
 	if err != nil {
 		return err
 	}
-	att.Finish.Standing = &passes.Standing{
-		Findings: now.upgrades + now.optional + now.manual, ManualReview: now.manual, Upgrades: now.upgrades, OptionalUpgrades: now.optional,
-	}
+	att.Finish.Standing = now.forLine()
 	if att.Judgement == nil || att.Run.Kind != passes.KindFull {
 		return nil
 	}

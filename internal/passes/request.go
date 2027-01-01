@@ -213,6 +213,7 @@ func (r Request) FinishIn(tx *store.Tx, f *Finish) error {
 	if err := ex.finished(tx, &l, f); err != nil {
 		return err
 	}
+	rec.Standing = f.Standing // the hook can have set it
 	level, args := finishLine(&rec, true)
 	tx.Log().Log(context.Background(), level, "scan.pass.finished", args...)
 	tx.AfterCommit(func() {
