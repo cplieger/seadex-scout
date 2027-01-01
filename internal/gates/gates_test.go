@@ -462,9 +462,14 @@ func TestASavedAddressReachesItsServer(t *testing.T) {
 // TestRefusedURLKeepsStartRunning: a URL that is refused fails no start, and the log names it.
 func TestRefusedURLKeepsStartRunning(t *testing.T) {
 	log, rec := capture.New()
-	newFixture(t, URLs{Sonarr: "http://user:secret@sonarr.test/", Radarr: "http://radarr.test/"}, func(o *Options) { o.Logger = log })
+	refused, sound := URLs{Sonarr: "http://user:secret@sonarr.test/", Radarr: "http://radarr.test/"}, URLs{Radarr: "http://radarr.test/"}
+	newFixture(t, refused, func(o *Options) { o.Logger = log })
 	if n := rec.CountLevel(slog.LevelError, "connection.address.refused"); n != 1 || rec.Contains("secret") {
 		t.Errorf("the log = %v, want one line that tells of it and not what was typed", rec.Messages())
+	}
+	newFixture(t, sound, func(o *Options) { o.Logger, o.Bases = log, Bases{} })
+	if n := rec.Count("connection.address.refused"); n != 1 {
+		t.Errorf("%d lines once every address somebody enters is sound, want the one of before", n)
 	}
 }
 

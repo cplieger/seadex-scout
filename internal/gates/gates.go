@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,6 +39,9 @@ const prowlarrPrefix = "prowlarr_"
 func Prowlarr(scope string) string { return prowlarrPrefix + scope }
 
 var names = []string{Sonarr, Radarr, ProwlarrNyaa, ProwlarrAB, SeaDex, AniList, GitHub}
+
+// fixed are the gates whose base is this program's own, so nobody can enter it again.
+var fixed = []string{SeaDex, AniList, GitHub}
 
 // assetHosts serve the animap release's assets after github.com redirects a
 // download (mapread's own redirect allow list).
@@ -168,6 +172,7 @@ func (gs *Gates) Candidate(name, raw string) (*callgate.Gate, error) {
 	return callgate.New(c)
 }
 
+// configs are the gates' configurations over u, and the gates that refuse their URL in it.
 func (gs *Gates) configs(u *URLs) (cfgs map[string]callgate.Config, refused []string) {
 	base := callgate.Config{Disables: gs.disables, Logger: gs.opts.Logger, Observer: callgate.Observer{State: gs.opts.OnState}}
 	b := &gs.opts.Bases
@@ -177,7 +182,7 @@ func (gs *Gates) configs(u *URLs) (cfgs map[string]callgate.Config, refused []st
 		c.Service, c.Classify = name, classify
 		var bad []int
 		c.Destinations, bad = callgate.ParseDestinations(entries)
-		if len(bad) > 0 {
+		if len(bad) > 0 && !slices.Contains(fixed, name) {
 			refused = append(refused, name)
 		}
 		return c
