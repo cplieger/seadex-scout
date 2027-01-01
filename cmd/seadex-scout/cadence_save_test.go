@@ -60,8 +60,8 @@ func (p *passHarness) runLoops(t *testing.T, first passes.Kind) (stop func()) {
 // only the arr watch fails /healthz naming that loop alone once its lease
 // passes.
 func TestWorkLoopsBeatTheirOwnHealthLoop(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		capture.Default(t)
 		o := harnessOptions{inBubble: true, seed: []any{
 			&settings.Connections{}, &settings.Checks{QuickIntervalMinutes: 15},
 			&settings.Indexer{NyaaTorznabURL: settings.TorznabAddress("http://" + memoryProwlarr + "/1/api")},
@@ -133,12 +133,13 @@ func (p *passHarness) firstFinish(t *testing.T) {
 // cadence and its commit time reach all three at once, and the change time
 // survives a restart.
 func TestCadenceSaveMovesTimerAndDeadline(t *testing.T) {
+	t.Parallel()
 	// The quick check's 15-minute interval with the timer's ±10% jitter.
 	const quickBound = 15*time.Minute + 15*time.Minute/10
 
 	t.Run("6 hours to 15 minutes moves the timer and the deadline at once", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			capture.Default(t)
 			p, _ := newCadenceHarness(t, 360)
 			p.runLoops(t, passes.KindFull)
 			p.firstFinish(t)
@@ -162,8 +163,8 @@ func TestCadenceSaveMovesTimerAndDeadline(t *testing.T) {
 	})
 
 	t.Run("15 minutes to 6 hours keeps the scan-deadline series on the deadline", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			capture.Default(t)
 			p, _ := newCadenceHarness(t, 15)
 			p.runLoops(t, passes.KindFull)
 			p.firstFinish(t)
@@ -183,8 +184,8 @@ func TestCadenceSaveMovesTimerAndDeadline(t *testing.T) {
 	})
 
 	t.Run("a restart after the save reads the change time back", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			capture.Default(t)
 			p, o := newCadenceHarness(t, 360)
 			stop := p.runLoops(t, passes.KindFull)
 			p.firstFinish(t)

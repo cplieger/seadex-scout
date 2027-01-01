@@ -311,6 +311,7 @@ func TestHealthReadsTheGates(t *testing.T) {
 }
 
 func TestHoldStateAdmitsAnAllowedHost(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	marks := healthmark.New()
 	t.Cleanup(marks.Close)

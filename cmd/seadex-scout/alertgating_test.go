@@ -266,6 +266,7 @@ func TestAlertGating(t *testing.T) {
 // view still shows it alerted and the ledger keeps its key open until a
 // check reads it.
 func TestAlertGatingKeepsAStoodCopysFinding(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	f := skipFixture()
@@ -332,6 +333,7 @@ func TestAlertGatingKeepsAStoodCopysFinding(t *testing.T) {
 // filters and the AnimeBytes toggle keep, or for a newer revision the newer
 // revision of the group the copy holds.
 func TestAlertGatingLabelsTheHeadlineRelease(t *testing.T) {
+	t.Parallel()
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	f := libraryFixture{entries: map[int]int64{}}
@@ -439,6 +441,7 @@ func TestAlertGatingLabelsTheHeadlineRelease(t *testing.T) {
 // toggle, is none_filtered naming that filter and exports nothing, and that
 // once the filter allows it the finding's labels describe that one torrent.
 func TestAlertGatingNewerRevisionBehindAFilter(t *testing.T) {
+	t.Parallel()
 	o := harnessOptions{}
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, o)

@@ -224,10 +224,7 @@ func sentinelReadTargets(t *testing.T, p *passHarness, owner credential) []strin
 		fill["{component}"] = append(fill["{component}"], c.ID)
 	}
 	var targets []string
-	table, err := wirespec.Product(t.Context(), t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	table := apiTable(t)
 	for i := range table.Endpoints {
 		ep := &table.Endpoints[i]
 		if ep.Method != http.MethodGet || ep.Kind == httpwire.Stream {

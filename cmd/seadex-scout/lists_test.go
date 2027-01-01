@@ -366,22 +366,32 @@ func TestFullGetEnvelope(t *testing.T) {
 // too, also where only the clock or a request of the feed changed it.
 func TestAReadThatChangesIsTold(t *testing.T) {
 	t.Parallel()
+	keys := harnessKeys
+	keys.feedKey = "test-key"
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true, keys: &keys})
+	owner := p.ownerSession(t, time.Now())
+	for _, f := range []libraryFixture{libraryBefore(), libraryAfter()} {
+		p.clock.advance(time.Hour)
+		f.serve(t, p.up, p.clock.now())
+		p.runExecuted(t, passes.KindFull)
+	}
 	at := func(target string) func(*testing.T, *passHarness) string {
 		return func(*testing.T, *passHarness) string { return target }
 	}
-	for name, tc := range map[string]struct {
+	for _, tc := range []struct {
 		do     func(t *testing.T, p *passHarness)
 		target func(t *testing.T, p *passHarness) string
 		row    string
+		name   string
 	}{
-		"a Prowlarr key saved elsewhere": {
-			row: "status.component.get", target: at("/api/status/components/credentials"),
+		{
+			name: "a Prowlarr key saved elsewhere", row: "status.component.get", target: at("/api/status/components/credentials"),
 			do: func(t *testing.T, p *passHarness) {
 				p.saveSettings(t, &p.c.inForce.indexer, "ab_passkey", "made-up-passkey")
 			},
 		},
-		"the entry of a finding is ignored": {
-			row: "findings.get", target: toldFinding,
+		{
+			name: "the entry of a finding is ignored", row: "findings.get", target: toldFinding,
 			do: func(t *testing.T, p *passHarness) {
 				for _, id := range []int{1, 2, 3, 4, 1001} {
 					if _, err := p.c.SetIgnored(t.Context(), "test", id, true); err != nil {
@@ -390,42 +400,33 @@ func TestAReadThatChangesIsTold(t *testing.T) {
 				}
 			},
 		},
-		"the first use of a feed key": {
-			row: "feed_keys.all", target: at("/api/feed/keys/all"),
+		{
+			name: "the first use of a feed key", row: "feed_keys.all", target: at("/api/feed/keys/all"),
 			do: func(t *testing.T, p *passHarness) {
 				p.rssRead(t, "test-key")
 				p.c.feedRound(t.Context())
 			},
 		},
-		"a feed request with no known key": {
-			row: "status.component.get", target: at("/api/status/components/credentials"),
+		{
+			name: "a feed request with no known key", row: "status.component.get", target: at("/api/status/components/credentials"),
 			do: func(t *testing.T, p *passHarness) {
 				p.feedRead(t, "ssf_unknown")
 				p.c.feedRound(t.Context())
 			},
 		},
-		"a check that misses its deadline": {
-			row: "status.get", target: at("/api/status"),
+		{
+			name: "a check that misses its deadline", row: "status.get", target: at("/api/status"),
 			do: func(t *testing.T, p *passHarness) {
 				p.clock.advance(100 * time.Hour)
 				p.c.feedRound(t.Context())
 			},
 		},
-		"another time of the next check": {
-			row: "bootstrap.get", target: at("/api/bootstrap"),
+		{
+			name: "another time of the next check", row: "bootstrap.get", target: at("/api/bootstrap"),
 			do: func(t *testing.T, p *passHarness) { p.saveSettings(t, &settings.Checks{QuickIntervalMinutes: 90}) },
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			keys := harnessKeys
-			keys.feedKey = "test-key"
-			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true, keys: &keys})
-			owner := p.ownerSession(t, time.Now())
-			for _, f := range []libraryFixture{libraryBefore(), libraryAfter()} {
-				p.clock.advance(time.Hour)
-				f.serve(t, p.up, p.clock.now())
-				p.runExecuted(t, passes.KindFull)
-			}
+		t.Run(tc.name, func(t *testing.T) {
 			p.c.feedRound(t.Context())
 			target := tc.target(t, p)
 			read := func() string {

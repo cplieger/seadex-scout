@@ -79,6 +79,7 @@ func TestEntryVerifyRoute(t *testing.T) {
 	t.Parallel()
 	series, movie := view.Key{Arr: "sonarr", AniListID: 1}, view.Key{Arr: "radarr", AniListID: 1001}
 	t.Run("an unchanged copy answers same, commits nothing and queues nothing", func(t *testing.T) {
+		t.Parallel()
 		h := newVerifyHarness(t)
 		_, release := h.heldQuickCheck(t, h.owner)
 		before := h.copies(t)[series]
@@ -95,6 +96,7 @@ func TestEntryVerifyRoute(t *testing.T) {
 		h.awaitReleased(t)
 	})
 	t.Run("changed files answer updated with the item, commit nothing, and queue the re-check that re-judges the copy", func(t *testing.T) {
+		t.Parallel()
 		h := newVerifyHarness(t)
 		_, release := h.heldQuickCheck(t, h.owner)
 		before := h.copies(t)[series]
@@ -115,6 +117,7 @@ func TestEntryVerifyRoute(t *testing.T) {
 		}
 	})
 	t.Run("an item the arr no longer has answers gone, and the re-check deletes the copy and its dismissal", func(t *testing.T) {
+		t.Parallel()
 		h := newVerifyHarness(t)
 		c := h.copies(t)[movie]
 		if w := h.dismiss(t, h.owner, movie, c.ReleaseKey()); w.Code != http.StatusOK {
@@ -139,6 +142,7 @@ func TestEntryVerifyRoute(t *testing.T) {
 		}
 	})
 	t.Run("a second open while that re-check is queued queues none and reads the arr again", func(t *testing.T) {
+		t.Parallel()
 		h := newVerifyHarness(t)
 		_, release := h.heldQuickCheck(t, h.owner)
 		h.up.setLibrary([]fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}, h.f.copies[1]})
@@ -159,6 +163,7 @@ func TestEntryVerifyRoute(t *testing.T) {
 		h.awaitReleased(t)
 	})
 	t.Run("an open during a full check answers 200 and queues nothing", func(t *testing.T) {
+		t.Parallel()
 		h := newVerifyHarness(t)
 		a, release := h.heldFullCheck(t, h.owner, fakeSonarr)
 		h.up.setMovies()
@@ -173,6 +178,7 @@ func TestEntryVerifyRoute(t *testing.T) {
 		h.awaitReleased(t)
 	})
 	t.Run("a file list answering 404 is an error that queues nothing, and Check again answers gone", func(t *testing.T) {
+		t.Parallel()
 		h := newVerifyHarness(t)
 		_, release := h.heldQuickCheck(t, h.owner)
 		h.up.failEpisodes(http.StatusNotFound, 1)
@@ -193,6 +199,7 @@ func TestEntryVerifyRoute(t *testing.T) {
 		h.awaitReleased(t)
 	})
 	t.Run("an arr that refuses the connection is an error with its cause that queues nothing", func(t *testing.T) {
+		t.Parallel()
 		h := newVerifyHarness(t)
 		refusePort(t, h.up.radarr)
 		got := h.checked(t, 1001)
@@ -207,6 +214,7 @@ func TestEntryVerifyRoute(t *testing.T) {
 		}
 	})
 	t.Run("a film whose file Radarr does not send is an error, and the stored one stays judged", func(t *testing.T) {
+		t.Parallel()
 		h := newVerifyHarness(t)
 		before := h.copies(t)[movie]
 		movies := slices.Clone(h.up.movies)
@@ -229,6 +237,7 @@ func TestEntryVerifyRoute(t *testing.T) {
 		}
 	})
 	t.Run("an open while the arr's gate holds sends nothing and answers arr_not_sent upstream_held with its end", func(t *testing.T) {
+		t.Parallel()
 		h := newVerifyHarness(t)
 		h.up.limitSonarr(120)
 		if got := h.checked(t, 1); got.Answer != wire.CheckError {
@@ -268,6 +277,7 @@ func TestEntryVerifyRoute(t *testing.T) {
 		}
 	})
 	t.Run("the arrs see only reads", func(t *testing.T) {
+		t.Parallel()
 		h := newVerifyHarness(t)
 		h.up.setLibrary([]fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}})
 		h.checked(t, 1)
@@ -278,6 +288,7 @@ func TestEntryVerifyRoute(t *testing.T) {
 		}
 	})
 	t.Run("an id the store holds nothing for answers 404", func(t *testing.T) {
+		t.Parallel()
 		h := newVerifyHarness(t)
 		if w := h.verify(t, 4242); w.Code != http.StatusNotFound {
 			t.Errorf("verify of an unknown id = %d %s, want 404", w.Code, w.Body)

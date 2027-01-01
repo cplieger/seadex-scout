@@ -74,6 +74,7 @@ var errorLines = map[string]string{
 // it, or the program ends, or a test keeps it from being written. A new one goes into
 // errorLines, or is a WARN.
 func TestEveryErrorLineHasAnAlarm(t *testing.T) {
+	t.Parallel()
 	rules, err := os.ReadFile(filepath.Join(repoRoot, "alerts", "promql.yaml"))
 	if err != nil {
 		t.Fatal(err)

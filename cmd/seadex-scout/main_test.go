@@ -157,6 +157,7 @@ func TestHealthzFollowsReadyAndClose(t *testing.T) {
 // cancelling its context fails it with the starting-or-stopping sentence for
 // good, a later Ready included.
 func TestOwnHealthDrainsOnCancel(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		marks := healthmark.New()
@@ -1061,6 +1062,7 @@ func TestPollLosesTheDaemon(t *testing.T) {
 // word meets, exit 2 naming the valid invocations, before anything in the
 // data folder opens.
 func TestReportIsAnUnknownSubcommand(t *testing.T) {
+	t.Parallel()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -1097,6 +1099,7 @@ func TestReportIsAnUnknownSubcommand(t *testing.T) {
 // with a data folder that is no absolute path. Help for a command that does not exist is refused
 // as the command is.
 func TestHelpAndVersion(t *testing.T) {
+	t.Parallel()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -1139,6 +1142,7 @@ func TestHelpAndVersion(t *testing.T) {
 // TestAdminResetPasswordIsUnknown: `admin reset-password` exits 2 and names the
 // commands there are, before any socket call.
 func TestAdminResetPasswordIsUnknown(t *testing.T) {
+	t.Parallel()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

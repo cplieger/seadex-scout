@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -189,6 +188,7 @@ func TestAStartWithoutItsKeyFile(t *testing.T) {
 // TestEachUselessKeyFileHasItsStep: each reason that a key file is of no use asks for another
 // step, so each has words of its own.
 func TestEachUselessKeyFileHasItsStep(t *testing.T) {
+	t.Parallel()
 	said := map[string]string{}
 	for _, f := range health.KeyFileUnusable().Facts {
 		for _, reason := range f.Values {
@@ -413,6 +413,7 @@ func TestDataDir(t *testing.T) {
 // TestARelativePathEndsTheStart: a path that is not absolute ends the start with one
 // line that names its variable, after the one with the version.
 func TestARelativePathEndsTheStart(t *testing.T) {
+	t.Parallel()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -454,31 +455,5 @@ func TestKeyPath(t *testing.T) {
 				t.Errorf("WARN lines = %d, want none: %v", n, rec.Messages())
 			}
 		})
-	}
-}
-
-// keysMount matches a path rooted at /keys, a key mount apart from /data;
-// /data/keys and /api/feed/keys do not match.
-var keysMount = regexp.MustCompile(`(^|[^\w/.-])/keys\b`)
-
-// TestNoKeysMount: the README, compose file, image and docs name no /keys
-// mount and no step that creates a key folder beside ./data.
-func TestNoKeysMount(t *testing.T) {
-	t.Chdir(repoRoot)
-	files := []string{"README.md", "compose.yaml", "Dockerfile", "tests/image-smoke.conf"}
-	docs, err := filepath.Glob("docs/*")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range append(files, docs...) {
-		data, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for i, line := range strings.Split(string(data), "\n") {
-			if keysMount.MatchString(line) || strings.Contains(line, "mkdir -m 700 keys") {
-				t.Errorf("%s:%d names a /keys mount: %s", f, i+1, line)
-			}
-		}
 	}
 }

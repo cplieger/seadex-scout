@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -167,13 +169,29 @@ func (p *passHarness) unmoved(t harnessT, c credential, before map[string]httpwi
 	}
 }
 
-// everyList is each list some read shows.
-func everyList(t testing.TB) []string {
+// theTable is the derived table of the whole API. Deriving it opens a store of its own.
+var theTable = sync.OnceValues(func() (*httpwire.Table, error) {
+	dir, err := os.MkdirTemp("", "api-table")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	return wirespec.Product(context.Background(), dir)
+})
+
+func apiTable(t testing.TB) *httpwire.Table {
 	t.Helper()
-	table, err := wirespec.Product(t.Context(), t.TempDir())
+	table, err := theTable()
 	if err != nil {
 		t.Fatal(err)
 	}
+	return table
+}
+
+// everyList is each list some read shows.
+func everyList(t testing.TB) []string {
+	t.Helper()
+	table := apiTable(t)
 	lists := map[string]bool{}
 	for i := range table.Endpoints {
 		for _, l := range table.Endpoints[i].Changes {
@@ -190,10 +208,7 @@ func everyList(t testing.TB) []string {
 // listsShownBy are the lists the read name shows.
 func listsShownBy(t testing.TB, name string) []string {
 	t.Helper()
-	table, err := wirespec.Product(t.Context(), t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	table := apiTable(t)
 	for i := range table.Endpoints {
 		if table.Endpoints[i].Name == name {
 			return table.Endpoints[i].Changes

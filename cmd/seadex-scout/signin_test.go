@@ -12,7 +12,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/cplieger/access"
@@ -337,7 +339,17 @@ const keyOfThen = "made-up-feed-key-of-then"
 // another app, with the person set up there and one override.
 //
 // Each of restores is one restore, which names the files it takes back.
-func fromBackups(t *testing.T, restores ...[]string) *passHarness {
+// oldServer is what the restores begin with: the files of the backups of a server with an
+// owner, a feed key, a correction and more backups than the first number, and their names.
+type oldServer struct {
+	files fstest.MapFS
+	made  []backup.Backup
+	once  sync.Once
+}
+
+var theOldServer oldServer
+
+func (s *oldServer) start(t *testing.T) {
 	t.Helper()
 	old := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
 	old.atHomeBrowser().setUp(t, "")
@@ -356,8 +368,29 @@ func fromBackups(t *testing.T, restores ...[]string) *passHarness {
 		t.Fatal(err)
 	}
 	old.close(t)
-	dir := t.TempDir()
-	if err := os.CopyFS(store.BackupsDir(dir), os.DirFS(store.BackupsDir(old.dir))); err != nil {
+	entries, err := os.ReadDir(store.BackupsDir(old.dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.files = fstest.MapFS{}
+	for _, e := range entries {
+		body, err := os.ReadFile(filepath.Join(store.BackupsDir(old.dir), e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.files[e.Name()] = &fstest.MapFile{Data: body}
+	}
+	s.made = made
+}
+
+func fromBackups(t *testing.T, restores ...[]string) *passHarness {
+	t.Helper()
+	theOldServer.once.Do(func() { theOldServer.start(t) })
+	made, dir := theOldServer.made, t.TempDir()
+	if made == nil {
+		t.Fatal("the old server could not be made: another test says why")
+	}
+	if err := os.CopyFS(store.BackupsDir(dir), theOldServer.files); err != nil {
 		t.Fatal(err)
 	}
 	for i, files := range restores {
@@ -406,6 +439,7 @@ func TestRestoreOnANewServer(t *testing.T) {
 		"the app's after the people's": {restores: [][]string{{people}, {app}}, app: true, people: true},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := fromBackups(t, tc.restores...)
 			if _, found := p.storedOverride(t, 1); found != tc.app {
 				t.Errorf("the override is there: %t, want %t", found, tc.app)

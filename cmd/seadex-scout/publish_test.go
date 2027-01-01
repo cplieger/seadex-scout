@@ -431,6 +431,7 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 	}
 
 	t.Run("a search-only release's new Sonarr title reaches the copy of a skipped Sonarr", func(t *testing.T) {
+		t.Parallel()
 		p, owner := searchOnlyOVA(t)
 		before := entryCopy(t, p, owner, ovaKey)
 		up := p.up
@@ -447,6 +448,7 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 	})
 
 	t.Run("a kept copy shows the latest offering", func(t *testing.T) {
+		t.Parallel()
 		p, owner := searchOnlyOVA(t)
 		up := p.up
 		up.failEpisodes(http.StatusServiceUnavailable, 5)
@@ -472,6 +474,7 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 	})
 
 	t.Run("a full check without SeaDex offers the stored catalogue's releases", func(t *testing.T) {
+		t.Parallel()
 		up := newUpstreamFakes(t)
 		p := newPassHarness(t, up, harnessOptions{})
 		routedFixture(t, up, p.clock.now())
@@ -486,6 +489,7 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 	})
 
 	t.Run("a release no feed pass decided shows no offering", func(t *testing.T) {
+		t.Parallel()
 		up := newUpstreamFakes(t)
 		p := newPassHarness(t, up, harnessOptions{})
 		routedFixture(t, up, p.clock.now())
@@ -503,6 +507,7 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 	})
 
 	t.Run("a quick check", func(t *testing.T) {
+		t.Parallel()
 		up := newUpstreamFakes(t)
 		o := harnessOptions{feed: true, feedExcludeTags: []string{"broken"}}
 		p := newPassHarness(t, up, o)
@@ -533,6 +538,7 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 	})
 
 	t.Run("no feed configured", func(t *testing.T) {
+		t.Parallel()
 		up := newUpstreamFakes(t)
 		p := newPassHarness(t, up, harnessOptions{})
 		routedFixture(t, up, p.clock.now())

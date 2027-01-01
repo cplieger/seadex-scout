@@ -574,6 +574,7 @@ func TestASecondStartReadsNothingAnew(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			up := newUpstreamFakes(t)
 			p := newPassHarness(t, up, harnessOptions{})
 			f := skipFixture()

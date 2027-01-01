@@ -119,6 +119,7 @@ func TestFullCheckSkipsArr(t *testing.T) {
 	}
 	for _, tc := range skips {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			up := newUpstreamFakes(t)
 			p := newPassHarness(t, up, harnessOptions{})
 			f := skipFixture()
@@ -155,6 +156,7 @@ func TestFullCheckSkipsArr(t *testing.T) {
 	}
 
 	t.Run("a pass with every arr skipped writes no input, copy or feed row", func(t *testing.T) {
+		t.Parallel()
 		up := newUpstreamFakes(t)
 		p := newPassHarness(t, up, harnessOptions{})
 		f := skipFixture()
@@ -179,6 +181,7 @@ func TestFullCheckSkipsArr(t *testing.T) {
 	})
 
 	t.Run("a non-empty list replaces the arr's library exactly as returned", func(t *testing.T) {
+		t.Parallel()
 		ids := []int{1, 2, 3, 4, 5, 6}
 		up := newUpstreamFakes(t)
 		p := newPassHarness(t, up, harnessOptions{})
@@ -222,6 +225,7 @@ func TestFullCheckSkipsArr(t *testing.T) {
 	})
 
 	t.Run("a series that comes back is judged with a new state_since", func(t *testing.T) {
+		t.Parallel()
 		up := newUpstreamFakes(t)
 		p := newPassHarness(t, up, harnessOptions{})
 		f := skipFixture()

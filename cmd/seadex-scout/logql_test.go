@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"maps"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -223,11 +225,11 @@ func TestCycleErrorLeavesOutWhatHasAnAlert(t *testing.T) {
 // takes it for one, in either format.
 func TestNoTextOfOthersMovesALogRule(t *testing.T) {
 	lines := linesForTheRules(t)
-	path := filepath.Join(alertsDir, "logql.yaml")
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	var out bytes.Buffer
 	slog.SetDefault(slog.New(linesInBothForms(&out)))
-	for _, r := range alertrules.Load(t, path) {
+	for _, r := range alertrules.Load(t, filepath.Join(alertsDir, "logql.yaml")) {
+		path := ruleAlone(t, &r)
 		like := []string{`msg=finding.release.x class=better_release standing=x`, `" msg=condition.state.began level=ERROR code=walk_failed standing=0 `}
 		for _, asJSON := range []bool{true, false} { // and a line that the rule is for, in each format
 			i := slices.IndexFunc(lines, func(l string) bool {
@@ -264,6 +266,20 @@ func TestNoTextOfOthersMovesALogRule(t *testing.T) {
 			}
 		}
 	}
+}
+
+// ruleAlone is a rule file that holds r alone: Matches reads its file anew for each line.
+func ruleAlone(t *testing.T, r *alertrules.Rule) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "logql.yaml")
+	body, err := json.Marshal(map[string]any{"groups": []any{map[string]any{"name": r.Group, "rules": []any{map[string]string{"alert": r.Alert, "expr": r.Expr}}}}})
+	if err == nil {
+		err = os.WriteFile(path, body, 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // TestGroupedLabelsAreSorted: Loki 3 sorts the names in a grouping in place while it sends the

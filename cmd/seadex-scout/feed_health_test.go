@@ -110,6 +110,7 @@ func (f *feedFixture) condition(t *testing.T, kind healthstate.Kind) healthstate
 // a day, and silence changes neither, since the shipped rule reads that from
 // the metrics.
 func TestFeedHealth(t *testing.T) {
+	t.Parallel()
 	ok := healthstate.Verdict{State: healthstate.OK, Reason: healthstate.HintNoProwlarrKey}
 	noKey := healthstate.Verdict{State: healthstate.Failing, Reason: "no_feed_key"}
 	synctest.Test(t, func(t *testing.T) {
@@ -200,6 +201,7 @@ func TestFeedReadOnMetrics(t *testing.T) {
 // and not only a part that is degraded: every search fails until somebody enters the key. A
 // restart does not forget it, and the key ends it.
 func TestProwlarrWantsAKey(t *testing.T) {
+	t.Parallel()
 	keys := harnessKeys
 	keys.feedKey, keys.prowlarrKey = "test-key", ""
 	o := harnessOptions{feed: true, keys: &keys}

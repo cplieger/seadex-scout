@@ -161,6 +161,7 @@ func TestAnOutageHasOneCodeFromItsBeginningToItsEnd(t *testing.T) {
 // TestAKeyIsOffSinceOneTime: while the record of a key that is off cannot be read, the
 // condition keeps the time at which this process first saw it, and not that of each look.
 func TestAKeyIsOffSinceOneTime(t *testing.T) {
+	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	p.startWithSonarrsKeyOff(t)
 	undo := sqltest.FailReads(t, p.armed.db, sqlitestore.ErrDamaged)

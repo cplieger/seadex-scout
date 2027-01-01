@@ -121,6 +121,7 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 // TestUnhealthyPastTheDeadline: no check has finished for three hours, so the container is
 // unhealthy. A start counts them anew, since the server can have been off.
 func TestUnhealthyPastTheDeadline(t *testing.T) {
+	t.Parallel()
 	const overdue = "no check has finished by its deadline"
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	p.runExecuted(t, passes.KindFull)
