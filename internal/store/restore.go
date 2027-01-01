@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"log/slog"
 	"time"
 
@@ -65,9 +64,13 @@ func revokeFeedKeys(ctx context.Context, tx *sqlitestore.Tx) error {
 	if err != nil {
 		return err
 	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		_, e := tx.ExecContext(ctx, "update meta set feed_keys_off_at = 0")
-		return errors.Join(err, e)
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		_, err = tx.ExecContext(ctx, "update meta set feed_keys_off_at = 0")
+		return err
 	}
 	_, err = tx.ExecContext(ctx, "update meta set feed_keys_off_at = ?, restore_told = 0", now)
 	return err
@@ -113,11 +116,11 @@ func (st *Store) Start(ctx context.Context, closers ...func(*Tx) error) error {
 			return err
 		}
 		if n > 0 {
-			var more []any
+			attrs := []any{"backup_at", st.restored.BackupAt}
 			if st.restored.FeedKeysOff {
-				more = []any{"detail", FeedKeysOffSays}
+				attrs = append(attrs, "detail", FeedKeysOffSays)
 			}
-			tx.Line(slog.LevelWarn, "store restored", append(more, "backup_at", st.restored.BackupAt)...)
+			tx.Line(slog.LevelWarn, "store restored", attrs...)
 		}
 		for _, c := range closers {
 			if err := c(tx); err != nil {

@@ -75,8 +75,9 @@ func Conditions(in *Inputs) []health.Series {
 	for _, name := range in.KeysOff {
 		active = append(active, health.Condition{Code: codeSecretRejected, ID: name})
 	}
-	arrs, secrets := knownArrs(in), []string{}
-	for _, name := range settings.SecretNames() {
+	arrs, names := knownArrs(in), settings.SecretNames()
+	secrets := make([]string, 0, len(names))
+	for _, name := range names {
 		secrets = append(secrets, string(name))
 	}
 	return codesFor(arrs).Series(active, map[string][]string{subjectArr: arrs, subjectSecret: secrets})
