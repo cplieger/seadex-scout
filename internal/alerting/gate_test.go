@@ -232,43 +232,6 @@ func TestAlertLedger(t *testing.T) {
 		})
 	}
 
-	for name, tc := range map[string]struct {
-		first, between func(judged) judged
-		told           bool
-	}{
-		"its copy was good in between":                         {between: quiet, told: true},
-		"its show was on the ignore list":                      {between: ignored, told: true},
-		"it was merely away":                                   {between: deleted},
-		"it was there at the first check and good since":       {first: baseline, between: quiet, told: true},
-		"it was there at the first check and then merely away": {first: baseline, between: deleted},
-	} {
-		t.Run("a finding that returns after "+name, func(t *testing.T) {
-			f := newLedger(t)
-			c := firing("f1", "r1")
-			first := c
-			if tc.first != nil {
-				first = tc.first(c)
-			}
-			f.gate(t, judgement{Now: t0, Copies: []judged{first}})
-			f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{tc.between(c)}})
-			before := f.dump(t)
-			c.Release.Title = "Renamed"
-			back := t0.Add(2 * time.Hour)
-			f.gate(t, judgement{Now: back, Copies: []judged{c}})
-			_, r := one(t, f)
-			if tc.told && (r.AnnouncedAt != store.MillisOf(back) || r.ResolvedAt != 0 || r.Forfeited || r.Facts.Title != "Renamed" || !slices.Equal(f.exported(t, back), []float64{1})) {
-				t.Errorf("row %+v, want it told anew at %v with the facts of then", r, back)
-			}
-			if after := f.dump(t); !tc.told && after != before {
-				t.Errorf("ledger changed:\n%s\nwant\n%s", after, before)
-			}
-			f.gate(t, judgement{Now: back.Add(time.Hour), Copies: []judged{c}})
-			if _, again := one(t, f); again.AnnouncedAt != r.AnnouncedAt {
-				t.Errorf("told once more at %v, want it once", again.AnnouncedAt.Time())
-			}
-		})
-	}
-
 	t.Run("a title, arr URL or public URL change keeps the frozen labels", func(t *testing.T) {
 		f := newLedger(t)
 		c := firing("f1", "r1")
@@ -321,6 +284,104 @@ func TestAlertLedger(t *testing.T) {
 	})
 
 	t.Run("prune", testAlertPrune)
+}
+
+// TestAFindingThatReturns has one line for each thing that can be so in between: whether the
+// finding is news then, with the file of before and with one of another group.
+func TestAFindingThatReturns(t *testing.T) {
+	type told struct{ same, other bool }
+	never, always, replaced := told{}, told{same: true, other: true}, told{other: true}
+	as := func(a wire.Action) func(judged) judged {
+		return func(c judged) judged { c.Release.Action = string(a); return c }
+	}
+	another := func(a wire.Action) func(judged) judged {
+		return func(c judged) judged { c.Release.ReleaseKey = "another"; return as(a)(c) }
+	}
+	cases := map[string]struct {
+		between func(judged) judged
+		told    told
+	}{
+		string(wire.ActionBetterRelease):    {another(wire.ActionBetterRelease), always},
+		string(wire.ActionNewerRevision):    {another(wire.ActionNewerRevision), always},
+		string(wire.ActionMixedGroupManual): {another(wire.ActionMixedGroupManual), always},
+		string(wire.ActionUnverifiable):     {as(wire.ActionUnverifiable), never},
+		string(wire.ActionIncomplete):       {as(wire.ActionIncomplete), never},
+		string(wire.ActionTheoreticalBest):  {as(wire.ActionTheoreticalBest), never},
+		string(wire.ActionNoneAtBest):       {as(wire.ActionNoneAtBest), always},
+		string(wire.ActionNoneFiltered):     {as(wire.ActionNoneFiltered), never},
+		string(wire.ActionNoneUnobtainable): {as(wire.ActionNoneUnobtainable), never},
+		string(wire.ActionNoneNotJudged):    {as(wire.ActionNoneNotJudged), never},
+		"in an order nobody can map": {func(c judged) judged {
+			c = another(wire.ActionNoneNotJudged)(c)
+			c.Release.Cause = "order_not_in_order"
+			return c
+		}, always},
+		"its file deleted": {func(c judged) judged {
+			c.NoFile, c.Release.HeldGroups = true, nil
+			return as(wire.ActionNoneNotJudged)(c)
+		}, replaced},
+		"its show gone from the app": {deleted, replaced},
+		"on the ignore list":         {ignored, always},
+	}
+	for _, a := range wire.Action("").Values() {
+		if _, ok := cases[a]; !ok {
+			t.Errorf("nobody has decided whether a finding that comes back after %s is news", a)
+		}
+	}
+	for name, tc := range cases {
+		for first, begin := range map[string]func(judged) judged{"told": nil, "there at the first check": baseline} {
+			for group, want := range map[string]bool{"first": tc.told.same, "another": tc.told.other} {
+				t.Run(first+", then "+name+", then there with the files of the "+group+" group", func(t *testing.T) {
+					f := newLedger(t)
+					c := firing("f1", "r1")
+					c.Release.HeldGroups = []string{"first"}
+					was := c
+					if begin != nil {
+						was = begin(c)
+					}
+					f.gate(t, judgement{Now: t0, Copies: []judged{was}})
+					f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{tc.between(c)}})
+					back := t0.Add(2 * time.Hour)
+					c.Release.Title, c.Release.HeldGroups = "Renamed", []string{group}
+					f.gate(t, judgement{Now: back, Copies: []judged{c}})
+					r := f.rows(t)[c.Release.Finding()]
+					if got := r.AnnouncedAt == store.MillisOf(back); got != want {
+						t.Fatalf("told when it is back: %t, want %t: %+v", got, want, r)
+					}
+					if want && (r.ResolvedAt != 0 || r.Forfeited || r.Facts.Title != "Renamed") {
+						t.Errorf("row %+v, want it open with the facts of then", r)
+					}
+					f.gate(t, judgement{Now: back.Add(time.Hour), Copies: []judged{c}})
+					if again := f.rows(t)[c.Release.Finding()]; again.AnnouncedAt != r.AnnouncedAt {
+						t.Errorf("told once more at %v, want it once", again.AnnouncedAt.Time())
+					}
+				})
+			}
+		}
+	}
+}
+
+// TestTheFileOfBefore: what a finding is held against when its file is gone is the last one it
+// had, whether that was told or not.
+func TestTheFileOfBefore(t *testing.T) {
+	f := newLedger(t)
+	c := firing("f1", "r1")
+	for i, step := range []struct {
+		held string
+		told bool
+	}{
+		{"first", true}, {"", false}, {"first", false}, {"second", false}, {"", false}, {"second", false}, {"", false}, {"first", true}, {"", false}, {"first", false},
+	} {
+		at := t0.Add(time.Duration(i) * time.Hour)
+		c.Release.HeldGroups, c.NoFile, c.Release.Action = []string{step.held}, step.held == "", string(wire.ActionBetterRelease)
+		if c.NoFile {
+			c.Release.Action = string(wire.ActionNoneNotJudged)
+		}
+		f.gate(t, judgement{Now: at, Copies: []judged{c}})
+		if _, r := one(t, f); (r.AnnouncedAt == store.MillisOf(at)) != step.told {
+			t.Errorf("step %d with the files of %q: told at %v, want it told then: %t", i, step.held, r.AnnouncedAt.Time(), step.told)
+		}
+	}
 }
 
 func testAlertPrune(t *testing.T) {

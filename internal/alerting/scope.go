@@ -74,7 +74,7 @@ func (t *Tables) judge(r *store.ReadTx, s Scope) (judgement, error) {
 		_, ignored := s.Ignore[k.AniListID]
 		j.Copies = append(j.Copies, judged{
 			Release: releaseOf(k, &c, arrURL, publicURL),
-			Ignored: ignored, Baseline: c.Baseline || c.Known,
+			Ignored: ignored, Baseline: c.Baseline || c.Known, NoFile: wire.Verdict(c.Judged.Verdict) == wire.VerdictNoFile,
 			details: func(rel *Release) error { return t.details(r, k, &c.Judged, rel) },
 		})
 	}

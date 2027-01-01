@@ -23,6 +23,7 @@ type judged struct {
 	Release  Release
 	Ignored  bool
 	Baseline bool
+	NoFile   bool
 }
 
 // judgement is one Gate call's copies, judged at Now.
@@ -54,7 +55,7 @@ func classOf(r *Release) (Class, bool) {
 // apply writes j's firing set to the ledger: a newly firing finding is
 // written with its facts (forfeited for a baseline copy), an open one
 // that left the firing set is resolved, and one already resolved or forfeited
-// is written again only when its copy was judged otherwise in between. With j.FullCheck it also deletes each finding
+// is written again only when it is news (since). With j.FullCheck it also deletes each finding
 // MarkGone marked gone once it is forfeited or resolved for 12 hours.
 func (t *Tables) apply(tx *store.Tx, s judgement) error {
 	now := store.MillisOf(s.Now)
@@ -80,16 +81,24 @@ func (t *Tables) apply(tx *store.Tx, s judgement) error {
 	return nil
 }
 
-// otherwise reports that r was really judged, or is ignored, and not merely away from its app or
-// from SeaDex: what it was told of before is over then.
-func (c *judged) otherwise() bool {
-	switch wire.Action(c.Release.Action) {
-	case "", wire.ActionNoneNotJudged, wire.ActionUnverifiable, wire.ActionIncomplete:
-		return c.Ignored && c.Release.Action != ""
-	case wire.ActionBetterRelease, wire.ActionNewerRevision, wire.ActionMixedGroupManual,
-		wire.ActionTheoreticalBest, wire.ActionNoneAtBest, wire.ActionNoneFiltered, wire.ActionNoneUnobtainable:
+// comeback says of a finding that its copy no longer has whether it is news when it comes back.
+type comeback int
+
+const (
+	asBefore  comeback = iota // no: a filter hides what is recommended, or nobody could judge
+	replaced                  // with files of another group: those it had are gone
+	otherwise                 // yes: the copy was at its best, had another finding, or is ignored
+)
+
+// since is what c means for every finding but the one it fires, if it fires one.
+func (c *judged) since(fires bool) comeback {
+	switch a := wire.Action(c.Release.Action); {
+	case fires, c.Ignored, a == wire.ActionNoneAtBest:
+		return otherwise
+	case a == "", c.NoFile:
+		return replaced
 	}
-	return true
+	return asBefore
 }
 
 // gateCopy tells c's finding when it fires and resolves every other open
@@ -113,8 +122,8 @@ func (t *Tables) gateCopy(tx *store.Tx, c *judged, now store.Millis) (forfeit bo
 	if len(resolved) > 0 {
 		tx.Changed(store.TopicFinding)
 	}
-	if err == nil && c.otherwise() {
-		_, err = tx.Exec("update alerts set again = 1 where al_id = ? and arr = ? and finding <> ? and not again", c.Release.AniListID, c.Release.Arr, firing)
+	if next := c.since(firing != ""); err == nil && next > asBefore {
+		_, err = tx.Exec("update alerts set again = ? where al_id = ? and arr = ? and finding <> ? and again < ?", next, c.Release.AniListID, c.Release.Arr, firing, next)
 	}
 	for i := range resolved {
 		resolved[i].tell(tx.Log(), "finding.release.resolved", false)
@@ -123,32 +132,34 @@ func (t *Tables) gateCopy(tx *store.Tx, c *judged, now store.Millis) (forfeit bo
 }
 
 // announce writes rel, whose id is finding, when it is news: the ledger does not
-// have it, or its copy was judged otherwise since. It reports whether it wrote.
+// have it, or what was so since makes it news. It reports whether it wrote.
 // Of any other one only what the copy holds and how it was judged is written anew,
 // which are no labels.
 func (*Tables) announce(tx *store.Tx, finding string, rel *Release, c *judged, now store.Millis) (bool, error) {
-	was, known, err := store.One(tx.Read(), scanTold, "select finding, facts, announced_at, resolved_at from alerts where finding = ? and not again", finding)
+	var again comeback
+	was, known, err := store.One(tx.Read(), func(scan store.Scan) (Told, error) {
+		return scanTold(func(to ...any) error { return scan(append(to, &again)...) })
+	}, "select finding, facts, announced_at, resolved_at, again from alerts where finding = ?", finding)
 	if err != nil {
 		return false, err
 	}
-	if known {
+	sameFiles := slices.Equal(was.HeldGroups, rel.HeldGroups)
+	if known && (again == asBefore || again == replaced && sameFiles) {
 		rel.Match.Codec, rel.Match.Reason = was.Match.Codec, was.Match.Reason // what it recommends is the same
-		if was.AnnouncedAt.IsZero() || slices.Equal(was.HeldGroups, rel.HeldGroups) && reflect.DeepEqual(was.Match, rel.Match) {
+		if again == asBefore && sameFiles && reflect.DeepEqual(was.Match, rel.Match) {
 			return false, nil
 		}
 		was.HeldGroups, was.Match = rel.HeldGroups, rel.Match
-		_, err = tx.Exec("update alerts set facts = ? where finding = ?", store.JSON(&was.Release), finding)
+		_, err = tx.Exec("update alerts set facts = ?, again = 0 where finding = ?", store.JSON(&was.Release), finding)
 		return false, err
 	}
-	if c.Baseline { // what the first check after a new start finds is no news either
-		if known, err = store.Value[bool](tx.Read(), "select exists (select 1 from alerts where finding = ?)", finding); err != nil || known {
-			return false, err
-		}
+	if known && c.Baseline { // what the first check after a new start finds is no news either
+		return false, nil
 	}
 	releases := slices.Compact(slices.Sorted(slices.Values(rel.Releases)))
 	if c.Baseline {
-		_, err = tx.Exec("insert into alerts (finding, al_id, arr, releases, forfeited) values (?, ?, ?, ?, 1)",
-			finding, rel.AniListID, rel.Arr, store.JSON(releases))
+		_, err = tx.Exec("insert into alerts (finding, al_id, arr, releases, facts, forfeited) values (?, ?, ?, ?, ?, 1)",
+			finding, rel.AniListID, rel.Arr, store.JSON(releases), store.JSON(rel))
 		return true, err
 	}
 	if err := c.details(rel); err != nil {
