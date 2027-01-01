@@ -134,7 +134,7 @@ It belongs to this installation, so an imported file does not change it.
 | `by_hand` | `7` | How many of those stay that you make by hand. |
 | `by_key` | `3` | How many of those stay that a script makes with an API key. |
 
-Only you change them, signed in a moment ago, and no API key. After a save with fewer, all backups stay for one more day. The folder of the backups is no setting: seadex-scout remembers it beside the data, so it still knows it when the store is lost. The README's [Backups](../README.md#backups) shows how to mount one. The section belongs to this installation, so neither an imported file nor a restore changes it.
+An API key with the right `settings` may change them too, as long as no backup goes for it: it sets the hour, chooses the folder, switches a kind on and keeps more. Fewer backups, or none, take you, signed in a moment ago. After a save with fewer, all backups stay for one more day. The folder of the backups is no setting: seadex-scout remembers it beside the data, so it still knows it when the store is lost. The README's [Backups](../README.md#backups) shows how to mount one. The section belongs to this installation, so neither an imported file nor a restore changes it.
 
 ### Sign-in
 

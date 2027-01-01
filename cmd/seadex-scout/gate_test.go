@@ -114,7 +114,7 @@ func TestGateRefusals(t *testing.T) {
 		"a key taken away":            {revoked, http.MethodGet, "/api/library", "/api/library", 401, "auth_key_invalid", "", lineRefused, ""},
 		"a key that may only look":    {view, http.MethodPost, "/api/entries/1/recheck", "/api/entries/{al_id}/recheck", 403, "auth_right_required", "triage", lineForbidden, strconv.FormatInt(view.keyID, 10)},
 		"a key that may not set":      {work, http.MethodPost, "/api/store/verify", "/api/store/verify", 403, "auth_right_required", "settings", lineForbidden, strconv.FormatInt(work.keyID, 10)},
-		"a key on a row for a person": {every, http.MethodGet, "/api/backups/folders", "/api/backups/folders", 403, "person_required", "", lineForbidden, strconv.FormatInt(every.keyID, 10)},
+		"a key on a row for a person": {every, http.MethodPost, "/api/backups/restore", "/api/backups/restore", 403, "person_required", "", lineForbidden, strconv.FormatInt(every.keyID, 10)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			before := rec.Len()

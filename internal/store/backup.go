@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
+	"github.com/cplieger/go/sqlitestore/settings"
 )
 
 // BackupsDir is the backups' folder below dir.
@@ -19,6 +20,7 @@ func BackupConfig(dir string, o *Options) backup.Config {
 		Store: config(dir, o), App: FileName, Dir: BackupsDir(dir),
 		Open:    func() *sqlitestore.Set { return nil },
 		Changed: o.OnFactsChanged, KeepAll: o.KeepAll,
+		Settings: map[string]*settings.Settings{FileName: o.sections().All},
 	}
 }
 

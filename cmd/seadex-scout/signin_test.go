@@ -317,7 +317,7 @@ func TestRestoreKeepsTodaysPeople(t *testing.T) {
 	if code := runStoreCommand(names, p.dir, &said, t.Output()); code != 0 {
 		t.Fatalf("store restore exits %d, want 0", code)
 	}
-	if _, after, listed := strings.Cut(said.String(), "These settings count now."); !listed || !strings.Contains(after, `  checks   {"quick_interval_minutes":15,"keep_days":90,"trigger_only":false}`) {
+	if _, after, listed := strings.Cut(said.String(), "The settings that count from the next start on."); !listed || !strings.Contains(after, `  checks: {"quick_interval_minutes":15,"keep_days":90,"trigger_only":false}`) {
 		t.Errorf("the restore says %q, want every setting that counts now", said.String())
 	}
 	p.compose(t, harnessOptions{noSeed: true})
@@ -412,11 +412,12 @@ func fromBackups(t *testing.T, restores ...[]string) *passHarness {
 		}
 		if app := slices.Contains(files, store.FileName); strings.Contains(said.String(), store.FeedKeysOffSays) != app {
 			t.Errorf("store restore of %v says %q, want it to say that the feed keys are off: %t", files, said.String(), app)
-		} else if app && !strings.Contains(said.String(), `           In this backup: {"hour":4,"nightly":7,"by_hand":20,"by_key":3}. It counts once you save it.`) {
+		} else if app && !strings.Contains(said.String(), `    the backup has {"hour":4,"nightly":7,"by_hand":20,"by_key":3}, which does not count`) {
 			t.Errorf("store restore of %v says %q, want what the backup has for the backups", files, said.String())
 		}
-		if told := strings.Contains(said.String(), "These settings count now."); told != (slices.Contains(files, store.FileName) || i == 0) {
-			t.Errorf("store restore of %v lists the settings: %t; want it when they came back or begin anew", files, told)
+		if told := strings.Contains(said.String(), "Look at the settings and confirm them"); told != (slices.Contains(files, store.FileName) || i == 0) {
+			t.Logf("%s", said.String())
+			t.Errorf("store restore of %v asks to look at the settings: %t; want it when they came back or begin anew", files, told)
 		}
 	}
 	return openPassHarness(t, dir, newUpstreamFakes(t), harnessOptions{noSeed: true})

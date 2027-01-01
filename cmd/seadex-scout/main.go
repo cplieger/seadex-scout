@@ -11,7 +11,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -39,7 +38,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/server"
-	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/shutdown"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
@@ -638,8 +636,8 @@ type replaced struct {
 }
 
 // tellRestored writes what a person has to know after r into out, when the app's file is
-// another now: whether their feed keys are off, and after a restore the settings that count,
-// whose numbers can be older than what they have chosen since.
+// another now: whether their feed keys are off, and after a restore that nothing is deleted
+// before they have confirmed the settings, which the library has listed.
 func tellRestored(ctx context.Context, dir string, o *store.Options, r *replaced, out io.Writer) error {
 	st, err := store.Open(ctx, dir, *o)
 	if err != nil {
@@ -653,27 +651,6 @@ func tellRestored(ctx context.Context, dir string, o *store.Options, r *replaced
 	if r.verb != verbRestore || !came && !r.anew {
 		return nil
 	}
-	sections := settings.New(nil)
-	var values, offered map[string]any
-	if err := st.View(ctx, func(r *store.ReadTx) (err error) {
-		values, offered, err = sections.Values(r.SQL())
-		return err
-	}); err != nil {
-		return err
-	}
-	fmt.Fprintln(out, "\nThese settings count now. Look at them and confirm them in Settings: until then seadex-scout deletes no old check and no old backup.\nYou change each in Settings, or with PUT /api/settings/<section>.")
-	for _, name := range sections.All.Names() {
-		text, err := json.Marshal(values[name])
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "  %-8s %s\n", name, text)
-		if of, is := offered[name]; is {
-			if text, err = json.Marshal(of); err != nil {
-				return err
-			}
-			fmt.Fprintf(out, "           In this backup: %s. It counts once you save it.\n", text)
-		}
-	}
+	fmt.Fprintln(out, "\nLook at the settings and confirm them in Settings: until then seadex-scout deletes no old check and no old backup.\nYou change each in Settings, or with PUT /api/settings/<section>.")
 	return nil
 }

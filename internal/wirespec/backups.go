@@ -19,8 +19,8 @@ import (
 // listBackups moves with the backups, their folder and what is wrong with them.
 const listBackups = "backups"
 
-// replacing is who may bring a backup back, delete one, and say where they lie and how many
-// stay: the owner who has just signed in in full, and no API key.
+// replacing is who may bring a backup back, delete one and have fewer of them stay: the owner
+// who has just signed in in full, and no API key.
 var replacing = httpwire.Access{
 	Class: httpwire.Session, Scope: access.RightSettings, PersonOnly: true,
 	RecentAuth: httpwire.RecentFullSignIn, Schemes: []string{accesswire.SchemeSession},
@@ -50,18 +50,17 @@ func Backups(b *BackupsBehind) (*backupapi.Calls, error) {
 	return backupapi.New(backupapi.Config{
 		Backups: b.Files.Backups, Open: b.Files.Set, Store: b.Files.Config(), Section: b.Section, SettingsFile: store.FileName, Place: b.Place,
 		Who: b.Who, Before: b.Before, Restart: b.Restart, Zone: b.Zone, Counts: counts, Changes: listBackups,
-		Read: configure, Make: configure, Settings: replacing, Restore: replacing, Setup: accesswire.SetupAccess(),
+		Read: configure, Make: configure, Settings: configure, Restore: replacing, Setup: accesswire.SetupAccess(),
 	})
 }
 
-// backupsRow is the section of the backups, which only who may bring one back changes.
+// backupsRow is the section of the backups. Fewer of them take who may bring one back.
 func (b *SettingsBehind) backupsRow() (settingsapi.Row, error) {
 	row := b.Backups.Row()
 	section, is := row.(*settingsapi.Section[backupapi.Settings, settingsapi.NoSecrets])
 	if !is {
 		return nil, fmt.Errorf("wirespec: the section of the backups is a %T", row)
 	}
-	section.ReadRight, section.SaveAccess = replacing.Scope, replacing
 	section.Saved = func(ctx context.Context, tx *sqlitestore.Tx, st libsettings.Stored[backupapi.Settings]) error {
 		return b.Saved(ctx, tx, settings.SectionBackups, st.Changed, &settings.Follows{})
 	}

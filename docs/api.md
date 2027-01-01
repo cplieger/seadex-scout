@@ -25,11 +25,11 @@ The owner may do everything. An API key has the rights ticked for it and no othe
 | --- | --- |
 | `view` | every read but those of the settings, an override preview and the live lists. A key reads the last-visit mark in `GET /api/bootstrap`, and only a person sets it |
 | `triage` | starting and cancelling checks, checking an entry again, dismissing, hiding, saving, removing and importing overrides |
-| `settings` | reading and saving the sections `checks`, `filters`, `display`, `log` and `general`, reading the section `backups`, the history and the file of the settings, the check of the store, the list and the state of the backups, and making one |
+| `settings` | reading and saving the sections `checks`, `filters`, `display`, `log`, `general` and `backups`, the history and the file of the settings, the check of the store, the list and the state of the backups, making one, and choosing their folder |
 | `connections` | reading and saving the sections `sonarr`, `radarr` and `indexer`, their connection tests and the feed keys |
 | `api_keys` | listing, making, renaming and deleting API keys, and the security log |
 
-A request without the right gets `403` with the code `auth_right_required`, which names the right. A right that is taken away counts from the next request. Bringing a backup back, deleting one, choosing their folder, saving the section `backups` and confirming the settings take the owner, who signed in a moment ago, and never a key. The owner's own account, such as the password, the sessions and the known browsers, takes the owner too. `GET /api/auth/apikeys/self` tells a key what it may do and when it ends, with any right.
+A request without the right gets `403` with the code `auth_right_required`, which names the right. A right that is taken away counts from the next request. Bringing a backup back, deleting one and saving fewer of them take the owner, who signed in a moment ago, and never a key. A key that saves a smaller number in the section `backups` gets `person_required`, and `fields` names each number that is too small. The owner's own account, such as the password, the sessions and the known browsers, takes the owner too. `GET /api/auth/apikeys/self` tells a key what it may do and when it ends, with any right.
 
 ## The settings
 

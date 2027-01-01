@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,7 +18,9 @@ import (
 	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/server"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 // backupCall sends body to a call over the backups as c, and puts the answer into out.
@@ -272,5 +275,67 @@ func TestTheHoldStateTellsOfTheBackups(t *testing.T) {
 		if !strings.Contains(w.Body.String(), `"code":"`+code+`"`) {
 			t.Errorf("GET /api/status/components/store = %d %s, want %s in it", w.Code, w.Body, code)
 		}
+	}
+}
+
+// TestAKeySetsTheBackupsUp: an agent with the right `settings` chooses the hour and the folder and
+// has more backups stay. Whatever takes a backup away, or brings one back, is for a person.
+func TestAKeySetsTheBackupsUp(t *testing.T) {
+	t.Parallel()
+	place := t.TempDir()
+	if err := os.Mkdir(filepath.Join(place, "nas"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{place: place})
+	p.owner(t)
+	key := p.ownerKey(t, access.RightSettings)
+	save := func(s backupapi.Settings) *httptest.ResponseRecorder {
+		t.Helper()
+		return p.putSection(t, key, settings.SectionBackups, section[backupapi.Settings](t, p, key, settings.SectionBackups).Tag, s)
+	}
+	if w := save(backupapi.Settings{Hour: 4, Nightly: 9, ByHand: 7, ByKey: 3}); w.Code != http.StatusOK {
+		t.Errorf("a key that has more backups stay = %d %s, want 200", w.Code, w.Body)
+	}
+	w := save(backupapi.Settings{Hour: 4, Nightly: 5, ByHand: 7, ByKey: 3})
+	if said := envelopeOf(w); w.Code != http.StatusForbidden || said.Code != "person_required" || !strings.Contains(w.Body.String(), "value.nightly") {
+		t.Errorf("a key that has fewer stay = %d %s, want 403 person_required at value.nightly", w.Code, w.Body)
+	}
+	if got := section[backupapi.Settings](t, p, key, settings.SectionBackups).Value; got.Nightly != 9 {
+		t.Errorf("after it %d nightly ones stay, want the 9 of before", got.Nightly)
+	}
+	p.backupCall(t, key, http.MethodGet, "folders", "", http.StatusOK, nil)
+	p.backupCall(t, key, http.MethodPost, "move", `{"folder":"nas"}`, http.StatusNoContent, nil)
+	for method, call := range map[string]string{http.MethodPost: "restore", http.MethodDelete: "runs/" + p.madeByCall(t, key)} {
+		if w := p.call(t, key, method, "/api/backups/"+call, []byte(`{"run":"x","wish":"made-up-wish-0000000001"}`)); w.Code != http.StatusForbidden || envelopeOf(w).Code != "person_required" {
+			t.Errorf("a key on %s %s = %d %s, want 403 person_required", method, call, w.Code, w.Body)
+		}
+	}
+}
+
+// TestWhoSaysThatTheSettingsAreRight: to confirm numbers that delete is to save them. So it takes
+// a person who has signed in a moment ago, and no key.
+func TestWhoSaysThatTheSettingsAreRight(t *testing.T) {
+	t.Parallel()
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+	storetest.Backup(t, p.c.db.db)
+	p.write(t, func(tx *store.Tx) error { _, err := tx.Exec("delete from settingsapi_confirmed"); return err })
+	p.reopen(t, harnessOptions{noSeed: true})
+	confirm := func(c credential) *httptest.ResponseRecorder {
+		t.Helper()
+		tag := decodeAnswer[struct {
+			Tag string `json:"tag"`
+		}](t, "the sections", p.call(t, c, http.MethodGet, "/api/settings/sections", nil), http.StatusOK).Tag
+		return p.gated(t, c, http.MethodPost, "/api/settings/confirm", nil, http.Header{"If-Match": {`"` + tag + `"`}})
+	}
+	for who, c := range map[string]credential{
+		"a key with every right":                p.ownerKey(t, access.RightSettings, access.RightConnections, access.RightView),
+		"a person who signed in 20 minutes ago": p.ownerSession(t, time.Now().Add(-20*time.Minute)),
+	} {
+		if w := confirm(c); w.Code != http.StatusForbidden || p.confirmed(t) {
+			t.Errorf("%s confirms the settings = %d %s, want 403", who, w.Code, w.Body)
+		}
+	}
+	if w := confirm(p.ownerSession(t, time.Now())); w.Code >= 300 || !p.confirmed(t) {
+		t.Errorf("a person who has just signed in confirms the settings = %d %s, want it done", w.Code, w.Body)
 	}
 }

@@ -55,9 +55,9 @@ settings.general.get            GET    /api/settings/general                  bo
 settings.general.save           PUT    /api/settings/general                  both settings
 settings.general.save.check     POST   /api/settings/general/check            both settings
 settings.backups.get            GET    /api/settings/backups                  both settings
-settings.backups.save           PUT    /api/settings/backups                  person+fresh settings
-settings.backups.save.check     POST   /api/settings/backups/check            person settings
-settings.confirm                POST   /api/settings/confirm                  person+fresh settings
+settings.backups.save           PUT    /api/settings/backups                  both settings
+settings.backups.save.check     POST   /api/settings/backups/check            both settings
+settings.confirm                POST   /api/settings/confirm                  both settings
 settings.export                 GET    /api/settings/export                   both settings
 settings.import                 POST   /api/settings/import                   both settings
 settings.import.check           POST   /api/settings/import/check             both settings
@@ -92,8 +92,8 @@ backups.restore          POST   /api/backups/restore                person+fresh
 backups.settings         POST   /api/backups/settings               person+fresh settings
 backups.back             POST   /api/backups/back                   person+fresh settings
 backups.withdraw         POST   /api/backups/withdraw               person+fresh settings
-backups.folders          GET    /api/backups/folders                person+fresh settings
-backups.move             POST   /api/backups/move                   person+fresh settings
+backups.folders          GET    /api/backups/folders                both settings
+backups.move             POST   /api/backups/move                   both settings
 backups.setup.runs       GET    /api/backups/setup/runs             setup -
 backups.setup.state      GET    /api/backups/setup/state            setup -
 backups.setup.folders    GET    /api/backups/setup/folders          setup -

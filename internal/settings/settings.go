@@ -170,27 +170,6 @@ func inUse[T any](ctx context.Context, q sqlitestore.Queryer, section *settings.
 	return st, err
 }
 
-// Values are what every section holds, by its name, and offered what a backup or a file has
-// for one that belongs to the installation, which counts once somebody saves it.
-func (s *Sections) Values(ctx context.Context, q sqlitestore.Queryer) (values, offered map[string]any, err error) {
-	all := both{map[string]any{}, map[string]any{}}
-	return all.values, all.offered, errors.Join(
-		value(ctx, q, s.Sonarr, all), value(ctx, q, s.Radarr, all), value(ctx, q, s.Indexer, all), value(ctx, q, s.Checks, all), value(ctx, q, s.Filters, all),
-		value(ctx, q, s.Display, all), value(ctx, q, s.Log, all), value(ctx, q, s.General, all), value(ctx, q, s.Backups, all),
-	)
-}
-
-type both struct{ values, offered map[string]any }
-
-func value[T any](ctx context.Context, q sqlitestore.Queryer, section *settings.Section[T], all both) error {
-	st, err := section.Stored(ctx, q)
-	all.values[section.Name] = st.Value
-	if st.Offered != nil {
-		all.offered[section.Name] = *st.Offered
-	}
-	return err
-}
-
 // FiltersInUse are the filters that count.
 func (s *Sections) FiltersInUse(ctx context.Context, q sqlitestore.Queryer) (settings.Stored[Filters], error) {
 	return inUse(ctx, q, s.Filters, &s.held.filters)
