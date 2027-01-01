@@ -5,18 +5,11 @@ import (
 	"slices"
 
 	"github.com/cplieger/go/health/v2"
-	"github.com/cplieger/seadex-scout/internal/healthstate"
-	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/status"
 )
 
-// toldCodes are what the log tells the beginning and the end of beside the components'
-// problems: what is wrong with the store and with how people reach the app.
-func toldCodes() health.Codes {
-	return slices.Concat(store.ConditionCodes(), healthstate.AccessCodes())
-}
-
 func newConditionLog() *health.ConditionLog {
-	codes := toldCodes()
+	codes := status.Codes()
 	l, err := health.NewConditionLog(codes, health.ConditionLogOptions{Detail: meaningOf(codes)})
 	if err != nil {
 		panic(err) // it refuses a negative Repeat alone
@@ -34,8 +27,15 @@ func meaningOf(codes health.Codes) func(code string) string {
 	}
 }
 
-// tell writes what of toldCodes has begun, changed or ended since the last call. Only one loop
-// may call it.
+// tell writes what of GET /api/status's conditions has begun, changed or ended since the last
+// call. Only one loop may call it. That checks are late is told once one since the start is:
+// the server can have been off, and the first check is under way.
 func (c *composed) tell(ctx context.Context) {
-	c.conditions.Record(slices.Concat(c.db.db.Conditions(ctx), c.reach.conditions(ctx)))
+	wrong, unknown := c.reads.Wrong(ctx)
+	if !c.ex.Overdue(c.cadence, c.clock.Now()) {
+		wrong = slices.DeleteFunc(wrong, func(w health.Condition) bool {
+			return w.Code == status.DeadlinePassed || w.Code == status.FullCheckStale
+		})
+	}
+	c.conditions.Record(wrong, unknown...)
 }

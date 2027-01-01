@@ -73,7 +73,8 @@ func (p *passHarness) condition(t *testing.T, id string) (c healthstate.Conditio
 // lists a series and a Radarr that lists nothing (an empty list is
 // Degraded, Failing as library-walk-empty at the second consecutive full
 // check), with a restart between them so the streak can only come from the
-// health rows. The log tells of radarr's problem in each run's own finish.
+// health rows. The log tells of radarr in
+// the first run's own finish, and of the condition once the second has ended.
 func TestPublishStoresHealthAndTheFinish(t *testing.T) {
 	log := capture.Default(t)
 	wantTold := func(msg capture.Message, run uint64) {
@@ -109,15 +110,18 @@ func TestPublishStoresHealthAndTheFinish(t *testing.T) {
 			}
 		})
 	}
-	wantTold("condition.state.began", run.ID)
+	wantTold("component.health.degraded", run.ID)
 
 	p.reopen(t, harnessOptions{})
-	second := p.runExecuted(t, passes.KindFull)
+	p.runExecuted(t, passes.KindFull)
 	got := p.condition(t, "arr:radarr").Verdict
 	if wantV := (healthstate.Verdict{State: healthstate.Failing, Reason: "walk_empty", Condition: degradation.LibraryWalkEmpty}); got != wantV {
 		t.Errorf("radarr after the second empty list = %+v, want %+v", got, wantV)
 	}
-	wantTold("condition.state.changed", second.ID)
+	p.c.tell(t.Context())
+	if !log.HasAttr("condition.state.began", "code", "library_walk_empty") || !log.HasAttr("condition.state.began", "id", "radarr") {
+		t.Errorf("no line tells of library_walk_empty for radarr: %v", log.Messages())
+	}
 	if got := p.condition(t, "arr:sonarr").Verdict.State; got != healthstate.OK {
 		t.Errorf("sonarr = %q, want ok", got)
 	}

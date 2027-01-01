@@ -4,8 +4,6 @@
 // guards trigger at.
 package degradation
 
-import "strings"
-
 // TickEscalationThreshold is the TICK-cadence consecutive-degraded-cycle streak
 // at which a persisted streak turns its component Failing. 8 passes
 // is about 2h at the default 15m quick-check interval: long enough to ride out a
@@ -20,12 +18,6 @@ const ReconcileEscalationThreshold = 2
 // Condition names a lasting degraded condition. Its values are codes of GET /api/status and
 // of seadex_scout_condition, so renaming one changes what shipped alert rules match.
 type Condition string
-
-// AttrCondition is the slog attribute key a Condition is logged under, as Logged.
-const AttrCondition = "condition"
-
-// Logged is c in the words of the log of version 2, which rules of its users read.
-func (c Condition) Logged() string { return strings.ReplaceAll(string(c), "_", "-") }
 
 // The lasting degraded conditions, one per streak that turns a component Failing.
 const (

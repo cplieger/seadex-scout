@@ -66,6 +66,20 @@ func (rd *Reads) Status(ctx context.Context, _ httpwire.Call[none, none, none, n
 	return troubled(ctx, rd.Build, stored, rd.access(ctx)), nil
 }
 
+// Wrong is everything that is wrong now, as GET /api/status lists it, and the codes that nobody
+// can judge while the store cannot be read.
+func (rd *Reads) Wrong(ctx context.Context) (all []health.Condition, unknown []string) {
+	in := status.Inputs{Store: rd.Store.Conditions(ctx), Access: rd.access(ctx), KeysOff: rd.gateReads(ctx).KeysOff()}
+	err := rd.Store.View(ctx, func(r *store.ReadTx) (err error) {
+		in.Components, err = rd.Health.Conditions(r, rd.now())
+		return err
+	})
+	if err != nil {
+		unknown = status.OfComponents().Names()
+	}
+	return status.Conditions(&in, rd.now()), unknown
+}
+
 // troubled is GET /api/status's answer while the store cannot be read: what is wrong with it,
 // and with how people reach the app.
 func troubled(ctx context.Context, version string, stored, access []health.Condition) status.Status {

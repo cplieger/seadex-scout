@@ -2,18 +2,24 @@ package main
 
 import (
 	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/health/v2/healthtest"
 	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/seadex-scout/internal/passes"
+	"github.com/cplieger/seadex-scout/internal/status"
 )
 
 // TestEachToldConditionHasASentence: a code that a library adds does not reach the log without
 // one.
 func TestEachToldConditionHasASentence(t *testing.T) {
 	t.Parallel()
-	healthtest.CheckDetail(t, toldCodes(), meaningOf(toldCodes()))
+	healthtest.CheckDetail(t, status.Codes(), meaningOf(status.Codes()))
 }
 
 // TestTheLogTellsWhatIsWrongWithTheStore: a file at its limit is one line at its beginning and
@@ -45,5 +51,51 @@ func TestTheLogTellsWhatIsWrongWithTheStore(t *testing.T) {
 	}
 	if n := rec.CountLevel(slog.LevelInfo, "condition.state.ended"); n != 1 {
 		t.Errorf("%d lines say that it has room again, want one: %v", n, rec.Messages())
+	}
+}
+
+// TestAnOutageHasOneCodeFromItsBeginningToItsEnd: whoever pairs the lines of the conditions by
+// code and id finds an end for each beginning, and no other word for the same outage in
+// between. What SeaDex says before the outage lasts has a line of another name.
+func TestAnOutageHasOneCodeFromItsBeginningToItsEnd(t *testing.T) {
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{})
+	f := skipFixture()
+	firstFullCheck(t, p, &f)
+	p.c.tell(t.Context())
+	rec := capture.Default(t)
+	check := func(status int) {
+		t.Helper()
+		up.failLists(status, 0, 0)
+		p.clock.advance(20 * time.Minute)
+		p.run(t.Context(), passes.KindFull)
+		p.c.tell(t.Context())
+		p.c.tell(t.Context())
+	}
+	for _, status := range []int{http.StatusInternalServerError, http.StatusInternalServerError, http.StatusInternalServerError, 0, 0} {
+		check(status)
+	}
+	var told []string
+	for _, r := range rec.Records() {
+		if !strings.HasPrefix(r.Message, "condition.") && !strings.HasPrefix(r.Message, "component.") {
+			continue
+		}
+		line := r.Level.String() + " " + r.Message
+		r.Attrs(func(a slog.Attr) bool {
+			if slices.Contains([]string{"component", "reason", "code", "id", "condition"}, a.Key) {
+				line += " " + a.String()
+			}
+			return true
+		})
+		told = append(told, line)
+	}
+	want := []string{
+		"WARN component.health.degraded component=seadex reason=fetch_failed",
+		"ERROR condition.state.began code=seadex_catalogue_fetch_failing id=",
+		"INFO component.health.recovered component=seadex",
+		"INFO condition.state.ended code=seadex_catalogue_fetch_failing id=",
+	}
+	if !slices.Equal(told, want) {
+		t.Errorf("the log says\n%s\nwant\n%s", strings.Join(told, "\n"), strings.Join(want, "\n"))
 	}
 }

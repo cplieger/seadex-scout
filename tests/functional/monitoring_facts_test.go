@@ -218,8 +218,8 @@ func TestMonitoringFacts(t *testing.T) {
 		d.waitValue(t, "seadex_scout_condition", walkFailed, 1)
 		d.logs.wait(t, "the walk's condition.state.began", startedBefore+1, walkStarted)
 		errorLines := d.logs.all(func(r logRecord) bool { return r.level() == "ERROR" })[errorsBefore:]
-		if len(errorLines) != 1 || errorLines[0].msg() != "condition.state.began" || errorLines[0].str("code") != "walk_failed" || errorLines[0].str("arr") != "sonarr" {
-			t.Errorf("ERROR lines = %v, want one problem started with fault walk_failed for sonarr; output:\n%s", errorLines, d.logs.output())
+		if len(errorLines) != 1 || errorLines[0].msg() != "condition.state.began" || errorLines[0].str("code") != "walk_failed" || errorLines[0].str("id") != "sonarr" {
+			t.Errorf("ERROR lines = %v, want one that says that walk_failed began for sonarr; output:\n%s", errorLines, d.logs.output())
 		}
 		if code, body := d.getOps(t, "/healthz"); code != http.StatusOK {
 			t.Errorf("GET /healthz during a failed library read = %d, want 200:\n%s", code, body)

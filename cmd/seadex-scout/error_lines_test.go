@@ -60,7 +60,6 @@ var errorLines = map[string]string{
 	// internal
 	"arr.gate.code_unknown":      "walk_failed",
 	"connection.address.refused": kept,
-	"func problemLine":           "SeadexScoutFault", // or another by its code: obs.TestConditionsFromFailingStates
 	"feed.request.refused":       "no_feed_key",
 	"scan.pass.panicked":         "pass_failed",
 	"func finishLine":            "pass_failed",

@@ -313,8 +313,10 @@ type composed struct {
 	reach *reach
 	// checks are /healthz's.
 	checks []health.Check
-	// conditions tells the log what has begun, changed or ended (tell).
+	// conditions tells the log what has begun, changed or ended (tell), and ended that a
+	// check has (checkEnded).
 	conditions *health.ConditionLog
+	ended      chan struct{}
 	// keyFile is the key file every sealed value opens under; the caller
 	// closes it with closeKeyFile after db.
 	keyFile *sealed.KeyFile
@@ -495,6 +497,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	cadence := fetch.cadence
 	c := &composed{
 		conditions: newConditionLog(),
+		ended:      make(chan struct{}, 1),
 		inForce:    inForce,
 		owed:       owed,
 		level:      level,
@@ -783,8 +786,20 @@ func newPassExecutor(c *composed, cadence *passes.CadenceSource, progress func()
 	ex := passes.NewExecutor(c.pass, c.db.db, c.schema.runs,
 		passes.WithClock(c.clock), passes.WithProgress(progress), passes.WithBeat(c.loops.passes.Beat),
 		passes.WithFullDue(func() (due, repeat bool) { return c.fullDue(true, true) }))
-	ex.OnFinish(observeFinish(c.schema.health, c.scout, ex, cadence, c.metrics, c.started))
+	observe := observeFinish(c.schema.health, c.scout, ex, cadence, c.metrics, c.started)
+	ex.OnFinish(func(tx *store.Tx, l *passes.Latest, f *passes.Finish) error {
+		tx.AfterCommit(c.checkEnded)
+		return observe(tx, l, f)
+	})
 	return ex
+}
+
+// checkEnded wakes the loop that tells the log what is wrong, since a check has the most news.
+func (c *composed) checkEnded() {
+	select {
+	case c.ended <- struct{}{}:
+	default:
+	}
 }
 
 // observeFinish is the executor's finish hook: the scout component from the
@@ -1263,8 +1278,8 @@ var opObserveFeed = store.Op{Name: "feed.observe"}
 
 // runFeedWatch judges the feed at once and then on each tick of c's feed
 // loop until ctx ends, so a state that ends with time alone ends within a
-// minute. Settings that are owed are taken over first, and what has begun or ended with the
-// store and the way to the app goes into the log.
+// minute. Settings that are owed are taken over first, and what has gone wrong or is right
+// again goes into the log.
 func runFeedWatch(ctx context.Context, c *composed) {
 	lp := c.loops.feed
 	for {
@@ -1279,6 +1294,7 @@ func runFeedWatch(ctx context.Context, c *composed) {
 			return
 		case <-lp.C():
 		case <-c.indexer.facts.News():
+		case <-c.ended:
 		}
 	}
 }

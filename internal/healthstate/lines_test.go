@@ -2,8 +2,9 @@ package healthstate_test
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
-	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -14,193 +15,141 @@ import (
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
-// refusedGroup is the failure group of a line about refused: its class
-// attributes, never its arr-written text.
-const refusedGroup = "[class=arr_unreachable cause=refused]"
-
-type problemLine struct {
-	attrs map[string]string
-	msg   string
-	level slog.Level
+// lineLog is the default logger of a test, read on from where it was read last.
+type lineLog struct {
+	rec  *capture.Recorder
+	read int
 }
 
-// problemLines are the problem lines rec holds, in order.
-func problemLines(rec *capture.Recorder) []problemLine {
-	var out []problemLine
-	for _, r := range rec.Records() {
-		switch r.Message {
-		case "condition.state.began", "condition.state.changed", "condition.state.ended":
-		default:
-			continue
-		}
-		l := problemLine{msg: r.Message, level: r.Level, attrs: map[string]string{}}
+func newLineLog(t *testing.T) *lineLog { return &lineLog{rec: capture.Default(t)} }
+
+// next are the lines since the last call, each its level, its name and its attributes.
+func (l *lineLog) next() (out []string) {
+	all := l.rec.Records()
+	for _, r := range all[l.read:] {
+		line := fmt.Sprint(r.Level, " ", r.Message)
 		r.Attrs(func(a slog.Attr) bool {
-			l.attrs[a.Key] = a.Value.String()
+			line += " " + a.String()
 			return true
 		})
-		out = append(out, l)
+		out = append(out, line)
 	}
+	l.read = len(all)
 	return out
 }
 
-func wantLine(t *testing.T, rec *capture.Recorder, msg string, level slog.Level, attrs map[string]string) {
+func (l *lineLog) want(t *testing.T, what string, want ...string) {
 	t.Helper()
-	got := problemLines(rec)
-	if len(got) != 1 || got[0].msg != msg || got[0].level != level || !maps.Equal(got[0].attrs, attrs) {
-		t.Errorf("problem lines = %+v, want one %q at %v with %v", got, msg, level, attrs)
+	if got := l.next(); !slices.Equal(got, want) {
+		t.Errorf("%s: the log says %q, want %q", what, got, want)
 	}
 }
 
-func wantNoLine(t *testing.T, rec *capture.Recorder) {
-	t.Helper()
-	if got := problemLines(rec); len(got) != 0 {
-		t.Errorf("problem lines = %+v, want none", got)
-	}
-}
+// TestComponentLines: a component that is degraded is told once at WARN, with its reason and
+// the class of a failed read and never what the arr wrote, and once at INFO when it works
+// again. That it is failing is a condition, which another log has, so it has no line here.
+func TestComponentLines(t *testing.T) {
+	refusedRead := "failure=[class=arr_unreachable cause=refused]"
 
-func TestProblemLines(t *testing.T) {
-	seadexID := healthstate.ComponentID(healthstate.KindSeaDex, "")
-
-	t.Run("an arr trouble starts at WARN, worsens at ERROR and ends at INFO with how long it lasted", func(t *testing.T) {
+	t.Run("an arr that lists nothing once and then works", func(t *testing.T) {
 		f := openStore(t)
-		rec := capture.Default(t)
+		log := newLineLog(t)
 		f.observeArr(t, "sonarr", walkOK, nil, t0)
-		wantNoLine(t, rec)
-
+		log.want(t, "a walk that is whole")
 		f.observeArr(t, "sonarr", walkEmpty1, nil, t0.Add(time.Hour))
-		wantLine(t, rec, "condition.state.began", slog.LevelWarn,
-			map[string]string{"component": sonarrWalk, "arr": "sonarr", "code": "walk_empty"})
-
-		rec = capture.Default(t)
-		f.observeArr(t, "sonarr", walkFailed, &refused, t0.Add(2*time.Hour))
-		wantLine(t, rec, "condition.state.changed", slog.LevelError,
-			map[string]string{"component": sonarrWalk, "arr": "sonarr", "code": "walk_failed", "failure": refusedGroup})
-
-		rec = capture.Default(t)
+		log.want(t, "an empty list", "WARN component.health.degraded component=arr:sonarr arr=sonarr reason=walk_empty")
+		f.observeArr(t, "sonarr", walkEmpty1, nil, t0.Add(2*time.Hour))
+		log.want(t, "another one")
 		f.observeArr(t, "sonarr", walkOK, nil, t0.Add(3*time.Hour))
-		wantLine(t, rec, "condition.state.ended", slog.LevelInfo, map[string]string{
-			"component": sonarrWalk, "arr": "sonarr", "code": "walk_failed", "failure": refusedGroup, "duration_ms": "7200000",
-		})
+		log.want(t, "a whole one again", "INFO component.health.recovered component=arr:sonarr arr=sonarr duration_ms=7200000")
+		f.observeArr(t, "sonarr", walkOK, nil, t0.Add(4*time.Hour))
+		log.want(t, "and another")
 	})
 
-	t.Run("an unsupported arr API starts one ERROR naming its class", func(t *testing.T) {
+	t.Run("one that gets worse keeps its one line until it works", func(t *testing.T) {
 		f := openStore(t)
-		unsupported := arrwalk.ArrFailure{Code: arrwalk.FailureUnsupported, Reason: "wrong_app", App: "Radarr\nforged", Version: "5.14"}
-		rec := capture.Default(t)
-		f.observeArr(t, "sonarr", walkFailed, &unsupported, t0)
-		f.observeArr(t, "sonarr", walkFailed, &unsupported, t0.Add(time.Hour))
-		wantLine(t, rec, "condition.state.began", slog.LevelError, map[string]string{
-			"component": sonarrWalk, "arr": "sonarr", "code": "walk_failed",
-			"failure": "[class=arr_unsupported reason=wrong_app]",
-		})
-	})
-
-	t.Run("a state that stands or eases writes no line", func(t *testing.T) {
-		f := openStore(t)
-		f.observeArr(t, "sonarr", walkFailed, &refused, t0)
-		rec := capture.Default(t)
-		f.observeArr(t, "sonarr", walkOK, nil, t0.Add(time.Hour))
+		log := newLineLog(t)
+		f.observeArr(t, "sonarr", walkEmpty1, nil, t0)
+		f.observeArr(t, "sonarr", walkFailed, &refused, t0.Add(time.Hour))
+		log.want(t, "degraded, then failing", "WARN component.health.degraded component=arr:sonarr arr=sonarr reason=walk_empty")
 		f.observeArr(t, "sonarr", walkOK, nil, t0.Add(2*time.Hour))
-		f.observeArr(t, "sonarr", walkFailed, &refused, t0.Add(3*time.Hour))
-		f.observeArr(t, "sonarr", walkFailed, &status500, t0.Add(4*time.Hour))
-		f.observeArr(t, "sonarr", walkEmpty1, nil, t0.Add(5*time.Hour))
-		f.observeArr(t, "sonarr", walkFailed, &refused, t0.Add(6*time.Hour))
-		got := problemLines(rec)
-		if len(got) != 2 || got[0].msg != "condition.state.ended" || got[1].msg != "condition.state.began" {
-			t.Errorf("problem lines = %+v, want one end and one start", got)
+		log.want(t, "it works", "INFO component.health.recovered component=arr:sonarr arr=sonarr duration_ms=7200000")
+	})
+
+	t.Run("one that fails at once is a condition alone", func(t *testing.T) {
+		f := openStore(t)
+		log := newLineLog(t)
+		f.observeArr(t, "sonarr", walkFailed, &refused, t0)
+		f.observeArr(t, "sonarr", walkOK, nil, t0.Add(time.Hour))
+		log.want(t, "failing, then well")
+		f.observeArr(t, "sonarr", walkFailed, &refused, t0.Add(2*time.Hour))
+		f.observeArr(t, "sonarr", walkEmpty1, nil, t0.Add(3*time.Hour))
+		log.want(t, "failing, then degraded", "WARN component.health.degraded component=arr:sonarr arr=sonarr reason=walk_empty")
+	})
+
+	t.Run("a watch says why the arr does not answer", func(t *testing.T) {
+		f := openStore(t)
+		log := newLineLog(t)
+		unsupported := arrwalk.ArrFailure{Code: arrwalk.FailureUnsupported, Reason: "wrong_app", App: "Radarr\nforged", Version: "5.14"}
+		for failure, want := range map[*arrwalk.ArrFailure]string{&refused: refusedRead, &unsupported: "failure=[class=arr_unsupported reason=wrong_app]"} {
+			storetest.Write(t, f.st, func(tx *store.Tx) error {
+				return f.h.ObserveArrWatch(tx, "sonarr", healthstate.ArrWatchFacts{Failing: true, FailingSince: t0, Failure: failure}, t0)
+			})
+			log.want(t, "a watch that fails", "WARN component.health.degraded component=arr_watch:sonarr arr=sonarr reason=watch_failed "+want)
+			storetest.Write(t, f.st, func(tx *store.Tx) error {
+				return f.h.ObserveArrWatch(tx, "sonarr", healthstate.ArrWatchFacts{AnswersSince: t0.Add(time.Hour)}, t0.Add(time.Hour))
+			})
+			log.next()
 		}
 	})
 
-	t.Run("a lasting condition is named by its code, and no arr", func(t *testing.T) {
+	t.Run("a component that leaves the settings is degraded no more", func(t *testing.T) {
 		f := openStore(t)
-		observe := func(facts healthstate.SeaDexFacts, now time.Time) *capture.Recorder {
-			rec := capture.Default(t)
-			storetest.Write(t, f.st, func(tx *store.Tx) error { return f.h.ObserveSeaDex(tx, facts, now) })
-			return rec
-		}
-		rec := observe(healthstate.SeaDexFacts{Observed: true, Unreachable: true, UnreachableEscalated: true}, t0)
-		wantLine(t, rec, "condition.state.began", slog.LevelError,
-			map[string]string{"component": seadexID, "code": "seadex_unreachable", "condition": "seadex-unreachable"})
-		rec = observe(healthstate.SeaDexFacts{Observed: true}, t0.Add(time.Hour))
-		wantLine(t, rec, "condition.state.ended", slog.LevelInfo,
-			map[string]string{"component": seadexID, "code": "seadex_unreachable", "condition": "seadex-unreachable", "duration_ms": "3600000"})
-	})
-
-	t.Run("Unconfigure ends a trouble and says nothing of an OK component", func(t *testing.T) {
-		f := openStore(t)
-		f.observeArr(t, "radarr", walkFailed, &refused, t0)
+		f.observeArr(t, "radarr", walkEmpty1, nil, t0)
 		f.observeArr(t, "sonarr", walkOK, nil, t0)
-		rec := capture.Default(t)
+		log := newLineLog(t)
 		storetest.Write(t, f.st, func(tx *store.Tx) error {
 			return f.h.Unconfigure(tx, []string{radarrWalk, sonarrWalk}, t0.Add(time.Hour))
 		})
-		wantLine(t, rec, "condition.state.ended", slog.LevelInfo, map[string]string{
-			"component": radarrWalk, "arr": "radarr", "code": "walk_failed", "failure": refusedGroup, "duration_ms": "3600000",
-		})
+		log.want(t, "both left", "INFO component.health.recovered component=arr:radarr arr=radarr duration_ms=3600000")
 	})
 
-	t.Run("a rolled-back observation writes no line", func(t *testing.T) {
+	t.Run("an observation that was rolled back writes no line", func(t *testing.T) {
 		f := openStore(t)
-		rec := capture.Default(t)
+		log := newLineLog(t)
 		rollback := errors.New("rolled back")
 		err := f.st.Write(t.Context(), store.Op{Name: "test"}, func(tx *store.Tx) error {
-			return errors.Join(f.h.ObserveArr(tx, "sonarr", &walkFailed, &refused, t0), rollback)
+			return errors.Join(f.h.ObserveArr(tx, "sonarr", &walkEmpty1, nil, t0), rollback)
 		})
 		if !errors.Is(err, rollback) {
 			t.Fatalf("write = %v, want the rollback", err)
 		}
-		wantNoLine(t, rec)
+		log.want(t, "a write that was not made")
 	})
 }
 
-// TestProblemLinesOfTheClock: a trouble only the clock began is told once, at
-// the first observation past its limit, counts from the limit, and a restart
-// neither repeats nor forgets it.
-func TestProblemLinesOfTheClock(t *testing.T) {
+// TestALineOutlivesARestart: a start neither repeats the line of a component that is degraded
+// nor forgets to say that it works again.
+func TestALineOutlivesARestart(t *testing.T) {
 	dir := t.TempDir()
 	h := healthstate.New(nil)
-	limit := t0.Add(healthstate.FullCheckStale)
-	// observe is one quick check that ends OK in a process of its own.
-	observe := func(lastFull, now time.Time) *capture.Recorder {
+	// observe is one check in a process of its own.
+	observe := func(ended healthstate.RunResult, now time.Time) *lineLog {
 		t.Helper()
 		st, err := store.Open(t.Context(), dir, store.Options{Build: "test"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		rec := capture.Default(t)
+		log := newLineLog(t)
 		storetest.Write(t, st, func(tx *store.Tx) error {
-			return h.ObserveScout(tx, &healthstate.ScoutFacts{Started: t0, LastCompletedFull: lastFull, LastRun: healthstate.RunOK}, now)
+			return h.ObserveScout(tx, &healthstate.ScoutFacts{Started: now, LastCompletedFull: now, LastRun: ended}, now)
 		})
 		if err := st.Close(); err != nil {
 			t.Fatal(err)
 		}
-		return rec
+		return log
 	}
-	wantNoLine(t, observe(t0, limit))
-	wantLine(t, observe(t0, limit.Add(time.Hour)), "condition.state.began", slog.LevelError,
-		map[string]string{"component": scoutID, "code": "full_check_stale"})
-	wantNoLine(t, observe(t0, limit.Add(2*time.Hour)))
-	wantLine(t, observe(limit.Add(3*time.Hour), limit.Add(3*time.Hour)), "condition.state.ended", slog.LevelInfo,
-		map[string]string{"component": scoutID, "code": "full_check_stale", "duration_ms": "10800000"})
-	wantNoLine(t, observe(limit.Add(3*time.Hour), limit.Add(4*time.Hour)))
-}
-
-// TestAStaleMapWorsensOnce: the clock turns a told trouble worse, and the next
-// failed load says so once.
-func TestAStaleMapWorsensOnce(t *testing.T) {
-	f := openStore(t)
-	pass := 15 * time.Minute
-	load := func(refused bool, at time.Duration) *capture.Recorder {
-		rec := capture.Default(t)
-		storetest.Write(t, f.st, func(tx *store.Tx) error {
-			return f.h.ObserveMapping(tx, healthstate.MappingFacts{Observed: true, Refused: refused, LastGood: t0, PassInterval: pass}, t0.Add(at))
-		})
-		return rec
-	}
-	stale := map[string]string{"component": mappingID, "code": "mapping_stale", "condition": "mapping-stale"}
-	wantLine(t, load(true, time.Hour), "condition.state.began", slog.LevelWarn, map[string]string{"component": mappingID, "code": "mapping_stale"})
-	wantLine(t, load(true, 4*time.Hour), "condition.state.changed", slog.LevelError, stale)
-	wantNoLine(t, load(true, 5*time.Hour))
-	stale["duration_ms"] = "18000000"
-	wantLine(t, load(false, 6*time.Hour), "condition.state.ended", slog.LevelInfo, stale)
+	observe(healthstate.RunDegraded, t0).want(t, "a check with gaps", "WARN component.health.degraded component=scout reason=pass_degraded")
+	observe(healthstate.RunDegraded, t0.Add(time.Hour)).want(t, "another in the next process")
+	observe(healthstate.RunOK, t0.Add(2*time.Hour)).want(t, "a good one in a third", "INFO component.health.recovered component=scout duration_ms=7200000")
 }

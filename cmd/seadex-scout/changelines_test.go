@@ -79,7 +79,7 @@ func hookDefault(t *testing.T) *lineHook {
 // changeMessages are the lines about a committed change.
 var changeMessages = map[string]bool{
 	"library.copy.changed": true, "library.copies.baselined": true, "library.copy.removed": true,
-	"condition.state.began": true, "condition.state.changed": true, "condition.state.ended": true,
+	"component.health.degraded": true, "component.health.recovered": true,
 	"scan.pass.finished": true, "feed.journal.published": true,
 	"grab requested": true, "grab answered": true,
 	"finding.release.exported": true, "finding.release.resolved": true, "finding.release.baselined": true,
@@ -255,7 +255,7 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		up.failLists(0, 0, 0)
 		p.clock.advance(time.Hour)
 		submit(t, ex, passes.KindFull)
-		lines.wantWritten(t, "condition.state.began", "condition.state.ended", "scan.pass.finished")
+		lines.wantWritten(t, "component.health.degraded", "component.health.recovered", "scan.pass.finished")
 	})
 
 	t.Run("the start transaction's lines are written after its commit", func(t *testing.T) {

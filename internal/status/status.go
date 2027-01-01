@@ -47,13 +47,21 @@ func (ConditionCode) Bytes() (lo, hi int) { return 1, 64 }
 
 // Codes are all codes, those of the libraries among them.
 func Codes() health.Codes {
-	of := func(name, subject, meaning string) health.Code {
-		return health.Code{Name: name, Subject: subject, Level: health.LevelProblem, Meaning: meaning}
-	}
+	return slices.Concat(OfComponents(), health.Codes{
+		of(secretRejected, SubjectSecret, "The service refused the key in the id, so it is sent no more. Enter it again, or test the connection."),
+	}, store.ConditionCodes(), healthstate.AccessCodes())
+}
+
+func of(name, subject, meaning string) health.Code {
+	return health.Code{Name: name, Subject: subject, Level: health.LevelProblem, Meaning: meaning}
+}
+
+// OfComponents are the codes that the stored state of a component tells.
+func OfComponents() health.Codes {
 	lasting := func(c degradation.Condition, subject, meaning string) health.Code {
 		return of(string(c), subject, meaning)
 	}
-	return slices.Concat(health.Codes{
+	return health.Codes{
 		of(passFailed, "", "The last check failed."),
 		of(DeadlinePassed, "", "No check has finished by the time that the schedule sets."),
 		of(FullCheckStale, "", "No full check has finished for three days."),
@@ -61,13 +69,12 @@ func Codes() health.Codes {
 		lasting(degradation.LibraryWalkPartial, SubjectArr, "The app in the id did not return all of its library at two full checks in a row."),
 		lasting(degradation.LibraryWalkEmpty, SubjectArr, "The app in the id listed nothing at two full checks in a row."),
 		of(noFeedKey, "", "The Torznab feed is set up and has no key, so it refuses every request."),
-		of(secretRejected, SubjectSecret, "The service refused the key in the id, so it is sent no more. Enter it again, or test the connection."),
 		lasting(degradation.SeaDexUnreachable, "", "SeaDex has not answered for about two hours, or at two quick checks in a row where these are rarer."),
 		lasting(degradation.SeaDexCatalogueFetchFailing, "", "The list of SeaDex could not be read at two full checks in a row."),
 		lasting(degradation.SeaDexWindowOversize, "", "SeaDex has had more changes than a quick check reads for about two hours, or at two quick checks in a row where these are rarer."),
 		lasting(degradation.AniListLookupsFailing, "", "AniList did not answer all questions at two full checks in a row."),
 		lasting(degradation.MappingStale, "", "The ID map could not be refreshed for the time of eight checks. The one that is there goes on being used."),
-	}, store.ConditionCodes(), healthstate.AccessCodes())
+	}
 }
 
 // Status is GET /api/status's answer: what is wrong now, every component of the current

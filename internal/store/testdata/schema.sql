@@ -97,7 +97,6 @@ CREATE TABLE health (
   component text primary key,
   facts text not null,
   since_at integer not null,
-  told text not null default '',
   told_at integer not null default 0
 ) strict, without rowid;
 CREATE TABLE libraries (
