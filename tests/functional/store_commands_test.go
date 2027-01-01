@@ -54,7 +54,7 @@ func TestStoreCommands(t *testing.T) {
 	if !polled() {
 		t.Fatal("the stopped daemon's store holds no poll's run")
 	}
-	store(2, "there is no command", "compact")
+	store(2, "there is no such command", "compact")
 	store(0, "seadex-scout: in order.", "check")
 	store(0, backup, "backups")
 	store(0, "Taken back.", "restore", backup)
