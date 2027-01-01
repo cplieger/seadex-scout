@@ -337,7 +337,7 @@ func TestFullGetEnvelope(t *testing.T) {
 	f.serve(t, p.up, p.clock.now())
 	p.runExecuted(t, passes.KindFull)
 	for _, target := range []string{
-		"/bootstrap", "/library", "/library/counts", "/entries/1", "/entries/1/grabs", "/health", "/health/arr:sonarr", "/activity", "/releases", "/feed",
+		"/bootstrap", "/library", "/library/counts", "/entries/1", "/entries/1/grabs", "/status", "/status/components/arr:sonarr", "/activity", "/releases", "/feed",
 		"/tags/all", "/arr-tags/all", "/feed/keys/all", "/overrides/all",
 	} {
 		w := p.call(t, owner, http.MethodGet, "/api"+target, nil)
@@ -375,7 +375,7 @@ func TestAReadThatChangesIsTold(t *testing.T) {
 		row    string
 	}{
 		"a Prowlarr key saved elsewhere": {
-			row: "health.component.get", target: at("/api/health/credentials"),
+			row: "status.component.get", target: at("/api/status/components/credentials"),
 			do: func(t *testing.T, p *passHarness) {
 				p.saveSettings(t, &p.c.inForce.indexer, "ab_passkey", "made-up-passkey")
 			},
@@ -398,14 +398,14 @@ func TestAReadThatChangesIsTold(t *testing.T) {
 			},
 		},
 		"a feed request with no known key": {
-			row: "health.component.get", target: at("/api/health/credentials"),
+			row: "status.component.get", target: at("/api/status/components/credentials"),
 			do: func(t *testing.T, p *passHarness) {
 				p.feedRead(t, "ssf_unknown")
 				p.c.feedRound(t.Context())
 			},
 		},
 		"a check that misses its deadline": {
-			row: "health.get", target: at("/api/health"),
+			row: "status.get", target: at("/api/status"),
 			do: func(t *testing.T, p *passHarness) {
 				p.clock.advance(100 * time.Hour)
 				p.c.feedRound(t.Context())

@@ -269,7 +269,8 @@ func productCases(t *testing.T, f *readsFixture, api *httpwire.API, dropped uint
 		{"bootstrap.get", "/api/bootstrap"},
 		{"library.list", "/api/library"},
 		{"feed.get", "/api/feed"},
-		{"health.get", "/api/health"},
+		{"status.get", "/api/status"},
+		{"status.codes.all", "/api/status/codes/all"},
 		{"tags.all", "/api/tags/all"},
 		{"arr_tags.all", "/api/arr-tags/all"},
 		{"overrides.all", "/api/overrides/all"},
@@ -294,8 +295,8 @@ func productCases(t *testing.T, f *readsFixture, api *httpwire.API, dropped uint
 	get("library.export", wire.CodeBadQuery, owner, "/api/library/export")
 	get("releases.list", "", owner, "/api/releases")
 	get("releases.list", wire.CodeBadQuery, owner, "/api/releases?status=nope")
-	get("health.component.get", "", owner, "/api/health/store")
-	get("health.component.get", wire.CodeNotFound, owner, "/api/health/arr:nope")
+	get("status.component.get", "", owner, "/api/status/components/store")
+	get("status.component.get", wire.CodeNotFound, owner, "/api/status/components/arr:nope")
 	for _, section := range f.rd.Settings.All.Names() {
 		get("settings."+section+".get", "", owner, "/api/settings/"+section)
 		get("settings."+section+".get", access.CodeRightRequired, readKey, "/api/settings/"+section)

@@ -210,7 +210,7 @@ func TestCredentialsRule(t *testing.T) {
 	})
 }
 
-// TestGateReadsJudge: a gate's state read when /api/health answers turns a
+// TestGateReadsJudge: a gate's state read when /api/status answers turns a
 // Prowlarr scope, SeaDex and AniList Degraded while it holds or cools, a
 // Prowlarr scope Failing while its key is off, and Credentials by its keys'
 // verdicts; an arr's, its watch's and the mapping's own verdicts stay theirs.
@@ -279,9 +279,9 @@ func TestGateReadsJudge(t *testing.T) {
 func TestGateReadsKeysOff(t *testing.T) {
 	g := &healthstate.GateReads{Keys: map[string]healthstate.KeyRead{
 		"SONARR_API_KEY": {Code: callgate.StateCredentialDisabled}, "RADARR_API_KEY": {Code: callgate.StateCredentialWait},
-		"SEADEX_SCOUT_PROWLARR_KEY": {Code: callgate.StateCredentialDisabled}, "idle": {Code: callgate.StateCredentialDisabled, Idle: true},
+		"SEADEX_SCOUT_PROWLARR_KEY": {Code: callgate.StateCredentialDisabled, At: t0}, "idle": {Code: callgate.StateCredentialDisabled, Idle: true},
 	}}
-	if got, want := g.KeysOff(), []string{"SEADEX_SCOUT_PROWLARR_KEY", "SONARR_API_KEY"}; !slices.Equal(got, want) {
+	if got, want := g.KeysOff(), []healthstate.KeyOff{{Name: "SEADEX_SCOUT_PROWLARR_KEY", At: t0}, {Name: "SONARR_API_KEY"}}; !slices.Equal(got, want) {
 		t.Errorf("KeysOff = %v, want %v: the keys in use turned off, by name, and no waiting one", got, want)
 	}
 	if got := (*healthstate.GateReads)(nil).KeysOff(); got != nil {

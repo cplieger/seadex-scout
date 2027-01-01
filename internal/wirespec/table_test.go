@@ -168,7 +168,7 @@ func TestCatalogCoversAccess(t *testing.T) {
 }
 
 // A refused start names no job: the client reads the work from
-// GET /api/health instead.
+// GET /api/status instead.
 func TestJobRunningIsBare(t *testing.T) {
 	spec, ok := wirespec.Catalog.Lookup(wire.CodeJobRunning)
 	if !ok || spec.Status != http.StatusConflict || !spec.NoEffect {

@@ -23,6 +23,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -253,8 +254,8 @@ func TestAProwlarrErrorQuotingThePasskeyIsKeptOut(t *testing.T) {
 	p.torznab(t, nyaaSearch, keys.feedKey)
 	p.clock.advance(time.Hour)
 	p.run(t.Context(), passes.KindFull)
-	var d wire.HealthDetail
-	p.readAPI(t, owner, "/api/health/prowlarr:nyaa", &d)
+	var d wire.ComponentDetail
+	p.readAPI(t, owner, "/api/status/components/prowlarr:nyaa", &d)
 	if d.Prowlarr == nil || !strings.Contains(d.Prowlarr.LastError, "AnimeBytes failed for [redacted]") {
 		t.Errorf("prowlarr:nyaa's detail = %+v, want the failure with the passkey replaced", d.Prowlarr)
 	}
@@ -335,8 +336,8 @@ func TestThePassReadsThePasskeySwitch(t *testing.T) {
 		t.Helper()
 		p.clock.advance(time.Hour)
 		p.run(t.Context(), passes.KindFull)
-		var h wire.Health
-		p.readAPI(t, owner, "/api/health", &h)
+		var h status.Status
+		p.readAPI(t, owner, "/api/status", &h)
 		c, _ := component(&h, "prowlarr:ab")
 		return c.State
 	}
@@ -450,12 +451,12 @@ func TestASavedTargetStartsTheScopesVerdictAnew(t *testing.T) {
 			p := newPassHarness(t, up, harnessOptions{feed: true, keys: &keys})
 			owner := p.ownerSession(t, time.Now())
 			serveFactsLibrary(t, up, p.clock.now(), false)
-			afterAPass := func(t *testing.T) wire.HealthDetail {
+			afterAPass := func(t *testing.T) wire.ComponentDetail {
 				t.Helper()
 				p.clock.advance(time.Hour)
 				p.run(t.Context(), passes.KindFull)
-				var d wire.HealthDetail
-				p.readAPI(t, owner, "/api/health/prowlarr:nyaa", &d)
+				var d wire.ComponentDetail
+				p.readAPI(t, owner, "/api/status/components/prowlarr:nyaa", &d)
 				return d
 			}
 			up.failProwlarr(http.StatusNotFound)

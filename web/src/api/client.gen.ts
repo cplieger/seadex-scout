@@ -3,9 +3,9 @@
 import { clientRequest } from "@cplieger/reactive/fetch";
 import type { ClientFailure, ClientResult, EndpointSpec } from "@cplieger/reactive/fetch";
 import { ifMatchHeader } from "@cplieger/httpwire";
-import { checkCount, checkUnique, checkInstant } from "./validators.gen.js";
-import { decodeActivity, decodeArrTags, decodeAsked, decodeAttempt, decodeBackupState, decodeBootstrap, decodeChecked, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeEntryGrabs, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeFinding, decodeFolders, decodeHealth, decodeHealthDetail, decodeIgnoreSaved, decodeImported, decodeIndexerCheck, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeList_Change, decodeListsWord, decodeOverridePreview, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeReplaced, decodeRuns, decodeSections, decodeStoreVerify, decodeTags, decodeVersionAnswer, decodeView_Address, decodeView_ArrConnection, decodeView_BackupSettings, decodeView_Checks, decodeView_Display, decodeView_Factors, decodeView_Filters, decodeView_GeneralSettings, decodeView_Indexer, decodeView_Log, decodeView_Stay } from "./decoders.gen.js";
-import type { Action, Activity, ActivityFilter, Arr, ArrTags, Asked, Attempt, Back, BackupState, Bootstrap, Checked, ConnectionCheck, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, Entry, EntryChecked, EntryGrabs, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Finding, Flag, Folders, Health, HealthDetail, IgnoreSaved, Imported, IndexerCheck, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, List_Change, ListsWord, Move, NeedFilter, Only, OverrideBody, OverridePreview, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, Replaced, Restore, Runs, Save_Address_NoSecrets, Save_ArrConnection_ArrSecrets, Save_BackupSettings_NoSecrets, Save_Checks_NoSecrets, Save_Display_NoSecrets, Save_Factors_NoSecrets, Save_Filters_NoSecrets, Save_GeneralSettings_NoSecrets, Save_Indexer_IndexerSecrets, Save_Log_NoSecrets, Save_Stay_NoSecrets, SeaDexFilter, Sections, SeenFilter, SettingsOf, SinceMark, StoreVerify, Tags, TrackerFilter, Verdict, VersionAnswer, View_Address, View_ArrConnection, View_BackupSettings, View_Checks, View_Display, View_Factors, View_Filters, View_GeneralSettings, View_Indexer, View_Log, View_Stay, Withdraw } from "./types.gen.js";
+import { decodeArray, checkCount, checkUnique, checkInstant } from "./validators.gen.js";
+import { decodeActivity, decodeArrTags, decodeAsked, decodeAttempt, decodeBackupState, decodeBootstrap, decodeChecked, decodeCode, decodeComponentDetail, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeEntryGrabs, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeFinding, decodeFolders, decodeIgnoreSaved, decodeImported, decodeIndexerCheck, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeList_Change, decodeListsWord, decodeOverridePreview, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeReplaced, decodeRuns, decodeSections, decodeStatus, decodeStoreVerify, decodeTags, decodeVersionAnswer, decodeView_Address, decodeView_ArrConnection, decodeView_BackupSettings, decodeView_Checks, decodeView_Display, decodeView_Factors, decodeView_Filters, decodeView_GeneralSettings, decodeView_Indexer, decodeView_Log, decodeView_Stay } from "./decoders.gen.js";
+import type { Action, Activity, ActivityFilter, Arr, ArrTags, Asked, Attempt, Back, BackupState, Bootstrap, Checked, Code, ComponentDetail, ConnectionCheck, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, Entry, EntryChecked, EntryGrabs, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Finding, Flag, Folders, IgnoreSaved, Imported, IndexerCheck, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, List_Change, ListsWord, Move, NeedFilter, Only, OverrideBody, OverridePreview, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, Replaced, Restore, Runs, Save_Address_NoSecrets, Save_ArrConnection_ArrSecrets, Save_BackupSettings_NoSecrets, Save_Checks_NoSecrets, Save_Display_NoSecrets, Save_Factors_NoSecrets, Save_Filters_NoSecrets, Save_GeneralSettings_NoSecrets, Save_Indexer_IndexerSecrets, Save_Log_NoSecrets, Save_Stay_NoSecrets, SeaDexFilter, Sections, SeenFilter, SettingsOf, SinceMark, Status, StoreVerify, Tags, TrackerFilter, Verdict, VersionAnswer, View_Address, View_ArrConnection, View_BackupSettings, View_Checks, View_Display, View_Factors, View_Filters, View_GeneralSettings, View_Indexer, View_Log, View_Stay, Withdraw } from "./types.gen.js";
 
 /** Options of every generated client function, which it hands the transport unchanged: expect is the Account-Expect value. */
 export interface ClientOpts {
@@ -1671,7 +1671,7 @@ export type EntriesRecheckFieldCode = EntriesRecheckError | "malformed" | "requi
 /**
  * Re-check one entry
  *
- * Queues a pass of kind entry and answers 202: the entry's SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/health's work names it. 404 not_found when nothing the store holds names the id; 503 queue_full when the queue is full.
+ * Queues a pass of kind entry and answers 202: the entry's SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/status's work names it. 404 not_found when nothing the store holds names the id; 503 queue_full when the queue is full.
  */
 export const entriesRecheckEndpoint = {
   name: "entries.recheck",
@@ -1704,7 +1704,7 @@ export const entriesRecheckEndpoint = {
 /**
  * Re-check one entry
  *
- * Queues a pass of kind entry and answers 202: the entry's SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/health's work names it. 404 not_found when nothing the store holds names the id; 503 queue_full when the queue is full.
+ * Queues a pass of kind entry and answers 202: the entry's SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/status's work names it. 404 not_found when nothing the store holds names the id; 503 queue_full when the queue is full.
  */
 export function entriesRecheck(args: EntriesRecheckArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<PassStarted, EntriesRecheckError, 202>> {
   return clientRequest<PassStarted, EntriesRecheckError, 202>(buildSpec(() => entriesRecheckEndpoint.request(args)), entriesRecheckEndpoint.decode, opts);
@@ -2119,108 +2119,6 @@ export const findingsGetEndpoint = {
  */
 export function findingsGet(args: FindingsGetArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Finding, FindingsGetError, 200>> {
   return clientRequest<Finding, FindingsGetError, 200>(buildSpec(() => findingsGetEndpoint.request(args)), findingsGetEndpoint.decode, opts);
-}
-
-export interface HealthComponentGetArgs {
-  readonly component: string;
-}
-
-const healthComponentGetCodes = ["not_found", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "invalid_path", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "method_not_allowed", "account_mismatch"] as const;
-
-export type HealthComponentGetError = (typeof healthComponentGetCodes)[number];
-
-export type HealthComponentGetFieldCode = HealthComponentGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
-
-/**
- * One health component
- *
- * The component named by an id from GET /api/health, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.
- */
-export const healthComponentGetEndpoint = {
-  name: "health.component.get",
-  method: "GET",
-  path: "/api/health/{component}",
-  codes: healthComponentGetCodes,
-  statuses: [200],
-  request(args: HealthComponentGetArgs): EndpointSpec<200, "GET"> | undefined {
-    const seg0 = args.component;
-    if (unsafeSegment(seg0)) {
-      return undefined;
-    }
-    return {
-      method: "GET",
-      path: `/api/health/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
-      operation: "health.component.get",
-      route: "GET /api/health/{component}",
-      wire: WIRE_VERSION,
-      answers: { 200: { body: "json" } },
-      codes: healthComponentGetCodes,
-      noEffect: ["not_found", "store_full", "store_unavailable", "store_damaged", "invalid_path", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
-      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
-    };
-  },
-  decode: (v: unknown, status: number): HealthDetail => {
-    if (status !== 200) {
-      throw new globalThis.TypeError("$: expected status 200");
-    }
-    return decodeHealthDetail(v);
-  },
-} as const;
-
-/**
- * One health component
- *
- * The component named by an id from GET /api/health, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.
- */
-export function healthComponentGet(args: HealthComponentGetArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<HealthDetail, HealthComponentGetError, 200>> {
-  return clientRequest<HealthDetail, HealthComponentGetError, 200>(buildSpec(() => healthComponentGetEndpoint.request(args)), healthComponentGetEndpoint.decode, opts);
-}
-
-const healthGetCodes = ["outcome_unknown", "store_full", "store_unavailable", "store_damaged", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
-
-export type HealthGetError = (typeof healthGetCodes)[number];
-
-export type HealthGetFieldCode = HealthGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
-
-/**
- * Every health component
- *
- * Each component's state, reason and since, with its arr failure where it has one, and the notices that stand, such as a store restore of the last 7 days; and the executor's work from its memory: the running pass's id, kind, phase, step and start, and each queued request's id and kind.
- */
-export const healthGetEndpoint = {
-  name: "health.get",
-  method: "GET",
-  path: "/api/health",
-  codes: healthGetCodes,
-  statuses: [200],
-  request(): EndpointSpec<200, "GET"> {
-    return {
-      method: "GET",
-      path: "/api/health",
-      operation: "health.get",
-      route: "GET /api/health",
-      wire: WIRE_VERSION,
-      answers: { 200: { body: "json" } },
-      codes: healthGetCodes,
-      noEffect: ["store_full", "store_unavailable", "store_damaged", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
-      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
-    };
-  },
-  decode: (v: unknown, status: number): Health => {
-    if (status !== 200) {
-      throw new globalThis.TypeError("$: expected status 200");
-    }
-    return decodeHealth(v);
-  },
-} as const;
-
-/**
- * Every health component
- *
- * Each component's state, reason and since, with its arr failure where it has one, and the notices that stand, such as a store restore of the last 7 days; and the executor's work from its memory: the running pass's id, kind, phase, step and start, and each queued request's id and kind.
- */
-export function healthGet(opts?: ClientOpts): globalThis.Promise<ClientResult<Health, HealthGetError, 200>> {
-  return clientRequest<Health, HealthGetError, 200>(buildSpec(() => healthGetEndpoint.request()), healthGetEndpoint.decode, opts);
 }
 
 export interface LastSeenMarkArgs {
@@ -3191,7 +3089,7 @@ export type PassesStartFieldCode = PassesStartError | "malformed" | "required" |
 /**
  * Start a pass
  *
- * Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run_progress frames, which GET /api/health's work answers, and the start and the result as runs changes. 409 job_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/health's work names it. 503 queue_full when the queue holds 16 requests.
+ * Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run_progress frames, which GET /api/status's work answers, and the start and the result as runs changes. 409 job_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/status's work names it. 503 queue_full when the queue holds 16 requests.
  */
 export const passesStartEndpoint = {
   name: "passes.start",
@@ -3224,7 +3122,7 @@ export const passesStartEndpoint = {
 /**
  * Start a pass
  *
- * Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run_progress frames, which GET /api/health's work answers, and the start and the result as runs changes. 409 job_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/health's work names it. 503 queue_full when the queue holds 16 requests.
+ * Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run_progress frames, which GET /api/status's work answers, and the start and the result as runs changes. 409 job_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/status's work names it. 503 queue_full when the queue holds 16 requests.
  */
 export function passesStart(args: PassesStartArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<PassStarted, PassesStartError, 202>> {
   return clientRequest<PassStarted, PassesStartError, 202>(buildSpec(() => passesStartEndpoint.request(args)), passesStartEndpoint.decode, opts);
@@ -5872,6 +5770,155 @@ export function signinStaySaveCheck(args: SigninStaySaveCheckArgs, opts?: Client
   return clientRequest<Checked, SigninStaySaveCheckError, 200>(buildSpec(() => signinStaySaveCheckEndpoint.request(args)), signinStaySaveCheckEndpoint.decode, opts);
 }
 
+const statusCodesAllCodes = ["outcome_unknown", "store_full", "store_unavailable", "store_damaged", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type StatusCodesAllError = (typeof statusCodesAllCodes)[number];
+
+export type StatusCodesAllFieldCode = StatusCodesAllError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * What can be wrong
+ *
+ * Every code that a condition can have: what it means, whether it is a problem or a warning, what its id names, and its facts.
+ */
+export const statusCodesAllEndpoint = {
+  name: "status.codes.all",
+  method: "GET",
+  path: "/api/status/codes/all",
+  codes: statusCodesAllCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/status/codes/all",
+      operation: "status.codes.all",
+      route: "GET /api/status/codes/all",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: statusCodesAllCodes,
+      noEffect: ["store_full", "store_unavailable", "store_damaged", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Code[] => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return v === null ? [] : decodeArray(v, decodeCode, "$");
+  },
+} as const;
+
+/**
+ * What can be wrong
+ *
+ * Every code that a condition can have: what it means, whether it is a problem or a warning, what its id names, and its facts.
+ */
+export function statusCodesAll(opts?: ClientOpts): globalThis.Promise<ClientResult<Code[], StatusCodesAllError, 200>> {
+  return clientRequest<Code[], StatusCodesAllError, 200>(buildSpec(() => statusCodesAllEndpoint.request()), statusCodesAllEndpoint.decode, opts);
+}
+
+export interface StatusComponentGetArgs {
+  readonly component: string;
+}
+
+const statusComponentGetCodes = ["not_found", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "invalid_path", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "method_not_allowed", "account_mismatch"] as const;
+
+export type StatusComponentGetError = (typeof statusComponentGetCodes)[number];
+
+export type StatusComponentGetFieldCode = StatusComponentGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * One component
+ *
+ * The component named by an id from GET /api/status, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.
+ */
+export const statusComponentGetEndpoint = {
+  name: "status.component.get",
+  method: "GET",
+  path: "/api/status/components/{component}",
+  codes: statusComponentGetCodes,
+  statuses: [200],
+  request(args: StatusComponentGetArgs): EndpointSpec<200, "GET"> | undefined {
+    const seg0 = args.component;
+    if (unsafeSegment(seg0)) {
+      return undefined;
+    }
+    return {
+      method: "GET",
+      path: `/api/status/components/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
+      operation: "status.component.get",
+      route: "GET /api/status/components/{component}",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: statusComponentGetCodes,
+      noEffect: ["not_found", "store_full", "store_unavailable", "store_damaged", "invalid_path", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): ComponentDetail => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeComponentDetail(v);
+  },
+} as const;
+
+/**
+ * One component
+ *
+ * The component named by an id from GET /api/status, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.
+ */
+export function statusComponentGet(args: StatusComponentGetArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<ComponentDetail, StatusComponentGetError, 200>> {
+  return clientRequest<ComponentDetail, StatusComponentGetError, 200>(buildSpec(() => statusComponentGetEndpoint.request(args)), statusComponentGetEndpoint.decode, opts);
+}
+
+const statusGetCodes = ["outcome_unknown", "store_full", "store_unavailable", "store_damaged", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type StatusGetError = (typeof statusGetCodes)[number];
+
+export type StatusGetFieldCode = StatusGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * What is wrong, and what runs
+ *
+ * Conditions is what is wrong now, the problems first: the same that the metric seadex_scout_condition has at 1. Components has the state, reason and since of each part, with its arr failure where it has one, also while nothing is wrong, and notices what happened that you should know, such as a store restore of the last 7 days. Work is what the executor does now: the running pass's id, kind, phase, step and start, and each queued request's id and kind.
+ */
+export const statusGetEndpoint = {
+  name: "status.get",
+  method: "GET",
+  path: "/api/status",
+  codes: statusGetCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/status",
+      operation: "status.get",
+      route: "GET /api/status",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: statusGetCodes,
+      noEffect: ["store_full", "store_unavailable", "store_damaged", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Status => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeStatus(v);
+  },
+} as const;
+
+/**
+ * What is wrong, and what runs
+ *
+ * Conditions is what is wrong now, the problems first: the same that the metric seadex_scout_condition has at 1. Components has the state, reason and since of each part, with its arr failure where it has one, also while nothing is wrong, and notices what happened that you should know, such as a store restore of the last 7 days. Work is what the executor does now: the running pass's id, kind, phase, step and start, and each queued request's id and kind.
+ */
+export function statusGet(opts?: ClientOpts): globalThis.Promise<ClientResult<Status, StatusGetError, 200>> {
+  return clientRequest<Status, StatusGetError, 200>(buildSpec(() => statusGetEndpoint.request()), statusGetEndpoint.decode, opts);
+}
+
 const storeVerifyCodes = ["job_running", "outcome_unknown", "store_full", "store_unavailable", "store_damaged", "idempotency_key_unsupported", "wire_mismatch", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
 export type StoreVerifyError = (typeof storeVerifyCodes)[number];
@@ -6008,8 +6055,6 @@ export const ENDPOINTS = {
   "feed_keys.delete": feedKeysDeleteEndpoint,
   "feed_keys.rename": feedKeysRenameEndpoint,
   "findings.get": findingsGetEndpoint,
-  "health.component.get": healthComponentGetEndpoint,
-  "health.get": healthGetEndpoint,
   "last_seen.mark": lastSeenMarkEndpoint,
   "last_seen.undo": lastSeenUndoEndpoint,
   "library.counts": libraryCountsEndpoint,
@@ -6074,6 +6119,9 @@ export const ENDPOINTS = {
   "signin.stay.get": signinStayGetEndpoint,
   "signin.stay.save": signinStaySaveEndpoint,
   "signin.stay.save.check": signinStaySaveCheckEndpoint,
+  "status.codes.all": statusCodesAllEndpoint,
+  "status.component.get": statusComponentGetEndpoint,
+  "status.get": statusGetEndpoint,
   "store.verify": storeVerifyEndpoint,
   "tags.all": tagsAllEndpoint,
 } as const;

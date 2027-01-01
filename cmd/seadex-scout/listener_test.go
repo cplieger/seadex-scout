@@ -310,7 +310,7 @@ func TestBadListEntriesAreNamedByPlace(t *testing.T) {
 	if got := p.c.reach.trusted.Live(); len(got) != 1 || got[0].String() != "10.0.0.5/32" {
 		t.Errorf("trusted = %v, want the one address", got)
 	}
-	d := decodeAnswer[wire.HealthDetail](t, "access", p.call(t, p.ownerSession(t, time.Now()), http.MethodGet, "/api/health/access", nil), http.StatusOK)
+	d := decodeAnswer[wire.ComponentDetail](t, "access", p.call(t, p.ownerSession(t, time.Now()), http.MethodGet, "/api/status/components/access", nil), http.StatusOK)
 	if d.Component.State == wire.HealthOK {
 		t.Errorf("the component access = %+v, want the bad entries told", d.Component)
 	}

@@ -4,6 +4,8 @@
 // guards trigger at.
 package degradation
 
+import "strings"
+
 // TickEscalationThreshold is the TICK-cadence consecutive-degraded-cycle streak
 // at which a persisted streak turns its component Failing. 8 passes
 // is about 2h at the default 15m quick-check interval: long enough to ride out a
@@ -15,28 +17,30 @@ const TickEscalationThreshold = 8
 // cadence, for the streaks that advance only on a full pass.
 const ReconcileEscalationThreshold = 2
 
-// Condition names a lasting degraded condition. Its values are codes of
-// seadex_scout_condition, so renaming one changes a series that shipped alert
-// rules match.
+// Condition names a lasting degraded condition. Its values are codes of GET /api/status and
+// of seadex_scout_condition, so renaming one changes what shipped alert rules match.
 type Condition string
 
-// AttrCondition is the slog attribute key a Condition is logged under.
+// AttrCondition is the slog attribute key a Condition is logged under, as Logged.
 const AttrCondition = "condition"
+
+// Logged is c in the words of the log of version 2, which rules of its users read.
+func (c Condition) Logged() string { return strings.ReplaceAll(string(c), "_", "-") }
 
 // The lasting degraded conditions, one per streak that turns a component Failing.
 const (
-	SeaDexUnreachable           Condition = "seadex-unreachable"
-	SeaDexWindowOversize        Condition = "seadex-window-oversize"
-	SeaDexCatalogueFetchFailing Condition = "seadex-catalogue-fetch-failing"
-	MappingStale                Condition = "mapping-stale"
-	AniListLookupsFailing       Condition = "anilist-lookups-failing"
-	LibraryWalkPartial          Condition = "library-walk-partial"
-	LibraryWalkEmpty            Condition = "library-walk-empty"
+	SeaDexUnreachable           Condition = "seadex_unreachable"
+	SeaDexWindowOversize        Condition = "seadex_window_oversize"
+	SeaDexCatalogueFetchFailing Condition = "seadex_catalogue_fetch_failing"
+	MappingStale                Condition = "mapping_stale"
+	AniListLookupsFailing       Condition = "anilist_lookups_failing"
+	LibraryWalkPartial          Condition = "library_walk_partial"
+	LibraryWalkEmpty            Condition = "library_walk_empty"
 )
 
 // ArrWatchFailing is the arr watch's lasting condition. It only ever turns
 // its component Degraded, so it sets no condition series.
-const ArrWatchFailing Condition = "arr-watch-failing"
+const ArrWatchFailing Condition = "arr_watch_failing"
 
 // Advance advances a persisted degradation streak in place on a degraded
 // pass and resets it on any other.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="document-digest" content="c2f6e67d201fe011">
+<meta name="document-digest" content="df2f009e30ec65f0">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 1.0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -225,12 +225,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#opFindingsGet"><code>GET /api/findings/{finding}</code> findings.get</a> - One finding an alert told of</li>
 </ul>
 </li>
-<li><a href="#areaHealth">Area <code>health</code></a>
-<ul>
-<li><a href="#opHealthComponentGet"><code>GET /api/health/{component}</code> health.component.get</a> - One health component</li>
-<li><a href="#opHealthGet"><code>GET /api/health</code> health.get</a> - Every health component</li>
-</ul>
-</li>
 <li><a href="#areaLastSeen">Area <code>last_seen</code></a>
 <ul>
 <li><a href="#opLastSeenMark"><code>POST /api/me/last-seen/mark</code> last_seen.mark</a> - Mark everything seen up to a cursor</li>
@@ -327,6 +321,13 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#opSigninStaySaveCheck"><code>POST /api/signin/stay/check</code> signin.stay.save.check</a> - Check signin.stay.save</li>
 </ul>
 </li>
+<li><a href="#areaStatus">Area <code>status</code></a>
+<ul>
+<li><a href="#opStatusCodesAll"><code>GET /api/status/codes/all</code> status.codes.all</a> - What can be wrong</li>
+<li><a href="#opStatusComponentGet"><code>GET /api/status/components/{component}</code> status.component.get</a> - One component</li>
+<li><a href="#opStatusGet"><code>GET /api/status</code> status.get</a> - What is wrong, and what runs</li>
+</ul>
+</li>
 <li><a href="#areaStore">Area <code>store</code></a>
 <ul>
 <li><a href="#opStoreVerify"><code>POST /api/store/verify</code> store.verify</a> - Verify the store</li>
@@ -399,11 +400,14 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeChecks">Shape <code>Checks</code></a></li>
 <li><a href="#shapeChecksInput">Shape <code>ChecksInput</code></a></li>
 <li><a href="#shapeClosedValue">Shape <code>ClosedValue</code></a></li>
+<li><a href="#shapeCode">Shape <code>Code</code></a></li>
 <li><a href="#shapeCodeRequest">Shape <code>CodeRequest</code></a></li>
 <li><a href="#shapeColumn">Shape <code>Column</code></a></li>
 <li><a href="#shapeComponent">Shape <code>Component</code></a></li>
+<li><a href="#shapeComponentDetail">Shape <code>ComponentDetail</code></a></li>
 <li><a href="#shapeComponentKind">Shape <code>ComponentKind</code></a></li>
 <li><a href="#shapeCondition">Shape <code>Condition</code></a></li>
+<li><a href="#shapeConditionCode">Shape <code>ConditionCode</code></a></li>
 <li><a href="#shapeConnectionCheck">Shape <code>ConnectionCheck</code></a></li>
 <li><a href="#shapeConnectionCheckConnected">Shape <code>ConnectionCheck.connected</code></a></li>
 <li><a href="#shapeConnectionCheckFailed">Shape <code>ConnectionCheck.failed</code></a></li>
@@ -428,6 +432,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeCredentialSecret">Shape <code>CredentialSecret</code></a></li>
 <li><a href="#shapeCredentialSetResponse">Shape <code>CredentialSetResponse</code></a></li>
 <li><a href="#shapeCredentialsDetail">Shape <code>CredentialsDetail</code></a></li>
+<li><a href="#shapeCurrentCondition">Shape <code>CurrentCondition</code></a></li>
 <li><a href="#shapeCurrentSessionView">Shape <code>CurrentSessionView</code></a></li>
 <li><a href="#shapeDismissal">Shape <code>Dismissal</code></a></li>
 <li><a href="#shapeDismissalBulkClear">Shape <code>DismissalBulkClear</code></a></li>
@@ -450,6 +455,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeEnvelopeRange">Shape <code>EnvelopeRange</code></a></li>
 <li><a href="#shapeEpisodeRef">Shape <code>EpisodeRef</code></a></li>
 <li><a href="#shapeExportFormat">Shape <code>ExportFormat</code></a></li>
+<li><a href="#shapeFactKind">Shape <code>FactKind</code></a></li>
+<li><a href="#shapeFactSpec">Shape <code>FactSpec</code></a></li>
 <li><a href="#shapeFactorRemovalRequest">Shape <code>FactorRemovalRequest</code></a></li>
 <li><a href="#shapeFactors">Shape <code>Factors</code></a></li>
 <li><a href="#shapeFactorsInput">Shape <code>FactorsInput</code></a></li>
@@ -482,8 +489,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeGrabSource">Shape <code>GrabSource</code></a></li>
 <li><a href="#shapeGrabState">Shape <code>GrabState</code></a></li>
 <li><a href="#shapeHarvestLatch">Shape <code>HarvestLatch</code></a></li>
-<li><a href="#shapeHealth">Shape <code>Health</code></a></li>
-<li><a href="#shapeHealthDetail">Shape <code>HealthDetail</code></a></li>
 <li><a href="#shapeHealthState">Shape <code>HealthState</code></a></li>
 <li><a href="#shapeHiddenReason">Shape <code>HiddenReason</code></a></li>
 <li><a href="#shapeHolds">Shape <code>Holds</code></a></li>
@@ -623,6 +628,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeSkippedArr">Shape <code>SkippedArr</code></a></li>
 <li><a href="#shapeStartKind">Shape <code>StartKind</code></a></li>
 <li><a href="#shapeStateResponse">Shape <code>StateResponse</code></a></li>
+<li><a href="#shapeStatus">Shape <code>Status</code></a></li>
 <li><a href="#shapeStay">Shape <code>Stay</code></a></li>
 <li><a href="#shapeStayInput">Shape <code>StayInput</code></a></li>
 <li><a href="#shapeStepUpCodeRequest">Shape <code>StepUpCodeRequest</code></a></li>
@@ -5840,7 +5846,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </table>
 <h3 id="opEntriesRecheck"><code>POST /api/entries/{al_id}/recheck</code> entries.recheck</h3>
 <p>Re-check one entry</p>
-<p>Queues a pass of kind entry and answers 202: the entry&#39;s SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/health&#39;s work names it. 404 not_found when nothing the store holds names the id; 503 queue_full when the queue is full.</p>
+<p>Queues a pass of kind entry and answers 202: the entry&#39;s SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/status&#39;s work names it. 404 not_found when nothing the store holds names the id; 503 queue_full when the queue is full.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>triage</code></dd>
@@ -6270,93 +6276,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
 <tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
 <tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a>, <a href="#errors"><code>invalid_path</code></a></td></tr>
-<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
-<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
-<tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
-<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
-<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
-<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
-<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
-</tbody>
-</table>
-</section>
-<section aria-labelledby="areaHealth">
-<h2 id="areaHealth">Area <code>health</code></h2>
-<p>Each health component&#39;s state, the notices that stand, and the pass queue.</p>
-<h3 id="opHealthComponentGet"><code>GET /api/health/{component}</code> health.component.get</h3>
-<p>One health component</p>
-<p>The component named by an id from GET /api/health, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.</p>
-<dl>
-<dt>Access</dt>
-<dd>an API key with scope <code>view</code></dd>
-<dt>Credentials</dt>
-<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>view</code> or <code>key</code> (HTTP bearer) with scope <code>view</code></dd>
-</dl>
-<table>
-<caption>Parameters of health.component.get</caption>
-<thead>
-<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
-</thead>
-<tbody>
-<tr><td><code>component</code></td><td>path</td><td>yes</td><td>string</td><td><code>1</code> to <code>256</code> bytes</td><td></td></tr>
-</tbody>
-</table>
-<table>
-<caption>Answers of health.component.get</caption>
-<thead>
-<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
-</thead>
-<tbody>
-<tr><td>200 OK</td><td>JSON <a href="#shapeHealthDetail"><code>HealthDetail</code></a></td></tr>
-</tbody>
-</table>
-<table>
-<caption>Errors of health.component.get</caption>
-<thead>
-<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
-</thead>
-<tbody>
-<tr><td>400 Bad Request</td><td><a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
-<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
-<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
-<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a>, <a href="#errors"><code>invalid_path</code></a></td></tr>
-<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
-<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
-<tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
-<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
-<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
-<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
-<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
-</tbody>
-</table>
-<h3 id="opHealthGet"><code>GET /api/health</code> health.get</h3>
-<p>Every health component</p>
-<p>Each component&#39;s state, reason and since, with its arr failure where it has one, and the notices that stand, such as a store restore of the last 7 days; and the executor&#39;s work from its memory: the running pass&#39;s id, kind, phase, step and start, and each queued request&#39;s id and kind.</p>
-<dl>
-<dt>Access</dt>
-<dd>an API key with scope <code>view</code></dd>
-<dt>Credentials</dt>
-<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>view</code> or <code>key</code> (HTTP bearer) with scope <code>view</code></dd>
-</dl>
-<table>
-<caption>Answers of health.get</caption>
-<thead>
-<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
-</thead>
-<tbody>
-<tr><td>200 OK</td><td>JSON <a href="#shapeHealth"><code>Health</code></a></td></tr>
-</tbody>
-</table>
-<table>
-<caption>Errors of health.get</caption>
-<thead>
-<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
-</thead>
-<tbody>
-<tr><td>400 Bad Request</td><td><a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
-<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
-<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
-<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
 <tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
 <tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
 <tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
@@ -7126,7 +7045,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </table>
 <h3 id="opPassesStart"><code>POST /api/passes</code> passes.start</h3>
 <p>Start a pass</p>
-<p>Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run_progress frames, which GET /api/health&#39;s work answers, and the start and the result as runs changes. 409 job_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/health&#39;s work names it. 503 queue_full when the queue holds 16 requests.</p>
+<p>Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run_progress frames, which GET /api/status&#39;s work answers, and the start and the result as runs changes. 409 job_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/status&#39;s work names it. 503 queue_full when the queue holds 16 requests.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>triage</code></dd>
@@ -9826,6 +9745,130 @@ footer { margin-top: 3rem; color: var(--muted); }
 </tbody>
 </table>
 </section>
+<section aria-labelledby="areaStatus">
+<h2 id="areaStatus">Area <code>status</code></h2>
+<p>What is wrong, the state of each component, the notices that stand, and the pass queue.</p>
+<h3 id="opStatusCodesAll"><code>GET /api/status/codes/all</code> status.codes.all</h3>
+<p>What can be wrong</p>
+<p>Every code that a condition can have: what it means, whether it is a problem or a warning, what its id names, and its facts.</p>
+<dl>
+<dt>Access</dt>
+<dd>an API key with scope <code>view</code></dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>view</code> or <code>key</code> (HTTP bearer) with scope <code>view</code></dd>
+</dl>
+<table>
+<caption>Answers of status.codes.all</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON array of <a href="#shapeCode"><code>Code</code></a> or null</td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of status.codes.all</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opStatusComponentGet"><code>GET /api/status/components/{component}</code> status.component.get</h3>
+<p>One component</p>
+<p>The component named by an id from GET /api/status, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.</p>
+<dl>
+<dt>Access</dt>
+<dd>an API key with scope <code>view</code></dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>view</code> or <code>key</code> (HTTP bearer) with scope <code>view</code></dd>
+</dl>
+<table>
+<caption>Parameters of status.component.get</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>component</code></td><td>path</td><td>yes</td><td>string</td><td><code>1</code> to <code>256</code> bytes</td><td></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Answers of status.component.get</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeComponentDetail"><code>ComponentDetail</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of status.component.get</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a>, <a href="#errors"><code>invalid_path</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opStatusGet"><code>GET /api/status</code> status.get</h3>
+<p>What is wrong, and what runs</p>
+<p>Conditions is what is wrong now, the problems first: the same that the metric seadex_scout_condition has at 1. Components has the state, reason and since of each part, with its arr failure where it has one, also while nothing is wrong, and notices what happened that you should know, such as a store restore of the last 7 days. Work is what the executor does now: the running pass&#39;s id, kind, phase, step and start, and each queued request&#39;s id and kind.</p>
+<dl>
+<dt>Access</dt>
+<dd>an API key with scope <code>view</code></dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>view</code> or <code>key</code> (HTTP bearer) with scope <code>view</code></dd>
+</dl>
+<table>
+<caption>Answers of status.get</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeStatus"><code>Status</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of status.get</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>non_canonical_path</code></a>, <a href="#errors"><code>forwarded_proto_required</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_https_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>host_not_allowed</code></a>, <a href="#errors"><code>loopback_only</code></a>, <a href="#errors"><code>cross_origin_refused</code></a></td></tr>
+<tr><td>404 Not Found</td><td><a href="#errors"><code>not_found</code></a></td></tr>
+<tr><td>405 Method Not Allowed</td><td><a href="#errors"><code>method_not_allowed</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
+<tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+</section>
 <section aria-labelledby="areaStore">
 <h2 id="areaStore">Area <code>store</code></h2>
 <p>A read-only check of the store, and a backup download, which needs a recent sign-in.</p>
@@ -10750,6 +10793,23 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>value</code></td><td>any JSON value</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
+<h3 id="shapeCode">Shape <code>Code</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of Code</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>facts</code></td><td>array of <a href="#shapeFactSpec"><code>FactSpec</code></a> or null</td><td>yes</td><td></td></tr>
+<tr><td><code>level</code></td><td><a href="#shapeLevel"><code>Level</code></a></td><td>yes</td><td></td></tr>
+<tr><td><code>meaning</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>name</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>seen</code></td><td>boolean</td><td>yes</td><td></td></tr>
+<tr><td><code>subject</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>urgent</code></td><td>boolean</td><td>yes</td><td></td></tr>
+</tbody>
+</table>
 <h3 id="shapeCodeRequest">Shape <code>CodeRequest</code></h3>
 <p>A member not listed here is refused.</p>
 <table>
@@ -10784,6 +10844,25 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>state</code></td><td><a href="#shapeHealthState"><code>HealthState</code></a></td><td>yes</td><td></td></tr>
 </tbody>
 </table>
+<h3 id="shapeComponentDetail">Shape <code>ComponentDetail</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of ComponentDetail</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>access</code></td><td><a href="#shapeAccessDetail"><code>AccessDetail</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>build</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>component</code></td><td><a href="#shapeComponent"><code>Component</code></a></td><td>yes</td><td></td></tr>
+<tr><td><code>credentials</code></td><td><a href="#shapeCredentialsDetail"><code>CredentialsDetail</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>prowlarr</code></td><td><a href="#shapeProwlarrDetail"><code>ProwlarrDetail</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>store</code></td><td><a href="#shapeStoreDetail"><code>StoreDetail</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>walk</code></td><td><a href="#shapeArrWalkDetail"><code>ArrWalkDetail</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
+</tbody>
+</table>
 <h3 id="shapeComponentKind">Shape <code>ComponentKind</code></h3>
 <p>Type: one of <code>&#34;scout&#34;</code>, <code>&#34;arr&#34;</code>, <code>&#34;arr_watch&#34;</code>, <code>&#34;seadex&#34;</code>, <code>&#34;anilist&#34;</code>, <code>&#34;mapping&#34;</code>, <code>&#34;indexer&#34;</code>, <code>&#34;prowlarr&#34;</code>, <code>&#34;store&#34;</code>, <code>&#34;credentials&#34;</code>, <code>&#34;access&#34;</code></p>
 <h3 id="shapeCondition">Shape <code>Condition</code></h3>
@@ -10802,6 +10881,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>since</code></td><td>string</td><td>yes</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
 </tbody>
 </table>
+<h3 id="shapeConditionCode">Shape <code>ConditionCode</code></h3>
+<p>Type: one of <code>&#34;pass_failed&#34;</code>, <code>&#34;deadline_passed&#34;</code>, <code>&#34;full_check_stale&#34;</code>, <code>&#34;walk_failed&#34;</code>, <code>&#34;library_walk_partial&#34;</code>, <code>&#34;library_walk_empty&#34;</code>, <code>&#34;no_feed_key&#34;</code>, <code>&#34;secret_rejected&#34;</code>, <code>&#34;seadex_unreachable&#34;</code>, <code>&#34;seadex_catalogue_fetch_failing&#34;</code>, <code>&#34;seadex_window_oversize&#34;</code>, <code>&#34;anilist_lookups_failing&#34;</code>, <code>&#34;mapping_stale&#34;</code>, <code>&#34;store_unreadable&#34;</code>, <code>&#34;store_format&#34;</code>, <code>&#34;store_update_failed&#34;</code>, <code>&#34;store_lost&#34;</code>, <code>&#34;store_end_unknown&#34;</code>, <code>&#34;store_gone&#34;</code>, <code>&#34;store_damaged&#34;</code>, <code>&#34;store_saves_failing&#34;</code>, <code>&#34;store_limit_reached&#34;</code>, <code>&#34;store_limit_near&#34;</code>, <code>&#34;store_disk_low&#34;</code>, <code>&#34;store_log_long&#34;</code>, <code>&#34;backup_folder_gone&#34;</code>, <code>&#34;backup_failed&#34;</code>, <code>&#34;backup_late&#34;</code>, <code>&#34;backup_old_stay&#34;</code>, <code>&#34;settings_unconfirmed&#34;</code>, <code>&#34;settings_invalid&#34;</code>, <code>&#34;tls_root_expiring&#34;</code>, <code>&#34;tls_reissue_failed&#34;</code>, <code>&#34;tls_leaf_file_unwritten&#34;</code>, <code>&#34;tls_candidate_root_invalid&#34;</code>, <code>&#34;trusted_proxies_refused&#34;</code>, <code>&#34;trusted_proxies_unverifiable&#34;</code>, <code>&#34;host_list_refused&#34;</code>, <code>&#34;host_list_empty&#34;</code>, <code>&#34;host_setting_refused&#34;</code>, <code>&#34;key_file_missing&#34;</code>, <code>&#34;key_file_foreign&#34;</code>, <code>&#34;accounts_unavailable&#34;</code>, or a value a later version adds</p>
 <h3 id="shapeConnectionCheck">Shape <code>ConnectionCheck</code></h3>
 <p>Type: one of <a href="#shapeConnectionCheckConnected"><code>ConnectionCheck.connected</code></a>, <a href="#shapeConnectionCheckFailed"><code>ConnectionCheck.failed</code></a> by <code>outcome</code></p>
 <h3 id="shapeConnectionCheckConnected">Shape <code>ConnectionCheck.connected</code></h3>
@@ -11118,6 +11199,22 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>secrets</code></td><td>array of <a href="#shapeCredentialSecret"><code>CredentialSecret</code></a> or null</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
+<h3 id="shapeCurrentCondition">Shape <code>CurrentCondition</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of CurrentCondition</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>code</code></td><td><a href="#shapeConditionCode"><code>ConditionCode</code></a></td><td>yes</td><td></td></tr>
+<tr><td><code>facts</code></td><td><a href="#shapeFacts"><code>Facts</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>id</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>level</code></td><td><a href="#shapeLevel"><code>Level</code></a></td><td>yes</td><td></td></tr>
+<tr><td><code>seen</code></td><td>string</td><td>no</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
+<tr><td><code>since</code></td><td>string</td><td>yes</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
+</tbody>
+</table>
 <h3 id="shapeCurrentSessionView">Shape <code>CurrentSessionView</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -11389,6 +11486,24 @@ footer { margin-top: 3rem; color: var(--muted); }
 </table>
 <h3 id="shapeExportFormat">Shape <code>ExportFormat</code></h3>
 <p>Type: one of <code>&#34;md&#34;</code>, <code>&#34;csv&#34;</code>, <code>&#34;json&#34;</code></p>
+<h3 id="shapeFactKind">Shape <code>FactKind</code></h3>
+<p>Type: one of <code>&#34;number&#34;</code>, <code>&#34;text&#34;</code>, <code>&#34;instant&#34;</code></p>
+<h3 id="shapeFactSpec">Shape <code>FactSpec</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of FactSpec</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>kind</code></td><td><a href="#shapeFactKind"><code>FactKind</code></a></td><td>yes</td><td></td></tr>
+<tr><td><code>meaning</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>name</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>optional</code></td><td>boolean</td><td>no</td><td></td></tr>
+<tr><td><code>reading</code></td><td>boolean</td><td>no</td><td></td></tr>
+<tr><td><code>values</code></td><td>array of string</td><td>no</td><td></td></tr>
+</tbody>
+</table>
 <h3 id="shapeFactorRemovalRequest">Shape <code>FactorRemovalRequest</code></h3>
 <p>A member not listed here is refused.</p>
 <table>
@@ -11751,41 +11866,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <p>Type: one of <code>&#34;grabbed&#34;</code>, <code>&#34;downloading&#34;</code>, <code>&#34;downloaded&#34;</code>, <code>&#34;import_blocked&#34;</code>, <code>&#34;download_failed&#34;</code>, <code>&#34;not_in_queue&#34;</code>, <code>&#34;imported&#34;</code>, <code>&#34;failed&#34;</code>, <code>&#34;ignored&#34;</code></p>
 <h3 id="shapeHarvestLatch">Shape <code>HarvestLatch</code></h3>
 <p>Type: one of <code>&#34;malformed&#34;</code>, <code>&#34;rejected&#34;</code>, <code>&#34;no_progress&#34;</code></p>
-<h3 id="shapeHealth">Shape <code>Health</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of Health</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>build</code></td><td>string</td><td>yes</td><td></td></tr>
-<tr><td><code>components</code></td><td>array of <a href="#shapeComponent"><code>Component</code></a> or null</td><td>yes</td><td></td></tr>
-<tr><td><code>notices</code></td><td>array of <a href="#shapeNotice"><code>Notice</code></a> or null</td><td>yes</td><td></td></tr>
-<tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>work</code></td><td><a href="#shapeWork"><code>Work</code></a></td><td>yes</td><td></td></tr>
-</tbody>
-</table>
-<h3 id="shapeHealthDetail">Shape <code>HealthDetail</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of HealthDetail</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>access</code></td><td><a href="#shapeAccessDetail"><code>AccessDetail</code></a></td><td>no</td><td></td></tr>
-<tr><td><code>build</code></td><td>string</td><td>yes</td><td></td></tr>
-<tr><td><code>component</code></td><td><a href="#shapeComponent"><code>Component</code></a></td><td>yes</td><td></td></tr>
-<tr><td><code>credentials</code></td><td><a href="#shapeCredentialsDetail"><code>CredentialsDetail</code></a></td><td>no</td><td></td></tr>
-<tr><td><code>prowlarr</code></td><td><a href="#shapeProwlarrDetail"><code>ProwlarrDetail</code></a></td><td>no</td><td></td></tr>
-<tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>store</code></td><td><a href="#shapeStoreDetail"><code>StoreDetail</code></a></td><td>no</td><td></td></tr>
-<tr><td><code>walk</code></td><td><a href="#shapeArrWalkDetail"><code>ArrWalkDetail</code></a></td><td>no</td><td></td></tr>
-<tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
-</tbody>
-</table>
 <h3 id="shapeHealthState">Shape <code>HealthState</code></h3>
 <p>Type: one of <code>&#34;ok&#34;</code>, <code>&#34;degraded&#34;</code>, <code>&#34;failing&#34;</code>, <code>&#34;unknown&#34;</code>, <code>&#34;not_configured&#34;</code></p>
 <h3 id="shapeHiddenReason">Shape <code>HiddenReason</code></h3>
@@ -13387,6 +13467,24 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>setup_token_required</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>sso</code></td><td>string</td><td>yes</td><td>at most <code>32</code> bytes</td></tr>
 <tr><td><code>totp</code></td><td>boolean</td><td>yes</td><td></td></tr>
+</tbody>
+</table>
+<h3 id="shapeStatus">Shape <code>Status</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of Status</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>build</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>components</code></td><td>array of <a href="#shapeComponent"><code>Component</code></a> or null</td><td>yes</td><td></td></tr>
+<tr><td><code>conditions</code></td><td>array of <a href="#shapeCurrentCondition"><code>CurrentCondition</code></a> or null</td><td>yes</td><td></td></tr>
+<tr><td><code>notices</code></td><td>array of <a href="#shapeNotice"><code>Notice</code></a> or null</td><td>yes</td><td></td></tr>
+<tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>time_zone</code></td><td>string</td><td>no</td><td></td></tr>
+<tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>work</code></td><td><a href="#shapeWork"><code>Work</code></a></td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeStay">Shape <code>Stay</code></h3>

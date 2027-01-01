@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -40,10 +41,10 @@ func TestPassJudgesTheProwlarrKey(t *testing.T) {
 	}
 	prowlarrKey := func(t *testing.T) wire.CredentialSecret {
 		t.Helper()
-		var d wire.HealthDetail
-		p.readAPI(t, owner, "/api/health/credentials", &d)
+		var d wire.ComponentDetail
+		p.readAPI(t, owner, "/api/status/components/credentials", &d)
 		if d.Credentials == nil {
-			t.Fatalf("GET /api/health/credentials carries no credentials detail: %+v", d)
+			t.Fatalf("GET /api/status/components/credentials carries no credentials detail: %+v", d)
 		}
 		for i := range d.Credentials.Secrets {
 			if s := d.Credentials.Secrets[i]; isSecret(&s, settings.SecretName(keyName)) {
@@ -84,13 +85,13 @@ func TestPassJudgesTheProwlarrKey(t *testing.T) {
 	})
 
 	t.Run("the key's value is in no answer or log line", func(t *testing.T) {
-		var d wire.HealthDetail
-		p.readAPI(t, owner, "/api/health/prowlarr:nyaa", &d)
+		var d wire.ComponentDetail
+		p.readAPI(t, owner, "/api/status/components/prowlarr:nyaa", &d)
 		if d.Prowlarr == nil || d.Prowlarr.LastError == "" {
 			t.Fatalf("prowlarr:nyaa's detail = %+v, want the refused call's error", d.Prowlarr)
 		}
 		var answers []string
-		for _, target := range []string{"/api/health", "/api/health/prowlarr:nyaa", "/api/health/credentials", "/api/settings/indexer"} {
+		for _, target := range []string{"/api/status", "/api/status/components/prowlarr:nyaa", "/api/status/components/credentials", "/api/settings/indexer"} {
 			answers = append(answers, target+"\n"+p.call(t, owner, http.MethodGet, target, nil).Body.String())
 		}
 		r := httptest.NewRecorder()
@@ -107,8 +108,8 @@ func TestPassJudgesTheProwlarrKey(t *testing.T) {
 	})
 
 	t.Run("an unset AnimeBytes passkey is Not configured", func(t *testing.T) {
-		var h wire.Health
-		p.readAPI(t, owner, "/api/health", &h)
+		var h status.Status
+		p.readAPI(t, owner, "/api/status", &h)
 		if c, ok := component(&h, "prowlarr:ab"); !ok || c.State != wire.HealthNotConfigured {
 			t.Errorf("prowlarr:ab = %+v (found %t), want not_configured", c, ok)
 		}

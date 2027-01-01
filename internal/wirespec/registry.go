@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -74,6 +75,8 @@ func Enums() []reflect.Type {
 		reflect.TypeFor[wire.KeyVerdict](),
 		reflect.TypeFor[wire.GateDisable](),
 		reflect.TypeFor[health.Level](),
+		reflect.TypeFor[health.FactKind](),
+		reflect.TypeFor[status.ConditionCode](),
 		reflect.TypeFor[wire.SinceMark](),
 		reflect.TypeFor[wire.ActivityFilter](),
 		reflect.TypeFor[wire.ReleaseStatus](),
@@ -136,15 +139,15 @@ func copyCheckedUnion() Union {
 
 // arrFailureUnion lets each arr failure class carry only its own fields.
 func arrFailureUnion() Union {
-	const detail, sentence = "detail", "sentence"
+	const detail, sentence, httpStatus = "detail", "sentence", "status"
 	return Union{
 		Type: reflect.TypeFor[wire.ArrFailure](),
 		Tag:  "code",
 		Cases: map[string][]string{
 			string(wire.ArrChanged):        {},
 			string(wire.ArrUnsupported):    {"reason", "app", "version", "current"},
-			string(wire.ArrUnauthorized):   {"status", detail, sentence},
-			string(wire.ArrStatus):         {"status", "transient", detail, sentence},
+			string(wire.ArrUnauthorized):   {httpStatus, detail, sentence},
+			string(wire.ArrStatus):         {httpStatus, "transient", detail, sentence},
 			string(wire.ArrBadAnswer):      {sentence},
 			string(wire.ArrTimeout):        {"deadline_ms", sentence},
 			string(wire.ArrUnreachable):    {"cause", detail, sentence},

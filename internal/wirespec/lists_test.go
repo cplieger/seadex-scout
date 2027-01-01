@@ -27,7 +27,7 @@ func TestReadsNameListsThatMove(t *testing.T) {
 		}
 	}
 	for _, ep := range own(t) {
-		if ep.Method != http.MethodGet || ep.Kind != httpwire.JSON || ep.Name == "lists.now" {
+		if ep.Method != http.MethodGet || ep.Kind != httpwire.JSON || ep.Name == "lists.now" || ep.Name == "status.codes.all" {
 			continue
 		}
 		if len(ep.Changes) == 0 {

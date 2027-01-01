@@ -13,7 +13,7 @@ type ALID int64
 // Range bounds an ALID for the generated decoder and the server's binder.
 func (ALID) Range() (lo, hi int64) { return 1, 2147483647 }
 
-// ComponentID is a health component's id in a path, as GET /api/health
+// ComponentID is a health component's id in a path, as GET /api/status
 // answers it; which ids exist is the configuration's.
 type ComponentID string
 
@@ -25,7 +25,7 @@ type EntryParams struct {
 	ALID ALID `json:"al_id"`
 }
 
-// ComponentParams is GET /api/health/{component}'s path.
+// ComponentParams is GET /api/status/components/{component}'s path.
 type ComponentParams struct {
 	Component ComponentID `json:"component"`
 }

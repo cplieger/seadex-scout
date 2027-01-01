@@ -165,6 +165,46 @@
     {
       "go": {
         "package": "github.com/cplieger/go/health/v2",
+        "name": "Code"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbCode"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "Code"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "statusCodesAllEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "Code"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeCode"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "Code"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Code"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
         "name": "Condition"
       },
       "ts": {
@@ -190,6 +230,86 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "Condition"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "FactInstant"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "FactKind"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "FactKind"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbFactKind"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "FactKind"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "FactKind"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "FactNumber"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "FactKind"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "FactSpec"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbFactSpec"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "FactSpec"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeFactSpec"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "FactSpec"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "FactSpec"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/health/v2",
+        "name": "FactText"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "FactKind"
       }
     },
     {
@@ -380,6 +500,36 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "ClosedValue"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "Condition"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbCurrentCondition"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "Condition"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeCurrentCondition"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "Condition"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CurrentCondition"
       }
     },
     {
@@ -2864,6 +3014,76 @@
     },
     {
       "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/status",
+        "name": "ConditionCode"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbConditionCode"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/status",
+        "name": "ConditionCode"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ConditionCode"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/status",
+        "name": "ConditionCode"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ConditionCodeListed"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/status",
+        "name": "Status"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbStatus"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/status",
+        "name": "Status"
+      },
+      "ts": {
+        "file": "client.gen.ts",
+        "export": "statusGetEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/status",
+        "name": "Status"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeStatus"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/status",
+        "name": "Status"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Status"
+      }
+    },
+    {
+      "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "AccessDetail"
       },
@@ -3850,6 +4070,36 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "ComponentKind"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "ComponentDetail"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbComponentDetail"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "ComponentDetail"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeComponentDetail"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "ComponentDetail"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ComponentDetail"
       }
     },
     {
@@ -5615,81 +5865,11 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "Health"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbHealth"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "Health"
-      },
-      "ts": {
-        "file": "client.gen.ts",
-        "export": "healthGetEndpoint"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "Health"
-      },
-      "ts": {
-        "file": "decoders.gen.ts",
-        "export": "decodeHealth"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "Health"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "Health"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "HealthDegraded"
       },
       "ts": {
         "file": "types.gen.ts",
         "export": "HealthState"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "HealthDetail"
-      },
-      "ts": {
-        "file": "arbitraries.gen.ts",
-        "export": "arbHealthDetail"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "HealthDetail"
-      },
-      "ts": {
-        "file": "decoders.gen.ts",
-        "export": "decodeHealthDetail"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "HealthDetail"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "HealthDetail"
       }
     },
     {

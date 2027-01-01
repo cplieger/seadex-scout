@@ -231,7 +231,7 @@ func TestMonitoringFacts(t *testing.T) {
 	})
 
 	t.Run("an upstream outage, quiet while Degraded, paged once Failing", func(t *testing.T) {
-		outage := map[string]string{"code": "seadex-catalogue-fetch-failing"}
+		outage := map[string]string{"code": "seadex_catalogue_fetch_failing"}
 		if err := u.SeaDex.Set(fakeup.SeaDexState{Status: http.StatusInternalServerError}); err != nil {
 			t.Fatal(err)
 		}

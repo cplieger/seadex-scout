@@ -426,7 +426,7 @@ func TestRestoreOnANewServer(t *testing.T) {
 			if p.c.db.db.Lost() {
 				t.Error("the store counts as gone, though somebody has brought it back")
 			}
-			if n := apiHealth(t, p.c.reads).Notices; tc.app && (len(n) != 1 || !n[0].FeedKeysOff) {
+			if n := apiStatus(t, p.c.reads).Notices; tc.app && (len(n) != 1 || !n[0].FeedKeysOff) {
 				t.Errorf("the notices = %+v, want one of the restore that says that the feed keys are off", n)
 			}
 			b := p.atHomeBrowser()

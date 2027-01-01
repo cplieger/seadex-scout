@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/passes"
+	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -264,14 +265,14 @@ func TestPassStartRoute(t *testing.T) {
 	wantJobRunning(t, "a quick check while a full check waits", p.postPass(t, owner, wire.StartTick))
 	wantJobRunning(t, "a full check while one waits", p.postPass(t, owner, wire.StartReconcile))
 
-	var h wire.Health
-	p.readAPI(t, owner, "/api/health", &h)
+	var h status.Status
+	p.readAPI(t, owner, "/api/status", &h)
 	if r := h.Work.Running; r == nil || r.ID != a.PassID || r.Kind != wire.PassTick || r.Phase == "" || r.Started.IsZero() {
-		t.Errorf("GET /api/health work.running = %+v, want quick check %d with its phase and start", r, a.PassID)
+		t.Errorf("GET /api/status work.running = %+v, want quick check %d with its phase and start", r, a.PassID)
 	}
 	wantQueued := []wire.QueuedPass{{Kind: wire.PassReevaluate, ID: b.PassID}, {Kind: wire.PassReconcile, ID: c.PassID}}
 	if !slices.Equal(h.Work.Queued, wantQueued) {
-		t.Errorf("GET /api/health work.queued = %+v, want %+v: a refused start queues nothing", h.Work.Queued, wantQueued)
+		t.Errorf("GET /api/status work.queued = %+v, want %+v: a refused start queues nothing", h.Work.Queued, wantQueued)
 	}
 	if rec, found := p.runRow(t, uint64(b.PassID)); found {
 		t.Errorf("the queued re-evaluate has run row %+v, want none until it starts", rec)

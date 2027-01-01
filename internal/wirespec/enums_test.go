@@ -16,6 +16,8 @@ import (
 
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/seadex-scout/internal/healthstate"
+	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
@@ -68,11 +70,15 @@ var wantEnums = map[string][]string{
 		"fetching_catalogue", "fetching_window", "fetching_entries", "reading_items", "building_feed",
 		"advancing_feed", "matching", "publishing",
 	},
-	"TagState":      {"in_use", "not_in_seadex"},
-	"NoticeKind":    {"store_restored"},
-	"LogOrder":      {"seq", "-seq"}, // of the security log, the newest first
-	"SecretState":   {"not_set", "usable", "again"},
-	"LogLevel":      {"debug", "info", "warn", "error"},
+	"TagState":    {"in_use", "not_in_seadex"},
+	"NoticeKind":  {"store_restored"},
+	"LogOrder":    {"seq", "-seq"}, // of the security log, the newest first
+	"SecretState": {"not_set", "usable", "again"},
+	"LogLevel":    {"debug", "info", "warn", "error"},
+	"ConditionCode": slices.Concat([]string{
+		"pass_failed", "deadline_passed", "full_check_stale", "walk_failed", "library_walk_partial", "library_walk_empty", "no_feed_key", "secret_rejected",
+		"seadex_unreachable", "seadex_catalogue_fetch_failing", "seadex_window_oversize", "anilist_lookups_failing", "mapping_stale",
+	}, store.ConditionCodes().Names(), healthstate.AccessCodes().Names()),
 	"Surface":       {"findings", "report", "feed"},
 	"Column":        {"action", "arr", "group", "monitored", "scope", "since", "size", "title", "verdict"},
 	"ProwlarrClass": {"credentials", "rate_limited", "malformed", "rejected", "unavailable"},
@@ -148,7 +154,7 @@ func TestEnumsHoldExactlyTheirCodes(t *testing.T) {
 	for _, typ := range wirespec.Enums() {
 		name := typ.Name()
 		registered[name] = true
-		if typ == reflect.TypeFor[health.Level]() {
+		if typ == reflect.TypeFor[health.Level]() || typ == reflect.TypeFor[health.FactKind]() {
 			continue // the conditions kit's, with its own test
 		}
 		if typ.Kind() != reflect.String {

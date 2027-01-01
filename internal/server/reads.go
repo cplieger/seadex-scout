@@ -72,6 +72,8 @@ type Reads struct {
 	// Gates reads the upstream gates' states, which live in memory only,
 	// outside any read transaction; nil answers no gate.
 	Gates func(context.Context) *healthstate.GateReads
+	// Zone is the time zone of the settings; nil or a nil answer is the container's clock.
+	Zone func() *time.Location
 	// Deadline is when a missing pass turns the scan stalled, given the
 	// newest stored runs; nil or a zero answer leaves deadline_at out.
 	Deadline func(*passes.Latest) time.Time

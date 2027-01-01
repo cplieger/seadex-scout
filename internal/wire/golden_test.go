@@ -19,6 +19,7 @@ import (
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
@@ -217,8 +218,13 @@ var goldens = map[string]any{
 			{Kind: wire.ActivityGrab, Grab: &imported},
 		}, NextCursor: "c2VhbGVkLW5leHQ", Total: 120},
 	},
-	"health": wire.Health{
+	"status": status.Status{
 		Envelope: wire.NewEnvelope(90311, "v3.0.0-dev.3"),
+		Conditions: httpwire.Conditions[status.ConditionCode]{Conditions: []httpwire.Condition[status.ConditionCode]{
+			{Code: "store_damaged", ID: "seadex-scout", Level: health.LevelProblem, Since: at1},
+			{Code: status.WalkFailed, ID: "sonarr", Level: health.LevelProblem, Since: at1},
+		}},
+		TimeZone: "Europe/Paris",
 		Components: []wire.Component{
 			sonarrWalk,
 			{Since: &at1, ID: "indexer", Kind: wire.ComponentIndexer, State: wire.HealthOK},
@@ -265,7 +271,7 @@ var goldens = map[string]any{
 		Key:     "ssf_test-key",
 		FeedKey: wire.FeedKey{CreatedAt: at1, Name: "Sonarr", Prefix: "ssf_test", Suffix: "-key", ID: 3},
 	},
-	"health_arr": wire.HealthDetail{
+	"component_arr": wire.ComponentDetail{
 		Envelope:  wire.NewEnvelope(90311, "v3.0.0-dev.3"),
 		Component: sonarrWalk,
 		Walk: &wire.ArrWalkDetail{
@@ -273,7 +279,7 @@ var goldens = map[string]any{
 			UnreadMore: 2,
 		},
 	},
-	"health_access": wire.HealthDetail{
+	"component_access": wire.ComponentDetail{
 		Envelope:  wire.NewEnvelope(90311, "v3.0.0-dev.3"),
 		Component: wire.Component{ID: "access", Kind: wire.ComponentAccess, State: wire.HealthFailing, Reason: "trusted_proxies_refused"},
 		Access: &wire.AccessDetail{Conditions: []health.Condition{
@@ -281,7 +287,7 @@ var goldens = map[string]any{
 			{Code: "host_list_refused", ID: "alias.0", Level: health.LevelWarning, Since: at1},
 		}},
 	},
-	"health_credentials": wire.HealthDetail{
+	"component_credentials": wire.ComponentDetail{
 		Envelope:  wire.NewEnvelope(90311, "v3.0.0-dev.3"),
 		Component: wire.Component{ID: "credentials", Kind: wire.ComponentCredentials, State: wire.HealthFailing, Reason: "credential_disabled"},
 		Credentials: &wire.CredentialsDetail{
@@ -297,7 +303,7 @@ var goldens = map[string]any{
 			},
 		},
 	},
-	"health_prowlarr": wire.HealthDetail{
+	"component_prowlarr": wire.ComponentDetail{
 		Envelope: wire.NewEnvelope(90311, "v3.0.0-dev.3"),
 		Component: wire.Component{
 			Since: &at2, ID: "prowlarr:nyaa", Kind: wire.ComponentProwlarr, State: wire.HealthDegraded, Reason: "harvest_latched",

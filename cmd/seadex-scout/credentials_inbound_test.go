@@ -45,8 +45,8 @@ func TestTurningAnArrOffAndOnKeepsItsKeyOff(t *testing.T) {
 		if s := p.keyVerdict(t, owner, settings.SecretSonarrAPIKey); s.Verdict != wire.KeyCredentialDisabled || s.NotInUse == inUse {
 			t.Errorf("%s: Sonarr's key = %+v, want it turned off, in use %t", when, s, inUse)
 		}
-		var d wire.HealthDetail
-		p.readAPI(t, owner, "/api/health/credentials", &d)
+		var d wire.ComponentDetail
+		p.readAPI(t, owner, "/api/status/components/credentials", &d)
 		if failing := d.Component.State == wire.HealthFailing; failing != inUse {
 			t.Errorf("%s: credentials = %s %s, want a problem %t", when, d.Component.State, d.Component.Reason, inUse)
 		}

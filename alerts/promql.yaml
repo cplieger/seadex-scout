@@ -217,54 +217,54 @@ groups:
             it. Correct it and restart the container.
             {{- else -}}
             seadex-scout reports the fault {{ $labels.code }}. GET
-            /api/health/access says since when, and the log says why.
+            /api/status says since when, and the log says why.
             {{- end }}
 
       # The app raises a condition only after its own escalation threshold,
       # so the rule adds only `for:`.
       - alert: SeadexScoutUpstreamUnavailable
         expr: >-
-          seadex_scout_condition{code=~"seadex-unreachable|seadex-catalogue-fetch-failing|seadex-window-oversize|anilist-lookups-failing|mapping-stale"} == 1
+          seadex_scout_condition{code=~"seadex_unreachable|seadex_catalogue_fetch_failing|seadex_window_oversize|anilist_lookups_failing|mapping_stale"} == 1
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: >-
-            {{ if eq $labels.code "seadex-unreachable" -}}
+            {{ if eq $labels.code "seadex_unreachable" -}}
             SeaDex is not answering, so seadex-scout cannot see new releases
-            {{- else if eq $labels.code "seadex-catalogue-fetch-failing" -}}
+            {{- else if eq $labels.code "seadex_catalogue_fetch_failing" -}}
             seadex-scout cannot download the full SeaDex catalogue
-            {{- else if eq $labels.code "seadex-window-oversize" -}}
+            {{- else if eq $labels.code "seadex_window_oversize" -}}
             SeaDex changed too much at once for the quick check
-            {{- else if eq $labels.code "anilist-lookups-failing" -}}
+            {{- else if eq $labels.code "anilist_lookups_failing" -}}
             AniList is not answering title lookups
-            {{- else if eq $labels.code "mapping-stale" -}}
+            {{- else if eq $labels.code "mapping_stale" -}}
             The animap map has not updated for over 8 checks
             {{- else -}}
             seadex-scout reports a lasting upstream problem: {{ $labels.code }}
             {{- end }}
           description: >-
-            {{ if eq $labels.code "seadex-unreachable" -}}
+            {{ if eq $labels.code "seadex_unreachable" -}}
             seadex-scout has not reached SeaDex at seadex.moe for about 2
             hours, usually an outage at SeaDex itself. Findings and the Torznab
             feed are kept, and the alert resolves on its own. If other websites
             fail too, check this host's network.
-            {{- else if eq $labels.code "seadex-catalogue-fetch-failing" -}}
+            {{- else if eq $labels.code "seadex_catalogue_fetch_failing" -}}
             The last 2 full SeaDex catalogue downloads failed, so releases
             removed or edited on SeaDex are missed. Findings are kept. The
             SeaDex status block in the web UI names the failure. It clears
             after the next full check.
-            {{- else if eq $labels.code "seadex-window-oversize" -}}
+            {{- else if eq $labels.code "seadex_window_oversize" -}}
             SeaDex reported more changes than the quick check downloads at
             once, so new releases can take a day to appear. Findings are kept.
             It usually clears on its own. If it lasts over a day, check the
             container's clock.
-            {{- else if eq $labels.code "anilist-lookups-failing" -}}
+            {{- else if eq $labels.code "anilist_lookups_failing" -}}
             Title lookups at AniList failed on the last 2 full checks. Anime
             that need a lookup are not compared and keep their findings.
             AniList is usually down or rate limiting. If other websites fail
             too, check this host's network.
-            {{- else if eq $labels.code "mapping-stale" -}}
+            {{- else if eq $labels.code "mapping_stale" -}}
             seadex-scout could not load a new animap release for over 8
             checks, because the download failed or animap's checks refused it.
             It keeps using the map it has. The mapping status block in the web
@@ -276,26 +276,26 @@ groups:
             {{- end }}
 
       - alert: SeadexScoutLibraryDegraded
-        expr: seadex_scout_condition{code=~"library-walk-partial|library-walk-empty"} == 1
+        expr: seadex_scout_condition{code=~"library_walk_partial|library_walk_empty"} == 1
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: >-
-            {{ if eq $labels.code "library-walk-partial" -}}
+            {{ if eq $labels.code "library_walk_partial" -}}
             {{ $labels.id }} could not return the files of some titles
-            {{- else if eq $labels.code "library-walk-empty" -}}
+            {{- else if eq $labels.code "library_walk_empty" -}}
             {{ $labels.id }} listed no item on the last 2 full checks
             {{- else -}}
             seadex-scout reports a lasting library problem: {{ $labels.code }}
             {{- end }}
           description: >-
-            {{ if eq $labels.code "library-walk-partial" -}}
+            {{ if eq $labels.code "library_walk_partial" -}}
             On the last 2 full checks, {{ $labels.id }} did not return some
             series' episodes or films' files. Those titles are not compared
             and keep their findings. The {{ $labels.id }} status block in the web
             UI's Connections settings lists them.
-            {{- else if eq $labels.code "library-walk-empty" -}}
+            {{- else if eq $labels.code "library_walk_empty" -}}
             On the last 2 full checks, {{ $labels.id }} answered its series or
             movie list with no item, so seadex-scout kept that library as last
             read. Check the library in {{ $labels.id }} and its tag filters.

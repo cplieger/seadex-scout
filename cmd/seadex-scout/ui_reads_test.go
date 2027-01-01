@@ -17,7 +17,7 @@ var pathField = regexp.MustCompile(`\{[^}]+\}`)
 // TestArrMessageSecretsNeverLeave fails Sonarr's series list with a 500
 // whose message quotes a tracker URL carrying a passkey: the stored
 // condition keeps the message through the arr text rule, the URL cut to its
-// host, and GET /api/health answers it the same way, the passkey nowhere.
+// host, and GET /api/status answers it the same way, the passkey nowhere.
 func TestArrMessageSecretsNeverLeave(t *testing.T) {
 	t.Parallel()
 	const passkey = "pk-5e1d07a9"
@@ -33,13 +33,13 @@ func TestArrMessageSecretsNeverLeave(t *testing.T) {
 		t.Fatalf("stored sonarr failure detail = %q, want %q", stored.Failure.Detail, want)
 	}
 
-	h := apiHealth(t, p.c.reads)
+	h := apiStatus(t, p.c.reads)
 	answer, err := json.Marshal(h)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(answer), passkey) {
-		t.Errorf("GET /api/health carries the passkey: %s", answer)
+		t.Errorf("GET /api/status carries the passkey: %s", answer)
 	}
 	var detail string
 	for _, c := range h.Components {
@@ -48,6 +48,6 @@ func TestArrMessageSecretsNeverLeave(t *testing.T) {
 		}
 	}
 	if want := "Indexer failed: https://tracker.example…"; detail != want {
-		t.Errorf("GET /api/health's sonarr failure detail = %q, want %q", detail, want)
+		t.Errorf("GET /api/status's sonarr failure detail = %q, want %q", detail, want)
 	}
 }

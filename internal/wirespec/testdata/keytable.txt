@@ -16,8 +16,9 @@ findings.get             GET    /api/findings/{finding}             both view
 activity.list            GET    /api/activity                       both view
 feed.get                 GET    /api/feed                           both view
 releases.list            GET    /api/releases                       both view
-health.get               GET    /api/health                         both view
-health.component.get     GET    /api/health/{component}             both view
+status.get               GET    /api/status                         both view
+status.component.get     GET    /api/status/components/{component}  both view
+status.codes.all         GET    /api/status/codes/all               both view
 tags.all                 GET    /api/tags/all                       both view
 arr_tags.all             GET    /api/arr-tags/all                   both view
 lists.live               GET    /api/lists/live                     both view

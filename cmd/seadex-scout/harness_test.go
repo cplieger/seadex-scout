@@ -30,6 +30,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -139,30 +140,30 @@ func (o *harnessOptions) storeOptions(armed *armedFault) store.Options {
 // noCall is the call of a read entry that takes no parameter.
 var noCall = httpwire.Call[httpwire.None, httpwire.None, httpwire.None, httpwire.None]{}
 
-// apiHealth is what rd's handler of GET /api/health answers.
-func apiHealth(t harnessT, rd *server.Reads) wire.Health {
+// apiHealth is what rd's handler of GET /api/status answers.
+func apiStatus(t harnessT, rd *server.Reads) status.Status {
 	t.Helper()
-	h, err := rd.HealthList(t.Context(), noCall)
+	h, err := rd.Status(t.Context(), noCall)
 	if err != nil {
-		t.Fatalf("GET /api/health: %v", err)
+		t.Fatalf("GET /api/status: %v", err)
 	}
 	return h
 }
 
-// wantAPIStore fails t unless the store component GET /api/health answers
+// wantAPIStore fails t unless the store component GET /api/status answers
 // from rd is in state for reason.
 func wantAPIStore(t harnessT, rd *server.Reads, what string, state wire.HealthState, reason string) {
 	t.Helper()
-	for _, c := range apiHealth(t, rd).Components {
+	for _, c := range apiStatus(t, rd).Components {
 		if c.Kind != wire.ComponentStore {
 			continue
 		}
 		if c.State != state || c.Reason != reason {
-			t.Errorf("%s: GET /api/health's store = %s %q, want %s %q", what, c.State, c.Reason, state, reason)
+			t.Errorf("%s: GET /api/status's store = %s %q, want %s %q", what, c.State, c.Reason, state, reason)
 		}
 		return
 	}
-	t.Errorf("%s: GET /api/health lists no store component", what)
+	t.Errorf("%s: GET /api/status lists no store component", what)
 }
 
 // storeDeps is a composeDeps over the store in dir

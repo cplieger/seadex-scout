@@ -14,7 +14,7 @@ func areas() []httpwire.Area {
 		{Name: "activity", Description: "The activity log: passes and the grabs of the last week, newest first, one page at a time."},
 		{Name: "feed", Description: "The Torznab feed's current snapshot."},
 		{Name: "releases", Description: "The releases the feed served, with each one's grab state, newest first, one page at a time."},
-		{Name: "health", Description: "Each health component's state, the notices that stand, and the pass queue."},
+		{Name: "status", Description: "What is wrong, the state of each component, the notices that stand, and the pass queue."},
 		{Name: "tags", Description: "Every SeaDex tag with its torrent count and state."},
 		{Name: "arr_tags", Description: "The tag labels the arrs' last walks returned."},
 		{Name: "feed_keys", Description: "The keys the arrs read the Torznab feed with: listing, creating, renaming and deleting them. A feed key is not an API key."},

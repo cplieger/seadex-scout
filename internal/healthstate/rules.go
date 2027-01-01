@@ -3,6 +3,7 @@ package healthstate
 import (
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/cplieger/go/callgate"
@@ -450,18 +451,24 @@ func (g *GateReads) Judged() []string {
 	return slices.Compact(ids)
 }
 
-// KeysOff names the outbound keys in use that a gate has turned off, by setting
-// name in name order.
-func (g *GateReads) KeysOff() []string {
+// KeyOff is an outbound key in use that a gate has turned off: the name of its setting, and
+// since when, zero where nobody can tell.
+type KeyOff struct {
+	At   time.Time
+	Name string
+}
+
+// KeysOff are the keys in use that a gate has turned off, in name order.
+func (g *GateReads) KeysOff() []KeyOff {
 	if g == nil {
 		return nil
 	}
-	var out []string
+	var out []KeyOff
 	for name, k := range g.Keys {
 		if k.Code == callgate.StateCredentialDisabled && !k.Idle {
-			out = append(out, name)
+			out = append(out, KeyOff{Name: name, At: k.At})
 		}
 	}
-	slices.Sort(out)
+	slices.SortFunc(out, func(a, b KeyOff) int { return strings.Compare(a.Name, b.Name) })
 	return out
 }

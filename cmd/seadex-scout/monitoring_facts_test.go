@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
+	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -136,7 +137,7 @@ func copyByEntry(copies []wire.LibraryCopy) map[string]wire.Copy {
 	return out
 }
 
-func component(h *wire.Health, id string) (wire.Component, bool) {
+func component(h *status.Status, id string) (wire.Component, bool) {
 	i := slices.IndexFunc(h.Components, func(c wire.Component) bool { return c.ID == id })
 	if i < 0 {
 		return wire.Component{}, false
@@ -242,14 +243,14 @@ func TestMonitoringFacts(t *testing.T) {
 		up.failSonarrList(http.StatusInternalServerError, "database is locked")
 		run := full()
 		up.failSonarrList(0, "")
-		var h wire.Health
-		p.readAPI(t, owner, "/api/health", &h)
+		var h status.Status
+		p.readAPI(t, owner, "/api/status", &h)
 		c, ok := component(&h, "arr:sonarr")
 		if !ok || c.State != wire.HealthFailing || c.Reason != "walk_failed" || c.Since == nil || c.Failure == nil {
 			t.Fatalf("sonarr's component = %+v (found %v), want failing walk_failed with its start and failure", c, ok)
 		}
-		var d wire.HealthDetail
-		p.readAPI(t, owner, "/api/health/arr:sonarr", &d)
+		var d wire.ComponentDetail
+		p.readAPI(t, owner, "/api/status/components/arr:sonarr", &d)
 		if d.Component.State != c.State || d.Component.Since == nil || !d.Component.Since.Equal(*c.Since) {
 			t.Errorf("sonarr's detail = %+v, want the list's %+v", d.Component, c)
 		}
@@ -264,16 +265,16 @@ func TestMonitoringFacts(t *testing.T) {
 	t.Run("an upstream outage, Degraded then Failing", func(t *testing.T) {
 		up.failLists(http.StatusInternalServerError, 0, 0)
 		defer up.failLists(0, 0, 0)
-		var h wire.Health
+		var h status.Status
 		full()
-		p.readAPI(t, owner, "/api/health", &h)
+		p.readAPI(t, owner, "/api/status", &h)
 		if c, _ := component(&h, "seadex"); c.State != wire.HealthDegraded {
 			t.Errorf("after one failed catalogue fetch, seadex = %+v, want degraded", c)
 		}
 		full()
-		p.readAPI(t, owner, "/api/health", &h)
-		if c, _ := component(&h, "seadex"); c.State != wire.HealthFailing || c.Condition != "seadex-catalogue-fetch-failing" || c.Since == nil {
-			t.Errorf("after two failed catalogue fetches, seadex = %+v, want failing seadex-catalogue-fetch-failing with its start", c)
+		p.readAPI(t, owner, "/api/status", &h)
+		if c, _ := component(&h, "seadex"); c.State != wire.HealthFailing || c.Condition != "seadex_catalogue_fetch_failing" || c.Since == nil {
+			t.Errorf("after two failed catalogue fetches, seadex = %+v, want failing seadex_catalogue_fetch_failing with its start", c)
 		}
 	})
 

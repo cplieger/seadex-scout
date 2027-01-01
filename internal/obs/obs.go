@@ -6,7 +6,6 @@ package obs
 import (
 	"context"
 	"net/http"
-	"slices"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -69,7 +68,7 @@ func conditionDesc() *measure.Desc {
 	return measure.NewGaugeDesc("condition",
 		"1 while the app reports this trouble, else 0; id is the arr or the setting it names.", measure.UnitNone,
 		[]string{"code", "id"},
-		measure.WithValues("code", slices.Concat(plainCodes(), arrCodes, []string{codeSecretRejected})...),
+		measure.WithValues("code", codesFor(nil).Names()...),
 		measure.WithValues("id", ids()...))
 }
 

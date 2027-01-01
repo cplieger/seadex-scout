@@ -557,6 +557,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	reads.History = func(ctx context.Context, arr string, item int) ([]grablog.Download, error) {
 		return c.watch.ItemHistory(ctx, fetch.watched(), arr, item)
 	}
+	reads.Zone = c.copies.zone.Load
 	tables := &obs.Tables{Health: d.schema.health, Settings: d.schema.settings, KeysOff: gr.keysOff, Now: d.clock.Now}
 	if err = watchMetrics(metrics, tables, &d.schema, db.db, bi.facts, d.clock.Now); err != nil {
 		b.cleanup()
@@ -1303,7 +1304,7 @@ func (c *composed) feedRound(ctx context.Context) {
 	if err := observeFeed(ctx, &c.schema, c.db.db, c.indexer.facts, c.clock.Now()); err != nil && ctx.Err() == nil && !store.NoSaves(err) {
 		slog.Warn("feed.health.unsaved", "detail", "the next minute tries again", "error", err)
 	}
-	shown, err := c.reads.HealthShown(ctx)
+	shown, err := c.reads.StatusShown(ctx)
 	if err != nil {
 		return // the store's own lines say why, and the next round looks again
 	}
@@ -1400,7 +1401,7 @@ var keyGates = map[settings.SecretName][]keyGate{
 	},
 }
 
-// gateReader reads the gates' states for /api/health and the settings
+// gateReader reads the gates' states for /api/status and the settings
 // answers, and the keys they turned off for /metrics.
 type gateReader struct {
 	gates *gates.Gates
@@ -1520,7 +1521,7 @@ func (gr *gateReader) read(ctx context.Context) *healthstate.GateReads {
 }
 
 // keysOff names the keys a gate has turned off.
-func (gr *gateReader) keysOff() []string { return gr.states().KeysOff() }
+func (gr *gateReader) keysOff() []healthstate.KeyOff { return gr.states().KeysOff() }
 
 // keyCode is the key's own verdict in a gate's state code: turned off,
 // waiting, or "" for accepted.

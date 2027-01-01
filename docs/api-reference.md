@@ -125,9 +125,6 @@ Version\: `1.0`
   - [`POST /api/feed/keys/{id}/rename` feed\_keys.rename](#post-apifeedkeysidrename-feed_keysrename) - Rename a feed key
 - [Area `findings`](#area-findings)
   - [`GET /api/findings/{finding}` findings.get](#get-apifindingsfinding-findingsget) - One finding an alert told of
-- [Area `health`](#area-health)
-  - [`GET /api/health/{component}` health.component.get](#get-apihealthcomponent-healthcomponentget) - One health component
-  - [`GET /api/health` health.get](#get-apihealth-healthget) - Every health component
 - [Area `last_seen`](#area-last_seen)
   - [`POST /api/me/last-seen/mark` last\_seen.mark](#post-apimelast-seenmark-last_seenmark) - Mark everything seen up to a cursor
   - [`POST /api/me/last-seen/undo` last\_seen.undo](#post-apimelast-seenundo-last_seenundo) - Undo a Mark all seen
@@ -200,6 +197,10 @@ Version\: `1.0`
   - [`GET /api/signin/stay` signin.stay.get](#get-apisigninstay-signinstayget) - Read the settings How long somebody stays signed in
   - [`PUT /api/signin/stay` signin.stay.save](#put-apisigninstay-signinstaysave) - Save the settings How long somebody stays signed in
   - [`POST /api/signin/stay/check` signin.stay.save.check](#post-apisigninstaycheck-signinstaysavecheck) - Check signin.stay.save
+- [Area `status`](#area-status)
+  - [`GET /api/status/codes/all` status.codes.all](#get-apistatuscodesall-statuscodesall) - What can be wrong
+  - [`GET /api/status/components/{component}` status.component.get](#get-apistatuscomponentscomponent-statuscomponentget) - One component
+  - [`GET /api/status` status.get](#get-apistatus-statusget) - What is wrong, and what runs
 - [Area `store`](#area-store)
   - [`POST /api/store/verify` store.verify](#post-apistoreverify-storeverify) - Verify the store
 - [Area `tags`](#area-tags)
@@ -265,11 +266,14 @@ Version\: `1.0`
   - [Shape `Checks`](#shape-checks)
   - [Shape `ChecksInput`](#shape-checksinput)
   - [Shape `ClosedValue`](#shape-closedvalue)
+  - [Shape `Code`](#shape-code)
   - [Shape `CodeRequest`](#shape-coderequest)
   - [Shape `Column`](#shape-column)
   - [Shape `Component`](#shape-component)
+  - [Shape `ComponentDetail`](#shape-componentdetail)
   - [Shape `ComponentKind`](#shape-componentkind)
   - [Shape `Condition`](#shape-condition)
+  - [Shape `ConditionCode`](#shape-conditioncode)
   - [Shape `ConnectionCheck`](#shape-connectioncheck)
   - [Shape `ConnectionCheck.connected`](#shape-connectioncheckconnected)
   - [Shape `ConnectionCheck.failed`](#shape-connectioncheckfailed)
@@ -294,6 +298,7 @@ Version\: `1.0`
   - [Shape `CredentialSecret`](#shape-credentialsecret)
   - [Shape `CredentialSetResponse`](#shape-credentialsetresponse)
   - [Shape `CredentialsDetail`](#shape-credentialsdetail)
+  - [Shape `CurrentCondition`](#shape-currentcondition)
   - [Shape `CurrentSessionView`](#shape-currentsessionview)
   - [Shape `Dismissal`](#shape-dismissal)
   - [Shape `DismissalBulkClear`](#shape-dismissalbulkclear)
@@ -316,6 +321,8 @@ Version\: `1.0`
   - [Shape `EnvelopeRange`](#shape-enveloperange)
   - [Shape `EpisodeRef`](#shape-episoderef)
   - [Shape `ExportFormat`](#shape-exportformat)
+  - [Shape `FactKind`](#shape-factkind)
+  - [Shape `FactSpec`](#shape-factspec)
   - [Shape `FactorRemovalRequest`](#shape-factorremovalrequest)
   - [Shape `Factors`](#shape-factors)
   - [Shape `FactorsInput`](#shape-factorsinput)
@@ -348,8 +355,6 @@ Version\: `1.0`
   - [Shape `GrabSource`](#shape-grabsource)
   - [Shape `GrabState`](#shape-grabstate)
   - [Shape `HarvestLatch`](#shape-harvestlatch)
-  - [Shape `Health`](#shape-health)
-  - [Shape `HealthDetail`](#shape-healthdetail)
   - [Shape `HealthState`](#shape-healthstate)
   - [Shape `HiddenReason`](#shape-hiddenreason)
   - [Shape `Holds`](#shape-holds)
@@ -489,6 +494,7 @@ Version\: `1.0`
   - [Shape `SkippedArr`](#shape-skippedarr)
   - [Shape `StartKind`](#shape-startkind)
   - [Shape `StateResponse`](#shape-stateresponse)
+  - [Shape `Status`](#shape-status)
   - [Shape `Stay`](#shape-stay)
   - [Shape `StayInput`](#shape-stayinput)
   - [Shape `StepUpCodeRequest`](#shape-stepupcoderequest)
@@ -4969,7 +4975,7 @@ Errors of entries.ignore
 
 Re-check one entry
 
-Queues a pass of kind entry and answers 202\: the entry's SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job\_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/health's work names it. 404 not\_found when nothing the store holds names the id; 503 queue\_full when the queue is full.
+Queues a pass of kind entry and answers 202\: the entry's SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job\_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/status's work names it. 404 not\_found when nothing the store holds names the id; 503 queue\_full when the queue is full.
 
 Access\: an API key with scope `triage`
 
@@ -5332,80 +5338,6 @@ Errors of findings.get
 | 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
 | 403 Forbidden | [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`auth_forbidden`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
 | 404 Not Found | [`not_found`](#errors), [`invalid_path`](#errors) |
-| 405 Method Not Allowed | [`method_not_allowed`](#errors) |
-| 409 Conflict | [`account_mismatch`](#errors) |
-| 429 Too Many Requests | [`rate_limited`](#errors) |
-| 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
-| 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
-| 507 Insufficient Storage | [`store_full`](#errors) |
-
-## Area `health`
-
-Each health component's state, the notices that stand, and the pass queue.
-
-### `GET /api/health/{component}` health.component.get
-
-One health component
-
-The component named by an id from GET /api/health, escaped as one path segment, with the facts of its kind. 404 not\_found for an id the configuration does not hold.
-
-Access\: an API key with scope `view`
-
-Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view` or `key` (HTTP bearer) with scope `view`
-
-Parameters of health.component.get
-
-| Name | In | Required | Type | Constraints | Description |
-| --- | --- | --- | --- | --- | --- |
-| `component` | path | yes | string | `1` to `256` bytes | |
-
-Answers of health.component.get
-
-| Status | Answer |
-| --- | --- |
-| 200 OK | JSON [`HealthDetail`](#shape-healthdetail) |
-
-Errors of health.component.get
-
-| Status | Codes |
-| --- | --- |
-| 400 Bad Request | [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors), [`non_canonical_path`](#errors), [`forwarded_proto_required`](#errors) |
-| 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
-| 403 Forbidden | [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`auth_forbidden`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
-| 404 Not Found | [`not_found`](#errors), [`invalid_path`](#errors) |
-| 405 Method Not Allowed | [`method_not_allowed`](#errors) |
-| 409 Conflict | [`account_mismatch`](#errors) |
-| 429 Too Many Requests | [`rate_limited`](#errors) |
-| 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
-| 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
-| 507 Insufficient Storage | [`store_full`](#errors) |
-
-### `GET /api/health` health.get
-
-Every health component
-
-Each component's state, reason and since, with its arr failure where it has one, and the notices that stand, such as a store restore of the last 7 days; and the executor's work from its memory\: the running pass's id, kind, phase, step and start, and each queued request's id and kind.
-
-Access\: an API key with scope `view`
-
-Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view` or `key` (HTTP bearer) with scope `view`
-
-Answers of health.get
-
-| Status | Answer |
-| --- | --- |
-| 200 OK | JSON [`Health`](#shape-health) |
-
-Errors of health.get
-
-| Status | Codes |
-| --- | --- |
-| 400 Bad Request | [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors), [`non_canonical_path`](#errors), [`forwarded_proto_required`](#errors) |
-| 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
-| 403 Forbidden | [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`auth_forbidden`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
-| 404 Not Found | [`not_found`](#errors) |
 | 405 Method Not Allowed | [`method_not_allowed`](#errors) |
 | 409 Conflict | [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
@@ -6067,7 +5999,7 @@ Errors of passes.cancel
 
 Start a pass
 
-Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run\_progress frames, which GET /api/health's work answers, and the start and the result as runs changes. 409 job\_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/health's work names it. 503 queue\_full when the queue holds 16 requests.
+Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run\_progress frames, which GET /api/status's work answers, and the start and the result as runs changes. 409 job\_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/status's work names it. 503 queue\_full when the queue holds 16 requests.
 
 Access\: an API key with scope `triage`
 
@@ -8391,6 +8323,112 @@ Errors of signin.stay.save.check
 | 503 Service Unavailable | [`store_damaged`](#errors), [`store_unavailable`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
+## Area `status`
+
+What is wrong, the state of each component, the notices that stand, and the pass queue.
+
+### `GET /api/status/codes/all` status.codes.all
+
+What can be wrong
+
+Every code that a condition can have\: what it means, whether it is a problem or a warning, what its id names, and its facts.
+
+Access\: an API key with scope `view`
+
+Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view` or `key` (HTTP bearer) with scope `view`
+
+Answers of status.codes.all
+
+| Status | Answer |
+| --- | --- |
+| 200 OK | JSON array of [`Code`](#shape-code) or null |
+
+Errors of status.codes.all
+
+| Status | Codes |
+| --- | --- |
+| 400 Bad Request | [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors), [`non_canonical_path`](#errors), [`forwarded_proto_required`](#errors) |
+| 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
+| 403 Forbidden | [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`auth_forbidden`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
+| 404 Not Found | [`not_found`](#errors) |
+| 405 Method Not Allowed | [`method_not_allowed`](#errors) |
+| 409 Conflict | [`account_mismatch`](#errors) |
+| 429 Too Many Requests | [`rate_limited`](#errors) |
+| 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
+| 502 Bad Gateway | [`outcome_unknown`](#errors) |
+| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 507 Insufficient Storage | [`store_full`](#errors) |
+
+### `GET /api/status/components/{component}` status.component.get
+
+One component
+
+The component named by an id from GET /api/status, escaped as one path segment, with the facts of its kind. 404 not\_found for an id the configuration does not hold.
+
+Access\: an API key with scope `view`
+
+Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view` or `key` (HTTP bearer) with scope `view`
+
+Parameters of status.component.get
+
+| Name | In | Required | Type | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| `component` | path | yes | string | `1` to `256` bytes | |
+
+Answers of status.component.get
+
+| Status | Answer |
+| --- | --- |
+| 200 OK | JSON [`ComponentDetail`](#shape-componentdetail) |
+
+Errors of status.component.get
+
+| Status | Codes |
+| --- | --- |
+| 400 Bad Request | [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors), [`non_canonical_path`](#errors), [`forwarded_proto_required`](#errors) |
+| 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
+| 403 Forbidden | [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`auth_forbidden`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
+| 404 Not Found | [`not_found`](#errors), [`invalid_path`](#errors) |
+| 405 Method Not Allowed | [`method_not_allowed`](#errors) |
+| 409 Conflict | [`account_mismatch`](#errors) |
+| 429 Too Many Requests | [`rate_limited`](#errors) |
+| 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
+| 502 Bad Gateway | [`outcome_unknown`](#errors) |
+| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 507 Insufficient Storage | [`store_full`](#errors) |
+
+### `GET /api/status` status.get
+
+What is wrong, and what runs
+
+Conditions is what is wrong now, the problems first\: the same that the metric seadex\_scout\_condition has at 1. Components has the state, reason and since of each part, with its arr failure where it has one, also while nothing is wrong, and notices what happened that you should know, such as a store restore of the last 7 days. Work is what the executor does now\: the running pass's id, kind, phase, step and start, and each queued request's id and kind.
+
+Access\: an API key with scope `view`
+
+Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view` or `key` (HTTP bearer) with scope `view`
+
+Answers of status.get
+
+| Status | Answer |
+| --- | --- |
+| 200 OK | JSON [`Status`](#shape-status) |
+
+Errors of status.get
+
+| Status | Codes |
+| --- | --- |
+| 400 Bad Request | [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors), [`non_canonical_path`](#errors), [`forwarded_proto_required`](#errors) |
+| 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
+| 403 Forbidden | [`auth_right_required`](#errors), [`auth_https_required`](#errors), [`auth_forbidden`](#errors), [`host_not_allowed`](#errors), [`loopback_only`](#errors), [`cross_origin_refused`](#errors) |
+| 404 Not Found | [`not_found`](#errors) |
+| 405 Method Not Allowed | [`method_not_allowed`](#errors) |
+| 409 Conflict | [`account_mismatch`](#errors) |
+| 429 Too Many Requests | [`rate_limited`](#errors) |
+| 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
+| 502 Bad Gateway | [`outcome_unknown`](#errors) |
+| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 507 Insufficient Storage | [`store_full`](#errors) |
+
 ## Area `store`
 
 A read-only check of the store, and a backup download, which needs a recent sign-in.
@@ -9275,6 +9313,22 @@ Members of ClosedValue
 | `code` | string | yes | |
 | `value` | any JSON value | yes | |
 
+### Shape `Code`
+
+An answer may carry members not listed here; a client ignores them.
+
+Members of Code
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `facts` | array of [`FactSpec`](#shape-factspec) or null | yes | |
+| `level` | [`Level`](#shape-level) | yes | |
+| `meaning` | string | yes | |
+| `name` | string | yes | |
+| `seen` | boolean | yes | |
+| `subject` | string | no | |
+| `urgent` | boolean | yes | |
+
 ### Shape `CodeRequest`
 
 A member not listed here is refused.
@@ -9309,6 +9363,24 @@ Members of Component
 | `since` | string | no | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
 | `state` | [`HealthState`](#shape-healthstate) | yes | |
 
+### Shape `ComponentDetail`
+
+An answer may carry members not listed here; a client ignores them.
+
+Members of ComponentDetail
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `access` | [`AccessDetail`](#shape-accessdetail) | no | |
+| `build` | string | yes | |
+| `component` | [`Component`](#shape-component) | yes | |
+| `credentials` | [`CredentialsDetail`](#shape-credentialsdetail) | no | |
+| `prowlarr` | [`ProwlarrDetail`](#shape-prowlarrdetail) | no | |
+| `seq` | integer | yes | `0` to `9007199254740991` |
+| `store` | [`StoreDetail`](#shape-storedetail) | no | |
+| `walk` | [`ArrWalkDetail`](#shape-arrwalkdetail) | no | |
+| `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
+
 ### Shape `ComponentKind`
 
 Type\: one of `"scout"`, `"arr"`, `"arr_watch"`, `"seadex"`, `"anilist"`, `"mapping"`, `"indexer"`, `"prowlarr"`, `"store"`, `"credentials"`, `"access"`
@@ -9327,6 +9399,10 @@ Members of Condition
 | `level` | [`Level`](#shape-level) | yes | |
 | `seen` | string | no | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
 | `since` | string | yes | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
+
+### Shape `ConditionCode`
+
+Type\: one of `"pass_failed"`, `"deadline_passed"`, `"full_check_stale"`, `"walk_failed"`, `"library_walk_partial"`, `"library_walk_empty"`, `"no_feed_key"`, `"secret_rejected"`, `"seadex_unreachable"`, `"seadex_catalogue_fetch_failing"`, `"seadex_window_oversize"`, `"anilist_lookups_failing"`, `"mapping_stale"`, `"store_unreadable"`, `"store_format"`, `"store_update_failed"`, `"store_lost"`, `"store_end_unknown"`, `"store_gone"`, `"store_damaged"`, `"store_saves_failing"`, `"store_limit_reached"`, `"store_limit_near"`, `"store_disk_low"`, `"store_log_long"`, `"backup_folder_gone"`, `"backup_failed"`, `"backup_late"`, `"backup_old_stay"`, `"settings_unconfirmed"`, `"settings_invalid"`, `"tls_root_expiring"`, `"tls_reissue_failed"`, `"tls_leaf_file_unwritten"`, `"tls_candidate_root_invalid"`, `"trusted_proxies_refused"`, `"trusted_proxies_unverifiable"`, `"host_list_refused"`, `"host_list_empty"`, `"host_setting_refused"`, `"key_file_missing"`, `"key_file_foreign"`, `"accounts_unavailable"`, or a value a later version adds
 
 ### Shape `ConnectionCheck`
 
@@ -9635,6 +9711,21 @@ Members of CredentialsDetail
 | `feed_refused_at` | string | no | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
 | `secrets` | array of [`CredentialSecret`](#shape-credentialsecret) or null | yes | |
 
+### Shape `CurrentCondition`
+
+An answer may carry members not listed here; a client ignores them.
+
+Members of CurrentCondition
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `code` | [`ConditionCode`](#shape-conditioncode) | yes | |
+| `facts` | [`Facts`](#shape-facts) | no | |
+| `id` | string | yes | |
+| `level` | [`Level`](#shape-level) | yes | |
+| `seen` | string | no | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
+| `since` | string | yes | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
+
 ### Shape `CurrentSessionView`
 
 An answer may carry members not listed here; a client ignores them.
@@ -9892,6 +9983,25 @@ Members of EpisodeRef
 ### Shape `ExportFormat`
 
 Type\: one of `"md"`, `"csv"`, `"json"`
+
+### Shape `FactKind`
+
+Type\: one of `"number"`, `"text"`, `"instant"`
+
+### Shape `FactSpec`
+
+An answer may carry members not listed here; a client ignores them.
+
+Members of FactSpec
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `kind` | [`FactKind`](#shape-factkind) | yes | |
+| `meaning` | string | yes | |
+| `name` | string | yes | |
+| `optional` | boolean | no | |
+| `reading` | boolean | no | |
+| `values` | array of string | no | |
 
 ### Shape `FactorRemovalRequest`
 
@@ -10249,39 +10359,6 @@ Type\: one of `"grabbed"`, `"downloading"`, `"downloaded"`, `"import_blocked"`, 
 ### Shape `HarvestLatch`
 
 Type\: one of `"malformed"`, `"rejected"`, `"no_progress"`
-
-### Shape `Health`
-
-An answer may carry members not listed here; a client ignores them.
-
-Members of Health
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `build` | string | yes | |
-| `components` | array of [`Component`](#shape-component) or null | yes | |
-| `notices` | array of [`Notice`](#shape-notice) or null | yes | |
-| `seq` | integer | yes | `0` to `9007199254740991` |
-| `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
-| `work` | [`Work`](#shape-work) | yes | |
-
-### Shape `HealthDetail`
-
-An answer may carry members not listed here; a client ignores them.
-
-Members of HealthDetail
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `access` | [`AccessDetail`](#shape-accessdetail) | no | |
-| `build` | string | yes | |
-| `component` | [`Component`](#shape-component) | yes | |
-| `credentials` | [`CredentialsDetail`](#shape-credentialsdetail) | no | |
-| `prowlarr` | [`ProwlarrDetail`](#shape-prowlarrdetail) | no | |
-| `seq` | integer | yes | `0` to `9007199254740991` |
-| `store` | [`StoreDetail`](#shape-storedetail) | no | |
-| `walk` | [`ArrWalkDetail`](#shape-arrwalkdetail) | no | |
-| `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 
 ### Shape `HealthState`
 
@@ -11842,6 +11919,23 @@ Members of StateResponse
 | `setup_token_required` | boolean | yes | |
 | `sso` | string | yes | at most `32` bytes |
 | `totp` | boolean | yes | |
+
+### Shape `Status`
+
+An answer may carry members not listed here; a client ignores them.
+
+Members of Status
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `build` | string | yes | |
+| `components` | array of [`Component`](#shape-component) or null | yes | |
+| `conditions` | array of [`CurrentCondition`](#shape-currentcondition) or null | yes | |
+| `notices` | array of [`Notice`](#shape-notice) or null | yes | |
+| `seq` | integer | yes | `0` to `9007199254740991` |
+| `time_zone` | string | no | |
+| `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
+| `work` | [`Work`](#shape-work) | yes | |
 
 ### Shape `Stay`
 

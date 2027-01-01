@@ -67,15 +67,15 @@ var shows = map[string][]string{
 	"findings.get":         {store.TopicFinding},
 	"feed.get":             {store.TopicFeed},
 	"releases.list":        {store.TopicFeed, store.TopicCopy, store.TopicGrabs},
-	"health.get":           healthLists,
-	"health.component.get": healthLists,
+	"status.get":           statusLists,
+	"status.component.get": statusLists,
 	"tags.all":             {listTags},
 	"arr_tags.all":         {store.TopicArrTags},
 	"overrides.all":        {store.TopicOverrides},
 	"feed_keys.all":        {store.TopicFeedKeys},
 }
 
-var healthLists = []string{store.TopicHealth, store.TopicUpstream, ListStoreHealth, ListRunProgress, ListGateState}
+var statusLists = []string{store.TopicHealth, store.TopicUpstream, ListStoreHealth, ListRunProgress, ListGateState}
 
 // withLists gives each of rows the lists it shows.
 func withLists(rows []httpwire.Endpoint) []httpwire.Endpoint {

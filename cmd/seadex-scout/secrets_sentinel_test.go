@@ -16,7 +16,7 @@ import (
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/passes"
-	"github.com/cplieger/seadex-scout/internal/wire"
+	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
@@ -213,9 +213,9 @@ func streamAnswer(s *harnessStream) string {
 // path field filled with a value the store holds.
 func sentinelReadTargets(t *testing.T, p *passHarness, owner credential) []string {
 	t.Helper()
-	var health wire.Health
-	if w := p.call(t, owner, http.MethodGet, "/api/health", nil); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &health) != nil {
-		t.Fatalf("GET /api/health = %d %s", w.Code, w.Body)
+	var health status.Status
+	if w := p.call(t, owner, http.MethodGet, "/api/status", nil); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &health) != nil {
+		t.Fatalf("GET /api/status = %d %s", w.Code, w.Body)
 	}
 	// Neither test's failed walk leaves a finding, so its read answers 404, and so does that of
 	// a backup nobody has asked for.

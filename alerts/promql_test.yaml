@@ -213,7 +213,7 @@ tests:
           - exp_labels: {severity: warning, instance: "c:8119", code: tls_reissue_failed}
             exp_annotations:
               summary: "seadex-scout reports a fault of its address: tls_reissue_failed"
-              description: "seadex-scout reports the fault tls_reissue_failed. GET /api/health/access says since when, and the log says why."
+              description: "seadex-scout reports the fault tls_reissue_failed. GET /api/status says since when, and the log says why."
           - exp_labels: {severity: warning, instance: "e:8119", code: key_file_missing}
             exp_annotations:
               summary: "seadex-scout's key file is missing"
@@ -243,9 +243,9 @@ tests:
   - name: SeadexScoutUpstreamUnavailable fires on an upstream condition only after its for
     interval: 1m
     input_series:
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="seadex-unreachable"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="seadex_unreachable"}'
         values: "1x10"
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="anilist-lookups-failing"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="anilist_lookups_failing"}'
         values: "0x10"
     alert_rule_test:
       - eval_time: 4m
@@ -254,7 +254,7 @@ tests:
       - eval_time: 5m
         alertname: SeadexScoutUpstreamUnavailable
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: seadex-unreachable}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: seadex_unreachable}
             exp_annotations:
               summary: "SeaDex is not answering, so seadex-scout cannot see new releases"
               description: "seadex-scout has not reached SeaDex at seadex.moe for about 2 hours, usually an outage at SeaDex itself. Findings and the Torznab feed are kept, and the alert resolves on its own. If other websites fail too, check this host's network."
@@ -262,13 +262,13 @@ tests:
   - name: SeadexScoutUpstreamUnavailable fires on a stale animap map
     interval: 1m
     input_series:
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="mapping-stale"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="mapping_stale"}'
         values: "1x10"
     alert_rule_test:
       - eval_time: 5m
         alertname: SeadexScoutUpstreamUnavailable
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: mapping-stale}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: mapping_stale}
             exp_annotations:
               summary: "The animap map has not updated for over 8 checks"
               description: "seadex-scout could not load a new animap release for over 8 checks, because the download failed or animap's checks refused it. It keeps using the map it has. The mapping status block in the web UI's Sources settings shows since when, the release it could not load and why."
@@ -276,9 +276,9 @@ tests:
   - name: SeadexScoutLibraryDegraded fires per arr only after its for
     interval: 1m
     input_series:
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="library-walk-empty",id="radarr"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="library_walk_empty",id="radarr"}'
         values: "1x10"
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="library-walk-empty",id="sonarr"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="library_walk_empty",id="sonarr"}'
         values: "0x10"
     alert_rule_test:
       - eval_time: 4m
@@ -287,7 +287,7 @@ tests:
       - eval_time: 5m
         alertname: SeadexScoutLibraryDegraded
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: library-walk-empty, id: radarr}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: library_walk_empty, id: radarr}
             exp_annotations:
               summary: "radarr listed no item on the last 2 full checks"
               description: "On the last 2 full checks, radarr answered its series or movie list with no item, so seadex-scout kept that library as last read. Check the library in radarr and its tag filters."
@@ -704,13 +704,13 @@ tests:
     input_series:
       - series: 'seadex_scout_condition{instance="a:8119",code="no_feed_key"}'
         values: "1x6"
-      - series: 'seadex_scout_condition{instance="a:8119",code="seadex-catalogue-fetch-failing"}'
+      - series: 'seadex_scout_condition{instance="a:8119",code="seadex_catalogue_fetch_failing"}'
         values: "1x6"
-      - series: 'seadex_scout_condition{instance="a:8119",code="seadex-window-oversize"}'
+      - series: 'seadex_scout_condition{instance="a:8119",code="seadex_window_oversize"}'
         values: "1x6"
-      - series: 'seadex_scout_condition{instance="a:8119",code="anilist-lookups-failing"}'
+      - series: 'seadex_scout_condition{instance="a:8119",code="anilist_lookups_failing"}'
         values: "1x6"
-      - series: 'seadex_scout_condition{instance="a:8119",code="library-walk-partial",id="sonarr"}'
+      - series: 'seadex_scout_condition{instance="a:8119",code="library_walk_partial",id="sonarr"}'
         values: "1x6"
     alert_rule_test:
       - eval_time: 5m
@@ -723,22 +723,22 @@ tests:
       - eval_time: 5m
         alertname: SeadexScoutUpstreamUnavailable
         exp_alerts:
-          - exp_labels: {severity: warning, instance: "a:8119", code: seadex-catalogue-fetch-failing}
+          - exp_labels: {severity: warning, instance: "a:8119", code: seadex_catalogue_fetch_failing}
             exp_annotations:
               summary: "seadex-scout cannot download the full SeaDex catalogue"
               description: "The last 2 full SeaDex catalogue downloads failed, so releases removed or edited on SeaDex are missed. Findings are kept. The SeaDex status block in the web UI names the failure. It clears after the next full check."
-          - exp_labels: {severity: warning, instance: "a:8119", code: seadex-window-oversize}
+          - exp_labels: {severity: warning, instance: "a:8119", code: seadex_window_oversize}
             exp_annotations:
               summary: "SeaDex changed too much at once for the quick check"
               description: "SeaDex reported more changes than the quick check downloads at once, so new releases can take a day to appear. Findings are kept. It usually clears on its own. If it lasts over a day, check the container's clock."
-          - exp_labels: {severity: warning, instance: "a:8119", code: anilist-lookups-failing}
+          - exp_labels: {severity: warning, instance: "a:8119", code: anilist_lookups_failing}
             exp_annotations:
               summary: "AniList is not answering title lookups"
               description: "Title lookups at AniList failed on the last 2 full checks. Anime that need a lookup are not compared and keep their findings. AniList is usually down or rate limiting. If other websites fail too, check this host's network."
       - eval_time: 5m
         alertname: SeadexScoutLibraryDegraded
         exp_alerts:
-          - exp_labels: {severity: warning, instance: "a:8119", code: library-walk-partial, id: sonarr}
+          - exp_labels: {severity: warning, instance: "a:8119", code: library_walk_partial, id: sonarr}
             exp_annotations:
               summary: "sonarr could not return the files of some titles"
               description: "On the last 2 full checks, sonarr did not return some series' episodes or films' files. Those titles are not compared and keep their findings. The sonarr status block in the web UI's Connections settings lists them."

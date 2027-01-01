@@ -120,10 +120,10 @@ func TestProblemLines(t *testing.T) {
 		}
 		rec := observe(healthstate.SeaDexFacts{Observed: true, Unreachable: true, UnreachableEscalated: true}, t0)
 		wantLine(t, rec, "condition.state.began", slog.LevelError,
-			map[string]string{"component": seadexID, "code": "seadex-unreachable", "condition": "seadex-unreachable"})
+			map[string]string{"component": seadexID, "code": "seadex_unreachable", "condition": "seadex-unreachable"})
 		rec = observe(healthstate.SeaDexFacts{Observed: true}, t0.Add(time.Hour))
 		wantLine(t, rec, "condition.state.ended", slog.LevelInfo,
-			map[string]string{"component": seadexID, "code": "seadex-unreachable", "condition": "seadex-unreachable", "duration_ms": "3600000"})
+			map[string]string{"component": seadexID, "code": "seadex_unreachable", "condition": "seadex-unreachable", "duration_ms": "3600000"})
 	})
 
 	t.Run("Unconfigure ends a trouble and says nothing of an OK component", func(t *testing.T) {
@@ -197,7 +197,7 @@ func TestAStaleMapWorsensOnce(t *testing.T) {
 		})
 		return rec
 	}
-	stale := map[string]string{"component": mappingID, "code": "mapping-stale", "condition": "mapping-stale"}
+	stale := map[string]string{"component": mappingID, "code": "mapping_stale", "condition": "mapping-stale"}
 	wantLine(t, load(true, time.Hour), "condition.state.began", slog.LevelWarn, map[string]string{"component": mappingID, "code": "mapping_stale"})
 	wantLine(t, load(true, 4*time.Hour), "condition.state.changed", slog.LevelError, stale)
 	wantNoLine(t, load(true, 5*time.Hour))

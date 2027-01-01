@@ -121,34 +121,34 @@ func TestConditionsFromFailingStates(t *testing.T) {
 		},
 		"an escalated empty walk": {
 			c:    cond(healthstate.KindArr, "sonarr", healthstate.Arr(&healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkEmpty, EmptyStreak: esc})),
-			want: []series{{Code: "library-walk-empty", ID: "sonarr"}},
+			want: []series{{Code: "library_walk_empty", ID: "sonarr"}},
 		},
 		"an escalated partial walk": {
 			c:    cond(healthstate.KindArr, "radarr", healthstate.Arr(&healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkPartial, PartialStreak: esc})),
-			want: []series{{Code: "library-walk-partial", ID: "radarr"}},
+			want: []series{{Code: "library_walk_partial", ID: "radarr"}},
 		},
 		"a first empty walk is Degraded": {
 			c: cond(healthstate.KindArr, "sonarr", healthstate.Arr(&healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkEmpty, EmptyStreak: 1})),
 		},
 		"SeaDex unreachable": {
 			c:    cond(healthstate.KindSeaDex, "", healthstate.SeaDex(&healthstate.SeaDexFacts{Observed: true, Unreachable: true, UnreachableEscalated: true})),
-			want: []series{{Code: "seadex-unreachable"}},
+			want: []series{{Code: "seadex_unreachable"}},
 		},
 		"SeaDex window oversize": {
 			c:    cond(healthstate.KindSeaDex, "", healthstate.SeaDex(&healthstate.SeaDexFacts{Observed: true, Oversize: true, OversizeEscalated: true})),
-			want: []series{{Code: "seadex-window-oversize"}},
+			want: []series{{Code: "seadex_window_oversize"}},
 		},
 		"SeaDex catalogue failing": {
 			c:    cond(healthstate.KindSeaDex, "", healthstate.SeaDex(&healthstate.SeaDexFacts{Observed: true, CatalogueFailures: esc})),
-			want: []series{{Code: "seadex-catalogue-fetch-failing"}},
+			want: []series{{Code: "seadex_catalogue_fetch_failing"}},
 		},
 		"AniList lookups failing": {
 			c:    cond(healthstate.KindAniList, "", healthstate.AniList(&healthstate.AniListFacts{Observed: true, DegradedStreak: esc})),
-			want: []series{{Code: "anilist-lookups-failing"}},
+			want: []series{{Code: "anilist_lookups_failing"}},
 		},
 		"the mapping stale": {
 			c:    cond(healthstate.KindMapping, "", clocked(healthstate.Mapping(&healthstate.MappingFacts{Observed: true, Refused: true}, at))),
-			want: []series{{Code: "mapping-stale"}},
+			want: []series{{Code: "mapping_stale"}},
 		},
 		"no feed key": {
 			c:    cond(healthstate.KindIndexer, "", healthstate.Indexer(&healthstate.IndexerFacts{NoFeedKey: true})),
@@ -162,7 +162,7 @@ func TestConditionsFromFailingStates(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			in := &obs.Inputs{Conditions: []healthstate.Condition{tc.c}}
+			in := &obs.Inputs{Components: []healthstate.Condition{tc.c}}
 			known, active := split(in)
 			if !slices.Equal(active, tc.want) {
 				t.Errorf("active = %+v, want %+v", active, tc.want)
@@ -181,18 +181,18 @@ func TestConditionsFromRejectedSecrets(t *testing.T) {
 	prowlarr := series{Code: "secret_rejected", ID: "prowlarr_key"}
 	m := obs.New("v3.0.0-test")
 	p := newConditionStore(t)
-	var off []string
-	p.tables.KeysOff = func() []string { return off }
+	var off []healthstate.KeyOff
+	p.tables.KeysOff = func() []healthstate.KeyOff { return off }
 	m.WatchConditions(p.st, p.tables)
 	wantCondition(t, m, "no key turned off", sonarr, 0)
-	off = []string{"sonarr_api_key"}
+	off = []healthstate.KeyOff{{Name: "sonarr_api_key"}}
 	wantCondition(t, m, "the Sonarr gate's key turned off", sonarr, 1)
 	wantCondition(t, m, "the Sonarr gate's key turned off", prowlarr, 0)
 	off = nil
 	wantCondition(t, m, "the key in use again", sonarr, 0)
 
 	t.Run("a stored Credentials condition sets no secret series", func(t *testing.T) {
-		in := &obs.Inputs{Conditions: []healthstate.Condition{
+		in := &obs.Inputs{Components: []healthstate.Condition{
 			cond(healthstate.KindCredentials, "", healthstate.Verdict{State: healthstate.Failing, Reason: "credential_disabled"}),
 			cond(healthstate.KindProwlarr, "nyaa", healthstate.Verdict{State: healthstate.Failing, Reason: "credential_disabled"}),
 		}}
@@ -245,8 +245,8 @@ func wantCondition(t *testing.T, m *obs.Metrics, what string, p series, want flo
 func TestConditionSeries(t *testing.T) {
 	m := obs.New("v3.0.0-test")
 	p := newConditionStore(t)
-	var keysOff []string
-	p.tables.KeysOff = func() []string { return keysOff }
+	var keysOff []healthstate.KeyOff
+	p.tables.KeysOff = func() []healthstate.KeyOff { return keysOff }
 	m.WatchConditions(p.st, p.tables)
 	corrupt := plain("store_damaged")
 	walk := series{Code: "walk_failed", ID: "sonarr"}
@@ -273,7 +273,7 @@ func TestConditionSeries(t *testing.T) {
 	wantCondition(t, m, "a complete walk", walk, 0)
 
 	secret := series{Code: "secret_rejected", ID: "prowlarr_key"}
-	keysOff = []string{"prowlarr_key"}
+	keysOff = []healthstate.KeyOff{{Name: "prowlarr_key"}}
 	wantCondition(t, m, "a turned-off key", secret, 1)
 	keysOff = nil
 	wantCondition(t, m, "the key in use again", secret, 0)
@@ -370,7 +370,7 @@ func TestFailedReadServesTheLastRun(t *testing.T) {
 func TestConditionSeriesDropAnUndeclaredSecret(t *testing.T) {
 	m := obs.New("v3.0.0-test")
 	p := newConditionStore(t)
-	p.tables.KeysOff = func() []string { return []string{"NOT_A_SECRET"} }
+	p.tables.KeysOff = func() []healthstate.KeyOff { return []healthstate.KeyOff{{Name: "NOT_A_SECRET"}} }
 	m.WatchConditions(p.st, p.tables)
 	fams, err := m.Gather(t.Context())
 	if err == nil {

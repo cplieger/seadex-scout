@@ -192,7 +192,7 @@ func problemArgs(id string, j *judged) []any {
 	}
 	args = append(args, "code", cmp.Or(string(j.Condition), j.Reason))
 	if j.Condition != "" {
-		args = append(args, degradation.AttrCondition, string(j.Condition))
+		args = append(args, degradation.AttrCondition, j.Condition.Logged())
 	}
 	if j.failure != nil {
 		args = append(args, slog.Group("failure", arrwalk.LogAttrs(*j.failure, true)...))

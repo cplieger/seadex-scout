@@ -1,4 +1,19 @@
 {
+  "conditions": [
+    {
+      "since": "2026-11-09T12:00:00Z",
+      "code": "store_damaged",
+      "id": "seadex-scout",
+      "level": "problem"
+    },
+    {
+      "since": "2026-11-09T12:00:00Z",
+      "code": "walk_failed",
+      "id": "sonarr",
+      "level": "problem"
+    }
+  ],
+  "time_zone": "Europe/Paris",
   "components": [
     {
       "since": "2026-11-09T12:00:00Z",

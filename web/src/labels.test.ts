@@ -118,6 +118,7 @@ const UNLABELLED = new Map([
   ["LibrarySort", "a list query's value, sent as the address holds it"],
   ["LogOrder", "a list query's value, sent as the address holds it"],
   ["ExportFormat", "an export link's query value, sent as the link holds it"],
+  ["FactKind", "how a fact of a condition is written; no page shows it"],
   ["RangeUnit", "a field error's range unit, read with its bounds and never shown alone"],
   ["CopyShape", "the copy row's union tag, never shown"],
   ["Column", "a choice of the display settings, worded by their page"],

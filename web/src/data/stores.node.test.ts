@@ -4,8 +4,8 @@ import { ENDPOINTS } from "../api/client.gen.js";
 import { golden, olderActivity, queriesOf, refuseCursors, useFake } from "../test-support/fake.js";
 import { type ActivityStore, createActivityStore } from "./activity.js";
 import { createFeedStore, createReleasesStore } from "./feed.js";
-import { createHealthStore } from "./health.js";
 import { createLibraryStore } from "./library.js";
+import { createStatusStore } from "./status.js";
 
 const server = useFake();
 
@@ -101,12 +101,13 @@ describe("each store loads its endpoint's wire golden", () => {
     expect(queriesOf(server(), "library.list").slice(5)).toEqual([""]);
   });
 
-  it("health: one store key per component id, and the notices", async () => {
-    server().answer(ENDPOINTS["health.get"], golden(ENDPOINTS["health.get"], "health"));
-    const s = createHealthStore();
+  it("status: what is wrong, one store key per component id, and the notices", async () => {
+    server().answer(ENDPOINTS["status.get"], golden(ENDPOINTS["status.get"], "status"));
+    const s = createStatusStore();
     expect((await s.load()).ok).toBe(true);
     expect(s.ids.value).toEqual(["arr:sonarr", "indexer", "anilist", "seadex", "store"]);
     expect(s.components.get("store")?.state).toBe("failing");
+    expect(s.conditions.value.map((c) => c.code)).toEqual(["store_damaged", "walk_failed"]);
     expect(s.components.get("anilist")?.gate).toEqual({
       code: "slowed",
       health: "degraded",

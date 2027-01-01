@@ -43,7 +43,7 @@ func newAPI(cfg *Config, log *slog.Logger) (*httpwire.API, httpserver.Credential
 	if err != nil {
 		return nil, none, err
 	}
-	api, err := httpwire.New(table, bindings(&cfg.Deps, &binder{rows: rowsOf(table), hold: cfg.Hold, held: heldHealth{cfg}}, log),
+	api, err := httpwire.New(table, bindings(&cfg.Deps, &binder{rows: rowsOf(table), hold: cfg.Hold, held: heldStatus{cfg}}, log),
 		httpwire.WithGuard(guard),
 		httpwire.WithHold(streamCap()),
 		httpwire.WithCursorOwner(func(p httpwire.Principal) string { return cmp.Or(p.Hint(), p.Credential()) }),
@@ -100,7 +100,7 @@ func rowsOf(t *httpwire.Table) map[string]*httpwire.Endpoint {
 type binder struct {
 	rows map[string]*httpwire.Endpoint
 	hold store.Reason
-	held heldHealth
+	held heldStatus
 }
 
 // bindJSON binds the JSON row name to h. A write acts for the admitted

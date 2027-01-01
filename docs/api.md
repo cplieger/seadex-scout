@@ -80,6 +80,26 @@ They are read and saved like the sections above, with a tag, a `check` before th
 
 A new `address` is refused with `address_opened_elsewhere` at its field unless you send it from a page that was opened there, so a mistyped name never shuts you out. [Security](hardening.md#the-address-of-seadex-scout) says what the address is for.
 
+## What is wrong now
+
+`GET /api/status` answers with a key that has the right `view`, and also while the store cannot be opened. `conditions` lists what is wrong now, and is empty while nothing is:
+
+```json
+{
+  "conditions": [
+    { "code": "walk_failed", "id": "sonarr", "level": "problem", "since": "2026-11-09T12:00:00Z" }
+  ]
+}
+```
+
+- `code` says what is wrong, and `level` whether it is a `problem` or a `warning`. Problems come first. A later version can have more codes, so let a program show one it does not know as it is.
+- `id` names what it is about, such as `sonarr`, and is empty where there is only one.
+- `since` is when it began. `facts` has numbers and times where a code has some, such as the room left on a disk.
+
+`GET /api/status/codes/all` lists every code with its meaning. The metric `seadex_scout_condition` is at `1` for the same codes, so an alert and this list say the same. The two about late checks, `deadline_passed` and `full_check_stale`, have [metrics of their own](monitoring.md#metrics).
+
+`components` has the state of each part, such as Sonarr's library or the indexer, also while it is fine or only degraded. `GET /api/status/components/{component}` adds its details. `time_zone` is the time zone that seadex-scout goes by. `notices` tells of a restore in the last week, and `work` what runs now and when the next full check comes.
+
 ## The backups
 
 | Call | What it does |
@@ -101,11 +121,11 @@ A script makes a backup before an update with a key that has the right `settings
 curl --cacert bundle.pem -H "Authorization: Bearer $KEY" -X POST https://192.0.2.10:9119/api/backups/make
 ```
 
-A restore replaces what was saved since the backup, as the README's [Backups](../README.md#backups) lists. Send the `run` of the list and a random `wish` of 16 to 64 characters. The answer is `202` with the time in `asked`. seadex-scout then ends, and its next start brings the backup back before it opens the store, so the container needs a restart policy. After that `change` in the state has your `wish` and an `ended`. With `refused` nothing has changed, and the word says why. For a week after a restore `GET /api/health` has a notice `store_restored`. Its `feed_keys_off` says that the feed keys of the backup are off, because the store of that day could not say which of them were revoked since: make a new one and put it into Sonarr and Radarr.
+A restore replaces what was saved since the backup, as the README's [Backups](../README.md#backups) lists. Send the `run` of the list and a random `wish` of 16 to 64 characters. The answer is `202` with the time in `asked`. seadex-scout then ends, and its next start brings the backup back before it opens the store, so the container needs a restart policy. After that `change` in the state has your `wish` and an `ended`. With `refused` nothing has changed, and the word says why. For a week after a restore `GET /api/status` has a notice `store_restored`. Its `feed_keys_off` says that the feed keys of the backup are off, because the store of that day could not say which of them were revoked since: make a new one and put it into Sonarr and Radarr.
 
 When the store of today is damaged, `asks` in the list has `today_unreadable:seadex-scout`: what only that store holds is lost with the restore. To agree, send the same text in `agreed`. Without it the answer is `409` `backup_not_agreed`, and seadex-scout does not end. When the damage shows only at the next start, `refused` says `today_unreadable`. Then send the call again with that text in `agreed` and a new `wish`.
 
-The calls work while the store of the findings cannot be opened, too, so you can bring a backup back then without the command on the server. Type the API keys of Sonarr, Radarr and Prowlarr again after that, because no backup holds a key. `GET /api/health` answers then as well, with what is wrong in the component `store`.
+The calls work while the store of the findings cannot be opened, too, so you can bring a backup back then without the command on the server. Type the API keys of Sonarr, Radarr and Prowlarr again after that, because no backup holds a key. `GET /api/status` answers then as well, with what is wrong with the store in `conditions`.
 
 ### A backup in the first setup
 
@@ -272,7 +292,7 @@ Verifying an entry (`POST /api/entries/{al_id}/verify`) only reads. It asks the 
 
 ## Calls that failed
 
-A failed call to Sonarr or Radarr is a `failure` with its `code` and, where the call itself failed, a `sentence` you can show as it is, such as `Nothing answers at the server's address and port.` It holds no address, no name and no key. Its words can change in any release, so let a program read `code`, `cause` and `status`. `GET /api/health` tells the last failed call to Prowlarr, SeaDex, AniList and animap the same way in `call`, with a `sentence` and, where it is known, the `cause`. Its `work.next_full_check` is when the next full check comes by itself, absent while one is due. After a check that could not read Sonarr, Radarr or SeaDex, one comes sooner once they answer again.
+A failed call to Sonarr or Radarr is a `failure` with its `code` and, where the call itself failed, a `sentence` you can show as it is, such as `Nothing answers at the server's address and port.` It holds no address, no name and no key. Its words can change in any release, so let a program read `code`, `cause` and `status`. `GET /api/status` tells the last failed call to Prowlarr, SeaDex, AniList and animap the same way in `call`, with a `sentence` and, where it is known, the `cause`. Its `work.next_full_check` is when the next full check comes by itself, absent while one is due. After a check that could not read Sonarr, Radarr or SeaDex, one comes sooner once they answer again.
 
 ## Testing a connection
 

@@ -121,7 +121,7 @@ func TestHoldLetsPeopleSignIn(t *testing.T) {
 	}
 	for _, row := range []struct{ method, target string }{
 		{http.MethodGet, "/api/library"},
-		{http.MethodGet, "/api/health/arr:sonarr"},
+		{http.MethodGet, "/api/status/components/arr:sonarr"},
 		{http.MethodGet, "/api/library/export?format=csv"},
 		{http.MethodPost, "/api/store/verify"},
 		{http.MethodPost, "/api/entries/1/ignore"},
@@ -136,8 +136,8 @@ func TestHoldLetsPeopleSignIn(t *testing.T) {
 	reader, _ := creds.bearer(t, time.Time{}, reading...)
 	for who, as := range map[string]caller{"the owner": owner, "a key": reader} {
 		for target, want := range map[string]string{
-			"/api/health":       `{"id":"store","kind":"store","state":"failing","reason":"store_format"}`,
-			"/api/health/store": `"conditions":[{"code":"store_format","id":"seadex-scout","level":"problem","since":"2026-11-09T12:00:00Z"}]`,
+			"/api/status":                  `{"id":"store","kind":"store","state":"failing","reason":"store_format"}`,
+			"/api/status/components/store": `"conditions":[{"code":"store_format","id":"seadex-scout","level":"problem","since":"2026-11-09T12:00:00Z"}]`,
 		} {
 			if w := ask(http.MethodGet, target, as); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
 				t.Errorf("%s of %s = %d %s, want 200 with %s", target, who, w.Code, w.Body, want)

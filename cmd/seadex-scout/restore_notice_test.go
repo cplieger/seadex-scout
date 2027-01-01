@@ -33,7 +33,7 @@ func TestRestoreNotice(t *testing.T) {
 
 	restored := func() []wire.Notice {
 		var out []wire.Notice
-		for _, n := range apiHealth(t, p.c.reads).Notices {
+		for _, n := range apiStatus(t, p.c.reads).Notices {
 			if n.Kind == wire.NoticeStoreRestored {
 				out = append(out, n)
 			}

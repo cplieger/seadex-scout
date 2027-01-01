@@ -30,11 +30,11 @@ func (p *passHarness) testConnection(t *testing.T, c credential, arr, url string
 	return w.Code, decodeAnswer[wire.ConnectionCheck](t, "the connection test", w, http.StatusOK), gateEnvelope{}
 }
 
-// keyVerdict is the named secret's line in GET /api/health/credentials.
+// keyVerdict is the named secret's line in GET /api/status/components/credentials.
 func (p *passHarness) keyVerdict(t *testing.T, c credential, name settings.SecretName) wire.CredentialSecret {
 	t.Helper()
-	var d wire.HealthDetail
-	p.readAPI(t, c, "/api/health/credentials", &d)
+	var d wire.ComponentDetail
+	p.readAPI(t, c, "/api/status/components/credentials", &d)
 	if d.Credentials != nil {
 		for i := range d.Credentials.Secrets {
 			if s := d.Credentials.Secrets[i]; isSecret(&s, name) {

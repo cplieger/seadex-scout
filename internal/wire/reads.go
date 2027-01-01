@@ -93,15 +93,6 @@ type SkippedArr struct {
 	Reason  string      `json:"reason"`
 }
 
-// Health is GET /api/health's answer: every component of the current
-// configuration, the notices that stand, and the executor's work.
-type Health struct {
-	Components []Component `json:"components"`
-	Notices    []Notice    `json:"notices"`
-	Work       Work        `json:"work"`
-	Envelope
-}
-
 // Work is what the executor runs now, read from its memory: Running is
 // absent while no pass runs, and Queued is in queue order. NextFullCheck is when the
 // next full check comes by itself, absent while one is due: after a check that could
@@ -141,7 +132,7 @@ type Notice struct {
 }
 
 // Component is one health component's state. ID is the string a client
-// passes back to GET /api/health/{component}. Failure is the arr
+// passes back to GET /api/status/components/{component}. Failure is the arr
 // failure behind an arr's state, Call why the last call to another service failed, Gate
 // the state of the upstream gate its calls go through, read when the answer is built.
 type Component struct {
@@ -180,11 +171,11 @@ type GatePool struct {
 	Reported  bool       `json:"reported"`
 }
 
-// HealthDetail is GET /api/health/{component}'s answer: the component and
+// ComponentDetail is GET /api/status/components/{component}'s answer: the component and
 // its kind's facts: the series an arr's last walk could not read, a Prowlarr
 // scope's calls, the credentials, or what is wrong with the store or with how
 // people reach the app.
-type HealthDetail struct {
+type ComponentDetail struct {
 	Walk        *ArrWalkDetail     `json:"walk,omitempty"`
 	Prowlarr    *ProwlarrDetail    `json:"prowlarr,omitempty"`
 	Credentials *CredentialsDetail `json:"credentials,omitempty"`

@@ -26,6 +26,11 @@ export type Column = "action" | "arr" | "group" | "monitored" | "scope" | "since
 
 export type ComponentKind = "scout" | "arr" | "arr_watch" | "seadex" | "anilist" | "mapping" | "indexer" | "prowlarr" | "store" | "credentials" | "access";
 
+/** The values ConditionCode lists. An answer may carry another one, which a later server added: show it as it is. */
+export type ConditionCodeListed = "pass_failed" | "deadline_passed" | "full_check_stale" | "walk_failed" | "library_walk_partial" | "library_walk_empty" | "no_feed_key" | "secret_rejected" | "seadex_unreachable" | "seadex_catalogue_fetch_failing" | "seadex_window_oversize" | "anilist_lookups_failing" | "mapping_stale" | "store_unreadable" | "store_format" | "store_update_failed" | "store_lost" | "store_end_unknown" | "store_gone" | "store_damaged" | "store_saves_failing" | "store_limit_reached" | "store_limit_near" | "store_disk_low" | "store_log_long" | "backup_folder_gone" | "backup_failed" | "backup_late" | "backup_old_stay" | "settings_unconfirmed" | "settings_invalid" | "tls_root_expiring" | "tls_reissue_failed" | "tls_leaf_file_unwritten" | "tls_candidate_root_invalid" | "trusted_proxies_refused" | "trusted_proxies_unverifiable" | "host_list_refused" | "host_list_empty" | "host_setting_refused" | "key_file_missing" | "key_file_foreign" | "accounts_unavailable";
+
+export type ConditionCode = ConditionCodeListed | (string & {});
+
 export type ConnectionOutcome = "connected" | "failed";
 
 export type ConnectionReason = "key" | "base_path" | "url" | "wrong_app" | "unsupported" | "not_arr_api" | "server";
@@ -37,6 +42,8 @@ export type DismissalOutcome = "dismissed" | "restored" | "changed" | "nothing_t
 export type Effect = "deletes" | "trusts" | "shares" | "starts";
 
 export type ExportFormat = "md" | "csv" | "json";
+
+export type FactKind = "number" | "text" | "instant";
 
 export type FeedWithheld = "no_stated_run" | "series_not_in_sonarr" | "no_mapping" | "filtered" | "unobtainable";
 
@@ -142,12 +149,14 @@ export const ENUM_VALUES = {
   CancelState: ["dropped", "stopping"],
   Column: ["action", "arr", "group", "monitored", "scope", "since", "size", "title", "verdict"],
   ComponentKind: ["scout", "arr", "arr_watch", "seadex", "anilist", "mapping", "indexer", "prowlarr", "store", "credentials", "access"],
+  ConditionCode: ["pass_failed", "deadline_passed", "full_check_stale", "walk_failed", "library_walk_partial", "library_walk_empty", "no_feed_key", "secret_rejected", "seadex_unreachable", "seadex_catalogue_fetch_failing", "seadex_window_oversize", "anilist_lookups_failing", "mapping_stale", "store_unreadable", "store_format", "store_update_failed", "store_lost", "store_end_unknown", "store_gone", "store_damaged", "store_saves_failing", "store_limit_reached", "store_limit_near", "store_disk_low", "store_log_long", "backup_folder_gone", "backup_failed", "backup_late", "backup_old_stay", "settings_unconfirmed", "settings_invalid", "tls_root_expiring", "tls_reissue_failed", "tls_leaf_file_unwritten", "tls_candidate_root_invalid", "trusted_proxies_refused", "trusted_proxies_unverifiable", "host_list_refused", "host_list_empty", "host_setting_refused", "key_file_missing", "key_file_foreign", "accounts_unavailable"],
   ConnectionOutcome: ["connected", "failed"],
   ConnectionReason: ["key", "base_path", "url", "wrong_app", "unsupported", "not_arr_api", "server"],
   CopyShape: ["judged", "hidden", "kept"],
   DismissalOutcome: ["dismissed", "restored", "changed", "nothing_to_dismiss", "not_found"],
   Effect: ["deletes", "trusts", "shares", "starts"],
   ExportFormat: ["md", "csv", "json"],
+  FactKind: ["number", "text", "instant"],
   FeedWithheld: ["no_stated_run", "series_not_in_sonarr", "no_mapping", "filtered", "unobtainable"],
   Flag: ["1", "0"],
   GateCode: ["held", "slowed", "unreachable", "credential_wait", "credential_disabled", "paced"],
@@ -680,8 +689,32 @@ export interface ClosedValue {
 }
 
 /**
+ * Code declares one kind of condition. An app's API serves its Codes as they
+ * are, so a client built before a code existed still learns its level,
+ * urgency and facts.
+ */
+export interface Code {
+  /** Name is snake case and stable; a new name is a release-note line. */
+  name: string;
+  /**
+   * Subject is what an instance is ("connection", "owner"), the key
+   * Series reads in its configured map; "" for a code with no instance.
+   */
+  subject?: string;
+  level: Level;
+  /** Urgent puts the code on every screen. */
+  urgent: boolean;
+  /** Seen lets an instance carry Condition.Seen. */
+  seen: boolean;
+  /** Facts are the facts an instance carries, in order. */
+  facts: FactSpec[];
+  /** Meaning is one sentence for the API reference, not for the UI. */
+  meaning: string;
+}
+
+/**
  * Component is one health component's state. ID is the string a client
- * passes back to GET /api/health/{component}. Failure is the arr
+ * passes back to GET /api/status/components/{component}. Failure is the arr
  * failure behind an arr's state, Call why the last call to another service failed, Gate
  * the state of the upstream gate its calls go through, read when the answer is built.
  */
@@ -698,7 +731,25 @@ export interface Component {
   condition?: string;
 }
 
-/** ComponentParams is GET /api/health/{component}'s path. */
+/**
+ * ComponentDetail is GET /api/status/components/{component}'s answer: the component and
+ * its kind's facts: the series an arr's last walk could not read, a Prowlarr
+ * scope's calls, the credentials, or what is wrong with the store or with how
+ * people reach the app.
+ */
+export interface ComponentDetail {
+  walk?: ArrWalkDetail;
+  prowlarr?: ProwlarrDetail;
+  credentials?: CredentialsDetail;
+  access?: AccessDetail;
+  store?: StoreDetail;
+  component: Component;
+  build: string;
+  seq: number;
+  wire: number;
+}
+
+/** ComponentParams is GET /api/status/components/{component}'s path. */
 export interface ComponentParams {
   component: string;
 }
@@ -917,6 +968,16 @@ export interface CredentialsDetail {
   feed_refused: number;
 }
 
+/** Condition is a [health.Condition] with the app's own type for its code. */
+export interface CurrentCondition {
+  since: string;
+  seen?: string;
+  facts?: Facts;
+  code: ConditionCode;
+  id: string;
+  level: Level;
+}
+
 /**
  * Dismissal is one dismissed finding: the copy it hides, the release_key and
  * action it was made against, and its groups.
@@ -1090,6 +1151,24 @@ export interface EnvelopeRange {
 export interface EpisodeRef {
   season: number;
   episode: number;
+}
+
+/** FactSpec declares one fact a code's instances carry. */
+export interface FactSpec {
+  /** Name is snake case with its kind's unit suffix. */
+  name: string;
+  kind: FactKind;
+  /** Values is a text fact's closed set, when it has one. */
+  values?: string[];
+  /** Optional lets the fact be absent, for a value that does not exist yet. */
+  optional?: boolean;
+  /**
+   * Reading marks a value that moves while the condition stands, so a
+   * change in it is not a new state of the condition.
+   */
+  reading?: boolean;
+  /** Meaning is one sentence for the API reference. */
+  meaning: string;
 }
 
 /** Factors is the section "factors": what people need to sign in. */
@@ -1350,37 +1429,6 @@ export interface GrabRecord {
   al_id?: number;
   item?: number;
   in_progress: boolean;
-}
-
-/**
- * Health is GET /api/health's answer: every component of the current
- * configuration, the notices that stand, and the executor's work.
- */
-export interface Health {
-  components: Component[];
-  notices: Notice[];
-  work: Work;
-  build: string;
-  seq: number;
-  wire: number;
-}
-
-/**
- * HealthDetail is GET /api/health/{component}'s answer: the component and
- * its kind's facts: the series an arr's last walk could not read, a Prowlarr
- * scope's calls, the credentials, or what is wrong with the store or with how
- * people reach the app.
- */
-export interface HealthDetail {
-  walk?: ArrWalkDetail;
-  prowlarr?: ProwlarrDetail;
-  credentials?: CredentialsDetail;
-  access?: AccessDetail;
-  store?: StoreDetail;
-  component: Component;
-  build: string;
-  seq: number;
-  wire: number;
 }
 
 /**
@@ -2261,6 +2309,22 @@ export interface SkippedArr {
   failure?: ArrFailure;
   arr: Arr;
   reason: string;
+}
+
+/**
+ * Status is GET /api/status's answer: what is wrong now, every component of the current
+ * configuration with its state, the notices that stand, and the executor's work. TimeZone is
+ * the name of the zone the app goes by, "" for a clock without a name.
+ */
+export interface Status {
+  conditions: CurrentCondition[];
+  time_zone?: string;
+  components: Component[];
+  notices: Notice[];
+  work: Work;
+  build: string;
+  seq: number;
+  wire: number;
 }
 
 /**

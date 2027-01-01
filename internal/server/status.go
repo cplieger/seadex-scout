@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/health/v2"
@@ -17,6 +18,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -26,16 +28,22 @@ var (
 	accessComponent = healthstate.ComponentID(healthstate.KindAccess, "")
 )
 
-// HealthList answers GET /api/health: every stored component, every component nothing stored that its gate's state judges, the
-// store's component, the notices and the executor's work.
-func (rd *Reads) HealthList(ctx context.Context, _ httpwire.Call[none, none, none, none]) (wire.Health, error) {
-	out := wire.Health{Components: []wire.Component{}, Notices: []wire.Notice{}, Work: rd.work()}
-	g, wrong := rd.gateReads(ctx), rd.Store.Conditions(ctx)
-	err := rd.read(ctx, &out.Envelope, func(r *store.ReadTx) error {
-		if err := rd.components(r, g, &out); err != nil {
+// Status answers GET /api/status: what is wrong, every stored component, every component
+// nothing stored that its gate's state judges, the store's component, the notices and the
+// executor's work.
+func (rd *Reads) Status(ctx context.Context, _ httpwire.Call[none, none, none, none]) (status.Status, error) {
+	out := status.Status{Components: []wire.Component{}, Notices: []wire.Notice{}, Work: rd.work(), TimeZone: zoneName(rd.Zone)}
+	g := rd.gateReads(ctx)
+	in := status.Inputs{Store: rd.Store.Conditions(ctx), Access: rd.access(ctx), KeysOff: g.KeysOff()}
+	err := rd.read(ctx, &out.Envelope, func(r *store.ReadTx) (err error) {
+		in.Components, err = rd.Health.Conditions(r, rd.now())
+		if err == nil {
+			err = rd.components(r, in.Components, g, &out)
+		}
+		if err != nil {
 			return err
 		}
-		out.Components = append(out.Components, storeComponentOf(wrong), accessComponentOf(rd.access(ctx)))
+		out.Components = append(out.Components, storeComponentOf(in.Store), accessComponentOf(in.Access))
 		rd.storeNotices(&out)
 		if rd.NextFull == nil {
 			return nil
@@ -47,35 +55,51 @@ func (rd *Reads) HealthList(ctx context.Context, _ httpwire.Call[none, none, non
 		return err
 	})
 	if err == nil {
+		out.Conditions = httpwire.ConditionsOf[status.ConditionCode](ctx, status.Conditions(&in, rd.now()))
 		return out, nil
 	}
 	// A store that cannot be read says so. The rest is not told, since nobody can judge it.
-	if wrong = rd.Store.Conditions(ctx); len(wrong) == 0 || ctx.Err() != nil {
+	stored := rd.Store.Conditions(ctx)
+	if len(stored) == 0 || ctx.Err() != nil {
 		return out, err
 	}
-	return troubled(rd.Build, wrong, rd.access(ctx)), nil
+	return troubled(ctx, rd.Build, stored, rd.access(ctx)), nil
 }
 
-// troubled is GET /api/health's answer while the store cannot be read: what is wrong with it,
+// troubled is GET /api/status's answer while the store cannot be read: what is wrong with it,
 // and with how people reach the app.
-func troubled(version string, stored, access []health.Condition) wire.Health {
-	return wire.Health{
-		Envelope: wire.NewEnvelope(0, version), Notices: []wire.Notice{}, Work: wire.Work{Queued: []wire.QueuedPass{}},
+func troubled(ctx context.Context, version string, stored, access []health.Condition) status.Status {
+	return status.Status{
+		Conditions: httpwire.ConditionsOf[status.ConditionCode](ctx, status.Conditions(&status.Inputs{Store: stored, Access: access}, time.Time{})),
+		Envelope:   wire.NewEnvelope(0, version), Notices: []wire.Notice{}, Work: wire.Work{Queued: []wire.QueuedPass{}},
 		Components: []wire.Component{storeComponentOf(stored), accessComponentOf(access)},
 	}
 }
 
-// heldHealth are the two health calls in the hold state.
-type heldHealth struct{ cfg *Config }
-
-func (h heldHealth) list(ctx context.Context, _ httpwire.Call[none, none, none, none]) (wire.Health, error) {
-	stored, access := h.cfg.Held(ctx)
-	return troubled(h.cfg.Version, stored, access), nil
+// zoneName is the name of the time zone that the settings have, "" for a clock without one.
+func zoneName(zone func() *time.Location) string {
+	if zone == nil {
+		return ""
+	}
+	return settingsapi.ZoneName(cmp.Or(zone(), time.Local))
 }
 
-func (h heldHealth) detail(ctx context.Context, c httpwire.Call[wire.ComponentParams, none, none, none]) (wire.HealthDetail, error) {
+// statusCodes answers GET /api/status/codes/all.
+func statusCodes(context.Context, httpwire.Call[none, none, none, none]) (health.Codes, error) {
+	return status.Codes(), nil
+}
+
+// heldStatus are the two calls in the hold state.
+type heldStatus struct{ cfg *Config }
+
+func (h heldStatus) status(ctx context.Context, _ httpwire.Call[none, none, none, none]) (status.Status, error) {
 	stored, access := h.cfg.Held(ctx)
-	out := wire.HealthDetail{Envelope: wire.NewEnvelope(0, h.cfg.Version)}
+	return troubled(ctx, h.cfg.Version, stored, access), nil
+}
+
+func (h heldStatus) component(ctx context.Context, c httpwire.Call[wire.ComponentParams, none, none, none]) (wire.ComponentDetail, error) {
+	stored, access := h.cfg.Held(ctx)
+	out := wire.ComponentDetail{Envelope: wire.NewEnvelope(0, h.cfg.Version)}
 	switch string(c.Params.Component) {
 	case storeComponent:
 		out.Component, out.Store = storeComponentOf(stored), &wire.StoreDetail{Conditions: stored}
@@ -87,26 +111,22 @@ func (h heldHealth) detail(ctx context.Context, c httpwire.Call[wire.ComponentPa
 	return out, nil
 }
 
-// HealthShown is what GET /api/health shows but for the executor's work, and how
+// StatusShown is what GET /api/status shows but for the executor's work, and how
 // many feed requests were refused: text to compare with that of another moment.
-func (rd *Reads) HealthShown(ctx context.Context) (string, error) {
-	h, err := rd.HealthList(ctx, httpwire.Call[none, none, none, none]{})
+func (rd *Reads) StatusShown(ctx context.Context) (string, error) {
+	s, err := rd.Status(ctx, httpwire.Call[none, none, none, none]{})
 	if err != nil {
 		return "", err
 	}
-	h.Envelope, h.Work = wire.Envelope{}, wire.Work{}
+	s.Envelope, s.Work = wire.Envelope{}, wire.Work{}
 	n, at := rd.Requests.Refused()
-	b, err := json.Marshal(h)
+	b, err := json.Marshal(s)
 	return fmt.Sprint(n, at, string(b)), err
 }
 
 // components adds every stored component, then every component g judges
 // that nothing stored and its gate holds in a known state.
-func (rd *Reads) components(r *store.ReadTx, g *healthstate.GateReads, out *wire.Health) error {
-	conds, err := rd.Health.Conditions(r, rd.now())
-	if err != nil {
-		return err
-	}
+func (rd *Reads) components(r *store.ReadTx, conds []healthstate.Condition, g *healthstate.GateReads, out *status.Status) error {
 	stored := make(map[string]bool, len(conds))
 	for i := range conds {
 		c, err := rd.component(&conds[i], g)
@@ -156,7 +176,7 @@ func runningPass(r *passes.Running) *wire.RunningPass {
 
 // storeNotices adds the newest restore's notice while it is inside
 // store.NoticeKept.
-func (rd *Reads) storeNotices(out *wire.Health) {
+func (rd *Reads) storeNotices(out *status.Status) {
 	cutoff := rd.now().Add(-store.NoticeKept)
 	restore := rd.Store.Restored()
 	if !restore.At.After(cutoff) {
@@ -242,9 +262,9 @@ func accessComponentOf(wrong []health.Condition) wire.Component {
 	return wire.Component{ID: accessComponent, Kind: wire.ComponentAccess, State: wire.HealthState(v.State), Reason: v.Reason}
 }
 
-func (rd *Reads) healthDetail(ctx context.Context, c httpwire.Call[wire.ComponentParams, none, none, none]) (wire.HealthDetail, error) {
+func (rd *Reads) componentDetail(ctx context.Context, c httpwire.Call[wire.ComponentParams, none, none, none]) (wire.ComponentDetail, error) {
 	id := string(c.Params.Component)
-	var out wire.HealthDetail
+	var out wire.ComponentDetail
 	if id == storeComponent {
 		wrong := rd.Store.Conditions(ctx)
 		out.Component, out.Store = storeComponentOf(wrong), &wire.StoreDetail{Conditions: append([]health.Condition{}, wrong...)}
@@ -262,7 +282,7 @@ func (rd *Reads) healthDetail(ctx context.Context, c httpwire.Call[wire.Componen
 		return rd.componentFacts(r, g, &out)
 	})
 	if err == nil && !held {
-		return wire.HealthDetail{}, &httpwire.Error{Code: wire.CodeNotFound, Message: "the configuration holds no such health component"}
+		return wire.ComponentDetail{}, &httpwire.Error{Code: wire.CodeNotFound, Message: "the configuration holds no such health component"}
 	}
 	return out, err
 }
@@ -318,7 +338,7 @@ func (rd *Reads) unobserved(r *store.ReadTx, id string, g *healthstate.GateReads
 // componentFacts adds the facts a component's own kind keeps: an arr's
 // unread series, a Prowlarr scope's calls, the credentials' secrets with
 // their verdicts in g and inbound signals.
-func (rd *Reads) componentFacts(r *store.ReadTx, g *healthstate.GateReads, out *wire.HealthDetail) error {
+func (rd *Reads) componentFacts(r *store.ReadTx, g *healthstate.GateReads, out *wire.ComponentDetail) error {
 	switch out.Component.Kind {
 	case wire.ComponentProwlarr:
 		_, scope, err := healthstate.ParseComponentID(out.Component.ID)

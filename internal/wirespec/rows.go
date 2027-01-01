@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
@@ -17,6 +18,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/signin"
+	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -263,10 +265,10 @@ func actions() []httpwire.Endpoint {
 			Status:  http.StatusAccepted,
 			Summary: "Start a pass",
 			Description: "Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position " +
-				"counts the requests ahead of it. Progress arrives as run_progress frames, which GET " + Prefix + "/health's " +
+				"counts the requests ahead of it. Progress arrives as run_progress frames, which GET " + Prefix + "/status's " +
 				"work answers, and the start and the result as runs changes. 409 job_running, with no pass in the " +
 				"body and nothing queued, while a pass of that kind or a full check is queued or running; GET " +
-				Prefix + "/health's work names it. 503 queue_full when the queue holds 16 requests.",
+				Prefix + "/status's work names it. 503 queue_full when the queue holds 16 requests.",
 		},
 		{
 			Name: "passes.cancel", Method: http.MethodPost, Path: "/passes/{id}/cancel", Access: triaging, Owners: []*httpwire.Owner{passes.Owner, storeOwner},
@@ -288,7 +290,7 @@ func actions() []httpwire.Endpoint {
 			Description: "Queues a pass of kind entry and answers 202: the entry's SeaDex record and arr items read " +
 				"fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer " +
 				"has is deleted with every copy naming it and their dismissals. 409 job_running, with no pass in the " +
-				"body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET " + Prefix + "/health's work names it. " +
+				"body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET " + Prefix + "/status's work names it. " +
 				"404 not_found when nothing the store holds names the id; 503 queue_full when the queue is full.",
 		},
 		{
@@ -464,14 +466,17 @@ func reads() []httpwire.Endpoint {
 		get("feed.get", "/feed", view, reflect.TypeFor[wire.Feed](), "The feed snapshot",
 			"What the Torznab feed serves now: each scope's setup and served item count, and the publish that built it."),
 		releases,
-		get("health.get", "/health", view, reflect.TypeFor[wire.Health](), "Every health component",
-			"Each component's state, reason and since, with its arr failure where it has one, "+
-				"and the notices that stand, such as a store restore of the last 7 days; and the executor's work from its memory: "+
+		get("status.get", "/status", view, reflect.TypeFor[status.Status](), "What is wrong, and what runs",
+			"Conditions is what is wrong now, the problems first: the same that the metric seadex_scout_condition has at 1. "+
+				"Components has the state, reason and since of each part, with its arr failure where it has one, also while nothing is wrong, "+
+				"and notices what happened that you should know, such as a store restore of the last 7 days. Work is what the executor does now: "+
 				"the running pass's id, kind, phase, step and start, and each queued request's id and kind."),
-		byPath(get("health.component.get", "/health/{component}", view, reflect.TypeFor[wire.HealthDetail](), "One health component",
-			"The component named by an id from GET "+Prefix+"/health, escaped as one path segment, with the facts "+
+		byPath(get("status.component.get", "/status/components/{component}", view, reflect.TypeFor[wire.ComponentDetail](), "One component",
+			"The component named by an id from GET "+Prefix+"/status, escaped as one path segment, with the facts "+
 				"of its kind. 404 not_found for an id the configuration does not hold."),
 			reflect.TypeFor[wire.ComponentParams]()),
+		get("status.codes.all", "/status/codes/all", view, reflect.TypeFor[health.Codes](), "What can be wrong",
+			"Every code that a condition can have: what it means, whether it is a problem or a warning, what its id names, and its facts."),
 		get("tags.all", "/tags/all", view, reflect.TypeFor[wire.Tags](), "SeaDex's tags",
 			"Every SeaDex tag with its torrent count and state, most used first, and each tag the filters name."),
 		get("arr_tags.all", "/arr-tags/all", view, reflect.TypeFor[wire.ArrTags](), "The arrs' tags",

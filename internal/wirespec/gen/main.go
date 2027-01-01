@@ -14,8 +14,10 @@ import (
 	"unicode"
 
 	"github.com/cplieger/access/accesshttp"
+	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/go/wiregen/v3"
+	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
@@ -63,6 +65,7 @@ func run(ctx context.Context) (err error) {
 		TSNames: map[wiregen.Type]string{
 			wiregen.TypeRef[backupapi.Change](): "BackupChange", wiregen.TypeRef[backupapi.Run](): "BackupRun", wiregen.TypeRef[backupapi.Condition](): "BackupCondition",
 			wiregen.TypeRef[backupapi.Outcome](): "BackupOutcome", wiregen.TypeRef[backupapi.State](): "BackupState", wiregen.TypeRef[backupapi.Settings](): "BackupSettings",
+			wiregen.TypeRef[httpwire.Condition[status.ConditionCode]](): "CurrentCondition",
 		},
 	}
 	if err = reg.Generate(ctx,

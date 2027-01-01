@@ -181,7 +181,7 @@ func TestMetricsOnTheOpsListener(t *testing.T) {
 	pg.want(t, "a new store", "seadex_scout_backup_enabled", nil, 1)
 	pg.want(t, "before the first scrape", seriesCondition, map[string]string{"code": "store_damaged"}, 0)
 	pg.want(t, "before the first scrape", seriesCondition, map[string]string{"code": "walk_failed", "id": "sonarr"}, 0)
-	pg.want(t, "before the first scrape", seriesCondition, map[string]string{"code": "library-walk-empty", "id": "radarr"}, 0)
+	pg.want(t, "before the first scrape", seriesCondition, map[string]string{"code": "library_walk_empty", "id": "radarr"}, 0)
 	for _, n := range settings.SecretNames() {
 		pg.want(t, "before the first scrape", seriesCondition, map[string]string{"code": "secret_rejected", "id": string(n)}, 0)
 	}
@@ -296,8 +296,8 @@ func TestHealthReadsTheGates(t *testing.T) {
 	p.watchRound(t)
 
 	for _, id := range []string{"arr:sonarr", "arr_watch:sonarr"} {
-		var d wire.HealthDetail
-		p.readAPI(t, owner, "/api/health/"+id, &d)
+		var d wire.ComponentDetail
+		p.readAPI(t, owner, "/api/status/components/"+id, &d)
 		c := d.Component
 		if c.Gate == nil || c.Gate.Health != wire.GateDegraded || c.Gate.Code != wire.GateSlowed || c.Gate.Until == nil {
 			t.Fatalf("%s = %+v, want its gate slowed with an end", id, c)
@@ -306,8 +306,8 @@ func TestHealthReadsTheGates(t *testing.T) {
 			t.Errorf("%s's gate holds until %v after the tick, want about 120 s", id, d)
 		}
 	}
-	var al wire.HealthDetail
-	p.readAPI(t, owner, "/api/health/anilist", &al)
+	var al wire.ComponentDetail
+	p.readAPI(t, owner, "/api/status/components/anilist", &al)
 	if g := al.Component.Gate; g == nil || g.Pool == nil || g.Pool.Reported {
 		t.Errorf("anilist's gate = %+v, want a pool not reported yet", g)
 	}

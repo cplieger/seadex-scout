@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -30,8 +32,8 @@ func (p *passHarness) failingSeries(t *testing.T, owner credential, c *wire.Comp
 		c.Kind == wire.ComponentProwlarr:
 		return nil
 	case c.Kind == wire.ComponentCredentials:
-		var d wire.HealthDetail
-		p.readAPI(t, owner, "/api/health/credentials", &d)
+		var d wire.ComponentDetail
+		p.readAPI(t, owner, "/api/status/components/credentials", &d)
 		var out []conditionLabels
 		for i := range d.Credentials.Secrets {
 			if s := &d.Credentials.Secrets[i]; s.Verdict == wire.KeyCredentialDisabled {
@@ -61,8 +63,8 @@ func (pg metricsPage) activeConditions() []conditionLabels {
 // finding is at 1 that no shown copy holds.
 func (p *passHarness) wantAgreement(t *testing.T, owner credential, what string) {
 	t.Helper()
-	var h wire.Health
-	p.readAPI(t, owner, "/api/health", &h)
+	var h status.Status
+	p.readAPI(t, owner, "/api/status", &h)
 	lib := p.libraryCopies(t, owner)
 	ignored := p.filters(t, owner).Value.Ignore
 	pg := p.scrape(t)
@@ -84,6 +86,31 @@ func (p *passHarness) wantAgreement(t *testing.T, owner credential, what string)
 	for _, s := range active {
 		if !slices.Contains(failing, s) {
 			t.Errorf("%s: condition series %+v is at 1 but no component the UI shows Failing reports it", what, s)
+		}
+	}
+
+	// The list of what is wrong says the same as the figures. The two clocks have figures of
+	// their own, and an id of the store or of access stands in the list alone.
+	var listed []conditionLabels
+	for _, c := range h.Conditions.Conditions {
+		if err := status.Codes().Check(health.Condition{Code: string(c.Code), ID: c.ID, Level: c.Level, Since: c.Since, Seen: c.Seen, Facts: c.Facts}); err != nil {
+			t.Errorf("%s: GET /api/status: %v", what, err)
+		}
+		l := conditionLabels{code: string(c.Code)}
+		if l.code == status.DeadlinePassed || l.code == status.FullCheckStale {
+			continue
+		}
+		if l.id = c.ID; !slices.ContainsFunc(active, func(a conditionLabels) bool { return a == l }) {
+			l.id = ""
+		}
+		listed = append(listed, l)
+		if !slices.Contains(active, l) {
+			t.Errorf("%s: GET /api/status has the condition %s %s and no series of it is at 1", what, c.Code, c.ID)
+		}
+	}
+	for _, s := range active {
+		if !slices.Contains(listed, s) {
+			t.Errorf("%s: condition series %+v is at 1 and GET /api/status does not list it", what, s)
 		}
 	}
 
@@ -117,11 +144,11 @@ func (p *passHarness) failingIn(t *testing.T, owner credential, id, reason strin
 	p.stateIn(t, owner, id, wire.HealthFailing, reason)
 }
 
-// stateIn fails t unless /api/health shows id in state with reason.
+// stateIn fails t unless /api/status shows id in state with reason.
 func (p *passHarness) stateIn(t *testing.T, owner credential, id string, state wire.HealthState, reason string) {
 	t.Helper()
-	var h wire.Health
-	p.readAPI(t, owner, "/api/health", &h)
+	var h status.Status
+	p.readAPI(t, owner, "/api/status", &h)
 	if c, ok := component(&h, id); !ok || c.State != state || c.Reason != reason {
 		t.Fatalf("%s = %+v (found %t), want %s %s", id, c, ok, state, reason)
 	}
@@ -207,8 +234,8 @@ func TestUIAndAlertsAgree(t *testing.T) {
 			p.clock.advance(time.Hour)
 			p.run(t.Context(), passes.KindQuick)
 			p.wantAgreement(t, owner, fmt.Sprintf("after %d refused releases", i+1))
-			var h wire.Health
-			p.readAPI(t, owner, "/api/health", &h)
+			var h status.Status
+			p.readAPI(t, owner, "/api/status", &h)
 			if c, _ := component(&h, "mapping"); c.State == wire.HealthFailing {
 				break
 			}

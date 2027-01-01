@@ -217,7 +217,7 @@ func TestARestoreBesideADamagedStore(t *testing.T) {
 	}
 
 	end := p.held(t)
-	if w := p.call(t, owner, http.MethodGet, "/api/health", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"reason":"store_unreadable"`) {
+	if w := p.call(t, owner, http.MethodGet, "/api/status", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"reason":"store_unreadable"`) {
 		t.Errorf("the health beside the damaged store = %d %s, want 200 and store_unreadable", w.Code, w.Body)
 	}
 	var all backupapi.Runs
@@ -267,10 +267,10 @@ func TestTheHoldStateTellsOfTheBackups(t *testing.T) {
 	files, end := p.heldFiles(t)
 	defer end()
 	lookAtBackups(t.Context(), files)
-	w := p.call(t, owner, http.MethodGet, "/api/health/store", nil)
+	w := p.call(t, owner, http.MethodGet, "/api/status/components/store", nil)
 	for _, code := range []string{"store_unreadable", backup.CondFolderGone} {
 		if !strings.Contains(w.Body.String(), `"code":"`+code+`"`) {
-			t.Errorf("GET /api/health/store = %d %s, want %s in it", w.Code, w.Body, code)
+			t.Errorf("GET /api/status/components/store = %d %s, want %s in it", w.Code, w.Body, code)
 		}
 	}
 }
