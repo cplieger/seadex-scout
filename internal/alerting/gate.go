@@ -117,7 +117,7 @@ func (*Tables) announce(tx *store.Tx, finding string, rel *Release, c *judged, n
 			finding, rel.AniListID, rel.Arr, store.JSON(releases))
 		return true, err
 	}
-	if err = c.details(rel); err != nil {
+	if err := c.details(rel); err != nil {
 		return false, err
 	}
 	if _, err := tx.ExecFor([]string{store.TopicFinding}, "insert into alerts (finding, al_id, arr, releases, facts, announced_at) values (?, ?, ?, ?, ?, ?)",
