@@ -129,12 +129,12 @@ The calls work while the store of the findings cannot be opened, too, so you can
 
 ### A backup in the first setup
 
-While nobody has set seadex-scout up, five of these calls work with the setup code alone. They lie below `/api/backups/setup/`: `runs`, `state`, `folders`, `move` and `restore`. So you can bring a backup back on a new server without stopping the container. Print the code on the server and send it in the header `X-Auth-Setup-Token`. The function `setup` does that here:
+While nobody has set seadex-scout up, five of these calls work with the setup code alone. They lie below `/api/backups/setup/`: `runs`, `state`, `folders`, `move` and `restore`. So you can bring a backup back on a new server without stopping the container. Print the code on the server and send it in the header `X-Auth-Setup-Token`. The calls that set up the account also want `Sec-Fetch-Site`, which a browser sends by itself. The function `setup` sends both here:
 
 ```sh
 URL=https://192.0.2.10:9119
 CODE=$(docker exec seadex-scout /seadex-scout admin setup-token)
-setup() { curl --cacert bundle.pem -H "X-Auth-Setup-Token: $CODE" -H "Content-Type: application/json" "$@"; }
+setup() { curl --cacert bundle.pem -H "X-Auth-Setup-Token: $CODE" -H "Sec-Fetch-Site: same-origin" -H "Content-Type: application/json" "$@"; }
 ```
 
 1. Read the folders, and choose the one with your backups, such as `nas`. New backups go there too. Leave this step out if they lie in `data/backups`.
