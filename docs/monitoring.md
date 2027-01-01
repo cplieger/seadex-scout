@@ -441,14 +441,17 @@ Thresholds, `for:` windows and `severity` labels are starting points. seadex-sco
 
 ### Alerts from the log
 
-The rules in `alerts/logql.yaml` find the log by `{service_name="seadex-scout"}`. Loki 3 sets this label by itself, from a label of your collector such as `container`, so a container named `seadex-scout` needs nothing more. If yours has another name, change the selector in every rule, or let your collector take the name from the image. In Grafana Alloy these lines do it, in the `discovery.relabel` block of your containers:
+The rules in `alerts/logql.yaml` find the log by `{service_name="seadex-scout"}`. Loki 3 sets this label by itself, from a label of your collector such as `container`, so a container named `seadex-scout` needs nothing more. If yours has another name, change the selector in every rule, or let your collector take the name from the image. In Grafana Alloy these lines do it, in the `discovery.relabel` block of your containers. The line with `regex` leaves the label of all your other containers as it is:
 
 ```alloy
 rule {
   source_labels = ["__meta_docker_container_label_org_opencontainers_image_title"]
+  regex         = "(seadex-scout)"
   target_label  = "service_name"
 }
 ```
+
+Do this first, and load `alerts/logql.yaml` once new lines have the label. Without it the rules find no log, so the alerts on a check that does not run fire, and no other one does.
 
 Both log formats work. What to know:
 
