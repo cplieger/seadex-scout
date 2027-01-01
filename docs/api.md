@@ -4,7 +4,7 @@ The web UI reads and changes everything through seadex-scout's HTTP API, and a s
 
 ## Where it is
 
-The API is on port `9119`, under `/api/`, over HTTPS alone. It answers to the names the web UI answers to ([Security](hardening.md#what-the-ports-expose)). Over plain HTTP, on port `9118`, a request with a credential or a change gets `403` with the code `auth_https_required`, in the home network too.
+The API is on port `29300`, under `/api/`, over HTTPS alone. It answers to the names the web UI answers to ([Security](hardening.md#what-the-ports-expose)). Over plain HTTP, on port `29302`, a request with a credential or a change gets `403` with the code `auth_https_required`, in the home network too.
 
 The certificate is seadex-scout's own, so a script has to trust it. Give it the file `/data/tls-public/bundle.pem`, such as `curl --cacert bundle.pem`.
 
@@ -121,7 +121,7 @@ A new `address` is refused with `address_opened_elsewhere` at its field unless y
 A script makes a backup before an update with a key that has the right `settings`, and reads the attempt until it has `ended`:
 
 ```sh
-curl --cacert bundle.pem -H "Authorization: Bearer $KEY" -X POST https://192.0.2.10:9119/api/backups/make
+curl --cacert bundle.pem -H "Authorization: Bearer $KEY" -X POST https://192.0.2.10:29300/api/backups/make
 ```
 
 A restore replaces what was saved since the backup, as the README's [Backups](../README.md#backups) lists. Send the `run` of the list and a random `wish` of 16 to 64 characters. The answer is `202` with the time in `asked`. seadex-scout then ends, and its next start brings the backup back before it opens the store, so the container needs a restart policy. After that `change` in the state has your `wish` and an `ended`. With `refused` nothing has changed, and the word says why. For a week after a restore `GET /api/status` has a notice `store_restored`. Its `feed_keys_off` says that the feed keys of the backup are off, because the store of that day could not say which of them were revoked since: make a new one and put it into Sonarr and Radarr.
@@ -135,7 +135,7 @@ The calls work while the store of the findings cannot be opened, too, so you can
 While nobody has set seadex-scout up, five of these calls work with the setup code alone. They lie below `/api/backups/setup/`: `runs`, `state`, `folders`, `move` and `restore`. So you can bring a backup back on a new server without stopping the container. Print the code on the server and send it in the header `X-Auth-Setup-Token`. The calls that set up the account also want `Sec-Fetch-Site`, which a browser sends by itself. The function `setup` sends both here:
 
 ```sh
-URL=https://192.0.2.10:9119
+URL=https://192.0.2.10:29300
 CODE=$(docker exec seadex-scout /seadex-scout admin setup-token)
 setup() { curl --cacert bundle.pem -H "X-Auth-Setup-Token: $CODE" -H "Sec-Fetch-Site: same-origin" -H "Content-Type: application/json" "$@"; }
 ```

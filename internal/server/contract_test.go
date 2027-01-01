@@ -238,7 +238,7 @@ func productCases(t *testing.T, f *readsFixture, api *httpwire.API, dropped uint
 		var r *http.Request
 		if method == http.MethodGet {
 			r = httptest.NewRequest(method, target, nil)
-			r.Host = "192.0.2.10:9119"
+			r.Host = "192.0.2.10:29300"
 		} else {
 			r = unsafeRequest(method, target, ifMatch, body)
 		}

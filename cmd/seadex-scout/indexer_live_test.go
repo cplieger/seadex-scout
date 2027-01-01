@@ -54,7 +54,7 @@ func (p *passHarness) torznab(t harnessT, target, key string) string {
 func (p *passHarness) torznabAnswer(t harnessT, target, key string) *httptest.ResponseRecorder {
 	t.Helper()
 	w := httptest.NewRecorder()
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://192.0.2.10:9118"+target+"&apikey="+url.QueryEscape(key), nil)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://192.0.2.10:29302"+target+"&apikey="+url.QueryEscape(key), nil)
 	p.serve(t, w, r)
 	return w
 }

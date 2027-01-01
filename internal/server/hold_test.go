@@ -43,11 +43,11 @@ func TestHoldAnswersEveryPageAndTheFeedWithOneText(t *testing.T) {
 				h            http.Handler
 				host, target string
 			}{
-				{secure(t, s), "192.0.2.10:9119", "/"},
-				{secure(t, s), "192.0.2.10:9119", "/library"},
+				{secure(t, s), "192.0.2.10:29300", "/"},
+				{secure(t, s), "192.0.2.10:29300", "/library"},
 				{secure(t, s), "nas.lan", "/library"},
 				{secure(t, s), "nas.lan", "/nyaa/api?t=caps&apikey=k"},
-				{plainPort(t, s), "192.0.2.10:9118", "/nyaa/api?t=caps&apikey=k"},
+				{plainPort(t, s), "192.0.2.10:29302", "/nyaa/api?t=caps&apikey=k"},
 				{plainPort(t, s), "nas.lan", "/ab/api?t=caps&apikey=k"},
 			} {
 				w := serve(tc.h, http.MethodGet, tc.host, tc.target, nil)
@@ -93,7 +93,7 @@ func TestHoldTextNamesEachClassRemedy(t *testing.T) {
 		store.ReasonUpdateFailed: "Free space in the data folder and restart",
 	} {
 		s, _ := holdServer(t, class)
-		if body := serve(secure(t, s), http.MethodGet, "192.0.2.10:9119", "/", nil).Body.String(); !strings.Contains(body, want) {
+		if body := serve(secure(t, s), http.MethodGet, "192.0.2.10:29300", "/", nil).Body.String(); !strings.Contains(body, want) {
 			t.Errorf("%s: the hold text lacks %q:\n%s", class, want, body)
 		}
 	}
@@ -107,7 +107,7 @@ func TestHoldLetsPeopleSignIn(t *testing.T) {
 	owner := creds.ownerCaller(t)
 	ask := func(method, target string, as caller) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, target, nil)
-		r.Host = "192.0.2.10:9119"
+		r.Host = "192.0.2.10:29300"
 		if as != nil {
 			as(r)
 		}

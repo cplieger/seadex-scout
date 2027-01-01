@@ -275,7 +275,7 @@ func TestHoldState(t *testing.T) {
 			}
 
 			srv := heldServer(t, &d, held)
-			https, _, err := srv.Handlers(9119)
+			https, _, err := srv.Handlers(29300)
 			if err != nil {
 				t.Fatal(err)
 			}

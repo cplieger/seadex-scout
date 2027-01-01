@@ -1184,7 +1184,7 @@ func invalidInvocationLine(t *testing.T, line string) (rec struct {
 func getHealthz(t *testing.T, checks []health.Check) (int, string) {
 	t.Helper()
 	w := httptest.NewRecorder()
-	health.CheckHandler(checks...).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:8119/healthz", nil))
+	health.CheckHandler(checks...).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:29301/healthz", nil))
 	return w.Code, strings.TrimSpace(w.Body.String())
 }
 

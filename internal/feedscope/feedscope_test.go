@@ -47,11 +47,11 @@ func TestFromHost(t *testing.T) {
 		{"AB.example.com", "ab"},         // case-insensitive
 		{"ab.example.com", "ab"},
 		{"seadex.example.org", ""}, // non-tracker subdomain -> 404
-		{"seadex-scout:9118", ""},  // internal docker name + port
+		{"seadex-scout:29302", ""}, // internal docker name + port
 		{"seadex-scout", ""},       // internal docker name
 		{"", ""},
-		{"ab:9118", "ab"},
-		{"nyaa:9118", "nyaa"},
+		{"ab:29302", "ab"},
+		{"nyaa:29302", "nyaa"},
 		{"nyaa.example.com.", "nyaa"}, // one trailing FQDN dot is legal
 		{"ab..example", ""},
 		{"ab.example.com:", ""},
@@ -68,9 +68,9 @@ func TestFromHost(t *testing.T) {
 
 func TestFor(t *testing.T) {
 	tests := []struct{ host, path, want string }{
-		{"seadex-scout:9118", "/nyaa/api", "nyaa"},  // path (internal direct use)
-		{"seadex-scout:9118", "/ab", "ab"},          // path
-		{"seadex-scout:9118", "/api", ""},           // neither names a tracker -> 404
+		{"seadex-scout:29302", "/nyaa/api", "nyaa"}, // path (internal direct use)
+		{"seadex-scout:29302", "/ab", "ab"},         // path
+		{"seadex-scout:29302", "/api", ""},          // neither names a tracker -> 404
 		{"nyaa.example.org", "/api", "nyaa"},        // host fallback (proxy subdomain)
 		{"ab.example.org", "/api", "ab"},            // host fallback
 		{"seadex.example.org", "/nyaa/api", "nyaa"}, // path over aggregate host

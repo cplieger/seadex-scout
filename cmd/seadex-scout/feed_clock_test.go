@@ -33,7 +33,7 @@ func (p *passHarness) feedItems(t *testing.T, query, key string) []rssItem {
 	t.Helper()
 	w := httptest.NewRecorder()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
-		"http://192.0.2.10:9118/nyaa/api?"+query+"&apikey="+url.QueryEscape(key), nil)
+		"http://192.0.2.10:29302/nyaa/api?"+query+"&apikey="+url.QueryEscape(key), nil)
 	p.serve(t, w, r)
 	if w.Code != http.StatusOK {
 		t.Fatalf("Radarr's read %s = %d %s, want 200", query, w.Code, w.Body)

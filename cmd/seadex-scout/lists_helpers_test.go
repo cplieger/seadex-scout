@@ -56,7 +56,7 @@ func (p *passHarness) openStream(t harnessT, c credential, lists ...string) *har
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}
-	req.Host = "192.0.2.10:9119"
+	req.Host = "192.0.2.10:29300"
 	c.apply(p, req)
 	resp, err := srv.Client().Do(req)
 	if err != nil {

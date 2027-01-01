@@ -43,20 +43,20 @@ services:
       - "ALLOWED_HOSTS=seadex-scout"  # the names it answers to beside its IP address, separated by commas. Add yours, such as nas.lan
       - TRUSTED_PROXIES  # optional, from .env, the IP address of your reverse proxy
     ports:
-      - "9119:9119"  # the web UI, over HTTPS
-      - "9118:9118"  # the indexer for Sonarr and Radarr, over plain HTTP
+      - "29300:29300"  # the web UI, over HTTPS
+      - "29302:29302"  # the indexer for Sonarr and Radarr, over plain HTTP
       # /healthz, /readyz and /metrics, for your monitoring. Keep this port off the internet:
-      # bind it to a LAN address, such as "192.0.2.10:8119:8119".
-      - "127.0.0.1:8119:8119"
+      # bind it to a LAN address, such as "192.0.2.10:29301:29301".
+      - "127.0.0.1:29301:29301"
     volumes:
       - "./data:/data"  # settings, accounts, their backups, the certificate and the key file
 ```
 
 1. In the folder that holds `compose.yaml`, create the data folder: `mkdir data && sudo chown 1000:1000 data`. If your `.env` sets `PUID` and `PGID`, use those numbers instead of `1000`. The first start writes the key file `data/keys/seadex-scout.key`, which seals the secrets, so a backup of `data` carries the key with them: encrypt it ([Security](docs/hardening.md#the-key-file)).
-2. Run `docker compose up -d`. Then open `https://<server>:9119` from a device in your home network, with the IP address of your server, such as `https://192.0.2.10:9119`. Your browser warns you, because seadex-scout made its certificate itself. To be sure it is the right one, run `docker exec seadex-scout /seadex-scout admin fingerprint` and compare the line `certificate` with the SHA-256 fingerprint the browser shows. Then accept the warning. You do this once.
+2. Run `docker compose up -d`. Then open `https://<server>:29300` from a device in your home network, with the IP address of your server, such as `https://192.0.2.10:29300`. Your browser warns you, because seadex-scout made its certificate itself. To be sure it is the right one, run `docker exec seadex-scout /seadex-scout admin fingerprint` and compare the line `certificate` with the SHA-256 fingerprint the browser shows. Then accept the warning. You do this once.
 3. Set up your account: a mail address as your user name, such as `anna@example.com`, a password, and an authenticator app as the second factor. seadex-scout sends no mail today. If the page asks for a setup code, run `docker exec seadex-scout /seadex-scout admin setup-token` on the server and enter the code it prints. It asks everybody who does not come straight from your home network by the IP address ([The first account](docs/hardening.md#the-first-account)).
 4. In Settings, turn on Sonarr and enter its address and API key, then save. The address is the one you open Sonarr at from another device on your network, such as `http://192.0.2.10:8989`, not `localhost`. The API key is on Sonarr's Settings, General page. Add Radarr the same way.
-5. To get a message for each new upgrade, publish port `8119` to your monitoring network as the comment in `compose.yaml` shows, scrape `http://<host>:8119/metrics`, load [`alerts/promql.yaml`](alerts/promql.yaml) into your metric store, and add the [release route](docs/monitoring.md#the-release-route) to your Alertmanager. With Loki and no metric store, load [`alerts/logql.yaml`](alerts/logql.yaml) in its place and leave out the port. This step is optional.
+5. To get a message for each new upgrade, publish port `29301` to your monitoring network as the comment in `compose.yaml` shows, scrape `http://<host>:29301/metrics`, load [`alerts/promql.yaml`](alerts/promql.yaml) into your metric store, and add the [release route](docs/monitoring.md#the-release-route) to your Alertmanager. With Loki and no metric store, load [`alerts/logql.yaml`](alerts/logql.yaml) in its place and leave out the port. This step is optional.
 
 The findings appear in the web UI once the next check finishes. If **Test** in Settings fails, the address or the key is wrong, or Sonarr is down.
 
@@ -74,7 +74,7 @@ With the rules and the route from step 5, your Alertmanager sends each new upgra
 
 The indexer is off until you set it up. It offers SeaDex's picks to Sonarr and Radarr as a Torznab indexer, marked so a Custom Format can score them. It finds releases by searching through the Nyaa and AnimeBytes indexers you already have in Prowlarr.
 
-You set the Prowlarr Torznab URLs in Settings, Indexer, create a feed key there, and add the feed, on port `9118`, to Sonarr and Radarr as a Torznab indexer. Give it category `5070` in Sonarr and `2000` in Radarr, because the indexer tells the two apart by them. Then you create two Custom Formats, one for SeaDex's best picks and one for its alternatives. Score them in the quality profile your anime uses, tick **Upgrades Allowed** there and set **Upgrade Until Custom Format Score**, as the [setup guide](docs/torznab-indexer.md#5-score-them-on-your-anime-quality-profile) shows. Without both, neither app replaces a file for its score. In that indexer's settings in Sonarr, tick **Anime Standard Format Search**. Without it, Sonarr asks only for single episodes, which the indexer answers only for specials, and you get nothing else.
+You set the Prowlarr Torznab URLs in Settings, Indexer, create a feed key there, and add the feed, on port `29302`, to Sonarr and Radarr as a Torznab indexer. Give it category `5070` in Sonarr and `2000` in Radarr, because the indexer tells the two apart by them. Then you create two Custom Formats, one for SeaDex's best picks and one for its alternatives. Score them in the quality profile your anime uses, tick **Upgrades Allowed** there and set **Upgrade Until Custom Format Score**, as the [setup guide](docs/torznab-indexer.md#5-score-them-on-your-anime-quality-profile) shows. Without both, neither app replaces a file for its score. In that indexer's settings in Sonarr, tick **Anime Standard Format Search**. Without it, Sonarr asks only for single episodes, which the indexer answers only for specials, and you get nothing else.
 
 An entry with a TMDB movie ID reaches Radarr under its own title, and one with a TVDB ID reaches Sonarr. A film or special that TVDB files under a series, or on episodes of one of its seasons, reaches Sonarr under that series' title and episodes, such as `Code Geass S00E04` or `Initial D S03E01`. A film the map cannot name that way is offered to Radarr only, so Sonarr never has to guess which episode it is. It reaches Sonarr once animap places its episodes on TVDB.
 
@@ -86,11 +86,11 @@ Settings live in seadex-scout's store, the folder `/data/sqlite-live`, and each 
 
 | Variable | Description | Default |
 | --- | --- | --- |
-| `ALLOWED_HOSTS` | Optional. The names seadex-scout answers to beside its IP address and `localhost`, separated by commas, such as `seadex-scout,nas.lan`. It needs the name of the web UI behind a reverse proxy, the container's name when Sonarr, Radarr or Prowlarr calls the feed by it, such as `http://seadex-scout:9118/nyaa`, and the name a scraper or an uptime probe uses. | _(unset)_ |
+| `ALLOWED_HOSTS` | Optional. The names seadex-scout answers to beside its IP address and `localhost`, separated by commas, such as `seadex-scout,nas.lan`. It needs the name of the web UI behind a reverse proxy, the container's name when Sonarr, Radarr or Prowlarr calls the feed by it, such as `http://seadex-scout:29302/nyaa`, and the name a scraper or an uptime probe uses. | _(unset)_ |
 | `TRUSTED_PROXIES` | Optional. The IP address of your reverse proxy, such as `192.0.2.10`, or several separated by commas. Only what a listed proxy says about its caller counts. For a proxy in the same Docker network, see [Security](docs/hardening.md#behind-a-reverse-proxy). `0.0.0.0/0` and the like are refused. | _(unset)_ |
-| `LISTEN_ADDR` | The address of the web UI and the API over HTTPS, as `host:port`. | `:9119` |
-| `PLAIN_LISTEN_ADDR` | The address of the feed over plain HTTP. Everything else there leads to HTTPS. | `:9118` |
-| `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, such as `127.0.0.1:9200`. `seadex-scout health`, the image's healthcheck, asks the same address. | `:8119` |
+| `LISTEN_ADDR` | The address of the web UI and the API over HTTPS, as `host:port`. | `:29300` |
+| `PLAIN_LISTEN_ADDR` | The address of the feed over plain HTTP. Everything else there leads to HTTPS. | `:29302` |
+| `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, such as `127.0.0.1:29301`. `seadex-scout health`, the image's healthcheck, asks the same address. | `:29301` |
 | `DATA_DIR` | The folder in the container that holds everything seadex-scout keeps, as an absolute path. Mount your folder there. A container with nothing mounted there stops at its start, because everything in it would be gone at the next update. A volume without a name counts as nothing. To try seadex-scout without keeping anything, mount a `tmpfs`. | `/data` |
 | `TZ` | Optional. The clock of the container, such as `Europe/Paris`. It gives the hour of the nightly backup while General, `time_zone` is empty. The log stays in UTC. | `UTC` |
 | `LOG_FORMAT` | `json` or `text`. | `json` |
@@ -121,9 +121,9 @@ The settings most people change:
 
 | Port | Description |
 | --- | --- |
-| `9119` | Web UI and API, over HTTPS. The feed answers here too. |
-| `9118` | The feed over plain HTTP, for Sonarr and Radarr in your home network. Everything else leads to `9119`. |
-| `8119` | `/healthz`, `/readyz` and `/metrics`, which need no sign-in. Publish it only to your monitoring network. `OPS_LISTEN_ADDR` moves it. |
+| `29300` | Web UI and API, over HTTPS. The feed answers here too. |
+| `29302` | The feed over plain HTTP, for Sonarr and Radarr in your home network. Everything else leads to `29300`. |
+| `29301` | `/healthz`, `/readyz` and `/metrics`, which need no sign-in. Publish it only to your monitoring network. `OPS_LISTEN_ADDR` moves it. |
 
 ## Upgrading from v2
 
@@ -131,19 +131,19 @@ v3 keeps everything in a new folder, `/data`, so mount one there, as the quick s
 
 v3 starts empty, so enter your addresses, keys and choices once in Settings, as on a new install. The feed key your Sonarr and Radarr send has to be made again in Settings, Indexer.
 
-The web UI moved to HTTPS on port `9119`. Port `9118` serves the feed, so the addresses in Sonarr and Radarr stay.
+v3 has ports of its own, so the indexer moved from port `9118` to `29302`. Change the port in the address that Sonarr, Radarr or Prowlarr has for seadex-scout. To keep that address, publish the new port under the old number with `"9118:29302"` in `ports`. The web UI is new. It is on port `29300`, over HTTPS.
 
-`/healthz` and `/metrics` moved from port `9118` to their own port, `8119`. Move a scrape or uptime probe of `:9118` to `:8119`, and publish `8119` to your monitoring network only, as the comment in the quick start's `compose.yaml` shows. The Docker healthcheck follows by itself. On Unraid, an existing install keeps the ports and the path it saved, so add a path for the container path `/data` and port mappings for the container ports `9119` and `8119` by hand.
+`/healthz` and `/metrics` are new too, on port `29301`. Publish it to your monitoring network only, as the comment in the quick start's `compose.yaml` shows. v2 wrote its health into the file `/tmp/.healthy`, which v3 does not have, so let a probe of your own ask `/healthz`. The Docker healthcheck follows by itself. On Unraid, an existing install keeps the ports and the path it saved. Add a path for the container path `/data` and port mappings for the container ports `29300` and `29301`, and set the container port of the indexer to `29302`, all by hand.
 
-The indexer now answers only to the names in `ALLOWED_HOSTS`. A Torznab URL by IP address keeps working. One that names the container, such as `http://seadex-scout:9118/nyaa`, or a host name such as `nyaa.example.com`, needs that name in `ALLOWED_HOSTS`, then a restart. Until then the indexer answers it with an error that names both remedies, which Sonarr, Radarr and Prowlarr show as the indexer's error. A name per tracker, such as `nyaa.example.com`, now leads to the feed only through your reverse proxy or over HTTPS. On port `9118` take the path, such as `http://192.0.2.10:9118/nyaa`.
+The indexer now answers only to the names in `ALLOWED_HOSTS`. A Torznab URL by IP address keeps working. One that names the container, such as `http://seadex-scout:29302/nyaa`, or a host name such as `nyaa.example.com`, needs that name in `ALLOWED_HOSTS`, then a restart. Until then the indexer answers it with an error that names both remedies, which Sonarr, Radarr and Prowlarr show as the indexer's error. A name per tracker, such as `nyaa.example.com`, now leads to the feed only through your reverse proxy or over HTTPS. On port `29302` take the path, such as `http://192.0.2.10:29302/nyaa`.
 
 ## Security
 
-seadex-scout serves its web UI and API over HTTPS alone, on port `9119`, with a certificate it makes itself. It has one account, yours, and you sign in with a password and a second factor. A script gets an API key with the rights you tick. A program uses an API key with rights of its own ([Security](docs/hardening.md)).
+seadex-scout serves its web UI and API over HTTPS alone, on port `29300`, with a certificate it makes itself. It has one account, yours, and you sign in with a password and a second factor. A script gets an API key with the rights you tick. A program uses an API key with rights of its own ([Security](docs/hardening.md)).
 
 The indexer, under `/nyaa` and `/ab`, serves only requests that carry a feed key made in Settings, Indexer. Sonarr, Radarr and Prowlarr show a missing or wrong key as an invalid API key, and a feed with no feed key or no Prowlarr Torznab URL as "API Disabled". [The Torznab guide](docs/torznab-indexer.md#when-the-feed-refuses-a-request) lists every refusal. An API key never reads the indexer, and a feed key opens nothing else.
 
-seadex-scout answers only when the address names it: an IP address, `localhost`, or a name in `ALLOWED_HOSTS`. That stops a web page on another site from reaching it through a name of its own. Keep port `8119` off the internet, because the metrics name your shows, your Sonarr and Radarr addresses and your AnimeBytes links.
+seadex-scout answers only when the address names it: an IP address, `localhost`, or a name in `ALLOWED_HOSTS`. That stops a web page on another site from reaching it through a name of its own. Keep port `29301` off the internet, because the metrics name your shows, your Sonarr and Radarr addresses and your AnimeBytes links.
 
 Keep the indexer on your local network, because its answers hold secrets. The AnimeBytes links it serves for RSS and for special searches contain your AnimeBytes passkey. The download links of Prowlarr's search results are passed on as Prowlarr gives them, and each contains your Prowlarr API key. Anyone who has a feed key can read both, so give a feed key only to a program you trust with your Prowlarr.
 
@@ -232,7 +232,7 @@ If you start seadex-scout beside your backups before you take one back, it waits
 
 ## Monitoring
 
-seadex-scout serves Prometheus metrics at `/metrics` on port `8119`. Alert rules for Prometheus and for Loki ship in [`alerts/`](alerts/). Load one of the two files. [Monitoring and alerts](docs/monitoring.md) lists the metrics and the rules, gives the route for the release alerts, and says who tells you when the container stops.
+seadex-scout serves Prometheus metrics at `/metrics` on port `29301`. Alert rules for Prometheus and for Loki ship in [`alerts/`](alerts/). Load one of the two files. [Monitoring and alerts](docs/monitoring.md) lists the metrics and the rules, gives the route for the release alerts, and says who tells you when the container stops.
 
 ## Documentation
 

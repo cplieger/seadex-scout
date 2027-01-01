@@ -130,7 +130,7 @@ func (pg metricsPage) releaseFindings() map[string]metricSample {
 func scrapeHandler(t harnessT, h http.Handler) metricsPage {
 	t.Helper()
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:8119/metrics", nil))
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:29301/metrics", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /metrics = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -333,7 +333,7 @@ func TestHoldStateAdmitsAnAllowedHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Host = "seadex-scout:8119"
+	req.Host = "seadex-scout:29301"
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -344,7 +344,7 @@ func TestHoldStateAdmitsAnAllowedHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /metrics on the ops listener with Host seadex-scout:8119 = %d %s, want 200", resp.StatusCode, body)
+		t.Fatalf("GET /metrics on the ops listener with Host seadex-scout:29301 = %d %s, want 200", resp.StatusCode, body)
 	}
 	parseMetrics(t, string(body)).want(t, "the hold state", seriesStoreOpen, nil, 0)
 }

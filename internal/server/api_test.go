@@ -42,7 +42,7 @@ func TestUnknownAndWrongMethod(t *testing.T) {
 	s, _ := testServer(t, &Config{})
 	for _, target := range []string{wirespec.Prefix + "/no-such-route", wirespec.Prefix + "/v1/library"} {
 		t.Run("unknown path "+target, func(t *testing.T) {
-			w := serve(secure(t, s), http.MethodGet, "192.0.2.10:9119", target, nil)
+			w := serve(secure(t, s), http.MethodGet, "192.0.2.10:29300", target, nil)
 			env := decodeEnvelope(t, w.Body)
 			if w.Code != http.StatusNotFound || env.Code != wire.CodeNotFound {
 				t.Errorf("GET %s = %d %s, want 404 not_found", target, w.Code, env.Code)
@@ -50,7 +50,7 @@ func TestUnknownAndWrongMethod(t *testing.T) {
 		})
 	}
 	t.Run("method the table lacks", func(t *testing.T) {
-		w := serve(secure(t, s), http.MethodDelete, "192.0.2.10:9119", wirespec.Prefix+"/openapi.json", nil)
+		w := serve(secure(t, s), http.MethodDelete, "192.0.2.10:29300", wirespec.Prefix+"/openapi.json", nil)
 		env := decodeEnvelope(t, w.Body)
 		if w.Code != http.StatusMethodNotAllowed || env.Code != wire.CodeMethodNotAllowed {
 			t.Errorf("DELETE /api/openapi.json = %d %s, want 405 method_not_allowed", w.Code, env.Code)
@@ -63,7 +63,7 @@ func TestUnknownAndWrongMethod(t *testing.T) {
 
 func TestOpenAPIServedByteForByte(t *testing.T) {
 	s, _ := testServer(t, &Config{})
-	w := serve(secure(t, s), http.MethodGet, "192.0.2.10:9119", wirespec.Prefix+"/openapi.json", nil)
+	w := serve(secure(t, s), http.MethodGet, "192.0.2.10:29300", wirespec.Prefix+"/openapi.json", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /api/openapi.json = %d", w.Code)
 	}
@@ -82,7 +82,7 @@ func TestOpenAPIServedByteForByte(t *testing.T) {
 // runs nothing in it.
 func TestReferenceServedByteForByte(t *testing.T) {
 	s, _ := testServer(t, &Config{})
-	w := serve(secure(t, s), http.MethodGet, "192.0.2.10:9119", wirespec.Prefix+"/reference", nil)
+	w := serve(secure(t, s), http.MethodGet, "192.0.2.10:29300", wirespec.Prefix+"/reference", nil)
 	committed, err := os.ReadFile(filepath.Join("..", "..", "docs", "api-reference.html"))
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ func TestEveryAPIAnswerLinksItsDocument(t *testing.T) {
 	s, _ := testServer(t, &Config{})
 	for _, target := range []string{wirespec.Prefix + "/bootstrap", wirespec.Prefix + "/library", wirespec.Prefix + "/no-such-route"} {
 		r := httptest.NewRequest(http.MethodGet, target, nil)
-		r.Host = "192.0.2.10:9119"
+		r.Host = "192.0.2.10:29300"
 		w := httptest.NewRecorder()
 		secure(t, s).ServeHTTP(w, r)
 		if got := w.Header().Values("Link"); !slices.Equal(got, []string{descriptionLinks}) {

@@ -24,7 +24,7 @@ func TestFeedNamesTheCallerOverTheTrustedProxies(t *testing.T) {
 	}, slog.New(slog.NewJSONHandler(&buf, nil)), nil)
 	for peer, want := range map[string]string{proxy: client, other: other} {
 		buf.Reset()
-		r := httptest.NewRequest(http.MethodGet, "http://192.0.2.10:9118/nyaa?t=caps&apikey=wrong", nil)
+		r := httptest.NewRequest(http.MethodGet, "http://192.0.2.10:29302/nyaa?t=caps&apikey=wrong", nil)
 		r.RemoteAddr = peer + ":40000"
 		r.Header.Set("X-Forwarded-For", client)
 		ix.Handler().ServeHTTP(httptest.NewRecorder(), r)

@@ -101,7 +101,7 @@ func TestPublicHygieneRules(t *testing.T) {
 a: "http://127.0.0.1:1/1/api"
 b: "https://user:pw@sonarr.example.com:8989/x"
 c: "http://[::1]:80/" d: "http://[2001:db8::1]/" e: 192.0.2.10 198.51.100.7 203.0.113.255
-f: "http://radarr.test" g: "https://tracker.example/rss" h: "http://localhost:9118"
+f: "http://radarr.test" g: "https://tracker.example/rss" h: "http://localhost:29302"
 version: "4.0.20.3014" other: "6.4.4.10685" build: "10.1.2.3.4"
 tmpl: fmt.Sprintf("http://%s/", addr) + "https://" + host`)},
 		},

@@ -1,21 +1,21 @@
 # Monitoring and alerts
 
-seadex-scout serves a Prometheus metrics page on port `8119` and ships alert rules for it in [`alerts/promql.yaml`](../alerts/promql.yaml). If you run Loki and no Prometheus, [`alerts/logql.yaml`](../alerts/logql.yaml) gives you the same alerts from the log. Your Alertmanager sends them. seadex-scout ships no Grafana dashboard. Its web UI shows the findings and the state of everything it depends on.
+seadex-scout serves a Prometheus metrics page on port `29301` and ships alert rules for it in [`alerts/promql.yaml`](../alerts/promql.yaml). If you run Loki and no Prometheus, [`alerts/logql.yaml`](../alerts/logql.yaml) gives you the same alerts from the log. Your Alertmanager sends them. seadex-scout ships no Grafana dashboard. Its web UI shows the findings and the state of everything it depends on.
 
 ## What you get
 
 | You run | You get | You set up |
 | --- | --- | --- |
-| Prometheus, Mimir or VictoriaMetrics, with Alertmanager (the monitoring guide's starting stack adds Loki) | every alert in the [table below](#alerting), with one message per new release finding | a scrape of `/metrics` on port `8119` as the job `seadex-scout`, the rules in `alerts/promql.yaml`, and [the release route](#the-release-route) |
+| Prometheus, Mimir or VictoriaMetrics, with Alertmanager (the monitoring guide's starting stack adds Loki) | every alert in the [table below](#alerting), with one message per new release finding | a scrape of `/metrics` on port `29301` as the job `seadex-scout`, the rules in `alerts/promql.yaml`, and [the release route](#the-release-route) |
 | Loki and Alertmanager, no metric store | the same alerts, but for `SeadexScoutDown` and `SeadexScoutFeedNotRead`. A container that stopped is told after 3 hours of silence, by `SeadexScoutScanStalled` | the rules in `alerts/logql.yaml`, the log level at `info`, and [the release route](#the-release-route). [Alerts from the log](#alerts-from-the-log) has what to look at |
 | Grafana-managed alerting only | the same alerts, from the rules imported into Grafana | a Prometheus data source that holds the scrape, and `alerts/promql.yaml` imported unchanged |
 | Docker or Unraid only | the web UI, and Docker health, which notifies nobody | an uptime prober on `/healthz`, or something that watches Docker health |
 
 ## Metrics
 
-seadex-scout serves `/metrics`, `/healthz` and `/readyz` on their own port, `8119`, which `OPS_LISTEN_ADDR` moves. The web UI on port `9119` and the [indexer](torznab-indexer.md) on `9118` do not serve these paths, so a reverse proxy that publishes the web UI never reaches them. The page needs no sign-in, and its labels name your shows, your Sonarr and Radarr addresses and your AnimeBytes links. Publish the port to your monitoring network only, never to the internet. The quick start's `compose.yaml` binds it to `127.0.0.1`; for a scraper on another machine, bind it to a LAN address, such as `192.0.2.10:8119:8119`. Scrape it as the job `seadex-scout`, the name `SeadexScoutDown` reads.
+seadex-scout serves `/metrics`, `/healthz` and `/readyz` on their own port, `29301`, which `OPS_LISTEN_ADDR` moves. The web UI on port `29300` and the [indexer](torznab-indexer.md) on `29302` do not serve these paths, so a reverse proxy that publishes the web UI never reaches them. The page needs no sign-in, and its labels name your shows, your Sonarr and Radarr addresses and your AnimeBytes links. Publish the port to your monitoring network only, never to the internet. The quick start's `compose.yaml` binds it to `127.0.0.1`; for a scraper on another machine, bind it to a LAN address, such as `192.0.2.10:29301:29301`. Scrape it as the job `seadex-scout`, the name `SeadexScoutDown` reads.
 
-The page answers only to an IP address, `localhost` and the names in `ALLOWED_HOSTS`. A scraper that calls the container by name, such as `seadex-scout:8119`, needs that name in `ALLOWED_HOSTS`, and any other host name gets `403` with the code `host_not_allowed`. Each refusal logs one warning, `httpserver.host.refused`, with the host it was sent.
+The page answers only to an IP address, `localhost` and the names in `ALLOWED_HOSTS`. A scraper that calls the container by name, such as `seadex-scout:29301`, needs that name in `ALLOWED_HOSTS`, and any other host name gets `403` with the code `host_not_allowed`. Each refusal logs one warning, `httpserver.host.refused`, with the host it was sent.
 
 | Series | Type | Labels | Meaning |
 | --- | --- | --- | --- |
@@ -537,8 +537,8 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
 
 | Route | Method | Port | Login | Answers |
 | --- | --- | --- | --- | --- |
-| `/healthz` | `GET`, `HEAD` | `8119`, set by `OPS_LISTEN_ADDR` | none. The host must be an IP address, `localhost` or a name in `ALLOWED_HOSTS`, or it gets `403` | `200 {"status":"ok"}`, or `503 {"status":"unhealthy","reasons":[...]}` |
-| `/readyz` | `GET`, `HEAD` | the same port | none, on the same hosts | `200 {"status":"ok"}` while ports `9119` and `9118` serve, or `503 {"status":"unhealthy","reasons":[...]}` while seadex-scout starts, stops or cannot open its store |
+| `/healthz` | `GET`, `HEAD` | `29301`, set by `OPS_LISTEN_ADDR` | none. The host must be an IP address, `localhost` or a name in `ALLOWED_HOSTS`, or it gets `403` | `200 {"status":"ok"}`, or `503 {"status":"unhealthy","reasons":[...]}` |
+| `/readyz` | `GET`, `HEAD` | the same port | none, on the same hosts | `200 {"status":"ok"}` while ports `29300` and `29302` serve, or `503 {"status":"unhealthy","reasons":[...]}` while seadex-scout starts, stops or cannot open its store |
 | `/metrics` | `GET` | the same port | none, on the same hosts. Keep the port on your network | Prometheus text format |
 
 **What healthy means.** `/healthz` tells whether seadex-scout can do its own work. It answers `503` and one sentence for each thing that keeps it from that. Most of them are conditions, so the sentence begins with the same code that `GET /api/status`, the metrics, the log and the alert have. It names no folder and no address, because everybody who reaches the port can read it. seadex-scout looks once a minute, so a sentence comes and goes within a minute.
@@ -570,7 +570,7 @@ Sonarr, Radarr, SeaDex, AniList or the anime ID map being unreachable never make
 
 A port another program holds stops the start. seadex-scout retries it for 5 seconds, then logs `app.server.start_failed` at `error` and exits with status `1`. The container's restart policy starts it again, so the clash shows as a restart loop with that line. Two of `LISTEN_ADDR`, `PLAIN_LISTEN_ADDR` and `OPS_LISTEN_ADDR` on one port stop the start the same way. `fix` in that line names the variable of the port.
 
-**Docker health.** The image checks itself every 30 seconds with `seadex-scout health`, which asks `/healthz` on the port in `OPS_LISTEN_ADDR`, `127.0.0.1:8119` by default, inside the container and needs no shell. It fails on a `503`, on no answer within 5 seconds, or when nothing listens. Docker marks the container unhealthy after 3 failures, and allows 15 seconds after a start. Docker's health status notifies nobody on its own, and Docker does not restart an unhealthy container.
+**Docker health.** The image checks itself every 30 seconds with `seadex-scout health`, which asks `/healthz` on the port in `OPS_LISTEN_ADDR`, `127.0.0.1:29301` by default, inside the container and needs no shell. It fails on a `503`, on no answer within 5 seconds, or when nothing listens. Docker marks the container unhealthy after 3 failures, and allows 15 seconds after a start. Docker's health status notifies nobody on its own, and Docker does not restart an unhealthy container.
 
 **Who is told.**
 
@@ -580,4 +580,4 @@ A port another program holds stops the start. seadex-scout retries it for 5 seco
 | Loki with the log rules | `SeadexScoutScanStalled` after 3 hours, or sooner an uptime prober on `/healthz` | the same |
 | Docker or Unraid only | an uptime prober on `/healthz`, or something that watches Docker health | the same |
 
-**Probing from outside.** Check `GET http://<host>:8119/healthz` and pass on status 200 only. Do not match the body. Use a 5-second timeout, check every 60 seconds, alert after 3 failures, and wait 15 seconds after a first start. Address seadex-scout by an IP address or a name in `ALLOWED_HOSTS`, or it refuses the probe with `403`. The monitoring guide's [Knowing that an app is alive](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#knowing-that-an-app-is-alive) shows a probe for the starting stack.
+**Probing from outside.** Check `GET http://<host>:29301/healthz` and pass on status 200 only. Do not match the body. Use a 5-second timeout, check every 60 seconds, alert after 3 failures, and wait 15 seconds after a first start. Address seadex-scout by an IP address or a name in `ALLOWED_HOSTS`, or it refuses the probe with `403`. The monitoring guide's [Knowing that an app is alive](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#knowing-that-an-app-is-alive) shows a probe for the starting stack.

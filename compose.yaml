@@ -11,10 +11,10 @@ services:
       - "ALLOWED_HOSTS=seadex-scout"  # the names it answers to beside its IP address, separated by commas. Add yours, such as nas.lan
       - TRUSTED_PROXIES  # optional, from .env, the IP address of your reverse proxy
     ports:
-      - "9119:9119"  # the web UI, over HTTPS
-      - "9118:9118"  # the indexer for Sonarr and Radarr, over plain HTTP
+      - "29300:29300"  # the web UI, over HTTPS
+      - "29302:29302"  # the indexer for Sonarr and Radarr, over plain HTTP
       # /healthz, /readyz and /metrics, for your monitoring. Keep this port off the internet:
-      # bind it to a LAN address, such as "192.0.2.10:8119:8119".
-      - "127.0.0.1:8119:8119"
+      # bind it to a LAN address, such as "192.0.2.10:29301:29301".
+      - "127.0.0.1:29301:29301"
     volumes:
       - "./data:/data"  # settings, accounts, their backups, the certificate and the key file

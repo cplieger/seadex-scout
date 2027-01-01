@@ -25,7 +25,7 @@ func TestFeedLogsHoldNoKeyOrQuery(t *testing.T) {
 		"/nyaa?t=search&q=Frieren&apikey=" + key,
 	} {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:9118"+target, nil))
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:29302"+target, nil))
 		if w.Code != http.StatusOK {
 			t.Fatalf("GET %s = %d %q", target, w.Code, w.Body)
 		}

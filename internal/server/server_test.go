@@ -127,15 +127,15 @@ func TestProductPortSplitsIntoTwoTrees(t *testing.T) {
 	s, _ := testServer(t, &Config{Hosts: []string{"nyaa.example.com", "ab.example.com"}})
 	h := secure(t, s)
 	for _, tc := range []struct{ host, target, want string }{
-		{"192.0.2.10:9119", "/nyaa/api?t=caps", "torznab"},
-		{"192.0.2.10:9119", "/ab", "torznab"},
+		{"192.0.2.10:29300", "/nyaa/api?t=caps", "torznab"},
+		{"192.0.2.10:29300", "/ab", "torznab"},
 		{"nyaa.example.com", "/api", "torznab"},
 		{"ab.example.com", "/", "torznab"},
-		{"192.0.2.10:9119", "/healthz", "ui"},
-		{"192.0.2.10:9119", "/metrics", "ui"},
-		{"192.0.2.10:9119", "/", "ui"},
-		{"192.0.2.10:9119", "/library", "ui"},
-		{"192.0.2.10:9119", "/api/library", "ui"},
+		{"192.0.2.10:29300", "/healthz", "ui"},
+		{"192.0.2.10:29300", "/metrics", "ui"},
+		{"192.0.2.10:29300", "/", "ui"},
+		{"192.0.2.10:29300", "/library", "ui"},
+		{"192.0.2.10:29300", "/api/library", "ui"},
 	} {
 		t.Run(tc.host+strings.ReplaceAll(tc.target, "/", "_"), func(t *testing.T) {
 			w := serve(h, http.MethodGet, tc.host, tc.target, nil)
@@ -163,7 +163,7 @@ func (keySetNonePresented) Verify(context.Context, string) (uint64, error) {
 func TestTorznabIgnoresASessionCookie(t *testing.T) {
 	ix := indexer.New(&indexer.Config{Keys: keySetNonePresented{}, Upstreams: nyaaOn}, slog.New(slog.DiscardHandler), nil)
 	s, _ := testServer(t, &Config{Torznab: ix.Handler()})
-	w := serve(secure(t, s), http.MethodGet, "192.0.2.10:9119", "/nyaa/api?t=caps",
+	w := serve(secure(t, s), http.MethodGet, "192.0.2.10:29300", "/nyaa/api?t=caps",
 		http.Header{"Cookie": {"__Host-seadex_scout_session=a-valid-looking-session"}})
 	if body := w.Body.String(); w.Code != http.StatusOK || body != torznabError(100, "Incorrect user credentials") {
 		t.Errorf("Torznab with a session cookie and no apikey = %d %q, want exactly the bad-key answer", w.Code, body)
@@ -192,11 +192,11 @@ func TestTorznabHostCheck(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
 	t.Cleanup(func() { slog.SetDefault(before) })
 	for _, tc := range []struct{ host, target string }{
-		{"192.0.2.10:9119", "/nyaa?t=caps"},
-		{"[2001:db8::1]:9118", "/ab?t=caps"},
-		{"localhost:9118", "/nyaa?t=caps"},
+		{"192.0.2.10:29300", "/nyaa?t=caps"},
+		{"[2001:db8::1]:29302", "/ab?t=caps"},
+		{"localhost:29302", "/nyaa?t=caps"},
 		{"nyaa.lan", "/nyaa?t=caps"},
-		{"nyaa.lan:9118", "/api?t=caps"},
+		{"nyaa.lan:29302", "/api?t=caps"},
 		{"ab.example.com", "/api?t=caps"},
 	} {
 		if w := serve(h, http.MethodGet, tc.host, tc.target, nil); w.Header().Get(treeHeader) != "torznab" {
@@ -205,7 +205,7 @@ func TestTorznabHostCheck(t *testing.T) {
 	}
 	for _, tc := range []struct{ host, target string }{
 		{"rebind.example", "/nyaa?t=caps"},
-		{"seadex-scout:9118", "/ab?t=caps&apikey=k"},
+		{"seadex-scout:29302", "/ab?t=caps&apikey=k"},
 		{"nyaa.example.com", "/api?t=caps"},
 	} {
 		w := serve(h, http.MethodGet, tc.host, tc.target, nil)
@@ -259,7 +259,7 @@ func TestTorznabTreeHeaders(t *testing.T) {
 	limited := func() *httptest.ResponseRecorder {
 		var w *httptest.ResponseRecorder
 		for range 20 {
-			if w = serve(secure(t, badKeys), http.MethodGet, "192.0.2.10:9119", "/nyaa?t=caps&apikey=wrong", nil); w.Code == http.StatusTooManyRequests {
+			if w = serve(secure(t, badKeys), http.MethodGet, "192.0.2.10:29300", "/nyaa?t=caps&apikey=wrong", nil); w.Code == http.StatusTooManyRequests {
 				break
 			}
 		}
@@ -271,12 +271,12 @@ func TestTorznabTreeHeaders(t *testing.T) {
 		code int
 	}{
 		{"the host refusal", serve(secure(t, plain), http.MethodGet, "rebind.example", "/nyaa?t=caps", nil), http.StatusOK},
-		{"API Disabled", serve(secure(t, unset), http.MethodGet, "192.0.2.10:9119", "/nyaa?t=caps", nil), http.StatusOK},
-		{"a fixture's answer", serve(secure(t, plain), http.MethodGet, "192.0.2.10:9119", "/nyaa?t=caps", nil), http.StatusOK},
-		{"the feed's answer", serve(secure(t, feed), http.MethodGet, "192.0.2.10:9119", "/nyaa?t=caps&apikey=k", nil), http.StatusOK},
-		{"a recovered panic's answer", serve(secure(t, panics), http.MethodGet, "192.0.2.10:9119", "/nyaa?t=caps&apikey=k", nil), http.StatusOK},
-		{"the bad-key answer", serve(secure(t, badKeys), http.MethodGet, "192.0.2.10:9119", "/ab?t=caps&apikey=wrong", nil), http.StatusOK},
-		{"the unreadable keys' answer", serve(secure(t, busted), http.MethodGet, "192.0.2.10:9119", "/nyaa?t=caps&apikey=k", nil), http.StatusServiceUnavailable},
+		{"API Disabled", serve(secure(t, unset), http.MethodGet, "192.0.2.10:29300", "/nyaa?t=caps", nil), http.StatusOK},
+		{"a fixture's answer", serve(secure(t, plain), http.MethodGet, "192.0.2.10:29300", "/nyaa?t=caps", nil), http.StatusOK},
+		{"the feed's answer", serve(secure(t, feed), http.MethodGet, "192.0.2.10:29300", "/nyaa?t=caps&apikey=k", nil), http.StatusOK},
+		{"a recovered panic's answer", serve(secure(t, panics), http.MethodGet, "192.0.2.10:29300", "/nyaa?t=caps&apikey=k", nil), http.StatusOK},
+		{"the bad-key answer", serve(secure(t, badKeys), http.MethodGet, "192.0.2.10:29300", "/ab?t=caps&apikey=wrong", nil), http.StatusOK},
+		{"the unreadable keys' answer", serve(secure(t, busted), http.MethodGet, "192.0.2.10:29300", "/nyaa?t=caps&apikey=k", nil), http.StatusServiceUnavailable},
 		{"the limiter's answer", limited(), http.StatusTooManyRequests},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -295,7 +295,7 @@ func TestTorznabTreeHeaders(t *testing.T) {
 			}
 		})
 	}
-	if w := serve(secure(t, panics), http.MethodGet, "192.0.2.10:9119", "/nyaa?t=caps&apikey=k", nil); !strings.Contains(w.Body.String(), `code="900"`) {
+	if w := serve(secure(t, panics), http.MethodGet, "192.0.2.10:29300", "/nyaa?t=caps&apikey=k", nil); !strings.Contains(w.Body.String(), `code="900"`) {
 		t.Errorf("the panicking feed answered %q, want the recovered panic's code 900", w.Body)
 	}
 }
@@ -307,12 +307,12 @@ func TestTorznabTreeHeaders(t *testing.T) {
 func TestTorznabRefusesANonCanonicalPath(t *testing.T) {
 	s, _ := testServer(t, &Config{Torznab: indexer.New(&indexer.Config{Keys: keyK{}, Upstreams: nyaaOn}, slog.New(slog.DiscardHandler), nil).Handler()})
 	for _, path := range []string{"//nyaa?t=caps&apikey=k", "/nyaa//api?t=caps&apikey=k", "/nyaa/./api?t=caps&apikey=k", "/ab/../nyaa?t=caps&apikey=k"} {
-		w := serve(secure(t, s), http.MethodGet, "192.0.2.10:9119", path, nil)
+		w := serve(secure(t, s), http.MethodGet, "192.0.2.10:29300", path, nil)
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `code="900"`) || w.Header().Get("Location") != "" {
 			t.Errorf("GET %s = %d Location %q %q, want 200 and the code 900 refusal", path, w.Code, w.Header().Get("Location"), w.Body)
 		}
 	}
-	if w := serve(secure(t, s), http.MethodGet, "192.0.2.10:9119", "/nyaa?t=caps&apikey=k", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<caps>") {
+	if w := serve(secure(t, s), http.MethodGet, "192.0.2.10:29300", "/nyaa?t=caps&apikey=k", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<caps>") {
 		t.Errorf("GET /nyaa?t=caps = %d %q, want the caps answer", w.Code, w.Body)
 	}
 }
@@ -320,7 +320,7 @@ func TestTorznabRefusesANonCanonicalPath(t *testing.T) {
 func TestUIHostCheck(t *testing.T) {
 	s, _ := testServer(t, &Config{Hosts: []string{"nas.lan", "seadex.example.com"}})
 	h := secure(t, s)
-	for _, host := range []string{"192.0.2.10:9119", "[2001:db8::1]:9118", "localhost:9118", "nas.lan", "NAS.lan:9118", "seadex.example.com"} {
+	for _, host := range []string{"192.0.2.10:29300", "[2001:db8::1]:29302", "localhost:29302", "nas.lan", "NAS.lan:29302", "seadex.example.com"} {
 		t.Run("admits "+host, func(t *testing.T) {
 			w := serve(h, http.MethodGet, host, "/api/openapi.json", nil)
 			if w.Code != http.StatusOK {
@@ -330,13 +330,13 @@ func TestUIHostCheck(t *testing.T) {
 	}
 	t.Run("nothing listed", func(t *testing.T) {
 		bare, _ := testServer(t, &Config{})
-		for _, host := range []string{"192.0.2.10:9119", "[2001:db8::1]:9118", "localhost:9118"} {
+		for _, host := range []string{"192.0.2.10:29300", "[2001:db8::1]:29302", "localhost:29302"} {
 			if w := serve(secure(t, bare), http.MethodGet, host, "/api/openapi.json", nil); w.Code != http.StatusOK {
 				t.Errorf("Host %s with nothing listed = %d %q, want 200", host, w.Code, w.Body.String())
 			}
 		}
-		if w := serve(secure(t, bare), http.MethodGet, "seadex-scout:9118", "/api/openapi.json", nil); w.Code != http.StatusForbidden {
-			t.Errorf("Host seadex-scout:9118 with nothing listed = %d, want 403", w.Code)
+		if w := serve(secure(t, bare), http.MethodGet, "seadex-scout:29302", "/api/openapi.json", nil); w.Code != http.StatusForbidden {
+			t.Errorf("Host seadex-scout:29302 with nothing listed = %d, want 403", w.Code)
 		}
 	})
 	t.Run("refuses rebind.example", func(t *testing.T) {
@@ -373,7 +373,7 @@ func TestNonCanonicalPathRefused(t *testing.T) {
 	s, _ := testServer(t, &Config{})
 	for _, target := range []string{"//api/library", "/api/%2e%2e/health", "//library"} {
 		t.Run(target, func(t *testing.T) {
-			w := serve(secure(t, s), http.MethodGet, "192.0.2.10:9119", target, nil)
+			w := serve(secure(t, s), http.MethodGet, "192.0.2.10:29300", target, nil)
 			if w.Code != http.StatusBadRequest || w.Header().Get("Location") != "" {
 				t.Fatalf("GET %s = %d Location %q, want 400 and no redirect", target, w.Code, w.Header().Get("Location"))
 			}
@@ -387,7 +387,7 @@ func TestNonCanonicalPathRefused(t *testing.T) {
 func TestUIChainHeaders(t *testing.T) {
 	plain, _ := testServer(t, &Config{})
 	t.Run("api answer", func(t *testing.T) {
-		w := serve(secure(t, plain), http.MethodGet, "192.0.2.10:9119", "/api/openapi.json", nil)
+		w := serve(secure(t, plain), http.MethodGet, "192.0.2.10:29300", "/api/openapi.json", nil)
 		for k, want := range map[string]string{
 			"Content-Security-Policy": wantCSP,
 			"Referrer-Policy":         "same-origin",
@@ -406,7 +406,7 @@ func TestUIChainHeaders(t *testing.T) {
 		}
 	})
 	t.Run("an error answer carries the request id it names", func(t *testing.T) {
-		w := serve(secure(t, plain), http.MethodGet, "192.0.2.10:9119", "/api/no-such-route", nil)
+		w := serve(secure(t, plain), http.MethodGet, "192.0.2.10:29300", "/api/no-such-route", nil)
 		env := decodeEnvelope(t, w.Body)
 		if env.RequestID == "" || env.RequestID != w.Header().Get("X-Request-Id") {
 			t.Errorf("request_id %q, header %q", env.RequestID, w.Header().Get("X-Request-Id"))
@@ -419,7 +419,7 @@ func TestUIChainHeaders(t *testing.T) {
 		}
 		ui, _ := testServer(t, &Config{UI: fixtureSPA(t)})
 		for _, target := range []string{"/library", "/" + fixtureAsset} {
-			w := serve(secure(t, ui), http.MethodGet, "192.0.2.10:9119", target, nil)
+			w := serve(secure(t, ui), http.MethodGet, "192.0.2.10:29300", target, nil)
 			if w.Code != http.StatusOK {
 				t.Fatalf("GET %s = %d %q, want 200", target, w.Code, w.Body)
 			}
@@ -477,7 +477,7 @@ func TestAPIPolicy(t *testing.T) {
 		{name: "the hold state's 503 on the feed", h: secure(t, held), method: http.MethodGet, target: "/nyaa?t=caps"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w := serve(tc.h, tc.method, cmp.Or(tc.host, "192.0.2.10:9119"), tc.target, nil)
+			w := serve(tc.h, tc.method, cmp.Or(tc.host, "192.0.2.10:29300"), tc.target, nil)
 			checkPolicy(t, fmt.Sprintf("%s %s = %d", tc.method, tc.target, w.Code), w.Header(), wantCSP)
 		})
 	}
@@ -493,18 +493,18 @@ func TestPeopleUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, target := range []string{"/api/library", "/api/auth/state", "/api/openapi.json", "/.well-known/change-password"} {
-		w := serve(secure(t, s), http.MethodGet, "192.0.2.10:9119", target, nil)
+		w := serve(secure(t, s), http.MethodGet, "192.0.2.10:29300", target, nil)
 		if env := decodeEnvelope(t, w.Body); w.Code != http.StatusServiceUnavailable || env.Code != wire.CodeAccountsUnavailable {
 			t.Errorf("GET %s = %d %s, want 503 accounts_unavailable", target, w.Code, env.Code)
 		}
 	}
-	if w := serve(plainPort(t, s), http.MethodGet, "192.0.2.10:9118", "/nyaa?t=caps&apikey=k", nil); w.Header().Get(treeHeader) != "torznab" {
+	if w := serve(plainPort(t, s), http.MethodGet, "192.0.2.10:29302", "/nyaa?t=caps&apikey=k", nil); w.Header().Get(treeHeader) != "torznab" {
 		t.Errorf("the feed on the plain port = %d %q, want its answer", w.Code, w.Body)
 	}
-	if w := serve(secure(t, s), http.MethodGet, "192.0.2.10:9119", "/", nil); w.Header().Get(treeHeader) != "page" {
+	if w := serve(secure(t, s), http.MethodGet, "192.0.2.10:29300", "/", nil); w.Header().Get(treeHeader) != "page" {
 		t.Errorf("GET / = %d, want the page", w.Code)
 	}
-	if w := serve(s.healthz, http.MethodGet, "192.0.2.10:8119", "/healthz", nil); w.Code != http.StatusOK {
+	if w := serve(s.healthz, http.MethodGet, "192.0.2.10:29301", "/healthz", nil); w.Code != http.StatusOK {
 		t.Errorf("GET /healthz on the ops listener = %d", w.Code)
 	}
 }
@@ -547,7 +547,7 @@ func TestPlainPort(t *testing.T) {
 		return w
 	}
 	t.Run("the feed", func(t *testing.T) {
-		for _, host := range []string{"192.168.1.5:9118", "seadex-scout:9118"} {
+		for _, host := range []string{"192.168.1.5:29302", "seadex-scout:29302"} {
 			for _, target := range []string{"/nyaa/api?t=caps&apikey=k", "/ab?t=caps&apikey=k"} {
 				w := ask(http.MethodGet, lan, host, target, nil)
 				if w.Header().Get(treeHeader) != "torznab" || w.Header().Get("Cache-Control") != "private, no-store" {
@@ -558,10 +558,10 @@ func TestPlainPort(t *testing.T) {
 	})
 	t.Run("what the gate refuses of the feed is Torznab's own error, and no page and no redirect", func(t *testing.T) {
 		for name, w := range map[string]*httptest.ResponseRecorder{
-			"a caller from outside":        ask(http.MethodGet, abroad, "192.168.1.5:9118", "/nyaa?t=caps&apikey=k", nil),
-			"an API key of the app beside": ask(http.MethodGet, lan, "192.168.1.5:9118", "/nyaa?t=caps", http.Header{"Authorization": {"Bearer made-up"}}),
+			"a caller from outside":        ask(http.MethodGet, abroad, "192.168.1.5:29302", "/nyaa?t=caps&apikey=k", nil),
+			"an API key of the app beside": ask(http.MethodGet, lan, "192.168.1.5:29302", "/nyaa?t=caps", http.Header{"Authorization": {"Bearer made-up"}}),
 			"an unknown name":              ask(http.MethodGet, lan, "rebind.example", "/nyaa?t=caps&apikey=k", nil),
-			"a path written another way":   ask(http.MethodGet, lan, "192.168.1.5:9118", "/nyaa//api?t=caps&apikey=k", nil),
+			"a path written another way":   ask(http.MethodGet, lan, "192.168.1.5:29302", "/nyaa//api?t=caps&apikey=k", nil),
 		} {
 			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `<error code="900"`) || w.Header().Get("Location") != "" || w.Header().Get(treeHeader) != "" {
 				t.Errorf("%s = %d %q to %q, want 200 with the feed's error", name, w.Code, w.Body, w.Header().Get("Location"))
@@ -569,14 +569,14 @@ func TestPlainPort(t *testing.T) {
 		}
 	})
 	t.Run("a caller behind the container's gateway can be anybody", func(t *testing.T) {
-		w := ask(http.MethodGet, gatewayPeer(t), "192.168.1.5:9118", "/nyaa?t=caps&apikey=k", nil)
+		w := ask(http.MethodGet, gatewayPeer(t), "192.168.1.5:29302", "/nyaa?t=caps&apikey=k", nil)
 		if !strings.Contains(w.Body.String(), `<error code="900"`) || !strings.Contains(w.Body.String(), "on the same server") {
 			t.Errorf("the feed = %d %q, want it refused with the way for a program on the same server", w.Code, w.Body)
 		}
 	})
 	t.Run("everything else leads to HTTPS", func(t *testing.T) {
 		for _, target := range []string{"/", "/library", "/api/library", "/NYAA?t=caps"} {
-			if w := ask(http.MethodGet, lan, "192.168.1.5:9118", target, nil); w.Code != http.StatusPermanentRedirect || w.Header().Get("Location") != "https://192.168.1.5:9119"+target {
+			if w := ask(http.MethodGet, lan, "192.168.1.5:29302", target, nil); w.Code != http.StatusPermanentRedirect || w.Header().Get("Location") != "https://192.168.1.5:29300"+target {
 				t.Errorf("GET %s = %d to %q, want 308 to the HTTPS port", target, w.Code, w.Header().Get("Location"))
 			}
 		}
@@ -586,8 +586,8 @@ func TestPlainPort(t *testing.T) {
 	})
 	t.Run("a key or a write over plain HTTP is refused", func(t *testing.T) {
 		for name, w := range map[string]*httptest.ResponseRecorder{
-			"a key":   ask(http.MethodGet, lan, "192.168.1.5:9118", "/api/library", http.Header{"Authorization": {"Bearer made-up"}}),
-			"a write": ask(http.MethodPost, lan, "192.168.1.5:9118", "/api/passes", nil),
+			"a key":   ask(http.MethodGet, lan, "192.168.1.5:29302", "/api/library", http.Header{"Authorization": {"Bearer made-up"}}),
+			"a write": ask(http.MethodPost, lan, "192.168.1.5:29302", "/api/passes", nil),
 		} {
 			if env := decodeEnvelope(t, w.Body); w.Code != http.StatusForbidden || env.Code != wire.CodeAuthHTTPSRequired {
 				t.Errorf("%s = %d %s, want 403 auth_https_required", name, w.Code, env.Code)
@@ -598,7 +598,7 @@ func TestPlainPort(t *testing.T) {
 
 func TestGate401PointsAtTheContract(t *testing.T) {
 	s, _ := testServer(t, &Config{})
-	r := httptest.NewRequest(http.MethodGet, "https://192.0.2.10:9119"+wirespec.Prefix+"/library", nil)
+	r := httptest.NewRequest(http.MethodGet, "https://192.0.2.10:29300"+wirespec.Prefix+"/library", nil)
 	w := httptest.NewRecorder()
 	secure(t, s).ServeHTTP(w, r)
 	if env := decodeEnvelope(t, w.Body); w.Code != http.StatusUnauthorized || env.Code != access.CodeAuthRequired {
@@ -629,7 +629,7 @@ func TestUnsafeRoutesRefuse(t *testing.T) {
 		{name: "another host", as: session, host: "rebind.example", code: wire.CodeHostNotAllowed},
 		{name: "a cross-site page", as: session, hdr: http.Header{"Sec-Fetch-Site": {"cross-site"}}, code: codeCrossOriginRefused},
 		{name: "another origin", as: session, hdr: http.Header{"Origin": {"https://evil.example"}}, code: codeCrossOriginRefused},
-		{name: "its own origin", as: session, hdr: http.Header{"Origin": {"https://192.0.2.10:9119"}}},
+		{name: "its own origin", as: session, hdr: http.Header{"Origin": {"https://192.0.2.10:29300"}}},
 		{name: "a session on another wire version", as: session, hdr: http.Header{"Wire-Version": {"2.0"}}, code: httpwire.CodeWireMismatch},
 		{name: "a session on this wire version", as: session, hdr: http.Header{"Wire-Version": {wireVersion}}},
 		{name: "a session naming no wire version", as: session},
@@ -640,7 +640,7 @@ func TestUnsafeRoutesRefuse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f.as = tc.as
 			r := httptest.NewRequest(http.MethodPost, wirespec.Prefix+"/store/verify", nil)
-			r.Host = cmp.Or(tc.host, "192.0.2.10:9119")
+			r.Host = cmp.Or(tc.host, "192.0.2.10:29300")
 			maps.Copy(r.Header, tc.hdr)
 			w := f.serve(t, r)
 			if tc.code == "" {
@@ -679,7 +679,7 @@ func TestAccessLogNamesTheClient(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			buf.Reset()
 			r := httptest.NewRequest(http.MethodGet, "/api/entries/424242", nil)
-			r.Host, r.RemoteAddr = "192.0.2.10:9119", tc.remote
+			r.Host, r.RemoteAddr = "192.0.2.10:29300", tc.remote
 			if tc.xff != "" {
 				r.Header.Set("X-Forwarded-For", tc.xff)
 				r.Header.Set("X-Forwarded-Proto", "https")
@@ -699,7 +699,7 @@ func TestRecovererAnswersTheEnvelope(t *testing.T) {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'")
 		panic("boom")
 	})})
-	w := serve(secure(t, s), http.MethodGet, "192.0.2.10:9119", "/library", nil)
+	w := serve(secure(t, s), http.MethodGet, "192.0.2.10:29300", "/library", nil)
 	env := decodeEnvelope(t, w.Body)
 	if w.Code != http.StatusInternalServerError || env.Code != wire.CodeInternal {
 		t.Errorf("a panic answered %d %s, want 500 internal_error", w.Code, env.Code)
@@ -719,7 +719,7 @@ func TestMetricsUnset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New with no metrics handler: %v", err)
 	}
-	if w := serve(s.metrics, http.MethodGet, "192.0.2.10:8119", "/metrics", nil); w.Code != http.StatusNotFound {
+	if w := serve(s.metrics, http.MethodGet, "192.0.2.10:29301", "/metrics", nil); w.Code != http.StatusNotFound {
 		t.Errorf("GET /metrics = %d, want 404", w.Code)
 	}
 }

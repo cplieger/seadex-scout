@@ -88,7 +88,7 @@ func serveAt(t *testing.T, f *readsFixture, c *boundCase, n int64) (env httpwire
 	t.Helper()
 	fill := func(s string) string { return strings.Replace(s, "%d", strconv.FormatInt(n, 10), 1) }
 	r := httptest.NewRequest(c.method, fill(c.target), strings.NewReader(fill(c.body)))
-	r.Host = "192.0.2.10:9119"
+	r.Host = "192.0.2.10:29300"
 	if c.body != "" {
 		r.Header.Set("Content-Type", "application/json")
 	}

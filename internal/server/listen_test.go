@@ -116,10 +116,10 @@ var opsPaths = []string{"/healthz", "/readyz", "/metrics"}
 
 func TestThreePorts(t *testing.T) {
 	product, plain, ops, logs := serveListeners(t, &Config{})
-	unmatched := overHTTPS(t, product, "192.0.2.10:9119", http.MethodGet, "/no-such-page")
+	unmatched := overHTTPS(t, product, "192.0.2.10:29300", http.MethodGet, "/no-such-page")
 	for _, path := range opsPaths {
 		name := strings.TrimPrefix(path, "/")
-		for _, host := range []string{"127.0.0.1:8119", "localhost:8119", "192.0.2.10:8119", "[2001:db8::1]:8119"} {
+		for _, host := range []string{"127.0.0.1:29301", "localhost:29301", "192.0.2.10:29301", "[2001:db8::1]:29301"} {
 			t.Run("the ops listener answers "+name+" for "+host, func(t *testing.T) {
 				a := overTCP(t, ops, host, http.MethodGet, path)
 				if a.code != http.StatusOK {
@@ -135,7 +135,7 @@ func TestThreePorts(t *testing.T) {
 			})
 		}
 		t.Run(name+" on the product port is the app tree's unmatched answer", func(t *testing.T) {
-			a := overHTTPS(t, product, "192.0.2.10:9119", http.MethodGet, path)
+			a := overHTTPS(t, product, "192.0.2.10:29300", http.MethodGet, path)
 			if a.code != unmatched.code || a.header.Get("Content-Type") != unmatched.header.Get("Content-Type") || a.header.Get(treeHeader) != "" {
 				t.Errorf("GET %s on the product port = %d %s %q, want the unmatched answer %d %s",
 					path, a.code, a.header.Get("Content-Type"), a.body, unmatched.code, unmatched.header.Get("Content-Type"))
@@ -144,7 +144,7 @@ func TestThreePorts(t *testing.T) {
 	}
 	for _, path := range []string{"/", "/openapi.json", "/api/openapi.json", "/api/reference", "/nyaa/api?t=caps", "/healthz/x", "/library"} {
 		t.Run("another ops path answers 404"+strings.ReplaceAll(path, "/", "_"), func(t *testing.T) {
-			a := overTCP(t, ops, "127.0.0.1:8119", http.MethodGet, path)
+			a := overTCP(t, ops, "127.0.0.1:29301", http.MethodGet, path)
 			if env := decodeEnvelope(t, bytes.NewReader(a.body)); a.code != http.StatusNotFound || env.Code != wire.CodeNotFound {
 				t.Errorf("GET %s on the ops listener = %d %s, want 404 not_found", path, a.code, a.body)
 			}
@@ -155,7 +155,7 @@ func TestThreePorts(t *testing.T) {
 		})
 	}
 	t.Run("an ops path refuses POST", func(t *testing.T) {
-		a := overTCP(t, ops, "127.0.0.1:8119", http.MethodPost, "/healthz")
+		a := overTCP(t, ops, "127.0.0.1:29301", http.MethodPost, "/healthz")
 		if a.code != http.StatusMethodNotAllowed {
 			t.Errorf("POST /healthz on the ops listener = %d, want 405", a.code)
 		}
@@ -169,15 +169,15 @@ func TestThreePorts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if a := overTCP(t, plain, "127.0.0.1:9118", http.MethodGet, "/nyaa/api?t=caps"); a.header.Get(treeHeader) != "torznab" {
+		if a := overTCP(t, plain, "127.0.0.1:29302", http.MethodGet, "/nyaa/api?t=caps"); a.header.Get(treeHeader) != "torznab" {
 			t.Errorf("GET /nyaa on the plain port = %d %s, did not reach the feed", a.code, a.body)
 		}
 		for _, path := range []string{"/", "/api/library", "/healthz"} {
-			if a := overTCP(t, plain, "127.0.0.1:9118", http.MethodGet, path); a.code != http.StatusPermanentRedirect || a.header.Get("Location") != "https://127.0.0.1:"+port+path {
+			if a := overTCP(t, plain, "127.0.0.1:29302", http.MethodGet, path); a.code != http.StatusPermanentRedirect || a.header.Get("Location") != "https://127.0.0.1:"+port+path {
 				t.Errorf("GET %s on the plain port = %d to %q, want 308 to HTTPS", path, a.code, a.header.Get("Location"))
 			}
 		}
-		if a := overHTTPS(t, product, "127.0.0.1:9119", http.MethodGet, "/nyaa/api?t=caps"); a.header.Get(treeHeader) != "torznab" {
+		if a := overHTTPS(t, product, "127.0.0.1:29300", http.MethodGet, "/nyaa/api?t=caps"); a.header.Get(treeHeader) != "torznab" {
 			t.Errorf("GET /nyaa over HTTPS = %d %s, did not reach the feed", a.code, a.body)
 		}
 	})
@@ -195,7 +195,7 @@ func TestThreePorts(t *testing.T) {
 // listener still answers, and /healthz names the class.
 func TestOpsListenerInTheHoldState(t *testing.T) {
 	_, _, ops, _ := serveListeners(t, &Config{Hold: store.ReasonFormat, Deps: Deps{Health: failing(store.ReasonFormat)}})
-	for _, host := range []string{"127.0.0.1:8119", "192.0.2.10:8119"} {
+	for _, host := range []string{"127.0.0.1:29301", "192.0.2.10:29301"} {
 		t.Run("healthz for "+host, func(t *testing.T) {
 			a := overTCP(t, ops, host, http.MethodGet, "/healthz")
 			if a.code != http.StatusServiceUnavailable || !strings.Contains(string(a.body), "store_format: made-up") {
@@ -217,8 +217,8 @@ func TestOpsHostCheck(t *testing.T) {
 	_, _, ops, _ := serveListeners(t, &Config{Hosts: []string{"seadex-scout"}})
 	for _, path := range opsPaths {
 		t.Run("a listed name answers "+strings.TrimPrefix(path, "/"), func(t *testing.T) {
-			if a := overTCP(t, ops, "seadex-scout:8119", http.MethodGet, path); a.code != http.StatusOK {
-				t.Errorf("GET %s with Host seadex-scout:8119 = %d %s, want 200", path, a.code, a.body)
+			if a := overTCP(t, ops, "seadex-scout:29301", http.MethodGet, path); a.code != http.StatusOK {
+				t.Errorf("GET %s with Host seadex-scout:29301 = %d %s, want 200", path, a.code, a.body)
 			}
 		})
 		t.Run("an unlisted name is refused on "+strings.TrimPrefix(path, "/"), func(t *testing.T) {
@@ -237,8 +237,8 @@ func TestOpsHostCheck(t *testing.T) {
 
 func TestOpsAddr(t *testing.T) {
 	for _, tc := range []struct{ name, raw, want string }{
-		{"unset", "", ":8119"},
-		{"blank", " \t", ":8119"},
+		{"unset", "", ":29301"},
+		{"blank", " \t", ":29301"},
 		{"edge spaces cut", " 127.0.0.1:9200\n", "127.0.0.1:9200"},
 		{"an address honoured", "127.0.0.1:9200", "127.0.0.1:9200"},
 	} {
@@ -257,9 +257,9 @@ func TestTwoSettingsForOnePortRefuseTheStart(t *testing.T) {
 		cfg  Config
 		want []string
 	}{
-		"ops on the HTTPS port":   {Config{OpsAddr: " :9119 "}, []string{OpsListenVar, ListenVar}},
-		"ops on the plain port":   {Config{OpsAddr: "0.0.0.0:9118"}, []string{OpsListenVar, PlainListenVar}},
-		"plain on the HTTPS port": {Config{PlainAddr: ":9119"}, []string{PlainListenVar, ListenVar}},
+		"ops on the HTTPS port":   {Config{OpsAddr: " :29300 "}, []string{OpsListenVar, ListenVar}},
+		"ops on the plain port":   {Config{OpsAddr: "0.0.0.0:29302"}, []string{OpsListenVar, PlainListenVar}},
+		"plain on the HTTPS port": {Config{PlainAddr: ":29300"}, []string{PlainListenVar, ListenVar}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, _ := testServer(t, &tc.cfg)

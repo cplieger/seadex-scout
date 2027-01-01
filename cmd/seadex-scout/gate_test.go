@@ -183,7 +183,7 @@ func TestGateMixedCredentials(t *testing.T) {
 		r.Header.Set("Authorization", "Bearer "+key.key.Reveal())
 	}
 	t.Run("the pair on a read row", func(t *testing.T) {
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9119/api/library", http.NoBody)
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:29300/api/library", http.NoBody)
 		pair(r)
 		w := p.serveDaemon(t, r)
 		env := gateEnvelopeOf(w)
@@ -195,7 +195,7 @@ func TestGateMixedCredentials(t *testing.T) {
 		}
 	})
 	t.Run("a key with the device cookie is served as the key", func(t *testing.T) {
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9119/api/library", http.NoBody)
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:29300/api/library", http.NoBody)
 		device := cookie.Derive("device", http.SameSiteLaxMode)
 		r.AddCookie(&http.Cookie{Name: device.CookieName(), Value: "device"})
 		r.Header.Set("Authorization", "Bearer "+key.key.Reveal())
@@ -205,7 +205,7 @@ func TestGateMixedCredentials(t *testing.T) {
 	})
 	for _, target := range []string{"/nyaa/api?t=caps", "/library"} {
 		t.Run("the pair on "+target+" is served", func(t *testing.T) {
-			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9119"+target, http.NoBody)
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:29300"+target, http.NoBody)
 			pair(r)
 			if w := p.serveDaemon(t, r); w.Code == http.StatusBadRequest || gateEnvelopeOf(w).Code == "auth_mixed_credentials" {
 				t.Errorf("= %d %s, want it served", w.Code, w.Body)
@@ -223,7 +223,7 @@ func TestGateAccountExpect(t *testing.T) {
 	if hint := p.accountHint(t, owner); hint == "" {
 		t.Fatal("a session's read answered no Account-Hint")
 	}
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://192.0.2.10:9119/api/settings/log/check", strings.NewReader(`{"value":{"level":"debug"}}`))
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://192.0.2.10:29300/api/settings/log/check", strings.NewReader(`{"value":{"level":"debug"}}`))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	owner.apply(p, r)

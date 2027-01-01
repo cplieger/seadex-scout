@@ -71,7 +71,7 @@ func (f *readsFixture) resolve(t *testing.T, r *http.Request) {
 
 func unsafeRequest(method, target, ifMatch, body string) *http.Request {
 	r := httptest.NewRequest(method, target, strings.NewReader(body))
-	r.Host = "192.0.2.10:9119"
+	r.Host = "192.0.2.10:29300"
 	r.Header.Set("Wire-Version", wireVersion)
 	r.Header.Set("Content-Type", "application/json")
 	if ifMatch != "" {

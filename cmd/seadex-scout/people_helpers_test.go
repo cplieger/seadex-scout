@@ -35,8 +35,8 @@ var (
 // The addresses the tests' requests name: the HTTPS port, the plain one, and
 // a machine of the home network that asks them.
 const (
-	secureURL = "https://192.0.2.10:9119"
-	plainURL  = "http://192.0.2.10:9118"
+	secureURL = "https://192.0.2.10:29300"
+	plainURL  = "http://192.0.2.10:29302"
 	homePeer  = "192.168.1.20:40000"
 )
 
@@ -154,7 +154,7 @@ func (p *passHarness) ports(t harnessT) (https, plain http.Handler) {
 	p.portsMu.Lock()
 	defer p.portsMu.Unlock()
 	if p.portsOf != srv {
-		if p.https, p.plain, err = srv.Handlers(9119); err != nil {
+		if p.https, p.plain, err = srv.Handlers(29300); err != nil {
 			t.Fatalf("the ports: %v", err)
 		}
 		p.portsOf = srv
@@ -289,7 +289,7 @@ func (b *browser) person() string { return cmp.Or(b.name, harnessOwner) }
 // atHomeBrowser is a browser in the home network that opened the address in
 // numbers.
 func (p *passHarness) atHomeBrowser() *browser {
-	return &browser{p: p, cookies: map[string]string{}, host: "192.0.2.10:9119", peer: homePeer}
+	return &browser{p: p, cookies: map[string]string{}, host: "192.0.2.10:29300", peer: homePeer}
 }
 
 func (b *browser) ask(t testing.TB, method, target, body string) *httptest.ResponseRecorder {

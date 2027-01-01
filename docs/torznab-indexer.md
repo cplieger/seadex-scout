@@ -1,6 +1,6 @@
 # Torznab feed setup
 
-This page shows how to turn on seadex-scout's optional indexer, a [Torznab feed](how-it-works.md#the-indexer), and connect it to Prowlarr, Sonarr and Radarr. There is no separate command or container. The feed is on port `9118`, and serves once it has a feed key and a Prowlarr Torznab URL. Until then, a request to `/nyaa` or `/ab` gets an "API Disabled" error naming what is missing: a Prowlarr Torznab URL or a feed key.
+This page shows how to turn on seadex-scout's optional indexer, a [Torznab feed](how-it-works.md#the-indexer), and connect it to Prowlarr, Sonarr and Radarr. There is no separate command or container. The feed is on port `29302`, and serves once it has a feed key and a Prowlarr Torznab URL. Until then, a request to `/nyaa` or `/ab` gets an "API Disabled" error naming what is missing: a Prowlarr Torznab URL or a feed key.
 
 ## 1. Point the feed at Prowlarr
 
@@ -8,11 +8,11 @@ In Prowlarr, add **Nyaa** and **AnimeBytes** as indexers if you have not. Each i
 
 Then set the Nyaa and AnimeBytes Torznab URLs in Settings, Indexer, such as `http://192.0.2.10:9696/1/api` and `http://192.0.2.10:9696/2/api`. An empty URL turns that tracker off. A save applies from the next request, with no restart.
 
-The feed is on port `9118`, which `PLAIN_LISTEN_ADDR` moves. The [`compose.yaml`](../compose.yaml) in the quick start already publishes it, so Sonarr and Radarr can reach the feed. A compose file from an earlier version needs these lines in the seadex-scout service:
+The feed is on port `29302`, which `PLAIN_LISTEN_ADDR` moves. The [`compose.yaml`](../compose.yaml) in the quick start already publishes it, so Sonarr and Radarr can reach the feed. A compose file from an earlier version needs these lines in the seadex-scout service:
 
 ```yaml
     ports:
-      - "9118:9118"
+      - "29302:29302"
 ```
 
 While you are in Prowlarr, change one setting on the **Nyaa** indexer. Under its advanced settings, set **Sort requested from site** to `seeders` instead of the default created date. Nyaa returns a single page of results and Prowlarr never asks for the pages behind it. Date-sorted results therefore bury older, well-seeded BD and batch releases beyond that first page. Sorting by seeders brings those up, so a search returns more SeaDex picks for older shows.
@@ -33,7 +33,7 @@ A key works from its creation, with no restart. **Revoke** stops it at its next 
 
 In Sonarr or Radarr, open Settings, Indexers, Add, and pick **Torznab** under Custom. Fill in these fields:
 
-- The feed is per tracker. Set **URL** to the address Sonarr reaches seadex-scout at, with `/nyaa` for Nyaa and `/ab` for AnimeBytes, such as `http://192.0.2.10:9118/nyaa` and `http://192.0.2.10:9118/ab`, as two Torznab indexers. If Sonarr shares a Docker network with seadex-scout, `http://seadex-scout:9118/nyaa` works too once `seadex-scout` is in `ALLOWED_HOSTS`. The feed answers only an IP address, `localhost` and the names listed there, as the web UI does, and answers any other host name with `<error code="900">` naming both remedies. A feed added through Prowlarr follows the same rule for the address Prowlarr calls. There is no combined endpoint. A path per tracker lets you choose each tracker's search types on its own, as [Per-tracker search gating](#per-tracker-search-gating) shows.
+- The feed is per tracker. Set **URL** to the address Sonarr reaches seadex-scout at, with `/nyaa` for Nyaa and `/ab` for AnimeBytes, such as `http://192.0.2.10:29302/nyaa` and `http://192.0.2.10:29302/ab`, as two Torznab indexers. If Sonarr shares a Docker network with seadex-scout, `http://seadex-scout:29302/nyaa` works too once `seadex-scout` is in `ALLOWED_HOSTS`. The feed answers only an IP address, `localhost` and the names listed there, as the web UI does, and answers any other host name with `<error code="900">` naming both remedies. A feed added through Prowlarr follows the same rule for the address Prowlarr calls. There is no combined endpoint. A path per tracker lets you choose each tracker's search types on its own, as [Per-tracker search gating](#per-tracker-search-gating) shows.
 - Set **API Key** to the feed key from step 2.
 - Set **Categories** to `5070` (Anime) in Sonarr and `2000` (Movies) in Radarr. The feed tells Sonarr and Radarr apart by them, so keep each app to its own. An entry with a TMDB movie ID reaches Radarr under its own title. When it also has a TVDB ID and you have its series in Sonarr, Sonarr gets a second item under the series title and the episodes the map names, such as `Code Geass S00E04` or `Initial D S03E01`. When the map names its episodes and the release is not exactly one run of them, the second item carries the film's own title, or that of another entry that is no film and lists the same release. When the map names no episode for it, the entry reaches Radarr only, and it reaches Sonarr once animap places its episodes on TVDB.
 - Tick **Anime Standard Format Search**. This is required. It makes Sonarr send the whole-season search the feed answers. Without it, Sonarr sends only single-episode searches, which the feed answers only for specials, and you get nothing else.
@@ -46,10 +46,10 @@ To check the connection, use **Test** on the indexer in Sonarr, Radarr or Prowla
 
 ## When Sonarr runs on the same server
 
-Port `9118` answers only to another machine of your home network. A Sonarr on the same server can come through the published port, and then every such caller seems to be the gateway of the container's network. seadex-scout refuses it with an error that says so. The same happens on Docker setups that hide where a caller comes from, such as Docker Desktop. Use one of these ways:
+Port `29302` answers only to another machine of your home network. A Sonarr on the same server can come through the published port, and then every such caller seems to be the gateway of the container's network. seadex-scout refuses it with an error that says so. The same happens on Docker setups that hide where a caller comes from, such as Docker Desktop. Use one of these ways:
 
-- Put Sonarr and seadex-scout in one Docker network, and give Sonarr the address `http://seadex-scout:9118/nyaa`. Add `seadex-scout` to `ALLOWED_HOSTS`. This is the simplest way when both are in one compose file.
-- Give Sonarr the HTTPS address, such as `https://192.0.2.10:9119/nyaa`. In Sonarr, under Settings, General, set **Certificate Validation** to **Disabled for Local Addresses**, because the certificate is seadex-scout's own.
+- Put Sonarr and seadex-scout in one Docker network, and give Sonarr the address `http://seadex-scout:29302/nyaa`. Add `seadex-scout` to `ALLOWED_HOSTS`. This is the simplest way when both are in one compose file.
+- Give Sonarr the HTTPS address, such as `https://192.0.2.10:29300/nyaa`. In Sonarr, under Settings, General, set **Certificate Validation** to **Disabled for Local Addresses**, because the certificate is seadex-scout's own.
 
 The same goes for Radarr and Prowlarr.
 
@@ -60,7 +60,7 @@ The feed runs its checks in the order of this table, and the first check that fa
 | Check | Request | Code | Description | Status |
 | --- | --- | --- | --- | --- |
 | Host | A host name the feed does not answer on | `900` | names the IP address and `ALLOWED_HOSTS` | `200` |
-| Plain HTTP | A caller on port `9118` that is not another machine of your home network | `900` | says that the feed answers there only to the home network | `200` |
+| Plain HTTP | A caller on port `29302` that is not another machine of your home network | `900` | says that the feed answers there only to the home network | `200` |
 | Path | A path with a doubled slash or a `.` or `..` segment, such as `/nyaa//api` | `900` | `request path is not canonical` | `200` |
 | Store | Any request while the store cannot be opened | none: plain text, not a Torznab answer | names the fault | `503` |
 | Setup | Any request while no Prowlarr Torznab URL is set | `910` | `API Disabled:` and the step to take | `200` |
@@ -141,4 +141,4 @@ You can use a tracker for some search types only, for example public Nyaa for ma
 
 Add the two feeds as two Torznab indexers, each with Anime Standard Format Search ticked, then set their flags under Settings, Indexers. To make Nyaa manual-only, untick **Enable RSS** and **Enable Automatic Search** on the Nyaa indexer and leave the AnimeBytes one fully enabled. Adding them through Prowlarr with a sync profile works too. The flags must end up on the indexer as Sonarr and Radarr see it.
 
-If seadex-scout runs behind a reverse proxy, a name per tracker is simpler than the path. Point `nyaa.example.com` and `ab.example.com` at your proxy, and the proxy at seadex-scout. The feed picks the tracker from the name, with no path to rewrite. Put both names in `ALLOWED_HOSTS` and the proxy's address in `TRUSTED_PROXIES`. The names work through a listed proxy and over HTTPS. On port `9118` without a proxy, only the paths `/nyaa` and `/ab` lead to the feed. The proxy must pass the `Host` header through unchanged. Caddy's `reverse_proxy` does this by default. In nginx, add `proxy_set_header Host $host;`, because its default sends the upstream's own name.
+If seadex-scout runs behind a reverse proxy, a name per tracker is simpler than the path. Point `nyaa.example.com` and `ab.example.com` at your proxy, and the proxy at seadex-scout. The feed picks the tracker from the name, with no path to rewrite. Put both names in `ALLOWED_HOSTS` and the proxy's address in `TRUSTED_PROXIES`. The names work through a listed proxy and over HTTPS. On port `29302` without a proxy, only the paths `/nyaa` and `/ab` lead to the feed. The proxy must pass the `Host` header through unchanged. Caddy's `reverse_proxy` does this by default. In nginx, add `proxy_set_header Host $host;`, because its default sends the upstream's own name.

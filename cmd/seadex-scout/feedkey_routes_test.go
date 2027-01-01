@@ -23,7 +23,7 @@ func (p *passHarness) feedRead(t harnessT, key string) string {
 	t.Helper()
 	w := httptest.NewRecorder()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
-		"http://192.0.2.10:9118/nyaa/api?t=tvsearch&cat=5000,5070&limit=100&apikey="+url.QueryEscape(key), nil)
+		"http://192.0.2.10:29302/nyaa/api?t=tvsearch&cat=5000,5070&limit=100&apikey="+url.QueryEscape(key), nil)
 	p.serve(t, w, r)
 	body := w.Body.String()
 	if w.Code == http.StatusOK && strings.Contains(body, "<rss") {

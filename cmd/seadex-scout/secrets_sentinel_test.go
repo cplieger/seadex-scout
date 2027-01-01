@@ -74,7 +74,7 @@ func TestSecretsNeverLeave(t *testing.T) {
 	keep("/api/openapi.json", p.serveDaemon(t, httptest.NewRequest(http.MethodGet, secureURL+"/api/openapi.json", nil)))
 	for target, h := range map[string]http.Handler{"/healthz": health.CheckHandler(p.deps.marks.Checks()...), "/metrics": p.c.metrics.Handler()} {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:8119"+target, nil))
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:29301"+target, nil))
 		keep(target, w)
 	}
 

@@ -40,9 +40,9 @@ const (
 	ListenVar      = "LISTEN_ADDR"
 	PlainListenVar = "PLAIN_LISTEN_ADDR"
 	OpsListenVar   = "OPS_LISTEN_ADDR"
-	defaultAddr    = ":9119"
-	defaultPlain   = ":9118"
-	defaultOpsAddr = ":8119"
+	defaultAddr    = ":29300"
+	defaultPlain   = ":29302"
+	defaultOpsAddr = ":29301"
 )
 
 // OpsAddr is the ops listener's address from OPS_LISTEN_ADDR's raw value:

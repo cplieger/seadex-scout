@@ -27,7 +27,7 @@ func TestFeedNamesTheCallerBehindATrustedProxy(t *testing.T) {
 		feed: true, keys: &keys, trustedProxies: []string{proxy},
 	})
 	logs.take()
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://192.0.2.10:9118/nyaa/api?t=caps&apikey=wrong", nil)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://192.0.2.10:29302/nyaa/api?t=caps&apikey=wrong", nil)
 	r.RemoteAddr = proxy + ":40000"
 	r.Header.Set("X-Forwarded-For", client)
 	r.Header.Set("X-Forwarded-Proto", "https")
@@ -67,7 +67,7 @@ func TestFeedRSSAnswerCarriesTheTreeHeaders(t *testing.T) {
 	curateNewer(t, p)
 	w := httptest.NewRecorder()
 	p.serve(t, w, httptest.NewRequestWithContext(t.Context(), http.MethodGet,
-		"http://192.0.2.10:9118/nyaa/api?t=search&cat=2000&apikey="+keys.feedKey, nil))
+		"http://192.0.2.10:29302/nyaa/api?t=search&cat=2000&apikey="+keys.feedKey, nil))
 	res := w.Result()
 	var rss struct {
 		Items []rssItem `xml:"channel>item"`

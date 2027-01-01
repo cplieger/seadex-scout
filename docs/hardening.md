@@ -6,11 +6,11 @@ This page covers how seadex-scout handles its credentials and how to run it with
 
 seadex-scout listens on three ports:
 
-- Port `9119` serves the web UI and the API over HTTPS. The indexer answers here too.
-- Port `9118` serves the [indexer](torznab-indexer.md) under `/nyaa` and `/ab` over plain HTTP, because many Sonarr and Radarr setups ask it that way. Only a machine of the home network gets an answer there. A page opened on `9118` leads to `9119`, and a request with an API key or a change is refused with `403` and the code `auth_https_required`.
-- Port `8119`, unless `OPS_LISTEN_ADDR` moves it, serves `/healthz`, `/readyz` and `/metrics` and nothing else. They need no sign-in, so publish the port to your monitoring network only. `/healthz` answers `{"status":"ok"}`, or `503` with one fixed sentence for each of seadex-scout's own faults, which names no folder and no address. `/readyz` answers `503` while seadex-scout starts, stops or cannot open its store. [Monitoring](monitoring.md#metrics) lists the series of `/metrics`.
+- Port `29300` serves the web UI and the API over HTTPS. The indexer answers here too.
+- Port `29302` serves the [indexer](torznab-indexer.md) under `/nyaa` and `/ab` over plain HTTP, because many Sonarr and Radarr setups ask it that way. Only a machine of the home network gets an answer there. A page opened on `29302` leads to `29300`, and a request with an API key or a change is refused with `403` and the code `auth_https_required`.
+- Port `29301`, unless `OPS_LISTEN_ADDR` moves it, serves `/healthz`, `/readyz` and `/metrics` and nothing else. They need no sign-in, so publish the port to your monitoring network only. `/healthz` answers `{"status":"ok"}`, or `503` with one fixed sentence for each of seadex-scout's own faults, which names no folder and no address. `/readyz` answers `503` while seadex-scout starts, stops or cannot open its store. [Monitoring](monitoring.md#metrics) lists the series of `/metrics`.
 
-Every port answers only when the address names seadex-scout: an IP address, `localhost`, a name in `ALLOWED_HOSTS`, or on ports `9119` and `9118` a name in [the address of seadex-scout](#the-address-of-seadex-scout). A web page on another site cannot reach it through a name of its own. Any other name gets `403` with the code `host_not_allowed`, and `<error code="900">` from the indexer, because Sonarr, Radarr and Prowlarr read an error only on a `200` answer.
+Every port answers only when the address names seadex-scout: an IP address, `localhost`, a name in `ALLOWED_HOSTS`, or on ports `29300` and `29302` a name in [the address of seadex-scout](#the-address-of-seadex-scout). A web page on another site cannot reach it through a name of its own. Any other name gets `403` with the code `host_not_allowed`, and `<error code="900">` from the indexer, because Sonarr, Radarr and Prowlarr read an error only on a `200` answer.
 
 `ALLOWED_HOSTS` takes names separated by commas, such as `seadex-scout,nas.lan`. An entry that is no host name is ignored. The start log names the variable and the entry's position, never the entry itself, and the status page shows it under Access until a restart with the variable fixed. A wrong entry can refuse a name but never admit one.
 
@@ -32,13 +32,13 @@ The certificate is signed by a root of seadex-scout's own, whose fingerprint is 
 
 1. Put the name you open into `ALLOWED_HOSTS`, such as `scout.example.com`, and the proxy's IP address into `TRUSTED_PROXIES`. For a proxy on the same server, put both containers into one Docker network and list that network, such as `172.18.0.0/16`. Through the published port such a proxy arrives with the address of the network's gateway, which never counts.
 2. Give the proxy the file `data/tls-public/bundle.pem`, so that it knows seadex-scout's certificate. It has to check the certificate for the name `seadex-scout.internal`, which is always in it.
-3. Point the proxy at port `9119` over HTTPS. From another machine that is `https://<server>:9119`, as in the examples below. In one Docker network with seadex-scout it is `https://seadex-scout:9119`, the name of its container. Let the proxy pass the visitor's `Host`, `X-Forwarded-Proto` and `X-Forwarded-For`. Without `X-Forwarded-Proto`, seadex-scout answers `forwarded_proto_required`. What anybody else sends in these headers does not count.
+3. Point the proxy at port `29300` over HTTPS. From another machine that is `https://<server>:29300`, as in the examples below. In one Docker network with seadex-scout it is `https://seadex-scout:29300`, the name of its container. Let the proxy pass the visitor's `Host`, `X-Forwarded-Proto` and `X-Forwarded-For`. Without `X-Forwarded-Proto`, seadex-scout answers `forwarded_proto_required`. What anybody else sends in these headers does not count.
 
 In Caddy, which sets the two `X-Forwarded` headers by itself:
 
 ```caddyfile
 scout.example.com {
-	reverse_proxy https://192.0.2.10:9119 {
+	reverse_proxy https://192.0.2.10:29300 {
 		header_up Host {hostport}
 		transport http {
 			tls_trust_pool file /etc/caddy/seadex-scout.pem
@@ -52,7 +52,7 @@ In nginx:
 
 ```nginx
 location / {
-	proxy_pass https://192.0.2.10:9119;
+	proxy_pass https://192.0.2.10:29300;
 	proxy_ssl_trusted_certificate /etc/nginx/seadex-scout.pem;
 	proxy_ssl_verify on;
 	proxy_ssl_server_name on;
@@ -64,7 +64,7 @@ location / {
 }
 ```
 
-A proxy that cannot check a certificate asks `http://<server>:9118` instead. Then what it sends to seadex-scout crosses your network unencrypted.
+A proxy that cannot check a certificate asks `http://<server>:29302` instead. Then what it sends to seadex-scout crosses your network unencrypted.
 
 A network in `TRUSTED_PROXIES`, such as `172.18.0.0/16`, trusts every machine in it. The gateway of the container's own network is left out of it, because every caller through a published port can seem to come from there.
 
@@ -90,7 +90,7 @@ seadex-scout has one account, that of its owner, with a mail address as the user
 
 ### The first account
 
-A new seadex-scout has no account, and whoever sets it up owns it. Somebody in your home network who opens the IP address, such as `https://192.0.2.10:9119`, sets it up at once. Everybody else is asked for a setup code: through a reverse proxy, by a name, from outside, and on Docker setups that hide where a caller comes from, such as Docker Desktop. seadex-scout also asks for the code when it finds a backup in its folder or in one below `/backups`. The code proves that you run the server. This command prints one, which works for a day:
+A new seadex-scout has no account, and whoever sets it up owns it. Somebody in your home network who opens the IP address, such as `https://192.0.2.10:29300`, sets it up at once. Everybody else is asked for a setup code: through a reverse proxy, by a name, from outside, and on Docker setups that hide where a caller comes from, such as Docker Desktop. seadex-scout also asks for the code when it finds a backup in its folder or in one below `/backups`. The code proves that you run the server. This command prints one, which works for a day:
 
 ```sh
 docker exec seadex-scout /seadex-scout admin setup-token

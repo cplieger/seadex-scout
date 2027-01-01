@@ -6,9 +6,9 @@ tests:
   - name: SeadexScoutDown fires for a failing target and stays quiet for a healthy one
     interval: 1m
     input_series:
-      - series: 'up{job="seadex-scout",instance="a:8119"}'
+      - series: 'up{job="seadex-scout",instance="a:29301"}'
         values: "0x10"
-      - series: 'up{job="seadex-scout",instance="b:8119"}'
+      - series: 'up{job="seadex-scout",instance="b:29301"}'
         values: "1x10"
     alert_rule_test:
       - eval_time: 4m
@@ -17,10 +17,10 @@ tests:
       - eval_time: 5m
         alertname: SeadexScoutDown
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119"}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301"}
             exp_annotations:
               summary: "seadex-scout is down or no longer scraped"
-              description: "No successful scrape of seadex-scout for 5m, so the Torznab feed may be down and every other rule here is blind. Check the container, port 8119 and the scrape config."
+              description: "No successful scrape of seadex-scout for 5m, so the Torznab feed may be down and every other rule here is blind. Check the container, port 29301 and the scrape config."
 
   - name: SeadexScoutDown fires when the target is gone
     interval: 1m
@@ -34,18 +34,18 @@ tests:
           - exp_labels: {severity: warning, job: seadex-scout}
             exp_annotations:
               summary: "seadex-scout is down or no longer scraped"
-              description: "No successful scrape of seadex-scout for 5m, so the Torznab feed may be down and every other rule here is blind. Check the container, port 8119 and the scrape config."
+              description: "No successful scrape of seadex-scout for 5m, so the Torznab feed may be down and every other rule here is blind. Check the container, port 29301 and the scrape config."
 
   - name: SeadexScoutFault fires per failing condition at once
     interval: 1m
     input_series:
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="walk_failed",id="sonarr"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:29301",code="walk_failed",id="sonarr"}'
         values: "0 1x10"
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="walk_failed",id="radarr"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:29301",code="walk_failed",id="radarr"}'
         values: "0x10"
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="secret_rejected",id="sonarr_api_key"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:29301",code="secret_rejected",id="sonarr_api_key"}'
         values: "0 1x10"
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="prowlarr_key_missing"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:29301",code="prowlarr_key_missing"}'
         values: "0 1x10"
     alert_rule_test:
       - eval_time: 0m
@@ -54,15 +54,15 @@ tests:
       - eval_time: 1m
         alertname: SeadexScoutFault
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: walk_failed, id: sonarr}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301", code: walk_failed, id: sonarr}
             exp_annotations:
               summary: "seadex-scout could not read the sonarr library"
               description: "sonarr refuses the key, has a certificate that nobody trusts, or gives an answer that seadex-scout cannot use. Its library stays as last read. The sonarr status block in the web UI's Connections settings names the failure."
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: secret_rejected, id: sonarr_api_key}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301", code: secret_rejected, id: sonarr_api_key}
             exp_annotations:
               summary: "An upstream rejected seadex-scout's sonarr_api_key"
               description: "The last use of the sonarr_api_key setting was rejected, so the calls that need it fail. Replace its value. The Credentials status block in the web UI's Security settings names the upstream."
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: prowlarr_key_missing}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301", code: prowlarr_key_missing}
             exp_annotations:
               summary: "Prowlarr wants an API key that seadex-scout does not have"
               description: "Prowlarr refuses every search, because no API key is saved that seadex-scout can send. Enter it in the web UI's Indexer settings. The RSS feed goes on."
@@ -70,10 +70,10 @@ tests:
   - name: SeadexScoutArrUnavailable waits for an app that is starting
     interval: 1m
     input_series:
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="arr_unavailable",id="sonarr"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:29301",code="arr_unavailable",id="sonarr"}'
         values: "1x10"
       # Radarr answers after two minutes.
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="arr_unavailable",id="radarr"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:29301",code="arr_unavailable",id="radarr"}'
         values: "1x2 0x8"
     alert_rule_test:
       - eval_time: 4m
@@ -82,7 +82,7 @@ tests:
       - eval_time: 5m
         alertname: SeadexScoutArrUnavailable
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: arr_unavailable, id: sonarr}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301", code: arr_unavailable, id: sonarr}
             exp_annotations:
               summary: "sonarr does not give seadex-scout its library"
               description: "sonarr has not answered for 5 minutes, or only as one that starts, so its library stays as last read. seadex-scout asks again each minute. The sonarr status block in the web UI's Connections settings names the failure."
@@ -93,73 +93,73 @@ tests:
   - name: SeadexScoutStoreFault says what is wrong with the store and its backups
     interval: 1m
     input_series:
-      - series: 'seadex_scout_condition{instance="a:8119",code="store_gone"}'
+      - series: 'seadex_scout_condition{instance="a:29301",code="store_gone"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="0:8119",code="store_lost"}'
+      - series: 'seadex_scout_condition{instance="0:29301",code="store_lost"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="b:8119",code="store_damaged"}'
+      - series: 'seadex_scout_condition{instance="b:29301",code="store_damaged"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="c:8119",code="store_saves_failing"}'
+      - series: 'seadex_scout_condition{instance="c:29301",code="store_saves_failing"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="d:8119",code="store_limit_near"}'
+      - series: 'seadex_scout_condition{instance="d:29301",code="store_limit_near"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="e:8119",code="store_disk_low"}'
+      - series: 'seadex_scout_condition{instance="e:29301",code="store_disk_low"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="f:8119",code="store_log_long"}'
+      - series: 'seadex_scout_condition{instance="f:29301",code="store_log_long"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="h:8119",code="backup_late"}'
+      - series: 'seadex_scout_condition{instance="h:29301",code="backup_late"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="i:8119",code="backup_folder_gone"}'
+      - series: 'seadex_scout_condition{instance="i:29301",code="backup_folder_gone"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="j:8119",code="backup_old_stay"}'
+      - series: 'seadex_scout_condition{instance="j:29301",code="backup_old_stay"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="k:8119",code="store_end_unknown"}'
+      - series: 'seadex_scout_condition{instance="k:29301",code="store_end_unknown"}'
         values: "1x5"
     alert_rule_test:
       - eval_time: 0m
         alertname: SeadexScoutStoreFault
         exp_alerts:
-          - exp_labels: {severity: warning, instance: "0:8119", code: store_lost}
+          - exp_labels: {severity: warning, instance: "0:29301", code: store_lost}
             exp_annotations:
               summary: "seadex-scout's data is gone, and it waits for you"
               description: "It started without its store, and a backup or the key file of it is still there. Bring a backup back with `docker compose run --rm seadex-scout store restore <backup>`, or set seadex-scout up anew."
-          - exp_labels: {severity: warning, instance: "a:8119", code: store_gone}
+          - exp_labels: {severity: warning, instance: "a:29301", code: store_gone}
             exp_annotations:
               summary: "seadex-scout's data folder is gone, so nothing is saved"
               description: "The store's file was deleted or replaced while seadex-scout runs, or its disk is gone. Put the folder back, and saves go on by themselves. If it is lost, restart the container and take a backup back."
-          - exp_labels: {severity: warning, instance: "b:8119", code: store_damaged}
+          - exp_labels: {severity: warning, instance: "b:29301", code: store_damaged}
             exp_annotations:
               summary: "seadex-scout's store is damaged"
               description: "A file of the store is damaged. Stop the container and take a backup back with `docker compose run --rm seadex-scout store restore <backup>`. The same command with `store backups` lists them."
-          - exp_labels: {severity: warning, instance: "c:8119", code: store_saves_failing}
+          - exp_labels: {severity: warning, instance: "c:29301", code: store_saves_failing}
             exp_annotations:
               summary: "seadex-scout cannot save anything"
               description: "The disk has refused every save for 2 minutes. Check the free space and the permissions of /data. Saves go on by themselves once it takes them again."
-          - exp_labels: {severity: warning, instance: "d:8119", code: store_limit_near}
+          - exp_labels: {severity: warning, instance: "d:29301", code: store_limit_near}
             exp_annotations:
               summary: "seadex-scout's store has little or no room left"
               description: "The file of the store has a limit, and it is nearly or fully used. Keep finished checks for fewer days in the Checks settings."
-          - exp_labels: {severity: warning, instance: "e:8119", code: store_disk_low}
+          - exp_labels: {severity: warning, instance: "e:29301", code: store_disk_low}
             exp_annotations:
               summary: "The disk with seadex-scout's data is nearly full"
               description: "An update or a backup may not fit. Free some space on the disk of /data."
-          - exp_labels: {severity: warning, instance: "f:8119", code: store_log_long}
+          - exp_labels: {severity: warning, instance: "f:29301", code: store_log_long}
             exp_annotations:
               summary: "The log of seadex-scout's store does not get shorter"
               description: "It is longer than 64 MB, because the disk is slow or a read does not end. Restart the container."
-          - exp_labels: {severity: warning, instance: "h:8119", code: backup_late}
+          - exp_labels: {severity: warning, instance: "h:29301", code: backup_late}
             exp_annotations:
               summary: "seadex-scout's nightly backup is over 2 hours late"
               description: "No backup was made since the hour of the last nightly one. Restart the container, because seadex-scout makes a missed backup right after a start."
-          - exp_labels: {severity: warning, instance: "i:8119", code: backup_folder_gone}
+          - exp_labels: {severity: warning, instance: "i:29301", code: backup_folder_gone}
             exp_annotations:
               summary: "seadex-scout cannot find the folder for its backups"
               description: "The folder chosen for the backups was not there at the last try, so nothing was written. Check that its share is mounted. seadex-scout tries again every 15 minutes."
-          - exp_labels: {severity: warning, instance: "j:8119", code: backup_old_stay}
+          - exp_labels: {severity: warning, instance: "j:29301", code: backup_old_stay}
             exp_annotations:
               summary: "seadex-scout cannot remove an old backup"
               description: "A backup that is too old could not be removed, so the folder grows. Check the permissions of the folder for the backups."
-          - exp_labels: {severity: warning, instance: "k:8119", code: store_end_unknown}
+          - exp_labels: {severity: warning, instance: "k:29301", code: store_end_unknown}
             exp_annotations:
               summary: "seadex-scout reports a fault of its store: store_end_unknown"
               description: "seadex-scout reports the fault store_end_unknown. The Store status block in the web UI names it."
@@ -168,9 +168,9 @@ tests:
     interval: 1m
     input_series:
       # a fails for an hour, b once, and its next try 15 minutes later is good.
-      - series: 'seadex_scout_condition{instance="a:8119",code="backup_failed"}'
+      - series: 'seadex_scout_condition{instance="a:29301",code="backup_failed"}'
         values: "1x60 0x5"
-      - series: 'seadex_scout_condition{instance="b:8119",code="backup_failed"}'
+      - series: 'seadex_scout_condition{instance="b:29301",code="backup_failed"}'
         values: "1x15 0x50"
     alert_rule_test:
       - eval_time: 59m
@@ -179,7 +179,7 @@ tests:
       - eval_time: 60m
         alertname: SeadexScoutBackupFailed
         exp_alerts:
-          - exp_labels: {severity: warning, instance: "a:8119", code: backup_failed}
+          - exp_labels: {severity: warning, instance: "a:29301", code: backup_failed}
             exp_annotations:
               summary: "seadex-scout could not back up its store for an hour"
               description: "Every try of the last hour failed, most often because the disk of the backups is full or cannot be written. seadex-scout tries again every 15 minutes, and the alert resolves with the next good backup."
@@ -190,16 +190,16 @@ tests:
   - name: SeadexScoutNeedsYou gives an hour to whoever is at it
     interval: 1m
     input_series:
-      - series: 'seadex_scout_condition{instance="g:8119",code="settings_unconfirmed"}'
+      - series: 'seadex_scout_condition{instance="g:29301",code="settings_unconfirmed"}'
         values: "1x60"
-      - series: 'seadex_scout_condition{instance="l:8119",code="settings_invalid",id="filters"}'
+      - series: 'seadex_scout_condition{instance="l:29301",code="settings_invalid",id="filters"}'
         values: "1x60"
-      - series: 'seadex_scout_condition{instance="b:8119",code="tls_root_expiring"}'
+      - series: 'seadex_scout_condition{instance="b:29301",code="tls_root_expiring"}'
         values: "1x60"
-      - series: 'seadex_scout_condition{instance="c:8119",code="tls_reissue_failed"}'
+      - series: 'seadex_scout_condition{instance="c:29301",code="tls_reissue_failed"}'
         values: "1x60"
       # Somebody puts it right after half an hour.
-      - series: 'seadex_scout_condition{instance="d:8119",code="settings_invalid",id="display"}'
+      - series: 'seadex_scout_condition{instance="d:29301",code="settings_invalid",id="display"}'
         values: "1x30 0x30"
     alert_rule_test:
       - eval_time: 59m
@@ -208,19 +208,19 @@ tests:
       - eval_time: 60m
         alertname: SeadexScoutNeedsYou
         exp_alerts:
-          - exp_labels: {severity: warning, instance: "g:8119", code: settings_unconfirmed}
+          - exp_labels: {severity: warning, instance: "g:29301", code: settings_unconfirmed}
             exp_annotations:
               summary: "seadex-scout asks whether its settings are right"
               description: "The settings came with a backup, or an update brought new ones. seadex-scout deletes nothing by its age until somebody has looked at them and confirmed them in Settings."
-          - exp_labels: {severity: warning, instance: "l:8119", code: settings_invalid, id: filters}
+          - exp_labels: {severity: warning, instance: "l:29301", code: settings_invalid, id: filters}
             exp_annotations:
               summary: "seadex-scout cannot use a stored setting"
               description: "A setting of the section filters is not valid any more, such as after an update. What rests on it waits. Save that section again in Settings."
-          - exp_labels: {severity: warning, instance: "b:8119", code: tls_root_expiring}
+          - exp_labels: {severity: warning, instance: "b:29301", code: tls_root_expiring}
             exp_annotations:
               summary: "seadex-scout's own certificate ends within 90 days"
               description: "Every device that trusts it needs the next one before then. Make one with `docker exec seadex-scout /seadex-scout admin stage-root`, trust it, then run `admin activate-root <fingerprint>`."
-          - exp_labels: {severity: warning, instance: "c:8119", code: tls_reissue_failed}
+          - exp_labels: {severity: warning, instance: "c:29301", code: tls_reissue_failed}
             exp_annotations:
               summary: "seadex-scout waits for you: tls_reissue_failed"
               description: "The certificate of seadex-scout could not be renewed or written: tls_reissue_failed. The one of before is still in use. The status page in the web UI says what to do."
@@ -228,25 +228,25 @@ tests:
   - name: SeadexScoutAccessFault says what is wrong with how people get in
     interval: 1m
     input_series:
-      - series: 'seadex_scout_condition{instance="a:8119",code="accounts_unavailable"}'
+      - series: 'seadex_scout_condition{instance="a:29301",code="accounts_unavailable"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="e:8119",code="key_file_missing"}'
+      - series: 'seadex_scout_condition{instance="e:29301",code="key_file_missing"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="f:8119",code="key_file_foreign"}'
+      - series: 'seadex_scout_condition{instance="f:29301",code="key_file_foreign"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="g:8119",code="key_file_unusable"}'
+      - series: 'seadex_scout_condition{instance="g:29301",code="key_file_unusable"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="h:8119",code="key_file_older"}'
+      - series: 'seadex_scout_condition{instance="h:29301",code="key_file_older"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="i:8119",code="settings_invalid",id="factors"}'
+      - series: 'seadex_scout_condition{instance="i:29301",code="settings_invalid",id="factors"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="k:8119",code="settings_invalid",id="indexer"}'
+      - series: 'seadex_scout_condition{instance="k:29301",code="settings_invalid",id="indexer"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="j:8119",code="host_list_refused"}'
+      - series: 'seadex_scout_condition{instance="j:29301",code="host_list_refused"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="k:8119",code="trusted_proxies_refused"}'
+      - series: 'seadex_scout_condition{instance="k:29301",code="trusted_proxies_refused"}'
         values: "1x5"
-      - series: 'seadex_scout_condition{instance="l:8119",code="settings_invalid",id="filters"}'
+      - series: 'seadex_scout_condition{instance="l:29301",code="settings_invalid",id="filters"}'
         values: "1x5"
     alert_rule_test:
       - eval_time: 5m
@@ -258,39 +258,39 @@ tests:
       - eval_time: 5m
         alertname: SeadexScoutAccessFault
         exp_alerts:
-          - exp_labels: {severity: warning, instance: "a:8119", code: accounts_unavailable}
+          - exp_labels: {severity: warning, instance: "a:29301", code: accounts_unavailable}
             exp_annotations:
               summary: "Nobody can sign in to seadex-scout"
               description: "accounts.db cannot be read or is damaged, or no key file could be made. Checks and the feed go on. The log says which. With the container stopped, `docker compose run --rm seadex-scout store check` says what helps."
-          - exp_labels: {severity: warning, instance: "e:8119", code: key_file_missing}
+          - exp_labels: {severity: warning, instance: "e:29301", code: key_file_missing}
             exp_annotations:
               summary: "seadex-scout's key file is missing"
               description: "The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and no authenticator app is accepted. Stop it, put the right file back at the path in the log, and start it, or run `admin new-key`."
-          - exp_labels: {severity: warning, instance: "f:8119", code: key_file_foreign}
+          - exp_labels: {severity: warning, instance: "f:29301", code: key_file_foreign}
             exp_annotations:
               summary: "seadex-scout has the key file of another installation"
               description: "The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and no authenticator app is accepted. Stop it, put the right file back at the path in the log, and start it, or run `admin new-key`."
-          - exp_labels: {severity: warning, instance: "g:8119", code: key_file_unusable}
+          - exp_labels: {severity: warning, instance: "g:29301", code: key_file_unusable}
             exp_annotations:
               summary: "seadex-scout cannot use its key file"
               description: "The keys of Sonarr, Radarr, Prowlarr and AnimeBytes do not open, and no authenticator app is accepted. The file holds no key, or belongs to another user. `store.key.unread` in the log says what helps."
-          - exp_labels: {severity: warning, instance: "h:8119", code: key_file_older}
+          - exp_labels: {severity: warning, instance: "h:29301", code: key_file_older}
             exp_annotations:
               summary: "seadex-scout has a key file from before"
               description: "The store has had a later key since, so none of its keys open, and no authenticator app is accepted. Stop it, put the later file back at the path in the log, and start it, or run `admin new-key`."
-          - exp_labels: {severity: warning, instance: "k:8119", code: settings_invalid, id: indexer}
+          - exp_labels: {severity: warning, instance: "k:29301", code: settings_invalid, id: indexer}
             exp_annotations:
               summary: "seadex-scout serves no Torznab feed until you save a setting"
               description: "A setting of the section indexer is not valid any more, such as after an update. Sonarr and Radarr get nothing from the feed, and the checks fail. Save the section again in Settings."
-          - exp_labels: {severity: warning, instance: "i:8119", code: settings_invalid, id: factors}
+          - exp_labels: {severity: warning, instance: "i:29301", code: settings_invalid, id: factors}
             exp_annotations:
               summary: "seadex-scout cannot use a setting of the sign-in"
               description: "The section factors is not valid any more, such as after an update. Save it again in Settings. A second factor that cannot be read counts as asked for. Who has none gets in with `admin temporary-password <user> --reset-second-factor`."
-          - exp_labels: {severity: warning, instance: "j:8119", code: host_list_refused}
+          - exp_labels: {severity: warning, instance: "j:29301", code: host_list_refused}
             exp_annotations:
               summary: "seadex-scout ignores an entry of ALLOWED_HOSTS"
               description: "An entry is no host name, so seadex-scout refuses whoever asks by it, Sonarr and Radarr too. Correct it and restart the container."
-          - exp_labels: {severity: warning, instance: "k:8119", code: trusted_proxies_refused}
+          - exp_labels: {severity: warning, instance: "k:29301", code: trusted_proxies_refused}
             exp_annotations:
               summary: "seadex-scout ignores an entry of TRUSTED_PROXIES"
               description: "An entry is no address or network, or it names everybody, so that proxy is not trusted. People who come through it may not get in. Correct it and restart the container."
@@ -298,13 +298,13 @@ tests:
   - name: SeadexScoutFault resolves when the component recovers
     interval: 1m
     input_series:
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="pass_failed"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:29301",code="pass_failed"}'
         values: "1x6 0x4"
     alert_rule_test:
       - eval_time: 6m
         alertname: SeadexScoutFault
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: pass_failed}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301", code: pass_failed}
             exp_annotations:
               summary: "seadex-scout's last check failed"
               description: "The last check failed, so findings and the Torznab feed stay as the previous check left them. The Checks status block in the web UI names the cause. It resolves when a check succeeds."
@@ -315,15 +315,15 @@ tests:
   - name: SeadexScoutUpstreamUnavailable fires on an upstream condition at once
     interval: 1m
     input_series:
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="seadex_unreachable"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:29301",code="seadex_unreachable"}'
         values: "1x10"
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="anilist_lookups_failing"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:29301",code="anilist_lookups_failing"}'
         values: "0x10"
     alert_rule_test:
       - eval_time: 0m
         alertname: SeadexScoutUpstreamUnavailable
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: seadex_unreachable}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301", code: seadex_unreachable}
             exp_annotations:
               summary: "SeaDex is not answering, so seadex-scout cannot see new releases"
               description: "seadex-scout has not reached SeaDex at seadex.moe for about 2 hours, usually an outage at SeaDex itself. Findings and the Torznab feed are kept, and the alert resolves on its own. If other websites fail too, check this host's network."
@@ -331,13 +331,13 @@ tests:
   - name: SeadexScoutUpstreamUnavailable fires on a stale animap map
     interval: 1m
     input_series:
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="mapping_stale"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:29301",code="mapping_stale"}'
         values: "1x10"
     alert_rule_test:
       - eval_time: 5m
         alertname: SeadexScoutUpstreamUnavailable
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: mapping_stale}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301", code: mapping_stale}
             exp_annotations:
               summary: "seadex-scout cannot update its animap map"
               description: "No animap release could be loaded for over 8 checks, because the download failed or a check refused it. A map that is there goes on being used. The mapping status block in the web UI's Sources settings shows since when and why."
@@ -345,15 +345,15 @@ tests:
   - name: SeadexScoutLibraryDegraded fires per arr at once
     interval: 1m
     input_series:
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="library_walk_empty",id="radarr"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:29301",code="library_walk_empty",id="radarr"}'
         values: "1x10"
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="library_walk_empty",id="sonarr"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:29301",code="library_walk_empty",id="sonarr"}'
         values: "0x10"
     alert_rule_test:
       - eval_time: 0m
         alertname: SeadexScoutLibraryDegraded
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: library_walk_empty, id: radarr}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301", code: library_walk_empty, id: radarr}
             exp_annotations:
               summary: "radarr listed no item on the last 2 full checks"
               description: "On the last 2 full checks, radarr answered its series or movie list with no item, so seadex-scout kept that library as last read. Check the library in radarr and its tag filters."
@@ -362,12 +362,12 @@ tests:
     interval: 5m
     input_series:
       # Sonarr last read at 0; its series ends at 4h with a restart.
-      - series: 'seadex_scout_feed_last_read_timestamp_seconds{job="seadex-scout",instance="a:8119",class="tv"}'
+      - series: 'seadex_scout_feed_last_read_timestamp_seconds{job="seadex-scout",instance="a:29301",class="tv"}'
         values: "0x48 stale"
       # Radarr is off.
-      - series: 'seadex_scout_feed_last_read_timestamp_seconds{job="seadex-scout",instance="a:8119",class="movies"}'
+      - series: 'seadex_scout_feed_last_read_timestamp_seconds{job="seadex-scout",instance="a:29301",class="movies"}'
         values: "0x2200"
-      - series: 'seadex_scout_feed_class_enabled{job="seadex-scout",instance="a:8119",class="tv"}'
+      - series: 'seadex_scout_feed_class_enabled{job="seadex-scout",instance="a:29301",class="tv"}'
         values: "1x2200"
     alert_rule_test:
       - eval_time: 8h
@@ -376,7 +376,7 @@ tests:
       - eval_time: 9h
         alertname: SeadexScoutFeedNotRead
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", class: tv}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301", class: tv}
             exp_annotations:
               summary: "Sonarr stopped reading seadex-scout's feed"
               description: "Sonarr read the feed before, but not in the last 8 hours, so new releases stop reaching it. Check that RSS is on for the indexer, there and in Prowlarr, and that it sends a feed key still in use."
@@ -388,7 +388,7 @@ tests:
     interval: 1m
     input_series:
       # The deadline sits at 10m and no check moves it.
-      - series: 'seadex_scout_scan_deadline_timestamp_seconds{job="seadex-scout",instance="a:8119"}'
+      - series: 'seadex_scout_scan_deadline_timestamp_seconds{job="seadex-scout",instance="a:29301"}'
         values: "600x20"
     alert_rule_test:
       - eval_time: 10m
@@ -400,7 +400,7 @@ tests:
       - eval_time: 16m
         alertname: SeadexScoutScanStalled
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119"}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301"}
             exp_annotations:
               summary: "seadex-scout missed its check deadline"
               description: "No check finished by the deadline its cadence sets, so findings and the Torznab feed stop updating. The check loop may be stuck. The Checks status block in the web UI shows the last pass; restart if it stays."
@@ -410,11 +410,11 @@ tests:
     input_series:
       # The process starts at 0h and full checks finish at 1h, 25h, 49h and
       # 73h. The deadline is 27h after the last one, or after the start.
-      - series: 'seadex_scout_last_full_check_timestamp_seconds{job="seadex-scout",instance="a:8119"}'
+      - series: 'seadex_scout_last_full_check_timestamp_seconds{job="seadex-scout",instance="a:29301"}'
         values: "0x59 3600x1439 90000x1439 176400x1439 262800x239"
-      - series: 'seadex_scout_scan_deadline_timestamp_seconds{job="seadex-scout",instance="a:8119"}'
+      - series: 'seadex_scout_scan_deadline_timestamp_seconds{job="seadex-scout",instance="a:29301"}'
         values: "97200x59 100800x1439 187200x1439 273600x1439 360000x239"
-      - series: 'process_start_time_seconds{job="seadex-scout",instance="a:8119"}'
+      - series: 'process_start_time_seconds{job="seadex-scout",instance="a:29301"}'
         values: "0x4619"
     alert_rule_test:
       - eval_time: 24h
@@ -437,9 +437,9 @@ tests:
     interval: 1m
     input_series:
       # The last full check finished at 1h.
-      - series: 'seadex_scout_last_full_check_timestamp_seconds{job="seadex-scout",instance="a:8119"}'
+      - series: 'seadex_scout_last_full_check_timestamp_seconds{job="seadex-scout",instance="a:29301"}'
         values: "3600x4560"
-      - series: 'process_start_time_seconds{job="seadex-scout",instance="a:8119"}'
+      - series: 'process_start_time_seconds{job="seadex-scout",instance="a:29301"}'
         values: "0x4560"
     alert_rule_test:
       - eval_time: 73h
@@ -448,7 +448,7 @@ tests:
       - eval_time: 75h
         alertname: SeadexScoutReconcileStalled
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119"}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301"}
             exp_annotations:
               summary: "seadex-scout has not completed a full check in 72h"
               description: "No full check completed in 72h, so the daily full check is failing or not running. Removed or edited SeaDex releases are missed, and a release you already upgraded keeps being reported. The Checks status block names the failures."
@@ -458,9 +458,9 @@ tests:
     input_series:
       # A fresh install: the series is 0 until the first full check
       # completes, and the process started at 10h.
-      - series: 'seadex_scout_last_full_check_timestamp_seconds{job="seadex-scout",instance="a:8119"}'
+      - series: 'seadex_scout_last_full_check_timestamp_seconds{job="seadex-scout",instance="a:29301"}'
         values: "0x5400"
-      - series: 'process_start_time_seconds{job="seadex-scout",instance="a:8119"}'
+      - series: 'process_start_time_seconds{job="seadex-scout",instance="a:29301"}'
         values: "36000x5400"
     alert_rule_test:
       - eval_time: 2h
@@ -472,7 +472,7 @@ tests:
       - eval_time: 84h
         alertname: SeadexScoutReconcileStalled
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119"}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301"}
             exp_annotations:
               summary: "seadex-scout has not completed a full check in 72h"
               description: "No full check completed in 72h, so the daily full check is failing or not running. Removed or edited SeaDex releases are missed, and a release you already upgraded keeps being reported. The Checks status block names the failures."
@@ -483,15 +483,15 @@ tests:
       # a's full checks complete daily. node is another app, and b is a scout
       # whose store cannot open, which exports no full-check series; both
       # started at 0h.
-      - series: 'seadex_scout_last_full_check_timestamp_seconds{job="seadex-scout",instance="a:8119"}'
+      - series: 'seadex_scout_last_full_check_timestamp_seconds{job="seadex-scout",instance="a:29301"}'
         values: "0x59 3600x1439 90000x1439 176400x1439 262800x239"
-      - series: 'process_start_time_seconds{job="seadex-scout",instance="a:8119"}'
+      - series: 'process_start_time_seconds{job="seadex-scout",instance="a:29301"}'
         values: "0x4619"
       - series: 'process_start_time_seconds{job="node",instance="n:9100"}'
         values: "0x4619"
-      - series: 'process_start_time_seconds{job="seadex-scout",instance="b:8119"}'
+      - series: 'process_start_time_seconds{job="seadex-scout",instance="b:29301"}'
         values: "0x4619"
-      - series: 'seadex_scout_store_open{job="seadex-scout",instance="b:8119"}'
+      - series: 'seadex_scout_store_open{job="seadex-scout",instance="b:29301"}'
         values: "0x4619"
     alert_rule_test:
       - eval_time: 76h
@@ -501,27 +501,27 @@ tests:
   - name: SeadexScoutStoreUnavailable fires at once on a store that did not open
     interval: 1m
     input_series:
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:8119",code="store_unreadable"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:29301",code="store_unreadable"}'
         values: "1x10"
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="b:8119",code="store_unreadable"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="b:29301",code="store_unreadable"}'
         values: "0x10"
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="c:8119",code="store_format"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="c:29301",code="store_format"}'
         values: "1x10"
-      - series: 'seadex_scout_condition{job="seadex-scout",instance="d:8119",code="store_update_failed"}'
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="d:29301",code="store_update_failed"}'
         values: "1x10"
     alert_rule_test:
       - eval_time: 0m
         alertname: SeadexScoutStoreUnavailable
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", code: store_unreadable}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301", code: store_unreadable}
             exp_annotations:
               summary: "seadex-scout cannot open its store and runs no checks"
               description: "seadex-scout writes nothing, and the web UI and the Torznab feed answer 503. Stop the container, then run `docker compose run --rm seadex-scout store check`, which says what is wrong and what to do."
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "c:8119", code: store_format}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "c:29301", code: store_format}
             exp_annotations:
               summary: "seadex-scout cannot open its store and runs no checks"
               description: "Another version wrote it. Start that version, or take a backup of this one back."
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "d:8119", code: store_update_failed}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "d:29301", code: store_update_failed}
             exp_annotations:
               summary: "seadex-scout cannot open its store and runs no checks"
               description: "An update of it did not go through, most often because /data is full. Free some space and restart the container."
@@ -530,15 +530,15 @@ tests:
     interval: 1h
     input_series:
       # Open at 0h and 1h, gone from the scrape from 2h to 7h, back at 8h.
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:8119",class="better_release",al_id="154587",arr="sonarr",season="1",finding="0123456789ab",title="Frieren",recommended_group="SubsPlease",public_tracker="AniDex",ab_tracker="AnimeBytes",seadex_url="https://releases.moe/154587/",arr_url="https://sonarr.example/series/frieren",nyaa_url="https://nyaa.si/view/1",public_url="https://anidex.info/torrent/2",ab_url="https://animebytes.tv/torrent/3",entry_url="https://scout.example/entries/154587",seadex_tags="Dual Audio"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="better_release",al_id="154587",arr="sonarr",season="1",finding="0123456789ab",title="Frieren",recommended_group="SubsPlease",public_tracker="AniDex",ab_tracker="AnimeBytes",seadex_url="https://releases.moe/154587/",arr_url="https://sonarr.example/series/frieren",nyaa_url="https://nyaa.si/view/1",public_url="https://anidex.info/torrent/2",ab_url="https://animebytes.tv/torrent/3",entry_url="https://scout.example/entries/154587",seadex_tags="Dual Audio"}'
         values: "1 1 stale _x5 1x3"
-      - series: 'seadex_scout_info{job="seadex-scout",instance="a:8119",public_url="https://scout.example"}'
+      - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url="https://scout.example"}'
         values: "1 1 stale _x5 1x3"
     alert_rule_test:
       - eval_time: 5h
         alertname: SeadexScoutBetterReleaseFound
         exp_alerts:
-          - exp_labels: &frieren {severity: info, job: seadex-scout, instance: "a:8119", class: better_release, al_id: "154587", arr: sonarr, season: "1", finding: 0123456789ab, title: Frieren, recommended_group: SubsPlease, public_tracker: AniDex, ab_tracker: AnimeBytes, seadex_url: "https://releases.moe/154587/", arr_url: "https://sonarr.example/series/frieren", nyaa_url: "https://nyaa.si/view/1", public_url: "https://anidex.info/torrent/2", ab_url: "https://animebytes.tv/torrent/3", entry_url: "https://scout.example/entries/154587", app_url: "https://scout.example", seadex_tags: Dual Audio}
+          - exp_labels: &frieren {severity: info, job: seadex-scout, instance: "a:29301", class: better_release, al_id: "154587", arr: sonarr, season: "1", finding: 0123456789ab, title: Frieren, recommended_group: SubsPlease, public_tracker: AniDex, ab_tracker: AnimeBytes, seadex_url: "https://releases.moe/154587/", arr_url: "https://sonarr.example/series/frieren", nyaa_url: "https://nyaa.si/view/1", public_url: "https://anidex.info/torrent/2", ab_url: "https://animebytes.tv/torrent/3", entry_url: "https://scout.example/entries/154587", app_url: "https://scout.example", seadex_tags: Dual Audio}
             exp_annotations: &frieren-text
               summary: "Frieren: new SeaDex release"
               description: "[New release](https://releases.moe/154587/) for Frieren season 1 (SubsPlease, Dual Audio) in [sonarr](https://sonarr.example/series/frieren). [Nyaa](https://nyaa.si/view/1) [AniDex](https://anidex.info/torrent/2) [AnimeBytes](https://animebytes.tv/torrent/3) [Open](https://scout.example/entries/154587) [Finding](https://scout.example/findings/0123456789ab)"
@@ -552,9 +552,9 @@ tests:
     interval: 1h
     input_series:
       # Open at 0h and 1h, gone from 2h to 15h, back at 16h.
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:8119",class="better_release",al_id="154587",arr="sonarr",season="1",finding="0123456789ab",title="Frieren",recommended_group="SubsPlease",public_tracker="AniDex",ab_tracker="AnimeBytes",seadex_url="https://releases.moe/154587/",arr_url="https://sonarr.example/series/frieren",nyaa_url="https://nyaa.si/view/1",public_url="https://anidex.info/torrent/2",ab_url="https://animebytes.tv/torrent/3",entry_url="https://scout.example/entries/154587",seadex_tags="Dual Audio"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="better_release",al_id="154587",arr="sonarr",season="1",finding="0123456789ab",title="Frieren",recommended_group="SubsPlease",public_tracker="AniDex",ab_tracker="AnimeBytes",seadex_url="https://releases.moe/154587/",arr_url="https://sonarr.example/series/frieren",nyaa_url="https://nyaa.si/view/1",public_url="https://anidex.info/torrent/2",ab_url="https://animebytes.tv/torrent/3",entry_url="https://scout.example/entries/154587",seadex_tags="Dual Audio"}'
         values: "1 1 stale _x13 1x2"
-      - series: 'seadex_scout_info{job="seadex-scout",instance="a:8119",public_url="https://scout.example"}'
+      - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url="https://scout.example"}'
         values: "1 1 stale _x13 1x2"
     alert_rule_test:
       - eval_time: 12h
@@ -575,15 +575,15 @@ tests:
     interval: 1m
     input_series:
       # The app exports 0 for 12 hours after the finding resolves.
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:8119",class="mixed_group",al_id="154587",arr="sonarr",season="1",finding="0123456789ab",title="Frieren",recommended_group="SubsPlease",seadex_url="https://releases.moe/154587/",arr_url="https://sonarr.example/series/frieren",entry_url="https://scout.example/entries/154587",seadex_tags="Dual Audio"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="mixed_group",al_id="154587",arr="sonarr",season="1",finding="0123456789ab",title="Frieren",recommended_group="SubsPlease",seadex_url="https://releases.moe/154587/",arr_url="https://sonarr.example/series/frieren",entry_url="https://scout.example/entries/154587",seadex_tags="Dual Audio"}'
         values: "1x3 0x10"
-      - series: 'seadex_scout_info{job="seadex-scout",instance="a:8119",public_url="https://scout.example"}'
+      - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url="https://scout.example"}'
         values: "1x14"
     alert_rule_test:
       - eval_time: 2m
         alertname: SeadexScoutMixedGroupManual
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:8119", class: mixed_group, al_id: "154587", arr: sonarr, season: "1", finding: 0123456789ab, title: Frieren, recommended_group: SubsPlease, seadex_url: "https://releases.moe/154587/", arr_url: "https://sonarr.example/series/frieren", entry_url: "https://scout.example/entries/154587", app_url: "https://scout.example", seadex_tags: Dual Audio}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: mixed_group, al_id: "154587", arr: sonarr, season: "1", finding: 0123456789ab, title: Frieren, recommended_group: SubsPlease, seadex_url: "https://releases.moe/154587/", arr_url: "https://sonarr.example/series/frieren", entry_url: "https://scout.example/entries/154587", app_url: "https://scout.example", seadex_tags: Dual Audio}
             exp_annotations:
               summary: "Frieren: SeaDex release needs manual review"
               description: "[SeaDex](https://releases.moe/154587/) recommends SubsPlease (Dual Audio) for Frieren season 1 in [sonarr](https://sonarr.example/series/frieren). Your files span several release groups, so check by hand which one you have. [Open](https://scout.example/entries/154587) [Finding](https://scout.example/findings/0123456789ab)"
@@ -596,9 +596,9 @@ tests:
     input_series:
       # The app serves the labels it froze at first export, so an AniList
       # title edit at 3h leaves the one series as it was.
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:8119",class="better_release",al_id="154587",arr="sonarr",season="1",finding="0123456789ab",title="Frieren",recommended_group="SubsPlease",public_tracker="AniDex",ab_tracker="AnimeBytes",seadex_url="https://releases.moe/154587/",arr_url="https://sonarr.example/series/frieren",nyaa_url="https://nyaa.si/view/1",public_url="https://anidex.info/torrent/2",ab_url="https://animebytes.tv/torrent/3",entry_url="https://scout.example/entries/154587",seadex_tags="Dual Audio"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="better_release",al_id="154587",arr="sonarr",season="1",finding="0123456789ab",title="Frieren",recommended_group="SubsPlease",public_tracker="AniDex",ab_tracker="AnimeBytes",seadex_url="https://releases.moe/154587/",arr_url="https://sonarr.example/series/frieren",nyaa_url="https://nyaa.si/view/1",public_url="https://anidex.info/torrent/2",ab_url="https://animebytes.tv/torrent/3",entry_url="https://scout.example/entries/154587",seadex_tags="Dual Audio"}'
         values: "1x8"
-      - series: 'seadex_scout_info{job="seadex-scout",instance="a:8119",public_url="https://scout.example"}'
+      - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url="https://scout.example"}'
         values: "1x8"
     alert_rule_test:
       - eval_time: 1h
@@ -617,7 +617,7 @@ tests:
     input_series:
       # The first publish into an empty view forfeits every standing finding,
       # so the app is up and exports no release series.
-      - series: 'seadex_scout_store_open{job="seadex-scout",instance="a:8119"}'
+      - series: 'seadex_scout_store_open{job="seadex-scout",instance="a:29301"}'
         values: "1x10"
     alert_rule_test:
       - eval_time: 5m
@@ -635,15 +635,15 @@ tests:
     input_series:
       # Empty labels are absent: a film has no season, and entry_url is set
       # only when the public URL is.
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:8119",class="better_release",al_id="21519",arr="radarr",finding="ba9876543210",title="Your Name",recommended_group="Kametsu",public_tracker="",seadex_url="https://releases.moe/21519/",arr_url="https://radarr.example/movie/your-name",nyaa_url="https://nyaa.si/view/9",season="",entry_url=""}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="better_release",al_id="21519",arr="radarr",finding="ba9876543210",title="Your Name",recommended_group="Kametsu",public_tracker="",seadex_url="https://releases.moe/21519/",arr_url="https://radarr.example/movie/your-name",nyaa_url="https://nyaa.si/view/9",season="",entry_url=""}'
         values: "1x3"
-      - series: 'seadex_scout_info{job="seadex-scout",instance="a:8119",public_url=""}'
+      - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url=""}'
         values: "1x3"
     alert_rule_test:
       - eval_time: 1m
         alertname: SeadexScoutBetterReleaseFound
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:8119", class: better_release, al_id: "21519", arr: radarr, finding: ba9876543210, title: Your Name, recommended_group: Kametsu, seadex_url: "https://releases.moe/21519/", arr_url: "https://radarr.example/movie/your-name", nyaa_url: "https://nyaa.si/view/9"}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: better_release, al_id: "21519", arr: radarr, finding: ba9876543210, title: Your Name, recommended_group: Kametsu, seadex_url: "https://releases.moe/21519/", arr_url: "https://radarr.example/movie/your-name", nyaa_url: "https://nyaa.si/view/9"}
             exp_annotations:
               summary: "Your Name: new SeaDex release"
               description: "[New release](https://releases.moe/21519/) for Your Name (Kametsu) in [radarr](https://radarr.example/movie/your-name). [Nyaa](https://nyaa.si/view/9)"
@@ -651,15 +651,15 @@ tests:
   - name: SeadexScoutReleaseUnverifiable names the order and the cause
     interval: 1m
     input_series:
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:8119",class="unverifiable",al_id="5081",arr="sonarr",season="1",finding="00112233aabb",title="Bakemonogatari",recommended_group="Okay-Subs",seadex_url="https://releases.moe/5081/",arr_url="https://sonarr.example/series/monogatari",entry_url="https://scout.example/entries/5081",cause="order_not_in_order",order="DVD Order"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="unverifiable",al_id="5081",arr="sonarr",season="1",finding="00112233aabb",title="Bakemonogatari",recommended_group="Okay-Subs",seadex_url="https://releases.moe/5081/",arr_url="https://sonarr.example/series/monogatari",entry_url="https://scout.example/entries/5081",cause="order_not_in_order",order="DVD Order"}'
         values: "1x3"
-      - series: 'seadex_scout_info{job="seadex-scout",instance="a:8119",public_url="https://scout.example"}'
+      - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url="https://scout.example"}'
         values: "1x3"
     alert_rule_test:
       - eval_time: 1m
         alertname: SeadexScoutReleaseUnverifiable
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:8119", class: unverifiable, al_id: "5081", arr: sonarr, season: "1", finding: 00112233aabb, title: Bakemonogatari, recommended_group: Okay-Subs, seadex_url: "https://releases.moe/5081/", arr_url: "https://sonarr.example/series/monogatari", entry_url: "https://scout.example/entries/5081", app_url: "https://scout.example", cause: order_not_in_order, order: DVD Order}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: unverifiable, al_id: "5081", arr: sonarr, season: "1", finding: 00112233aabb, title: Bakemonogatari, recommended_group: Okay-Subs, seadex_url: "https://releases.moe/5081/", arr_url: "https://sonarr.example/series/monogatari", entry_url: "https://scout.example/entries/5081", app_url: "https://scout.example", cause: order_not_in_order, order: DVD Order}
             exp_annotations:
               summary: "Bakemonogatari: new SeaDex release seadex-scout cannot verify"
               description: "[SeaDex](https://releases.moe/5081/) recommends Okay-Subs for Bakemonogatari season 1, but [sonarr](https://sonarr.example/series/monogatari) numbers it by DVD Order, which SeaDex's episodes do not map to. Check by hand which release you have. [Open](https://scout.example/entries/5081) [Finding](https://scout.example/findings/00112233aabb)"
@@ -667,15 +667,15 @@ tests:
   - name: SeadexScoutReleaseUnverifiable sends to Sonarr for the IDs it lacks
     interval: 1m
     input_series:
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:8119",class="unverifiable",al_id="5081",arr="sonarr",season="1",finding="00112233aabb",title="Bakemonogatari",recommended_group="Okay-Subs",seadex_url="https://releases.moe/5081/",arr_url="https://sonarr.example/series/monogatari",entry_url="https://scout.example/entries/5081",cause="order_no_sonarr_id",order="DVD Order"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="unverifiable",al_id="5081",arr="sonarr",season="1",finding="00112233aabb",title="Bakemonogatari",recommended_group="Okay-Subs",seadex_url="https://releases.moe/5081/",arr_url="https://sonarr.example/series/monogatari",entry_url="https://scout.example/entries/5081",cause="order_no_sonarr_id",order="DVD Order"}'
         values: "1x3"
-      - series: 'seadex_scout_info{job="seadex-scout",instance="a:8119",public_url="https://scout.example"}'
+      - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url="https://scout.example"}'
         values: "1x3"
     alert_rule_test:
       - eval_time: 1m
         alertname: SeadexScoutReleaseUnverifiable
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:8119", class: unverifiable, al_id: "5081", arr: sonarr, season: "1", finding: 00112233aabb, title: Bakemonogatari, recommended_group: Okay-Subs, seadex_url: "https://releases.moe/5081/", arr_url: "https://sonarr.example/series/monogatari", entry_url: "https://scout.example/entries/5081", app_url: "https://scout.example", cause: order_no_sonarr_id, order: DVD Order}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: unverifiable, al_id: "5081", arr: sonarr, season: "1", finding: 00112233aabb, title: Bakemonogatari, recommended_group: Okay-Subs, seadex_url: "https://releases.moe/5081/", arr_url: "https://sonarr.example/series/monogatari", entry_url: "https://scout.example/entries/5081", app_url: "https://scout.example", cause: order_no_sonarr_id, order: DVD Order}
             exp_annotations:
               summary: "Bakemonogatari: new SeaDex release seadex-scout cannot verify"
               description: "[SeaDex](https://releases.moe/5081/) recommends Okay-Subs for Bakemonogatari season 1, but [sonarr](https://sonarr.example/series/monogatari) numbers it by DVD Order and lacks an episode's TVDB ID, so refresh the series there. Check by hand which release you have. [Open](https://scout.example/entries/5081) [Finding](https://scout.example/findings/00112233aabb)"
@@ -683,34 +683,34 @@ tests:
   - name: A public address set later joins the link, and the newest address counts
     interval: 1h
     input_series:
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:8119",class="mixed_group",al_id="21519",arr="radarr",finding="ba9876543210",title="Your Name",recommended_group="Kametsu",seadex_url="https://releases.moe/21519/",public_url="https://anidex.info/torrent/2"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="mixed_group",al_id="21519",arr="radarr",finding="ba9876543210",title="Your Name",recommended_group="Kametsu",seadex_url="https://releases.moe/21519/",public_url="https://anidex.info/torrent/2"}'
         values: "1x8"
       # None at 0h and 1h, one address at 2h and 3h, another from 4h on.
-      - series: 'seadex_scout_info{job="seadex-scout",instance="a:8119"}'
+      - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301"}'
         values: "1 1 stale"
-      - series: 'seadex_scout_info{job="seadex-scout",instance="a:8119",public_url="https://old.example"}'
+      - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url="https://old.example"}'
         values: "_x2 1 1 stale"
-      - series: 'seadex_scout_info{job="seadex-scout",instance="a:8119",public_url="https://new.example"}'
+      - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url="https://new.example"}'
         values: "_x4 1x4"
     alert_rule_test:
       - eval_time: 1h
         alertname: SeadexScoutMixedGroupManual
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:8119", class: mixed_group, al_id: "21519", arr: radarr, finding: ba9876543210, title: Your Name, recommended_group: Kametsu, seadex_url: "https://releases.moe/21519/", public_url: "https://anidex.info/torrent/2"}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: mixed_group, al_id: "21519", arr: radarr, finding: ba9876543210, title: Your Name, recommended_group: Kametsu, seadex_url: "https://releases.moe/21519/", public_url: "https://anidex.info/torrent/2"}
             exp_annotations:
               summary: "Your Name: SeaDex release needs manual review"
               description: "[SeaDex](https://releases.moe/21519/) recommends Kametsu for Your Name in radarr. Your files span several release groups, so check by hand which one you have."
       - eval_time: 3h
         alertname: SeadexScoutMixedGroupManual
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:8119", class: mixed_group, al_id: "21519", arr: radarr, finding: ba9876543210, title: Your Name, recommended_group: Kametsu, seadex_url: "https://releases.moe/21519/", public_url: "https://anidex.info/torrent/2", app_url: "https://old.example"}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: mixed_group, al_id: "21519", arr: radarr, finding: ba9876543210, title: Your Name, recommended_group: Kametsu, seadex_url: "https://releases.moe/21519/", public_url: "https://anidex.info/torrent/2", app_url: "https://old.example"}
             exp_annotations:
               summary: "Your Name: SeaDex release needs manual review"
               description: "[SeaDex](https://releases.moe/21519/) recommends Kametsu for Your Name in radarr. Your files span several release groups, so check by hand which one you have. [Finding](https://old.example/findings/ba9876543210)"
       - eval_time: 5h
         alertname: SeadexScoutMixedGroupManual
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:8119", class: mixed_group, al_id: "21519", arr: radarr, finding: ba9876543210, title: Your Name, recommended_group: Kametsu, seadex_url: "https://releases.moe/21519/", public_url: "https://anidex.info/torrent/2", app_url: "https://new.example"}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: mixed_group, al_id: "21519", arr: radarr, finding: ba9876543210, title: Your Name, recommended_group: Kametsu, seadex_url: "https://releases.moe/21519/", public_url: "https://anidex.info/torrent/2", app_url: "https://new.example"}
             exp_annotations:
               summary: "Your Name: SeaDex release needs manual review"
               description: "[SeaDex](https://releases.moe/21519/) recommends Kametsu for Your Name in radarr. Your files span several release groups, so check by hand which one you have. [Finding](https://new.example/findings/ba9876543210)"
@@ -718,23 +718,23 @@ tests:
   - name: Each finding links to its own page, and an instance's address stays its own
     interval: 1m
     input_series:
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:8119",class="unverifiable",al_id="1",arr="sonarr",finding="aaaaaaaaaaaa",title="One",recommended_group="G",seadex_url="https://releases.moe/1/",cause="order_not_in_order",order="DVD Order"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="a:29301",class="unverifiable",al_id="1",arr="sonarr",finding="aaaaaaaaaaaa",title="One",recommended_group="G",seadex_url="https://releases.moe/1/",cause="order_not_in_order",order="DVD Order"}'
         values: "1x3"
-      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="b:8119",class="unverifiable",al_id="2",arr="sonarr",finding="bbbbbbbbbbbb",title="Two",recommended_group="G",seadex_url="https://releases.moe/2/",cause="order_not_in_order",order="DVD Order"}'
+      - series: 'seadex_scout_release_finding{job="seadex-scout",instance="b:29301",class="unverifiable",al_id="2",arr="sonarr",finding="bbbbbbbbbbbb",title="Two",recommended_group="G",seadex_url="https://releases.moe/2/",cause="order_not_in_order",order="DVD Order"}'
         values: "1x3"
-      - series: 'seadex_scout_info{job="seadex-scout",instance="a:8119",public_url="https://a.example"}'
+      - series: 'seadex_scout_info{job="seadex-scout",instance="a:29301",public_url="https://a.example"}'
         values: "1x3"
-      - series: 'seadex_scout_info{job="seadex-scout",instance="b:8119"}'
+      - series: 'seadex_scout_info{job="seadex-scout",instance="b:29301"}'
         values: "1x3"
     alert_rule_test:
       - eval_time: 1m
         alertname: SeadexScoutReleaseUnverifiable
         exp_alerts:
-          - exp_labels: {severity: info, job: seadex-scout, instance: "a:8119", class: unverifiable, al_id: "1", arr: sonarr, finding: aaaaaaaaaaaa, title: One, recommended_group: G, seadex_url: "https://releases.moe/1/", cause: order_not_in_order, order: DVD Order, app_url: "https://a.example"}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "a:29301", class: unverifiable, al_id: "1", arr: sonarr, finding: aaaaaaaaaaaa, title: One, recommended_group: G, seadex_url: "https://releases.moe/1/", cause: order_not_in_order, order: DVD Order, app_url: "https://a.example"}
             exp_annotations:
               summary: "One: new SeaDex release seadex-scout cannot verify"
               description: "[SeaDex](https://releases.moe/1/) recommends G for One, but sonarr numbers it by DVD Order, which SeaDex's episodes do not map to. Check by hand which release you have. [Finding](https://a.example/findings/aaaaaaaaaaaa)"
-          - exp_labels: {severity: info, job: seadex-scout, instance: "b:8119", class: unverifiable, al_id: "2", arr: sonarr, finding: bbbbbbbbbbbb, title: Two, recommended_group: G, seadex_url: "https://releases.moe/2/", cause: order_not_in_order, order: DVD Order}
+          - exp_labels: {severity: info, job: seadex-scout, instance: "b:29301", class: unverifiable, al_id: "2", arr: sonarr, finding: bbbbbbbbbbbb, title: Two, recommended_group: G, seadex_url: "https://releases.moe/2/", cause: order_not_in_order, order: DVD Order}
             exp_annotations:
               summary: "Two: new SeaDex release seadex-scout cannot verify"
               description: "[SeaDex](https://releases.moe/2/) recommends G for Two, but sonarr numbers it by DVD Order, which SeaDex's episodes do not map to. Check by hand which release you have."
@@ -742,43 +742,43 @@ tests:
   - name: Every trouble has its rule and its words
     interval: 1m
     input_series:
-      - series: 'seadex_scout_condition{instance="a:8119",code="no_feed_key"}'
+      - series: 'seadex_scout_condition{instance="a:29301",code="no_feed_key"}'
         values: "1x6"
-      - series: 'seadex_scout_condition{instance="a:8119",code="seadex_catalogue_fetch_failing"}'
+      - series: 'seadex_scout_condition{instance="a:29301",code="seadex_catalogue_fetch_failing"}'
         values: "1x6"
-      - series: 'seadex_scout_condition{instance="a:8119",code="seadex_window_oversize"}'
+      - series: 'seadex_scout_condition{instance="a:29301",code="seadex_window_oversize"}'
         values: "1x6"
-      - series: 'seadex_scout_condition{instance="a:8119",code="anilist_lookups_failing"}'
+      - series: 'seadex_scout_condition{instance="a:29301",code="anilist_lookups_failing"}'
         values: "1x6"
-      - series: 'seadex_scout_condition{instance="a:8119",code="library_walk_partial",id="sonarr"}'
+      - series: 'seadex_scout_condition{instance="a:29301",code="library_walk_partial",id="sonarr"}'
         values: "1x6"
     alert_rule_test:
       - eval_time: 5m
         alertname: SeadexScoutFault
         exp_alerts:
-          - exp_labels: {severity: warning, instance: "a:8119", code: no_feed_key}
+          - exp_labels: {severity: warning, instance: "a:29301", code: no_feed_key}
             exp_annotations:
               summary: "seadex-scout's Torznab feed has no key, so it refuses every read"
               description: "A Prowlarr Torznab URL is set but no feed key exists, so the feed answers every request with an \"API Disabled\" error. Create a feed key in the web UI's Indexer settings and give it to the indexer that reads the feed."
       - eval_time: 5m
         alertname: SeadexScoutUpstreamUnavailable
         exp_alerts:
-          - exp_labels: {severity: warning, instance: "a:8119", code: seadex_catalogue_fetch_failing}
+          - exp_labels: {severity: warning, instance: "a:29301", code: seadex_catalogue_fetch_failing}
             exp_annotations:
               summary: "seadex-scout cannot download the full SeaDex catalogue"
               description: "The last 2 full SeaDex catalogue downloads failed, so releases removed or edited on SeaDex are missed. Findings are kept. The SeaDex status block in the web UI names the failure. It clears after the next full check."
-          - exp_labels: {severity: warning, instance: "a:8119", code: seadex_window_oversize}
+          - exp_labels: {severity: warning, instance: "a:29301", code: seadex_window_oversize}
             exp_annotations:
               summary: "SeaDex changed too much at once for the quick check"
               description: "SeaDex reported more changes than the quick check downloads at once, so new releases can take a day to appear. Findings are kept. It usually clears on its own. If it lasts over a day, check the container's clock."
-          - exp_labels: {severity: warning, instance: "a:8119", code: anilist_lookups_failing}
+          - exp_labels: {severity: warning, instance: "a:29301", code: anilist_lookups_failing}
             exp_annotations:
               summary: "AniList is not answering title lookups"
               description: "Title lookups at AniList failed on the last 2 full checks. Anime that need a lookup are not compared and keep their findings. AniList is usually down or rate limiting. If other websites fail too, check this host's network."
       - eval_time: 5m
         alertname: SeadexScoutLibraryDegraded
         exp_alerts:
-          - exp_labels: {severity: warning, instance: "a:8119", code: library_walk_partial, id: sonarr}
+          - exp_labels: {severity: warning, instance: "a:29301", code: library_walk_partial, id: sonarr}
             exp_annotations:
               summary: "sonarr could not return the files of some titles"
               description: "On the last 2 full checks, sonarr did not return some series' episodes or films' files. Those titles are not compared and keep their findings. The sonarr status block in the web UI's Connections settings lists them."

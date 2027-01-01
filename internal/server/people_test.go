@@ -219,7 +219,7 @@ func withPorts(t testing.TB, cfg *Config) {
 // does.
 func secure(t testing.TB, s *Server) http.Handler {
 	t.Helper()
-	h, _, err := s.Handlers(9119)
+	h, _, err := s.Handlers(29300)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func secure(t testing.TB, s *Server) http.Handler {
 
 func plainPort(t testing.TB, s *Server) http.Handler {
 	t.Helper()
-	_, h, err := s.Handlers(9119)
+	_, h, err := s.Handlers(29300)
 	if err != nil {
 		t.Fatal(err)
 	}

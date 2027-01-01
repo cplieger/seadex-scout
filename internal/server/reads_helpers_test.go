@@ -197,7 +197,7 @@ func (f *readsFixture) prepare(r *http.Request) {
 func (f *readsFixture) get(t *testing.T, target string, out any) *httptest.ResponseRecorder {
 	t.Helper()
 	r := httptest.NewRequest(http.MethodGet, target, nil)
-	r.Host = "192.0.2.10:9119"
+	r.Host = "192.0.2.10:29300"
 	w := f.serve(t, r)
 	if w.Code == http.StatusOK && out != nil {
 		if err := decodeStrict(w.Body.Bytes(), out); err != nil {

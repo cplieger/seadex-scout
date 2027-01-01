@@ -105,7 +105,7 @@ func TestSignInRefusalsLeaveCredentialsOK(t *testing.T) {
 	}
 	before, foundBefore := condition()
 	attempt := func() *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodPost, "https://192.0.2.10:9119/api/auth/login/password",
+		r := httptest.NewRequest(http.MethodPost, "https://192.0.2.10:29300/api/auth/login/password",
 			strings.NewReader(passwordBody(harnessOwner, "not the password", "")))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Sec-Fetch-Site", "same-origin")

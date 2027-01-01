@@ -2,7 +2,7 @@
 # Grafana-managed alerting. Alternative to alerts/logql.yaml, which is for Loki:
 # load one of the two files, not both. SeadexScoutDown and SeadexScoutFeedNotRead
 # are in this one alone, and SeadexScoutCycleError is in the other. Scrape
-# seadex-scout's /metrics on port 8119. Firing alerts go through your
+# seadex-scout's /metrics on port 29301. Firing alerts go through your
 # Alertmanager. Thresholds, `for:` windows and severities are starting points.
 # Only SeadexScoutDown reads the scrape `job` label: set its matchers to your
 # scrape job name. The other rules carry no job matcher. docs/monitoring.md
@@ -22,7 +22,7 @@ groups:
           description: >-
             No successful scrape of seadex-scout for 5m, so the Torznab feed
             may be down and every other rule here is blind. Check the
-            container, port 8119 and the scrape config.
+            container, port 29301 and the scrape config.
 
       # One series per trouble (code) and the one thing it names (id). The app
       # applies its own thresholds before it sets a series to 1.

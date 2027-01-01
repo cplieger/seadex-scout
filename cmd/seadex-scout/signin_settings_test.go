@@ -57,7 +57,7 @@ func (p *passHarness) answersTo(t *testing.T, host string, want bool) {
 func TestTheFirstSetupSavesTheAddress(t *testing.T) {
 	t.Parallel()
 	const name = "scout.example.org"
-	for how, want := range map[string]string{"192.0.2.10:9119": "", name: "https://" + name} {
+	for how, want := range map[string]string{"192.0.2.10:29300": "", name: "https://" + name} {
 		t.Run(how, func(t *testing.T) {
 			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true, hosts: []string{name}})
 			code, out, errs := adminRun(t, p.adminSocket(t), "setup-token")
@@ -143,7 +143,7 @@ func TestSetAddressCommand(t *testing.T) {
 	if code, _, errs := adminRun(t, socket, "set-address", "none"); code != 0 {
 		t.Fatalf("set-address none: exit %d, %s", code, errs)
 	}
-	if got := said(); got != "https://<IP address of this server>:9119" {
+	if got := said(); got != "https://<IP address of this server>:29300" {
 		t.Errorf("the start names %q, want the IP address and the port", got)
 	}
 }
