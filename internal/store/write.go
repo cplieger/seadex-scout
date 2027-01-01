@@ -104,14 +104,13 @@ func (st *Store) Write(ctx context.Context, op Op, fn func(*Tx) error) error {
 // save runs fn in its transaction and then what it left for AfterCommit, one
 // write at a time, so these run in the order of the writes.
 func (st *Store) save(ctx context.Context, op Op, fn func(*Tx) error) (*Tx, error) {
-	select {
-	case st.turn <- struct{}{}:
-		defer func() { <-st.turn }()
-	case <-ctx.Done():
-		return nil, context.Cause(ctx)
+	done, err := st.takeTurn(ctx)
+	if err != nil {
+		return nil, err
 	}
+	defer done()
 	var tx *Tx
-	err := st.db.Save(ctx, func(ctx context.Context, sq *sqlitestore.Tx) error {
+	err = st.db.Save(ctx, func(ctx context.Context, sq *sqlitestore.Tx) error {
 		tx = &Tx{r: ReadTx{ctx: ctx, tx: sq}, op: op}
 		return st.run(tx, fn)
 	})
@@ -121,6 +120,27 @@ func (st *Store) save(ctx context.Context, op Op, fn func(*Tx) error) (*Tx, erro
 	}
 	st.landed(tx)
 	return tx, nil
+}
+
+// takeTurn waits until no write is under way, and lets none begin until done.
+func (st *Store) takeTurn(ctx context.Context) (done func(), err error) {
+	select {
+	case st.turn <- struct{}{}:
+		return func() { <-st.turn }, nil
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	}
+}
+
+// ViewAlone is View with no write until fn has ended, for a fn that tells the log what it reads:
+// the line that ends something comes after it then, or its end is read.
+func (st *Store) ViewAlone(ctx context.Context, fn func(*ReadTx) error) error {
+	done, err := st.takeTurn(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
+	return st.View(ctx, fn)
 }
 
 // run is fn in tx.
@@ -187,12 +207,11 @@ func (st *Store) Settle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	select {
-	case st.turn <- struct{}{}:
-		defer func() { <-st.turn }()
-	case <-ctx.Done():
-		return context.Cause(ctx)
+	done, err := st.takeTurn(ctx)
+	if err != nil {
+		return err
 	}
+	defer done()
 	st.joinedMu.Lock()
 	var left []func()
 	for _, k := range slices.Sorted(maps.Keys(st.joined)) {
