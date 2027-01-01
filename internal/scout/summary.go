@@ -23,8 +23,8 @@ type title struct {
 	item int
 }
 
-// titleStanding says which of its copies' judgements a title has.
-type titleStanding struct{ best, alt, less bool }
+// titleStanding says which of its copies' judgements a title has, and whether SeaDex lists it.
+type titleStanding struct{ best, alt, less, listed bool }
 
 // count adds c, the copy k. A title without a file, and one that is not compared, is
 // neither at the best nor below it.
@@ -42,6 +42,7 @@ func (s *standing) count(k view.Key, c *view.Copy) {
 		is.less = true
 	default:
 	}
+	is.listed = is.listed || verdict != wire.VerdictNotOnSeaDex
 	s.titles[of] = is
 }
 
@@ -62,10 +63,13 @@ func (s *standing) todo(c *view.Copy) {
 	}
 }
 
-// all counts the titles of which nothing is worse than the best release, and those of which
-// nothing is worse than an alt.
-func (s *standing) all() (best, bestOrAlt int) {
+// all counts the titles that SeaDex lists, those of which nothing is worse than the best
+// release, and those of which nothing is worse than an alt.
+func (s *standing) all() (listed, best, bestOrAlt int) {
 	for _, is := range s.titles {
+		if is.listed {
+			listed++
+		}
 		if is.less || !is.best && !is.alt {
 			continue
 		}
@@ -74,32 +78,37 @@ func (s *standing) all() (best, bestOrAlt int) {
 			best++
 		}
 	}
-	return best, bestOrAlt
+	return listed, best, bestOrAlt
 }
 
-// summarize queues the line with how the library stands once tx, a full check that
-// compared something, is saved, with what each feed offers. What the owner dismissed or
-// ignored is nothing to do.
-func (s *StoreState) summarize(tx *store.Tx, att *State) error {
+// stand is how the library stands once tx, a check that compared something, is saved. What the
+// owner dismissed or ignored is nothing to do.
+func (s *StoreState) stand(tx *store.Tx) (*standing, error) {
 	dismissed, err := s.t.Triage.Dismissals(tx.Read())
 	if err != nil {
-		return err
+		return nil, err
 	}
-	now := standing{verdicts: map[wire.Verdict]int{}, titles: map[title]titleStanding{}}
-	err = s.t.View.Each(tx.Read(), func(k view.Key, c *view.Copy) bool {
+	ignore, err := s.IgnoreSet(tx)
+	if err != nil {
+		return nil, err
+	}
+	now := &standing{verdicts: map[wire.Verdict]int{}, titles: map[title]titleStanding{}}
+	return now, s.t.View.Each(tx.Read(), func(k view.Key, c *view.Copy) bool {
 		if c.Shape == view.ShapeHidden {
 			return true
 		}
 		now.count(k, c)
-		_, ignored := att.Judgement.Ignore[k.AniListID]
+		_, ignored := ignore[k.AniListID]
 		if _, done := dismissed[k]; !done && !ignored {
 			now.todo(c)
 		}
 		return true
 	})
-	if err != nil {
-		return err
-	}
+}
+
+// summarize queues the line with how the library stands once tx, a full check that
+// compared something, is saved, with what each feed offers.
+func (s *StoreState) summarize(tx *store.Tx, att *State, now *standing) error {
 	var titles inputs.LibraryChange
 	items := itemsByArr(&att.Library)
 	for _, arr := range libraryArrs(items) {
@@ -121,9 +130,9 @@ func (s *StoreState) summarize(tx *store.Tx, att *State) error {
 		unmapped += n
 	}
 	feed := &att.Finish.Feed
-	best, bestOrAlt := now.all()
+	listed, best, bestOrAlt := now.all()
 	tx.Log().Info("library.summary.counted", append(args,
-		"anime", len(now.titles), "all_best", best, "all_best_or_alt", bestOrAlt,
+		"anime", len(now.titles), "with_entry", listed, "all_best", best, "all_best_or_alt", bestOrAlt,
 		"upgrades", now.upgrades, "optional_upgrades", now.optional, "manual_review", now.manual,
 		"nyaa_feed", feed.PerTracker["nyaa"], "ab_feed", feed.PerTracker["ab"], "ab_held", feed.HeldAB,
 		"mapped", att.Mapped, "unmapped", unmapped,

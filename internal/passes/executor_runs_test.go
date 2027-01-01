@@ -345,7 +345,7 @@ func passFinished(t *testing.T, rec *capture.Recorder, keys ...string) map[strin
 	return got
 }
 
-var countKeys = []string{"judged", "changed", "states", "findings", "items", "specials", "removed"}
+var countKeys = []string{"judged", "changed", "states", "items", "failed_items", "specials", "removed", "findings", "upgrades", "optional_upgrades", "manual_review"}
 
 func TestExecutor_PassFinishedLine(t *testing.T) {
 	keys := append([]string{"outcome", "result", "reasons", "duration_ms", "skipped_arrs"}, countKeys...)
@@ -363,6 +363,8 @@ func TestExecutor_PassFinishedLine(t *testing.T) {
 						Result: passes.ResultDegraded, Reasons: []string{"arr-skipped"},
 						Skipped:  []passes.Skip{{Arr: "sonarr-anime", Reason: "unreachable"}, {Arr: "radarr", Reason: "unreachable"}},
 						Counts:   passes.Counts{Judged: 7, Changed: 2, States: 3, Findings: 4, Items: 9, Specials: 1, Removed: 5},
+						Partial:  map[string]int{"sonarr": 2, "radarr": 1},
+						Standing: &passes.Standing{Findings: 6, ManualReview: 1, Upgrades: 3, OptionalUpgrades: 2},
 						Compared: true,
 					})
 				})
@@ -377,7 +379,8 @@ func TestExecutor_PassFinishedLine(t *testing.T) {
 			want := map[string]string{
 				"outcome": "degraded", "result": "", "reasons": "[arr-skipped]", "duration_ms": "90000",
 				"skipped_arrs": "[sonarr-anime radarr]",
-				"judged":       "7", "changed": "2", "states": "3", "findings": "4", "items": "9", "specials": "1", "removed": "5",
+				"judged":       "7", "changed": "2", "states": "3", "items": "9", "failed_items": "3", "specials": "1", "removed": "5",
+				"findings": "6", "upgrades": "3", "optional_upgrades": "2", "manual_review": "1",
 			}
 			if got := passFinished(t, rec, keys...); !maps.Equal(got, want) {
 				t.Errorf("pass finished = %v, want %v", got, want)

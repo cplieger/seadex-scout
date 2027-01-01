@@ -36,12 +36,13 @@ func TestATitleIsAsGoodAsItsWorstCopy(t *testing.T) {
 		{wire.VerdictHaveAlt},
 		{wire.VerdictHaveBest, wire.VerdictHaveAlt, wire.VerdictHaveUnlisted},
 		{wire.VerdictNoFile},
+		{wire.VerdictNotOnSeaDex},
 	} {
 		for i, v := range verdicts {
 			s.count(view.Key{Arr: "sonarr", AniListID: 10*item + i}, &view.Copy{Item: item, Judged: view.Judged{Verdict: string(v)}})
 		}
 	}
-	if best, bestOrAlt := s.all(); best != 1 || bestOrAlt != 3 {
-		t.Errorf("%d titles at the best and %d at the best or an alt, want 1 and 3", best, bestOrAlt)
+	if listed, best, bestOrAlt := s.all(); listed != 5 || best != 1 || bestOrAlt != 3 {
+		t.Errorf("%d titles that SeaDex lists, %d at the best and %d at the best or an alt, want 5, 1 and 3", listed, best, bestOrAlt)
 	}
 }

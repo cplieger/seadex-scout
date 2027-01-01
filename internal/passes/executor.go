@@ -820,8 +820,15 @@ func finishLine(rec *Record, stored bool) (level slog.Level, args []any) {
 	}
 	if rec.Compared {
 		c := rec.Counts
-		args = append(args, "judged", c.Judged, "changed", c.Changed, "states", c.States, "findings", c.Findings,
-			"items", c.Items, "specials", c.Specials, "removed", c.Removed)
+		failed := 0
+		for _, n := range rec.Partial {
+			failed += n
+		}
+		args = append(args, "judged", c.Judged, "changed", c.Changed, "states", c.States,
+			"items", c.Items, "failed_items", failed, "specials", c.Specials, "removed", c.Removed)
+	}
+	if s := rec.Standing; s != nil {
+		args = append(args, "findings", s.Findings, "upgrades", s.Upgrades, "optional_upgrades", s.OptionalUpgrades, "manual_review", s.ManualReview)
 	}
 	return level, append(args, "stored", stored)
 }

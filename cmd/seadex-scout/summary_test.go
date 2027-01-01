@@ -43,7 +43,8 @@ func lastSummary(t *testing.T, rec *capture.Recorder) map[string]string {
 // TestAFullCheckSumsUpTheLibrary: one INFO line with the copies at each judgement, the
 // titles, what there is to do without what the owner put aside, what each feed offers, how
 // SeaDex's entries reached the arrs, and which titles came, went and changed.
-// A quick check and one that compared nothing write none.
+// A quick check and one that compared nothing write none. What there is to do stands in the last
+// line of each check that compared something, and how many entries could not be read.
 func TestAFullCheckSumsUpTheLibrary(t *testing.T) {
 	rec := capture.Default(t)
 	up := newUpstreamFakes(t)
@@ -52,7 +53,7 @@ func TestAFullCheckSumsUpTheLibrary(t *testing.T) {
 	sum := func() map[string]string { t.Helper(); return lastSummary(t, rec) }
 	want := map[string]string{
 		"have_best": "1", "have_unlisted": "2", "withheld": "1", "not_on_seadex": "1",
-		"anime": "5", "all_best": "1", "all_best_or_alt": "1", "upgrades": "1", "manual_review": "1",
+		"anime": "5", "with_entry": "4", "all_best": "1", "all_best_or_alt": "1", "upgrades": "1", "manual_review": "1",
 		"mapped": "4", "sonarr_mapped": "4", "added": "5",
 	}
 
@@ -60,8 +61,19 @@ func TestAFullCheckSumsUpTheLibrary(t *testing.T) {
 	if got := sum(); !maps.Equal(got, want) {
 		t.Errorf("the summary = %v, want %v", got, want)
 	}
+	todo := func(when, findings, upgrades, byHand, failed string) {
+		t.Helper()
+		want := map[capture.AttrName]string{"findings": findings, "upgrades": upgrades, "optional_upgrades": "0", "manual_review": byHand, "failed_items": failed}
+		for field, v := range want {
+			if all := rec.AttrValuesExact("scan.pass.finished", field); len(all) == 0 || all[len(all)-1] != v {
+				t.Errorf("%s the last line of the check has %s = %q, want %s", when, field, all, v)
+			}
+		}
+	}
+	todo("after a full check", "2", "1", "1", "0")
 	p.clock.advance(time.Hour)
 	p.runExecuted(t, passes.KindQuick)
+	todo("after a quick check", "2", "1", "1", "0")
 	if n := rec.CountExact(summaryLine); n != 1 {
 		t.Errorf("%d summaries after a quick check, want the full check's one", n)
 	}
@@ -81,7 +93,7 @@ func TestAFullCheckSumsUpTheLibrary(t *testing.T) {
 	series[1].Files[0].Group = "someone else"
 	up.setSeries(append(series[1:], fakeSeries{Title: "New here", ID: 90, TVDBID: 9000, Files: []fakeFile{{Path: "New here - 01.mkv", Group: "new", Season: 1, Episodes: []int{1}, Size: gib}}})...)
 	p.runExecuted(t, passes.KindFull)
-	want["added"], want["removed"], want["changed"], want["anime"] = "1", "1", "1", "4"
+	want["added"], want["removed"], want["changed"], want["anime"], want["with_entry"] = "1", "1", "1", "4", "3"
 	for _, gone := range []string{"have_best", "all_best", "all_best_or_alt"} {
 		delete(want, gone)
 	}
@@ -90,12 +102,18 @@ func TestAFullCheckSumsUpTheLibrary(t *testing.T) {
 	if got := sum(); !maps.Equal(got, want) {
 		t.Errorf("the summary once the two are put aside = %v, want %v", got, want)
 	}
+	todo("once the two are put aside", "0", "0", "0", "0")
+	up.failEpisodes(http.StatusInternalServerError, 3)
+	p.clock.advance(time.Hour)
+	p.runExecuted(t, passes.KindFull)
+	todo("when one could not be read", "0", "0", "0", "1")
+	up.failEpisodes(0, 3)
 
 	up.failLists(500, 500, 500)
 	p.clock.advance(time.Hour)
 	p.runExecuted(t, passes.KindFull)
-	if n := rec.CountExact(summaryLine); n != 2 {
-		t.Errorf("%d summaries after a check that compared nothing, want still two", n)
+	if n := rec.CountExact(summaryLine); n != 3 {
+		t.Errorf("%d summaries after a check that compared nothing, want still three", n)
 	}
 }
 

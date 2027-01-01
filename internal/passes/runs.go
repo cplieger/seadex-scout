@@ -101,7 +101,13 @@ type Finish struct {
 	Baseline    bool                    `json:"baseline,omitempty"`
 	// Missing is what the check could not read.
 	Missing []Missing `json:"missing,omitempty"`
+	// Standing is for the line of a check that compared something. No row keeps it.
+	Standing *Standing `json:"-"`
 }
+
+// Standing is what there is to do in the whole library once a check is saved, without what
+// the owner dismissed or ignored: Findings are the three others together.
+type Standing struct{ Findings, ManualReview, Upgrades, OptionalUpgrades int }
 
 // Record is one stored run. Finish.At is zero while the run is open;
 // Skipped is in arr order.
