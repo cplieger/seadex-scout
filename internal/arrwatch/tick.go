@@ -91,7 +91,7 @@ func (w *Watch) Tick(ctx context.Context, start time.Time, tg Target, beat func(
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := w.answer(ctx, tg, start, answered); err != nil {
+	if err := w.answer(ctx, tg, start, w.now(), answered); err != nil {
 		return err
 	}
 	var history []grablog.HistoryRecord
@@ -196,16 +196,17 @@ func failureOf(err error, prev *arrwalk.ArrFailure) (arrwalk.ArrFailure, bool) {
 	return f, ok
 }
 
-// answer notes whether the arr of tg answers the tick from start, as its first call tells. The first
-// answer after a full check that the arr did not answer ends the fault of that check, or says that
-// the arr was there all the time, whatever becomes of the other calls of the tick.
-func (w *Watch) answer(ctx context.Context, tg Target, start time.Time, good bool) error {
+// answer notes whether the arr of tg answers the tick from start, as its first call, over at the
+// time at, tells. The first answer after a full check that the arr did not answer ends the fault of
+// that check, or says that the arr was there all the time, whatever becomes of the other calls of the
+// tick. The answer counts from at, since that check can fail while the tick waits for it.
+func (w *Watch) answer(ctx context.Context, tg Target, start, at time.Time, good bool) error {
 	arr := tg.Name
 	since, first := w.since(arr, start, good), false
 	if !good {
 		return nil
 	}
-	if err := w.st.View(ctx, func(r *store.ReadTx) (err error) { first, err = w.src.Health.ArrUnheard(r, arr, start); return err }); err != nil || !first {
+	if err := w.st.View(ctx, func(r *store.ReadTx) (err error) { first, err = w.src.Health.ArrUnheard(r, arr, at); return err }); err != nil || !first {
 		return err
 	}
 	return w.st.Write(ctx, opTick, func(tx *store.Tx) error {
@@ -215,7 +216,7 @@ func (w *Watch) answer(ctx context.Context, tg Target, start time.Time, good boo
 		if w.src.Back != nil {
 			tx.AfterCommit(w.src.Back)
 		}
-		return w.src.Health.ArrHeard(tx, arr, since, start)
+		return w.src.Health.ArrHeard(tx, arr, since, at)
 	})
 }
 

@@ -407,51 +407,76 @@ func TestFailedTicks(t *testing.T) {
 
 // TestTheFirstAnswerOfATickCounts: an arr whose queue answers is there, whatever becomes of its
 // history, so the fault of a full check that it did not answer ends with that answer, before the
-// history has come. The watch goes on to say that it lacks the history.
+// history has come, also when that check failed only while the queue was asked for. The watch goes
+// on to say that it lacks the history.
 func TestTheFirstAnswerOfATickCounts(t *testing.T) {
-	f, a := newFixture(t), newArrFake(t, sonarr4Wire)
-	sonarr := healthstate.ComponentID(healthstate.KindArr, "sonarr")
-	verdict := func() (v healthstate.Verdict) {
-		t.Helper()
-		storetest.Read(t, f.st, func(r *store.ReadTx) error {
-			c, _, err := f.health.Condition(r, sonarr, f.now)
-			v = c.Verdict
-			return err
+	for name, meanwhile := range map[string]bool{"after the check": false, "begun before the check failed": true} {
+		t.Run(name, func(t *testing.T) {
+			f, a := newFixture(t), newArrFake(t, sonarr4Wire)
+			sonarr := healthstate.ComponentID(healthstate.KindArr, "sonarr")
+			verdict := func() (v healthstate.Verdict) {
+				t.Helper()
+				storetest.Read(t, f.st, func(r *store.ReadTx) error {
+					c, _, err := f.health.Condition(r, sonarr, f.now)
+					v = c.Verdict
+					return err
+				})
+				return v
+			}
+			away := readFailure{status: http.StatusBadGateway}
+			a.fail(queueRead, away)
+			f.tick(a, 0)
+			checkFails := func() {
+				storetest.Write(t, f.st, func(tx *store.Tx) error {
+					return f.health.ObserveArr(tx, "sonarr", &healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed, WalkBegan: t0},
+						&arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: http.StatusBadGateway, Transient: true}, f.now)
+				})
+			}
+			reads := savedMeanwhile{Arr: a.client(t)}
+			if meanwhile {
+				reads.asked = func() {
+					f.now = f.now.Add(10 * time.Second)
+					checkFails()
+					f.now = f.now.Add(10 * time.Second)
+				}
+			} else {
+				checkFails()
+			}
+			a.mend()
+			a.fail(historyRead, away)
+			var during healthstate.Verdict
+			reads.save = func() { during = verdict() }
+			f.tickOn(a, reads, 1)
+			if during.State != healthstate.Degraded || verdict() != during {
+				t.Errorf("while the history is asked for = %+v and after it %+v, want the fault over in both", during, verdict())
+			}
+			storetest.Read(t, f.st, func(r *store.ReadTx) error {
+				facts, _, err := f.health.ArrWatchFacts(r, "sonarr")
+				if facts.Away || facts.Failure == nil || !facts.AnswersSince.Equal(t0.Add(time.Minute)) {
+					t.Errorf("the watch has %+v, want an arr that answers since the second tick and gives no history", facts)
+				}
+				return err
+			})
+			for n := 2; n <= 7; n++ {
+				f.tick(a, n)
+			}
+			f.wantFailing("sonarr", t0, arrwalk.FailureStatus)
 		})
-		return v
 	}
-	away := readFailure{status: http.StatusBadGateway}
-	a.fail(queueRead, away)
-	f.tick(a, 0)
-	storetest.Write(t, f.st, func(tx *store.Tx) error {
-		return f.health.ObserveArr(tx, "sonarr", &healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed, WalkBegan: t0},
-			&arrwalk.ArrFailure{Code: arrwalk.FailureStatus, Status: http.StatusBadGateway, Transient: true}, t0)
-	})
-	a.mend()
-	a.fail(historyRead, away)
-	var during healthstate.Verdict
-	f.tickOn(a, savedMeanwhile{Arr: a.client(t), save: func() { during = verdict() }}, 1)
-	if during.State != healthstate.Degraded || verdict() != during {
-		t.Errorf("while the history is asked for = %+v and after it %+v, want the fault over in both", during, verdict())
-	}
-	storetest.Read(t, f.st, func(r *store.ReadTx) error {
-		facts, _, err := f.health.ArrWatchFacts(r, "sonarr")
-		if facts.Away || facts.Failure == nil || !facts.AnswersSince.Equal(t0.Add(time.Minute)) {
-			t.Errorf("the watch has %+v, want an arr that answers since the second tick and gives no history", facts)
-		}
-		return err
-	})
-	for n := 2; n <= 7; n++ {
-		f.tick(a, n)
-	}
-	f.wantFailing("sonarr", t0, arrwalk.FailureStatus)
 }
 
 // savedMeanwhile is an arr whose connection somebody saves while a tick reads
-// its history.
+// its history. Where asked is set, it runs while the tick waits for the queue.
 type savedMeanwhile struct {
 	arrwatch.Arr
-	save func()
+	save, asked func()
+}
+
+func (a savedMeanwhile) Queue(ctx context.Context) ([]grablog.QueueItem, error) {
+	if a.asked != nil {
+		a.asked()
+	}
+	return a.Arr.Queue(ctx)
 }
 
 func (a savedMeanwhile) History(ctx context.Context, since time.Time) ([]grablog.HistoryRecord, error) {

@@ -151,8 +151,8 @@ func (t *Tables) redacted(f *arrwalk.ArrFailure) *arrwalk.ArrFailure {
 	return new(f.Redacted(t.redact))
 }
 
-// ArrHeard notes that arr has answered its watch in the round that began at the time at, as it
-// has at each look since the time since. That ends the fault of a full check that arr did not
+// ArrHeard notes that arr has answered its watch at the time at, as it has at each look since the
+// time since. That ends the fault of a full check that arr did not
 // answer, or shows that waiting does not help (ArrFacts.present).
 func (t *Tables) ArrHeard(tx *store.Tx, arr string, since, at time.Time) error {
 	f, err := t.ArrFacts(tx.Read(), arr)
