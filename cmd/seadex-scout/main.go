@@ -10,6 +10,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -28,6 +29,7 @@ import (
 
 	"github.com/cplieger/go/core/memlimit"
 	"github.com/cplieger/go/core/slogx"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/health/v2/probe"
 	"github.com/cplieger/go/ownersock"
 	"github.com/cplieger/go/scheduler/v3/trigger"
@@ -114,12 +116,21 @@ func main() {
 // errOpensNow ends a run whose store could not be opened, and now can.
 var errOpensNow = errors.New("the store can be opened now")
 
+// holds are the runs of this process whose store could not be opened: how many, and what they have
+// told, nil before the first, so that the log hears from whoever told it that the trouble is over.
+type holds struct {
+	said  *health.ConditionLog
+	count int
+}
+
 // runDaemon is run, and once more each time the store can be opened that could not be before.
 func runDaemon(dir string) error {
-	for held := 0; ; held++ {
-		if err := run(dir, held); !errors.Is(err, errOpensNow) {
+	var before holds
+	for {
+		if err := run(dir, &before); !errors.Is(err, errOpensNow) {
 			return err
 		}
+		before.count++
 	}
 }
 
@@ -322,9 +333,9 @@ func noPassSays(reason string) string {
 
 // run wires up the daemon over the data folder dir and runs passes until a signal or an unknown
 // commit ends it. It returns a startup failure, or errUnknownCommit after the
-// shutdown's drain wrote the answers in flight. held counts the runs before this one whose store
-// did not open; this one answers errOpensNow when it was so again and the cause is gone.
-func run(dir string, held int) (err error) {
+// shutdown's drain wrote the answers in flight. before are the runs before this one whose store did
+// not open; this one answers errOpensNow when it was so again and the cause is gone.
+func run(dir string, before *holds) (err error) {
 	sig, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithCancelCause(sig)
@@ -351,7 +362,7 @@ func run(dir string, held int) (err error) {
 		sockets.close()
 		return err
 	}
-	deps.end = &ending{cancel: cancel}
+	deps.end, deps.held = &ending{cancel: cancel}, before.said
 	end := func(cause error) { go deps.end.begin(ctx, cause) }
 	unknownCommit := stopOnUnknownCommit(&deps, end)
 	deps.again = func() {
@@ -364,7 +375,7 @@ func run(dir string, held int) (err error) {
 		return err
 	}
 	if unopened != nil {
-		err = runHold(ctx, &deps, unopened, sockets, held)
+		err = runHold(ctx, &deps, unopened, sockets, before)
 		normalShutdown = err == nil
 		return err
 	}
@@ -471,6 +482,7 @@ func onTrigger(ln net.Listener, serve func(net.Listener) error) <-chan struct{} 
 		if ln == nil {
 			return
 		}
+		defer func() { _ = ln.Close() }() // waits for the one of serve, which still removes the socket
 		if err := serve(ln); err != nil {
 			slog.Warn("poll.socket.stopped", "detail", "poll does not work until the next start", "error", err)
 		}
@@ -527,10 +539,10 @@ const longestHold = 60
 
 // runHold serves the hold state until ctx ends, or until the cause is gone for which held did not
 // open: then it answers errOpensNow, one minute after the start at the earliest and after twice as
-// many as the last time where that did not help, before times. People still sign in and the
+// many as the last time where that did not help. People still sign in and the
 // admin commands work, and what needs the store answers that it cannot be
 // opened, each request for a pass too. It releases held's lock when it returns.
-func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sockets daemonSockets, before int) error {
+func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sockets daemonSockets, before *holds) error {
 	defer func() { _ = held.Release() }()
 	ctx, end := context.WithCancel(ctx)
 	defer end()
@@ -552,8 +564,8 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 		}
 	}()
 	sockets.tell()
-	said := newConditionLog()
-	srv, err := holdServer(deps, held, re, said)
+	before.said = cmp.Or(before.said, newConditionLog())
+	srv, err := holdServer(deps, held, re, before.said)
 	if err != nil {
 		sockets.close()
 		return err
@@ -567,8 +579,8 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 	adminDone := serveAdmin(ctx, sockets.admin, re)
 	stopListener := startListener(ctx, listeners)
 	re.sayHowToSetUp(ctx)
-	opens := serveHold(ctx, deps, held, said, loop, heldLook(held, re), func(look int) bool {
-		return look >= min(1<<min(before, 10), longestHold) && re.key.gone.Load() == nil && held.MayOpen(deps.dir)
+	opens := serveHold(ctx, deps, held, before.said, loop, heldLook(held, re), func(look int) bool {
+		return look >= min(1<<min(before.count, 10), longestHold) && re.key.gone.Load() == nil && held.MayOpen(deps.dir)
 	})
 	end()
 	stopListener()

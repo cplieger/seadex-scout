@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
@@ -62,6 +63,8 @@ type harnessOptions struct {
 	build string
 	// keys are the daemon's secrets; nil is harnessKeys.
 	keys *testSecrets
+	// held is composeDeps.held.
+	held *health.ConditionLog
 	// keyWait is composeDeps.keyWait, and level composeDeps.level.
 	keyWait time.Duration
 	level   *slog.LevelVar
@@ -508,7 +511,7 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 		},
 	}
 	p.deps.listen.proxies, p.deps.listen.hosts = o.trustedProxies, o.hosts
-	p.deps.backupPlace = o.place
+	p.deps.backupPlace, p.deps.held = o.place, o.held
 	p.deps.keyWait, p.deps.level = o.keyWait, cmp.Or(o.level, new(slog.LevelVar))
 	keys := cmp.Or(o.keys, &harnessKeys)
 	if !o.noSeed {

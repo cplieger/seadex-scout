@@ -235,6 +235,9 @@ type composeDeps struct {
 	listen   listenEnv
 	open     store.Options
 	upstream upstreams
+	// held is what this process has told while its store could not be opened, nil where it opened
+	// at once.
+	held *health.ConditionLog
 	// keyWait bounds the wait for another holder's key file lease; zero is
 	// keyFileWait.
 	keyWait time.Duration
@@ -515,7 +518,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	b := buildScout(ctx, d, db, bi.feed, &parts, gs, al, fetch, &ups, prowlarr)
 	cadence := fetch.cadence
 	c := &composed{
-		conditions: newConditionLog(),
+		conditions: cmp.Or(d.held, newConditionLog()),
 		news:       make(chan struct{}, 1),
 		inForce:    inForce,
 		owed:       owed,
@@ -543,7 +546,11 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	}
 	// Built before the reads, so every read the listener serves has the
 	// executor's deadline.
-	ex := newPassExecutor(c, cadence, open.on(wirespec.ListRunProgress))
+	var anew []passes.Option
+	if d.held != nil {
+		anew = append(anew, passes.CountAnew())
+	}
+	ex := newPassExecutor(c, cadence, open.on(wirespec.ListRunProgress), anew...)
 	c.ex = ex
 	d.schema.health.GoBy(func(stored time.Time) time.Time { return ex.Due(stored, cadence) })
 	c.observeSchedule()
@@ -795,16 +802,17 @@ func (c *composed) observeSchedule() {
 // every stored finish observes the scout component on cadence, which calls
 // progress on each change of its queue or running pass, and which beats c's
 // passes loop.
-func newPassExecutor(c *composed, cadence *passes.CadenceSource, progress func()) *passes.Executor {
+func newPassExecutor(c *composed, cadence *passes.CadenceSource, progress func(), more ...passes.Option) *passes.Executor {
 	var ex *passes.Executor
 	publish := func() { c.metrics.SetScanDeadline(ex.Deadline(cadence)) }
 	beat := func() {
 		c.loops.passes.Beat()
 		publish()
 	}
-	ex = passes.NewExecutor(c.pass, c.db.db, c.schema.runs,
+	ex = passes.NewExecutor(c.pass, c.db.db, c.schema.runs, append([]passes.Option{
 		passes.WithClock(c.clock), passes.WithProgress(progress), passes.WithBeat(beat), passes.WithHold(publish),
-		passes.WithFullDue(func() (due, repeat bool) { return c.fullDue(true, true) }))
+		passes.WithFullDue(func() (due, repeat bool) { return c.fullDue(true, true) }),
+	}, more...)...)
 	observe := observeFinish(c.schema.health, c.scout, c.db.state, ex, cadence, c.metrics, c.started)
 	ex.OnFinish(func(tx *store.Tx, l *passes.Latest, f *passes.Finish) error {
 		tx.AfterCommit(c.wake)

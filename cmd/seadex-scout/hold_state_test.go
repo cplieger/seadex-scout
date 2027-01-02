@@ -417,6 +417,35 @@ func TestHoldStateNotOnAHeldLock(t *testing.T) {
 	}
 }
 
+// TestAHoldEndsInTheLog: once the store opens that could not be opened before, the log says that this
+// is over, and the next check has its time from then, however long the hold was.
+func TestAHoldEndsInTheLog(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	f := skipFixture()
+	f.serve(t, p.up, p.clock.now())
+	p.runExecuted(t, passes.KindFull)
+	held := &store.OpenError{Reason: store.ReasonUnreadable, Why: store.WhyNoAccess, Err: errors.New("made-up"), Files: p.c.db.db.Files(), At: time.Now()}
+	said, rec := newConditionLog(), capture.Default(t)
+	loop, err := healthmark.New().Loop(healthmark.LoopHold, holdLease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	over, cancel := context.WithCancel(t.Context())
+	cancel()
+	serveHold(over, &p.deps, held, said, loop, heldConditions(held, p.c.reach), func(int) bool { return true })
+	p.clock.advance(20 * time.Hour)
+	p.reopen(t, harnessOptions{held: said, noSeed: true})
+	p.c.tell(t.Context())
+	const code = string(store.ReasonUnreadable)
+	began, ended := rec.AttrValuesExact("condition.state.began", "code"), rec.AttrValuesExact("condition.state.ended", "code")
+	if !slices.Contains(began, code) || !slices.Equal(ended, []string{code}) {
+		t.Errorf("the log says of %q that it began and of %q that it ended, want %s in both, and nothing else over", began, ended, code)
+	}
+	if got, want := p.c.ex.Deadline(p.c.cadence), p.clock.now().Add(3*time.Hour); !got.Equal(want) {
+		t.Errorf("the next check has to be done by %v, want %v", got, want)
+	}
+}
+
 // TestAStoreThatIsWholeGetsNoAdviceToReplaceIt: where the disk is full or the files belong to somebody
 // else, the log says how to put that right, with no word of a backup, and the hold ends at the first
 // look at which the store can be opened.
