@@ -70,6 +70,13 @@ func Replaceable(why string) bool {
 	return slices.Contains([]string{whyDamaged, whyMissing, whyLogAlone, whyLogMissing, whyCopied, whyOther}, why)
 }
 
+// PeopleToo reports that what keeps the app's file shut keeps that of the people shut as well, and
+// that what helps the one helps both.
+func (e *OpenError) PeopleToo() bool {
+	_, err := e.People()
+	return err != nil && !Replaceable(e.Why) && whyOf(err) == e.Why
+}
+
 // MayOpen reports that the cause e.Why of a store below dir is gone, as far as anybody can tell
 // without opening it. It is false for a cause after which the app has to start again, or a person
 // runs a command.

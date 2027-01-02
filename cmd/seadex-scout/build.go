@@ -1669,7 +1669,11 @@ func holdReach(ctx context.Context, d *composeDeps, oerr *store.OpenError) (*rea
 // people reach the app.
 func heldConditions(oerr *store.OpenError, re *reach) func(context.Context) (stored, access []health.Condition) {
 	return func(ctx context.Context) (stored, access []health.Condition) {
-		return oerr.Conditions(), re.conditions(ctx)
+		access = re.conditions(ctx)
+		if oerr.PeopleToo() { // then store_unreadable speaks for both
+			access = slices.DeleteFunc(access, func(c health.Condition) bool { return c.Code == healthstate.CodeAccountsUnavailable })
+		}
+		return oerr.Conditions(), access
 	}
 }
 

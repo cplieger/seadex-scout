@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -23,6 +25,7 @@ import (
 	"github.com/cplieger/go/scheduler/v3/trigger"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
+	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/server/porttest"
@@ -255,6 +258,34 @@ func TestHoldNamesNoBackupOfThePeople(t *testing.T) {
 	}
 	if got := newestBackup(t.Context(), files); got != "none" {
 		t.Errorf("newestBackup = %q, want none", got)
+	}
+}
+
+// TestOneCauseKeepsBothFilesShut: a full disk, or a folder that belongs to somebody else, keeps the
+// accounts shut with the store, and what helps the one helps both. So one code tells it. For a file
+// that is damaged each has its own, since each needs a backup of its own.
+func TestOneCauseKeepsBothFilesShut(t *testing.T) {
+	for why, tc := range map[string]struct {
+		err  error
+		says bool
+	}{
+		store.WhyNoAccess: {err: &fs.PathError{Op: "open", Path: "x", Err: syscall.EACCES}}, store.WhyReadOnly: {err: &fs.PathError{Op: "open", Path: "x", Err: syscall.EROFS}},
+		"damaged": {err: sqlitestore.ErrDamaged, says: true},
+	} {
+		t.Run(why, func(t *testing.T) {
+			d := storeDeps(t, t.TempDir(), nil)
+			files, err := store.NewFiles(d.dir, d.open)
+			if err != nil {
+				t.Fatal(err)
+			}
+			held := &store.OpenError{Why: why, Err: tc.err, Files: files}
+			re, kf := holdReach(t.Context(), &d, held)
+			t.Cleanup(func() { _ = re.close(); closeKeyFile(kf) })
+			_, access := heldConditions(held, re)(t.Context())
+			if got := slices.ContainsFunc(access, func(c health.Condition) bool { return c.Code == healthstate.CodeAccountsUnavailable }); got != tc.says {
+				t.Errorf("the conditions %+v have accounts_unavailable: %t, want %t", access, got, tc.says)
+			}
+		})
 	}
 }
 
