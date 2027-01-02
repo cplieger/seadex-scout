@@ -72,6 +72,20 @@ func (st *Store) Conditions(ctx context.Context) []health.Condition {
 	return st.known.Fill(slices.Concat(all, wait, invalid), unknown...)
 }
 
+// SavesHeld reports that something is wrong with the app's file which has an alert of its own and can
+// keep saves from it, such as a disk that is full for two minutes.
+func (st *Store) SavesHeld(ctx context.Context) bool {
+	if st.damagedAt.Load() != nil {
+		return true
+	}
+	db, err := st.files.Set().DB(FileName)
+	if err != nil {
+		return false
+	}
+	s, _ := db.State(ctx) // what it cannot tell now, such as the size of the file, keeps no save away
+	return slices.ContainsFunc(s.Conditions, func(c health.Condition) bool { return c.Level == health.LevelProblem })
+}
+
 // ofSignIn are those of the settings beside the people. They have a memory of their own: while
 // that file is not open, a setting of the app that is right again is no longer wrong.
 func (st *Store) ofSignIn(ctx context.Context) []health.Condition {

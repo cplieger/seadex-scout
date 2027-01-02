@@ -545,6 +545,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	// executor's deadline.
 	ex := newPassExecutor(c, cadence, open.on(wirespec.ListRunProgress))
 	c.ex = ex
+	d.schema.health.GoBy(func(stored time.Time) time.Time { return ex.Due(stored, cadence) })
 	c.observeSchedule()
 	c.watch = arrwatch.New(db.db, arrwatch.Sources{
 		Grabs: d.schema.grabs, Copies: d.schema.view, Health: d.schema.health, FeedItem: grabItem(d.schema.feed),
@@ -796,12 +797,13 @@ func (c *composed) observeSchedule() {
 // passes loop.
 func newPassExecutor(c *composed, cadence *passes.CadenceSource, progress func()) *passes.Executor {
 	var ex *passes.Executor
+	publish := func() { c.metrics.SetScanDeadline(ex.Deadline(cadence)) }
 	beat := func() {
 		c.loops.passes.Beat()
-		c.metrics.SetScanDeadline(ex.Deadline(cadence))
+		publish()
 	}
 	ex = passes.NewExecutor(c.pass, c.db.db, c.schema.runs,
-		passes.WithClock(c.clock), passes.WithProgress(progress), passes.WithBeat(beat),
+		passes.WithClock(c.clock), passes.WithProgress(progress), passes.WithBeat(beat), passes.WithHold(publish),
 		passes.WithFullDue(func() (due, repeat bool) { return c.fullDue(true, true) }))
 	observe := observeFinish(c.schema.health, c.scout, c.db.state, ex, cadence, c.metrics, c.started)
 	ex.OnFinish(func(tx *store.Tx, l *passes.Latest, f *passes.Finish) error {

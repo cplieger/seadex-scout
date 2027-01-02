@@ -26,11 +26,17 @@ type Condition struct {
 type Tables struct {
 	// redact is the arr text rule every stored failure goes through.
 	redact arrwalk.Redact
+	// due is the scout's stored deadline at this moment, nil for as it is stored.
+	due func(stored time.Time) time.Time
 }
 
 // New returns the health tables, which store every arr failure with its arr
 // text through redact.
 func New(redact arrwalk.Redact) *Tables { return &Tables{redact: redact} }
+
+// GoBy lets the scout's rule ask due what its stored deadline is at the moment. Call it before
+// anything reads a condition.
+func (t *Tables) GoBy(due func(stored time.Time) time.Time) { t.due = due }
 
 // row is one component as stored: since is when its facts first gave the
 // state they give, and toldAt since when it is degraded as a log line has told, zero for none.
@@ -67,7 +73,10 @@ func factsOf[F any](r *store.ReadTx, id string) (F, error) {
 }
 
 // condition is what w's facts give at now.
-func (w *row) condition(now time.Time) Condition {
+func (t *Tables) condition(w *row, now time.Time) Condition {
+	if f, is := w.facts.(*ScoutFacts); is && t.due != nil {
+		f.Deadline = t.due(f.Deadline)
+	}
 	j := w.facts.judge(now)
 	c := Condition{Since: w.since, ID: w.id, Verdict: j.Verdict, Arr: arrOf(w.id), Call: j.call}
 	if !j.since.IsZero() {
@@ -89,23 +98,23 @@ func arrOf(id string) string {
 
 // Condition is component id's condition at now; found is false while it was
 // never observed.
-func (*Tables) Condition(r *store.ReadTx, id string, now time.Time) (c Condition, found bool, err error) {
+func (t *Tables) Condition(r *store.ReadTx, id string, now time.Time) (c Condition, found bool, err error) {
 	w, found, err := load(r, id)
 	if err != nil || !found {
 		return Condition{}, found, err
 	}
-	return w.condition(now), true, nil
+	return t.condition(&w, now), true, nil
 }
 
 // Conditions is every observed component's condition at now, ascending by
 // component id.
-func (*Tables) Conditions(r *store.ReadTx, now time.Time) ([]Condition, error) {
+func (t *Tables) Conditions(r *store.ReadTx, now time.Time) ([]Condition, error) {
 	return store.All(r, func(scan store.Scan) (Condition, error) {
 		w, err := scanRow(scan)
 		if err != nil {
 			return Condition{}, err
 		}
-		return w.condition(now), nil
+		return t.condition(&w, now), nil
 	}, selectRows+"order by component")
 }
 

@@ -378,8 +378,9 @@ func TestDamagedStoreWhileServing(t *testing.T) {
 
 // TestTheStoreFolderGoesAway: the folder of the store goes away while the app runs. What is
 // there is still read, each save is refused, no check begins, and no new, empty store is made.
-// The condition stands at GET /api/status, in the metrics and once in the log. When the same
-// folder is back, everything goes on.
+// The condition stands at GET /api/status, in the metrics and once in the log, and nothing says
+// beside it that a check is late, however long that takes. When the same folder is back,
+// everything goes on, and the next check has its time from then.
 func TestTheStoreFolderGoesAway(t *testing.T) {
 	rec := capture.Default(t)
 	up := newUpstreamFakes(t)
@@ -387,7 +388,8 @@ func TestTheStoreFolderGoesAway(t *testing.T) {
 	f := skipFixture()
 	firstFullCheck(t, p, &f)
 	owner := p.ownerSession(t, time.Now())
-	ex := p.liveExecutor(t)
+	p.runComposedExecutor(t)
+	ex := p.c.ex
 	runs := len(p.runRows(t))
 	library := p.call(t, owner, http.MethodGet, "/api/library", nil)
 	save := func() *httptest.ResponseRecorder {
@@ -413,6 +415,16 @@ func TestTheStoreFolderGoesAway(t *testing.T) {
 		}
 	}
 	gone("before", false)
+	late := func(when string, want time.Time) {
+		t.Helper()
+		if slices.ContainsFunc(apiStatus(t, p.c.reads).Conditions.Conditions, func(c httpwire.Condition[status.ConditionCode]) bool { return c.Code == status.DeadlinePassed }) {
+			t.Errorf("%s: GET /api/status says that a check is late", when)
+		}
+		got, _ := p.scrape(t).value(seriesDeadline, nil)
+		if want.IsZero() && got != 0 || !want.IsZero() && got != unixSeconds(want) {
+			t.Errorf("%s: %s = %v, want %v", when, seriesDeadline, got, want)
+		}
+	}
 
 	live, away := store.LiveDir(p.dir), filepath.Join(p.dir, "away")
 	if err := os.Rename(live, away); err != nil {
@@ -426,6 +438,8 @@ func TestTheStoreFolderGoesAway(t *testing.T) {
 		t.Errorf("a check without the folder = %+v with %d runs kept, want none begun and %d", out, len(p.runRows(t)), runs)
 	}
 	gone("without the folder", true)
+	p.clock.advance(20 * time.Hour)
+	late("20 hours without the folder", time.Time{})
 	if !rec.HasAttr("condition.state.began", "code", sqlitestore.CondGone) || rec.CountLevel(slog.LevelError, "condition.state.began") == 0 {
 		t.Errorf("no ERROR line says that the folder is gone: %v", rec.Messages())
 	}
@@ -437,6 +451,7 @@ func TestTheStoreFolderGoesAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	gone("with the folder back", false)
+	late("with the folder back", p.clock.now().Add(3*time.Hour))
 	if w := save(); w.Code != http.StatusOK {
 		t.Errorf("a save with the folder back = %d %s, want 200", w.Code, w.Body)
 	}

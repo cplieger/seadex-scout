@@ -581,6 +581,76 @@ func TestExecutor_NoPassWhoseStartCannotBeSaved(t *testing.T) {
 	}
 }
 
+// TestExecutor_AHoldIsQuietOnlyWhereSomethingElseRings: nobody hears of a pass whose start cannot be
+// saved but by the alerts on the silence, so it leaves no line of a finished pass and no beat, and the
+// deadline runs on. Once something stands that has an alert of its own, such as a full disk, each has
+// both, and there is no deadline. It counts anew once that is over.
+func TestExecutor_AHoldIsQuietOnlyWhereSomethingElseRings(t *testing.T) {
+	const due = 3 * time.Hour // of a quick check each half hour
+	for name, tc := range map[string]struct {
+		cause error
+		rings bool
+	}{
+		"a start that takes too long": {context.DeadlineExceeded, false},
+		"a full disk":                 {sqlitestore.ErrFull, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rec := capture.Default(t)
+				var db *sqlitestore.DB
+				f, beats, told := openRuns(t, storetest.File(&db)), 0, []time.Time{}
+				ex := passes.NewExecutor(func(context.Context, passes.Request) passes.Outcome { return passes.Outcome{OK: true} },
+					f.st, f.runs, passes.WithBeat(func() { beats++ }), passes.WithHold(func() { told = append(told, time.Now()) }))
+				startExecutor(t, ex)
+				cadence := passes.NewCadenceSource(passes.Scheduled(30*time.Minute), time.Time{})
+				ask := func() {
+					t.Helper()
+					tk := submit(t, ex, passes.KindQuick)
+					synctest.Wait()
+					result(t, tk)
+				}
+				ask()
+				last := time.Now()
+				undo := sqlitetest.RefuseSaves(t, db, tc.cause)
+				time.AfterFunc(73*time.Minute, func() { ex.Weigh(t.Context()) })
+				for range 3 {
+					time.Sleep(70 * time.Minute)
+					ask()
+				}
+				if tc.rings != (len(told) == 1) || tc.rings && !told[0].Equal(last.Add(73*time.Minute)) {
+					t.Errorf("a hold began at %v, want the look 3 minutes after the first start that failed: %t", told, tc.rings)
+				}
+				lines, want, deadline := rec.CountLevel(slog.LevelInfo, "scan.pass.finished"), 1, last.Add(due)
+				if tc.rings {
+					want, deadline = 3, time.Time{} // the first comes before the disk counts as full
+				}
+				if lines != want || beats != want {
+					t.Errorf("three starts that could not be saved after one good pass: %d lines and %d beats, want %d of each: %v", lines, beats, want, rec.Messages())
+				}
+				if got := ex.Deadline(cadence); !got.Equal(deadline) || ex.Overdue(cadence, time.Now()) == tc.rings {
+					t.Errorf("the deadline is %v, and overdue %t; want %v and %t", got, ex.Overdue(cadence, time.Now()), deadline, !tc.rings)
+				}
+				undo()
+				time.Sleep(2 * time.Minute) // in which the store tries the disk itself
+				ex.Weigh(t.Context())
+				if tc.rings {
+					deadline = time.Now().Add(due)
+				}
+				if got := ex.Deadline(cadence); !got.Equal(deadline) || ex.Overdue(cadence, time.Now()) == tc.rings {
+					t.Errorf("once saves go through again the deadline is %v, want %v", got, deadline)
+				}
+				if n := len(told); tc.rings != (n == 2) {
+					t.Errorf("%d times the deadline ceased or began to count, want both: %t", n, tc.rings)
+				}
+				ask()
+				if got := ex.Deadline(cadence); !got.Equal(time.Now().Add(due)) {
+					t.Errorf("after the next pass the deadline is %v, want it to count from that", got)
+				}
+			})
+		})
+	}
+}
+
 // A restart counts from the last finish runs_latest holds, not from the start.
 func TestExecutor_LoadsRunsLatest(t *testing.T) {
 	f := openRuns(t)

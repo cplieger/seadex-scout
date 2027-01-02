@@ -41,6 +41,7 @@ func meaningOf(codes health.Codes) func(code string) string {
 // call, and what stands again when it is time. Only one loop may call it. That checks are late is told once one since the start is:
 // the server can have been off, and the first check is under way.
 func (c *composed) tell(ctx context.Context) {
+	c.ex.Weigh(ctx)
 	wrong, unknown := c.reads.Wrong(ctx)
 	for i := range wrong {
 		wrong[i].Unhealthy = wrong[i].Unhealthy || wrong[i].Code == status.DeadlinePassed

@@ -421,6 +421,33 @@ tests:
         alertname: SeadexScoutScanStalled
         exp_alerts: []
 
+  - name: A full disk holds the checks back, and its own alert alone fires
+    interval: 1m
+    input_series:
+      # The deadline of 10m is gone from 8m on, and at 30m, when saves work
+      # again, the next check has 3 hours.
+      - series: 'seadex_scout_scan_deadline_timestamp_seconds{job="seadex-scout",instance="a:29301"}'
+        values: "600x7 0x21 12600x20"
+      - series: 'seadex_scout_condition{job="seadex-scout",instance="a:29301",code="store_saves_failing",id="seadex-scout"}'
+        values: "0x7 1x21 0x20"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SeadexScoutScanStalled
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: SeadexScoutStoreFault
+        exp_alerts:
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301", code: store_saves_failing, id: seadex-scout}
+            exp_annotations:
+              summary: "seadex-scout cannot save anything"
+              description: "The disk has refused every save for 2 minutes. Check the free space and the permissions of /data. Saves go on by themselves once it takes them again."
+      - eval_time: 45m
+        alertname: SeadexScoutScanStalled
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: SeadexScoutStoreFault
+        exp_alerts: []
+
   - name: A trigger-only scout whose daily full checks complete raises neither clock alert
     interval: 1m
     input_series:

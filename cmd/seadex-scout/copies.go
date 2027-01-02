@@ -210,7 +210,8 @@ func (c *composed) setUp(ctx context.Context) bool {
 		}
 		return false
 	}
-	c.observeSchedule() // from now on a check has a deadline
+	c.ex.Weigh(ctx)     // the loss holds no check back any more
+	c.observeSchedule() // from now on one has a deadline
 	c.wake()            // the loss is over
 	return true
 }

@@ -66,7 +66,7 @@ func (t *Ticket) Result() <-chan trigger.Result {
 // is its submitter's answer and never container health: an upstream that
 // fails a pass is not a fault a restart fixes.
 type Executor struct {
-	// started is when the executor was made, or when it refused a pass last. mu guards it.
+	// started is when the executor was made, or since when passes are held back no more.
 	started  time.Time
 	run      RunFunc
 	queue    *trigger.Queue[Request]
@@ -75,8 +75,10 @@ type Executor struct {
 	onFinish FinishHook
 	progress func()
 	beat     func()
-	fullDue  func() (due, repeat bool)
-	clock    Clock
+	// onHold is called as passes begin or cease to be held back.
+	onHold  func()
+	fullDue func() (due, repeat bool)
+	clock   Clock
 	// notBegun tells of passes whose start could not be saved, and skipped of those of the timer
 	// that did not run for it, once an hour each.
 	notBegun, skipped *slogx.Limited
@@ -84,11 +86,16 @@ type Executor struct {
 	// current is the running pass; its ref is nil while none runs.
 	current Request
 	latest  Latest
+	// resumed is since when passes are held back no more, zero in a process that held none.
+	resumed time.Time
 	// pending are the requests queued and not yet dequeued, in queue order.
 	pending []Request
 	// lastID is the newest run id given out, seeded from the runs table.
 	lastID uint64
-	// mu guards every field from current to lastID and every runRef's fields.
+	// unbegun says that the start of the last pass was not saved, and held that something which has
+	// an alert of its own holds passes back.
+	unbegun, held bool
+	// mu guards started, every field from current to held and every runRef's fields.
 	// No holder of mu waits on a store write, so a write's body may take it.
 	mu sync.Mutex
 
@@ -109,6 +116,14 @@ func WithProgress(f func()) Option { return func(e *Executor) { e.progress = f }
 // WithBeat sets the hook called after each stored finish, the executor's
 // health beat; a pass cut short never calls it.
 func WithBeat(f func()) Option { return func(e *Executor) { e.beat = f } }
+
+// WithHold sets the hook called, outside the executor's lock, as passes begin or cease to be held
+// back by something with an alert of its own, which the deadline goes by.
+func WithHold(f func()) Option { return func(e *Executor) { e.onHold = f } }
+
+// CountAnew lets the deadline count from the executor's start on and not from a finish before it,
+// for a process whose store could not be opened until now.
+func CountAnew() Option { return func(e *Executor) { e.resumed = e.clock.Now() } }
 
 // WithFullDue sets the rule by which a full check runs in place of a quick one, asked as the
 // quick one's turn comes.
@@ -396,10 +411,11 @@ func (e *Executor) LastCompletedFull() time.Time {
 
 // Deadline is the time by which the next guaranteed pass on src's live cadence
 // must have finished (deadline owns the rule). It counts from the later of the
-// last finished pass (or full check) and src's last change, so a change to a
-// shorter cadence never finds the deadline already passed. A pass (or full
-// check) that has never finished takes NewExecutor as that pass time, and the
-// deadline is still the later of it and src's last change.
+// last finished pass (or full check), the end of the last hold and src's last
+// change, so a change to a shorter cadence never finds the deadline already
+// passed. A pass (or full check) that has never finished takes NewExecutor as
+// that pass time, and the deadline is still the later of it and src's last
+// change.
 func (e *Executor) Deadline(src *CadenceSource) time.Time {
 	e.mu.Lock()
 	l := e.latest
@@ -407,21 +423,33 @@ func (e *Executor) Deadline(src *CadenceSource) time.Time {
 	return e.DeadlineAt(&l, src)
 }
 
-// DeadlineAt is Deadline as it stands once runs_latest is l. It is zero, for none, while the store
-// is in the place of one that is gone: no pass runs before somebody has chosen how to go on.
+// DeadlineAt is Deadline as it stands once runs_latest is l. It is zero, for none, while passes are
+// held back by something that has an alert of its own, such as a full disk or data that is gone.
 func (e *Executor) DeadlineAt(l *Latest, src *CadenceSource) time.Time {
-	if e.db.Lost() {
+	e.mu.Lock()
+	started, resumed, held := e.started, e.resumed, e.held
+	e.mu.Unlock()
+	if held || e.db.Lost() {
 		return time.Time{}
 	}
+	from := func(finished time.Time) time.Time {
+		if finished = latest(finished, resumed); finished.IsZero() {
+			return started
+		}
+		return finished
+	}
 	c, changed, _ := src.watch()
-	lastFinished, lastFull, since := l.Finished, l.Full, e.countsFrom()
-	if lastFinished.IsZero() {
-		lastFinished = since
+	return deadline(c, latest(from(l.Finished), changed), latest(from(l.Full), changed))
+}
+
+// Due is the deadline stored, as the store has it, at this moment: the store cannot have that passes
+// are held back, nor since when they no longer are.
+func (e *Executor) Due(stored time.Time, src *CadenceSource) time.Time {
+	now := e.Deadline(src)
+	if now.IsZero() {
+		return now
 	}
-	if lastFull.IsZero() {
-		lastFull = since
-	}
-	return deadline(c, latest(lastFinished, changed), latest(lastFull, changed))
+	return latest(stored, now)
 }
 
 // Overdue reports that no pass has finished by its deadline at now. A start counts it anew,
@@ -429,17 +457,57 @@ func (e *Executor) DeadlineAt(l *Latest, src *CadenceSource) time.Time {
 func (e *Executor) Overdue(src *CadenceSource, now time.Time) bool {
 	e.mu.Lock()
 	l := e.latest
+	l.Finished, l.Full = latest(l.Finished, e.started), latest(l.Full, e.started)
 	e.mu.Unlock()
-	since := e.countsFrom()
-	l.Finished, l.Full = latest(l.Finished, since), latest(l.Full, since)
 	end := e.DeadlineAt(&l, src)
 	return !end.IsZero() && now.After(end)
 }
 
-func (e *Executor) countsFrom() time.Time {
+// Weigh looks whether what kept the last pass from beginning has an alert of its own by now, or has it
+// no more, since the next pass can be far off.
+func (e *Executor) Weigh(ctx context.Context) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.started
+	unbegun := e.unbegun
+	e.mu.Unlock()
+	if !unbegun {
+		return
+	}
+	rings := e.rings(ctx)
+	e.mu.Lock()
+	moved := e.unbegun && e.hold(rings)
+	e.mu.Unlock()
+	e.moveHold(moved)
+}
+
+// rings reports that something which has an alert of its own can keep a pass from beginning.
+func (e *Executor) rings(ctx context.Context) bool { return e.db.Lost() || e.db.SavesHeld(ctx) }
+
+// hold notes whether passes are held back, and reports whether that is new. The deadline counts anew
+// from the end of it. The caller holds e.mu, and then calls moveHold.
+func (e *Executor) hold(is bool) (moved bool) {
+	if e.held == is {
+		return false
+	}
+	if e.held = is; !is {
+		e.started = e.clock.Now()
+		e.resumed = e.started
+	}
+	return true
+}
+
+func (e *Executor) moveHold(moved bool) {
+	if moved && e.onHold != nil {
+		e.onHold()
+	}
+}
+
+// begun notes that the start of a pass is saved.
+func (e *Executor) begun() {
+	e.mu.Lock()
+	e.unbegun = false
+	moved := e.hold(false)
+	e.mu.Unlock()
+	e.moveHold(moved)
 }
 
 func latest(a, b time.Time) time.Time {
@@ -615,6 +683,7 @@ func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request], req Re
 		}
 		return e.notRun(ctx, req, rec.Started, NotSaving)
 	}
+	e.begun()
 	out := guarded(req.Kind, func() Outcome { return e.run(runContext(pass, rec.ID), req) })
 	finished, took := e.clock.Now(), time.Since(ran)
 	end := e.ended(ctx, req)
@@ -642,23 +711,28 @@ const (
 	LostStore = "store_lost"
 )
 
-// notRun ends req, whose pass would be for nothing. Nobody can expect one then, so the deadline
-// of Overdue counts anew. Its line is the sign of life that alerts/logql.yaml reads: what keeps
-// the pass from running has an alert of its own.
+// notRun ends req, whose pass would be for nothing. Where what keeps it from running has an alert of
+// its own, its line is the sign of life that alerts/logql.yaml reads, and no deadline runs. Else there
+// is neither line nor beat, and the deadline runs on, so that the alerts on the silence ring for it.
 func (e *Executor) notRun(ctx context.Context, req Request, started time.Time, why string) ranOutcome {
 	e.ended(ctx, req)
+	rings := e.rings(ctx)
 	e.mu.Lock()
 	req.ref.closed = true
-	e.started = e.clock.Now()
-	rec := e.record(req, &Finish{At: e.started, Result: ResultSkipped, Reasons: []string{why}})
+	e.unbegun = true
+	moved := e.hold(rings)
+	rec := e.record(req, &Finish{At: e.clock.Now(), Result: ResultSkipped, Reasons: []string{why}})
 	e.mu.Unlock()
-	if level, args := finishLine(&rec, false); req.Source == SourceTimer { // which asks again each minute
-		e.skipped.Log(ctx, slog.Default(), level, why, "scan.pass.finished", args...)
-	} else {
-		slog.Log(ctx, level, "scan.pass.finished", args...)
-	}
-	if e.beat != nil {
-		e.beat()
+	e.moveHold(moved)
+	if rings {
+		if level, args := finishLine(&rec, false); req.Source == SourceTimer { // which asks again each minute
+			e.skipped.Log(ctx, slog.Default(), level, why, "scan.pass.finished", args...)
+		} else {
+			slog.Log(ctx, level, "scan.pass.finished", args...)
+		}
+		if e.beat != nil {
+			e.beat()
+		}
 	}
 	e.changed()
 	return ranOutcome{started: started, notRun: true, Reason: why}
