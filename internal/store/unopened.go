@@ -1,9 +1,7 @@
 package store
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,18 +29,10 @@ const (
 // factReason is the fact of store_unreadable that has the reason.
 const factReason = "reason"
 
-// whyOf is sqlitestore's word for err. SQLite does not say that it may read a file and not write it,
-// so where there is no word what keeps this user from the files counts.
-func whyOf(err, kept error) string {
+// whyOf is sqlitestore's word for err.
+func whyOf(err error) string {
 	c := sqlitestore.Unreadable(FileName, time.Time{}, err)
 	why, _ := c.Facts.Text(factReason)
-	switch {
-	case why != whyOther:
-	case errors.Is(kept, syscall.EROFS):
-		return WhyReadOnly
-	case errors.Is(kept, fs.ErrPermission):
-		return WhyNoAccess
-	}
 	return why
 }
 

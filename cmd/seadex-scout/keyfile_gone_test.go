@@ -103,7 +103,7 @@ func TestTheKeyFileGoesAway(t *testing.T) {
 			}
 			tc.away(t, path)
 			if tc.reason != "another_key" { // the command cannot tell whose key lies there
-				if got := command("restore", backup); !strings.Contains(got, "Do not stop it") || strings.Contains(got, "Stop it first") {
+				if got := command("restore", backup); !strings.Contains(got, "a stop would lose it") || strings.Contains(got, "Stop it first") {
 					t.Errorf("store restore says %q, want not to stop the app", got)
 				}
 				if got := command("help"); !strings.Contains(got, "put the file back before you stop it") {

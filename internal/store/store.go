@@ -348,7 +348,7 @@ func (f *Files) classifyOpen(err error) error {
 	if errors.Is(err, sqlitestore.ErrLocked) || errors.Is(err, sqlitestore.ErrNotMounted) {
 		return err
 	}
-	return &OpenError{Why: whyOf(err, keptFrom(f.conf.Store.Dir)), Err: err, Files: f, At: f.opts.now()}
+	return &OpenError{Why: whyOf(err), Err: err, Files: f, At: f.opts.now()}
 }
 
 // Opening is a word of its own for each opening: a place a client read under
