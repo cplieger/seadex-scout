@@ -114,17 +114,17 @@ type admissionKey struct{}
 // KeyParam is the parameter that carries the feed's key.
 const KeyParam = "apikey"
 
-// admit answers API Disabled while no scope is on, before any key is read,
+// admit answers API Disabled while the data is gone or no scope is on, before any key is read,
 // and otherwise hands the request on with its admission.
 func (ix *Indexer) admit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ix.lost != nil && ix.lost() { // no key of before opens then
+			writeDisabled(w, dataLost)
+			return
+		}
 		a := &admission{cfg: ix.wire.ups.Live()}
 		if !a.cfg.Configured() {
-			why := notSetUp
-			if ix.lost != nil && ix.lost() {
-				why = dataLost
-			}
-			writeDisabled(w, why)
+			writeDisabled(w, notSetUp)
 			return
 		}
 		a.key, a.err = ix.verifyKey(r.Context(), r.URL.Query().Get(KeyParam))

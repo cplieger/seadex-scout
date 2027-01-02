@@ -110,17 +110,29 @@ func TestNotSetUpAnswersBeforeTheKey(t *testing.T) {
 }
 
 // TestTheFeedSaysThatItsDataIsGone: the settings of the feed went with the data, so "not set up"
-// would send somebody to a page that has lost them.
+// would send somebody to a page that has lost them. So did each feed key, and where somebody has
+// saved the address of Prowlarr before the choice, a word on the key would send them there.
 func TestTheFeedSaysThatItsDataIsGone(t *testing.T) {
-	var lost atomic.Bool
-	lost.Store(true)
-	h := New(&Config{Keys: &countedKeys{}, Feed: servedEmpty(), Upstreams: on(UpstreamConfig{}), Lost: lost.Load}, nil, nil).Handler()
-	if body := serveHandler(h, "/nyaa/api?t=caps&apikey=k").Body.String(); !strings.Contains(body, `code="910"`) || !strings.Contains(body, "data is gone") || strings.Contains(body, "not set up") {
-		t.Errorf("while the data is gone the feed answers %q, want 910 that says so", body)
-	}
-	lost.Store(false)
-	if body := serveHandler(h, "/nyaa/api?t=caps&apikey=k").Body.String(); !strings.Contains(body, "not set up") {
-		t.Errorf("after the choice the feed answers %q, want that it is not set up", body)
+	for name, tc := range map[string]struct {
+		cfg   UpstreamConfig
+		after string
+	}{
+		"nothing set up": {UpstreamConfig{}, "not set up"},
+		"Prowlarr saved": {UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"}, "<caps"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var lost atomic.Bool
+			lost.Store(true)
+			keys := &countedKeys{}
+			h := New(&Config{Keys: keys, Feed: servedEmpty(), Upstreams: on(tc.cfg), Lost: lost.Load}, nil, nil).Handler()
+			if body := serveHandler(h, "/nyaa/api?t=caps&apikey=k").Body.String(); !strings.Contains(body, `code="910"`) || !strings.Contains(body, "data is gone") || keys.n.Load() != 0 {
+				t.Errorf("while the data is gone the feed answers %q and has looked at %d keys, want 910 that says so, and none", body, keys.n.Load())
+			}
+			lost.Store(false)
+			if body := serveHandler(h, "/nyaa/api?t=caps&apikey=k").Body.String(); !strings.Contains(body, tc.after) {
+				t.Errorf("after the choice the feed answers %q, want %q", body, tc.after)
+			}
+		})
 	}
 }
 
