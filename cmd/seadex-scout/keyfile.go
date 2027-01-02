@@ -45,9 +45,9 @@ type keyFile struct {
 	lost, useless string
 	since, later  time.Time
 	now           func() time.Time
-	// gone is since when the key file at path is not the one whose key the app has in memory,
+	// gone is that the key file at path is not the one whose key the app has in memory,
 	// nil while it is (look), and turn is held by the one look that runs.
-	gone atomic.Pointer[time.Time]
+	gone atomic.Pointer[absence]
 	turn chan struct{}
 }
 
@@ -123,6 +123,13 @@ func (k *keyFile) create(ctx context.Context, kf *sealed.KeyFile) {
 	}
 }
 
+// absence is that the key file is not in its place: since when, and goneReason's word for what lies
+// there.
+type absence struct {
+	since  time.Time
+	reason string
+}
+
 // look finds out whether the key file is no longer in its place, or another one lies there, while
 // the app has its key in memory. A look without an answer in keyLookLimit counts as that, since a
 // start could not read the file either. Without a key in memory there is none to lose.
@@ -142,8 +149,13 @@ func (k *keyFile) look(ctx context.Context) (gone bool) {
 		}
 		return false
 	}
-	if at := k.now(); was == nil && k.gone.CompareAndSwap(nil, &at) {
-		args := []any{"detail", "the key file is no longer in its place, and seadex-scout alone still has its key. " + wirespec.PutKeyFileBack, "path", k.path, "reason", goneReason(err)}
+	found := &absence{since: k.now(), reason: goneReason(err)}
+	if was != nil {
+		found.since = was.since
+	}
+	// Whoever has put a file back that is not the right one learns it from the next line.
+	if (was == nil || was.reason != found.reason) && k.gone.CompareAndSwap(was, found) {
+		args := []any{"detail", goneWords(found.reason) + ", and seadex-scout alone still has its key. " + wirespec.PutKeyFileBack, "path", k.path, "reason", found.reason}
 		if err != nil {
 			args = append(args, "error", err)
 		}
@@ -163,6 +175,25 @@ func goneReason(err error) string {
 		return "no_answer"
 	}
 	return sealed.UnusableReason(err)
+}
+
+// goneWords is what is the matter at the path of the key file, for each word of goneReason.
+func goneWords(reason string) string {
+	switch reason {
+	case "missing":
+		return "the key file is no longer in its place"
+	case "another_key":
+		return "the file in the place of the key file has the key of another installation"
+	case "no_answer":
+		return "the folder of the key file does not answer"
+	case "damaged":
+		return "there is no key in the file in the place of the key file"
+	case "wrong_owner":
+		return fmt.Sprintf("the key file, its folder or the lock file beside it belongs to another user than seadex-scout's, so run `chown -R %d:%d` as root on that folder of the server", os.Getuid(), os.Getgid())
+	case "no_access":
+		return fmt.Sprintf("user %d may not read the key file", os.Getuid())
+	}
+	return "the file in the place of the key file cannot be used, for what error_type says"
 }
 
 // inFile is the name of the key in the file at path, or why it has none.
@@ -287,7 +318,7 @@ func (k *keyFile) cursors() *sealed.Sealer {
 func (k *keyFile) conditions() []health.Condition {
 	code, since := k.lost, k.since
 	if at := k.gone.Load(); at != nil {
-		code, since = health.KeyFileGone().Name, *at
+		code, since = health.KeyFileGone().Name, at.since
 	}
 	if code == "" {
 		return nil

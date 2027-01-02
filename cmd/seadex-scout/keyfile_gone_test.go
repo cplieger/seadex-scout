@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
 // madeKeyFile is a key file of no installation, at a path of its own.
@@ -161,6 +163,72 @@ func TestTheKeyFileGoesAway(t *testing.T) {
 				t.Errorf("after a restore with the file back the app has begun to start again %d times, want once", n)
 			}
 		})
+	}
+}
+
+// TestTheLogSaysWhatIsWrongWithAFileThatWasPutBack: whoever put a file back that is not the right one has
+// done what the alert asks, and would restart next. So each new reason is a line of its own, and an
+// old one is not told twice.
+func TestTheLogSaysWhatIsWrongWithAFileThatWasPutBack(t *testing.T) {
+	rec := capture.Default(t)
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	p.owner(t)
+	key, path := p.c.reach.key, p.deps.keyPath
+	right, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	since := time.Time{}
+	look := func(what string, gone bool) {
+		t.Helper()
+		for range 2 {
+			if key.look(t.Context()) != gone {
+				t.Fatalf("%s: the key file counts as gone: %t, want %t", what, !gone, gone)
+			}
+			p.clock.advance(time.Minute)
+		}
+		if at := key.gone.Load(); gone && since.IsZero() {
+			since = at.since
+		} else if gone && !at.since.Equal(since) {
+			t.Errorf("%s: it is gone since %v, want since the first look, %v", what, at.since, since)
+		}
+	}
+	put := func(b []byte, owner int) {
+		t.Helper()
+		if err := errors.Join(os.Remove(path), os.WriteFile(path, b, 0o600), os.Chown(path, owner, -1)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	look("without it", true)
+	want := []string{"missing", "damaged", "another_key"}
+	if os.Getuid() == 0 { // nobody else can give a file away
+		want[1] = "wrong_owner"
+		put(right, 65534)
+	} else {
+		put(nil, -1)
+	}
+	look("with one that does not open", true)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	moveFile(t, madeKeyFile(t), path)
+	look("with that of another installation", true)
+	put(right, -1)
+	look("with the right one", false)
+	if got := rec.AttrValuesExact("store.key.gone", "reason"); !slices.Equal(got, want) {
+		t.Errorf("the lines have the reasons %q, want %q", got, want)
+	}
+	if n := rec.CountLevel(slog.LevelInfo, "store.key.back"); n != 1 {
+		t.Errorf("%d lines say that it is back, want one", n)
+	}
+	said := rec.AttrValuesExact("store.key.gone", "detail")
+	for i := range said {
+		if !strings.Contains(said[i], wirespec.PutKeyFileBack) || slices.Contains(said[:i], said[i]) {
+			t.Errorf("the line for %s says %q, want words of its own and what comes first", want[i], said[i])
+		}
 	}
 }
 

@@ -180,7 +180,7 @@ If you have lost every copy, make a new key file:
 
 ### When the key file goes away while seadex-scout runs
 
-seadex-scout looks once a minute whether the key file is at its path and still holds the key it started with. When the file is gone, or another one lies there, the alert `SeadexScoutAccessFault` fires with the code `key_file_gone`. Everything goes on, because seadex-scout still has the key in memory. Only a restart loses it. So put your copy back at the path first, with the owner and the rights it had. Leave the container running until the alert is over, and do not update it before.
+seadex-scout looks once a minute whether the key file is at its path and still holds the key it started with. When the file is gone, or another one lies there, the alert `SeadexScoutAccessFault` fires with the code `key_file_gone`. Everything goes on, because seadex-scout still has the key in memory. Only a restart loses it. So put your copy back at the path first, with the owner and the rights it had. Leave the container running until the alert is over, and do not update it before. If the alert stays although you have put a file back, the newest log line `store.key.gone` says what is wrong with it: another owner, or the key of another installation.
 
 Until the file is back, seadex-scout does nothing that needs a restart or that a restart would lose:
 

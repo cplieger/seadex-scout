@@ -239,8 +239,8 @@ groups:
             to another user. `store.key.unread` in the log says what helps.
             {{- else if eq $labels.code "key_file_gone" -}}
             Put the key file back first, at the path in the log. A restart now
-            would lose the key that seadex-scout still has, and with it every
-            stored key and the authenticator app. No new key is saved meanwhile.
+            would lose the key that seadex-scout still has. If a file is there
+            and this alert stays, `store.key.gone` says what is wrong with it.
             {{- else if eq $labels.id "indexer" -}}
             A setting of the section indexer is not valid any more, such as
             after an update. Sonarr and Radarr get nothing from the feed, and

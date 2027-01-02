@@ -283,7 +283,7 @@ tests:
           - exp_labels: {severity: warning, instance: "m:29301", code: key_file_gone}
             exp_annotations:
               summary: "seadex-scout's key file went away while it runs"
-              description: "Put the key file back first, at the path in the log. A restart now would lose the key that seadex-scout still has, and with it every stored key and the authenticator app. No new key is saved meanwhile."
+              description: "Put the key file back first, at the path in the log. A restart now would lose the key that seadex-scout still has. If a file is there and this alert stays, `store.key.gone` says what is wrong with it."
           - exp_labels: {severity: warning, instance: "k:29301", code: settings_invalid, id: indexer}
             exp_annotations:
               summary: "seadex-scout serves no Torznab feed until you save a setting"

@@ -239,7 +239,7 @@ seadex-scout writes its log to standard output, as JSON by default or as text wh
 | `store.key.missing` | error | The key file is missing. `path` says where it has to be |
 | `store.key.foreign` | error | The key file at `path` belongs to another installation |
 | `store.key.older` | error | The key file at `path` is one from before. `later_key_at` says since when the store has had another |
-| `store.key.gone` | error | The key file is no longer at `path`, and only the running seadex-scout still has its key. Put the file back before any restart. `reason` is `missing`, `another_key` for the key file of another installation, `no_answer` for a folder that does not answer, or one of those of `store.key.unread` |
+| `store.key.gone` | error | The key file is no longer at `path`, and only the running seadex-scout still has its key. Put the file back before any restart. It comes once, and again when there is another reason, such as after somebody has put the wrong file back. `reason` is `missing`, `another_key` for the key file of another installation, `no_answer` for a folder that does not answer, or one of those of `store.key.unread` |
 | `store.key.back` | info | The key file is at `path` again |
 | `store.key.unchecked` | error | The key file is missing, and nobody can tell what was sealed with it |
 | `store.key.unread` | error | The key file at `path` cannot be used. `reason` says why, and `detail` what helps |
