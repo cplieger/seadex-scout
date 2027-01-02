@@ -181,6 +181,9 @@ func (m *Metrics) Register(c *measure.Collector) error {
 	return m.reg.Register(c)
 }
 
+// CountErrors has the page serve the count of the lines at ERROR, also in the hold state.
+func (m *Metrics) CountErrors(l *measure.ErrorsLogged) error { return m.reg.Register(l) }
+
 // Handler serves the page.
 func (m *Metrics) Handler() http.Handler { return m.reg.Handler() }
 

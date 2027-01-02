@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/go/measure/v3"
 	"github.com/cplieger/go/ownersock"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/backup"
@@ -31,6 +32,9 @@ var (
 	logForm  = new(slogx.FormatVar)
 )
 
+// errorsLogged counts each line at ERROR of this process, for the figures.
+var errorsLogged = measure.NewErrorsLogged()
+
 // installLogger installs the JSON handler on stdout.
 func installLogger() {
 	setLogger(slogx.Options{Format: slogx.JSON, Output: os.Stdout})
@@ -40,6 +44,7 @@ func installLogger() {
 // logger; every logger v3 builds or hands a library derives from it. Both forms
 // render the record time in UTC (slogx.UTCTime).
 func setLogger(opts slogx.Options) {
+	opts.Errors = errorsLogged.Inc
 	h, level, form := slogx.NewHandler(opts)
 	logLevel, logForm = level, form
 	slog.SetDefault(slog.New(errorKindHandler{h}))

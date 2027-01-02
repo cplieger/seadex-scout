@@ -1,9 +1,8 @@
 # Recommended alert rules for seadex-scout, for Prometheus, Mimir, vmalert or
 # Grafana-managed alerting. Alternative to alerts/logql.yaml, which is for Loki:
 # load one of the two files, not both. SeadexScoutDown and SeadexScoutFeedNotRead
-# are in this one alone, and SeadexScoutCycleError is in the other. Scrape
-# seadex-scout's /metrics on port 29301. Firing alerts go through your
-# Alertmanager. Thresholds, `for:` windows and severities are starting points.
+# are in this one alone. Scrape seadex-scout's /metrics on port 29301. Firing
+# alerts go through your Alertmanager. Thresholds, `for:` windows and severities are starting points.
 # Only SeadexScoutDown reads the scrape `job` label: set its matchers to your
 # scrape job name. The other rules carry no job matcher. docs/monitoring.md
 # explains each alert, the labels the release alerts carry and their route.
@@ -23,6 +22,27 @@ groups:
             No successful scrape of seadex-scout for 5m, so the Torznab feed
             may be down and every other rule here is blind. Check the
             container, port 29301 and the scrape config.
+
+      # Each ERROR line but those whose trouble has an alert of its own in this file,
+      # by its name. increase() alone misses the first count of a name, which has no
+      # series before it. So a series counts that was not there 15 minutes ago, and
+      # each count of a process that is younger than that.
+      - alert: SeadexScoutCycleError
+        expr: >-
+          increase(seadex_scout_errors_logged_total{event!~"arr.client.refused|arr.gate.code_unknown|arr.key.missing|arr.key.unopened|auth.accounts.unavailable|backup.failed|backup.list.unread|backup.remove_failed|callgate.credential.disabled|condition.state.began|condition.state.changed|condition.state.stands|connection.address.unchanged|envx.value.malformed|feed.request.refused|scan.pass.finished|scan.pass.panicked|settings.section.unread|settings.store.unread|sqlitestore.damage.found|store.data.missing|store.file.damaged|store.file.open_failed|store.key.create_failed|store.key.foreign|store.key.gone|store.key.missing|store.key.older|store.key.unchecked|store.key.unread|store.write.disk_failed|store.write.no_room"}[15m]) > 0
+          or (seadex_scout_errors_logged_total{event!~"arr.client.refused|arr.gate.code_unknown|arr.key.missing|arr.key.unopened|auth.accounts.unavailable|backup.failed|backup.list.unread|backup.remove_failed|callgate.credential.disabled|condition.state.began|condition.state.changed|condition.state.stands|connection.address.unchanged|envx.value.malformed|feed.request.refused|scan.pass.finished|scan.pass.panicked|settings.section.unread|settings.store.unread|sqlitestore.damage.found|store.data.missing|store.file.damaged|store.file.open_failed|store.key.create_failed|store.key.foreign|store.key.gone|store.key.missing|store.key.older|store.key.unchecked|store.key.unread|store.write.disk_failed|store.write.no_room"} unless seadex_scout_errors_logged_total{event!~"arr.client.refused|arr.gate.code_unknown|arr.key.missing|arr.key.unopened|auth.accounts.unavailable|backup.failed|backup.list.unread|backup.remove_failed|callgate.credential.disabled|condition.state.began|condition.state.changed|condition.state.stands|connection.address.unchanged|envx.value.malformed|feed.request.refused|scan.pass.finished|scan.pass.panicked|settings.section.unread|settings.store.unread|sqlitestore.damage.found|store.data.missing|store.file.damaged|store.file.open_failed|store.key.create_failed|store.key.foreign|store.key.gone|store.key.missing|store.key.older|store.key.unchecked|store.key.unread|store.write.disk_failed|store.write.no_room"} offset 15m) > 0
+          and on (job, instance) seadex_scout_errors_logged_total{event="other"} offset 15m
+          or seadex_scout_errors_logged_total{event!~"arr.client.refused|arr.gate.code_unknown|arr.key.missing|arr.key.unopened|auth.accounts.unavailable|backup.failed|backup.list.unread|backup.remove_failed|callgate.credential.disabled|condition.state.began|condition.state.changed|condition.state.stands|connection.address.unchanged|envx.value.malformed|feed.request.refused|scan.pass.finished|scan.pass.panicked|settings.section.unread|settings.store.unread|sqlitestore.damage.found|store.data.missing|store.file.damaged|store.file.open_failed|store.key.create_failed|store.key.foreign|store.key.gone|store.key.missing|store.key.older|store.key.unchecked|store.key.unread|store.write.disk_failed|store.write.no_room"} > 0
+          and on (job, instance) process_start_time_seconds > time() - 900
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "seadex-scout logged the error {{ $labels.event }}"
+          description: >-
+            It is an error that no other alert here tells of. Search the log for
+            it: `detail` says what it means, and docs/monitoring.md lists each
+            line. The alert ends 15 minutes after the last one.
 
       # One series per trouble (code) and the one thing it names (id). The app
       # applies its own thresholds before it sets a series to 1.

@@ -2,10 +2,9 @@
 # Alternative to alerts/promql.yaml: the same alerts under the same names. Load
 # one of the two files, not both. SeadexScoutDown and SeadexScoutFeedNotRead are
 # in the other file alone, and SeadexScoutScanStalled tells here that the
-# container is silent. SeadexScoutCycleError is in this one alone. Keep the log
-# level at info. Both log formats work. The selector is the label service_name,
-# which docs/monitoring.md shows how to set. It explains each alert as well.
-# Thresholds, `for:` windows and severities are starting points.
+# container is silent. Keep the log level at info. Both log formats work. The
+# selector is the label service_name, which docs/monitoring.md shows how to set.
+# It explains each alert as well. Thresholds, `for:` windows and severities are starting points.
 groups:
   - name: seadex-scout
     rules:
@@ -15,7 +14,6 @@ groups:
       # the time out or order the fields anew. In text it looks at the head of the line.
       #
       # Each ERROR line but those whose trouble has an alert of its own in this file.
-      # It has no counterpart in promql.yaml.
       - alert: SeadexScoutCycleError
         expr: |
           (
@@ -53,7 +51,7 @@ groups:
             it: `detail` says what it means, and docs/monitoring.md lists each
             line. The alert ends an hour after the last one.
 
-      # A condition is told when it begins, every 20 minutes while it stands, and
+      # A condition is told when it begins, every 10 minutes while it stands, and
       # when it ends, each time with `standing` at 1 or 0. The rule reads the
       # newest of them, by the code and the one thing it names (id). A check that failed rings
       # also when the next one is good before this rule looks.

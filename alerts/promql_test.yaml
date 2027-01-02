@@ -36,6 +36,33 @@ tests:
               summary: "seadex-scout is down or no longer scraped"
               description: "No successful scrape of seadex-scout for 5m, so the Torznab feed may be down and every other rule here is blind. Check the container, port 29301 and the scrape config."
 
+  - name: SeadexScoutCycleError fires for the first line of its name, and not for one with an alert of its own
+    interval: 1m
+    input_series:
+      - series: 'process_start_time_seconds{job="seadex-scout",instance="a:29301"}'
+        values: "0x80"
+      - series: 'seadex_scout_errors_logged_total{job="seadex-scout",instance="a:29301",event="other"}'
+        values: "0x80"
+      # The first line of this name is logged at 30m, and no other one.
+      - series: 'seadex_scout_errors_logged_total{job="seadex-scout",instance="a:29301",event="app.listener.failed"}'
+        values: "_x30 1x50"
+      - series: 'seadex_scout_errors_logged_total{job="seadex-scout",instance="a:29301",event="store.key.missing"}'
+        values: "_x30 1x50"
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: SeadexScoutCycleError
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: SeadexScoutCycleError
+        exp_alerts:
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301", event: app.listener.failed}
+            exp_annotations:
+              summary: "seadex-scout logged the error app.listener.failed"
+              description: "It is an error that no other alert here tells of. Search the log for it: `detail` says what it means, and docs/monitoring.md lists each line. The alert ends 15 minutes after the last one."
+      - eval_time: 47m
+        alertname: SeadexScoutCycleError
+        exp_alerts: []
+
   - name: SeadexScoutFault fires per failing condition at once
     interval: 1m
     input_series:

@@ -39,11 +39,13 @@ var alertsDir = filepath.Join(repoRoot, "alerts")
 var oneFileOnly = map[string]string{
 	"SeadexScoutDown":        "SeadexScoutScanStalled", // Loki sees no scrape, and a dead app writes nothing
 	"SeadexScoutFeedNotRead": "SeadexScoutScanStalled", // the log does not say whether the indexer is still on
-	"SeadexScoutCycleError":  "SeadexScoutFault",
 }
 
 // ownWords are the alerts that say another thing in logql.yaml.
-var ownWords = map[string]string{"SeadexScoutScanStalled": "the log itself can be what is missing"}
+var ownWords = map[string]string{
+	"SeadexScoutScanStalled": "the log itself can be what is missing",
+	"SeadexScoutCycleError":  "the name of the line is in msg and not in event, and it looks back an hour",
+}
 
 // libraryErrors are the ERROR lines of libraries whose trouble has an alert of its own.
 var libraryErrors = map[string]string{
@@ -230,7 +232,6 @@ func TestLogRules(t *testing.T) {
 	}
 
 	released := maps.Clone(shippedAlerts)
-	released["SeadexScoutCycleError"] = ""
 	for _, name := range []string{"SeadexScoutDown", "SeadexScoutFeedNotRead"} {
 		delete(released, name)
 	}
@@ -349,6 +350,13 @@ func TestCycleErrorLeavesOutWhatHasAnAlert(t *testing.T) {
 		slices.Sort(left)
 		if !slices.Equal(left, want) {
 			t.Errorf("SeadexScoutCycleError leaves out\n%q\nwant those with an alert of their own\n%q", left, want)
+		}
+	}
+	// The one over the figures is the library's rule, which leaves out the same lines.
+	same := strings.ReplaceAll(alertrules.ErrorsLogged("seadex_scout", "QUIET"), `event!="QUIET"`, `event!~"`+strings.Join(want, "|")+`"`)
+	for _, r := range alertrules.Load(t, filepath.Join(alertsDir, "promql.yaml")) {
+		if r.Alert == "SeadexScoutCycleError" && !slices.Equal(strings.Fields(r.Expr), strings.Fields(same)) {
+			t.Errorf("SeadexScoutCycleError over the figures is\n%s\nwant\n%s", r.Expr, same)
 		}
 	}
 }

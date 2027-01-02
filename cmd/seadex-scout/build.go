@@ -475,6 +475,9 @@ func (d *composeDeps) keyOf(ctx context.Context, set *sqlitestore.Set, kf *seale
 // last.
 func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, error) {
 	metrics := obs.New(d.open.Build)
+	if err := metrics.CountErrors(errorsLogged); err != nil {
+		return nil, nil, err
+	}
 	open := &pages{}
 	kctx, cancel := context.WithTimeout(ctx, cmp.Or(d.keyWait, keyFileWait))
 	kf, kerr := sealed.OpenKeyFile(kctx, d.keyPath)
@@ -1697,7 +1700,11 @@ func holdServer(d *composeDeps, oerr *store.OpenError, re *reach, said *health.C
 	cfg := listenerConfig(d, re)
 	cfg.Hold, cfg.Backups, cfg.Deps.Health = oerr.Why, c.calls, checksOf(d.marks, said)
 	cfg.Held = heldConditions(oerr, re)
-	cfg.Deps.Metrics = obs.NewHold(d.open.Build, func() []health.Condition { return slices.Concat(cfg.Held(context.Background())) }).Handler()
+	metrics := obs.NewHold(d.open.Build, func() []health.Condition { return slices.Concat(cfg.Held(context.Background())) })
+	if err := metrics.CountErrors(errorsLogged); err != nil {
+		return nil, err
+	}
+	cfg.Deps.Metrics = metrics.Handler()
 	return server.New(&cfg)
 }
 
