@@ -224,6 +224,8 @@ type composeDeps struct {
 	level *slog.LevelVar
 	// form is the log's as well.
 	form *slogx.FormatVar
+	// fail ends the process for a port that failed, once a start would find its key file.
+	fail func(cause error)
 	// again begins to end the process, which then starts again, and end is how, nil for a
 	// process that nobody ends.
 	again func()

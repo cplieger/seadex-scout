@@ -24,7 +24,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -366,6 +365,7 @@ func run(dir string, before *holds) (err error) {
 	}
 	deps.end, deps.held = &ending{cancel: cancel}, before.said
 	end := func(cause error) { go deps.end.begin(ctx, cause) }
+	deps.fail = end
 	unknownCommit := stopOnUnknownCommit(&deps, end)
 	deps.again = func() {
 		slog.Info("app.restart.wanted", "detail", "seadex-scout ends now, and its next start brings the backup back; the container needs a restart policy for it")
@@ -577,13 +577,7 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 	}
 	triggerDone := onTrigger(sockets.trigger, func(ln net.Listener) error { return passes.RefuseTrigger(ctx, ln, sqlitestore.CondUnreadable) })
 	adminDone := serveAdmin(ctx, sockets.admin, re)
-	var failed atomic.Pointer[portsFailedError]
-	stopPorts := servePorts(ctx, srv, re, func(cause error) {
-		if e, is := errors.AsType[*portsFailedError](cause); is {
-			failed.Store(e)
-		}
-		end()
-	})
+	stopPorts := servePorts(ctx, srv, re, deps.fail)
 	re.sayHowToSetUp(ctx)
 	opens := serveHold(ctx, deps, held, before.said, loop, heldLook(held, re), func(look int) bool {
 		return look >= min(1<<min(before.count, 10), longestHold) && re.key.gone.Load() == nil && held.MayOpen(deps.dir)
@@ -592,11 +586,8 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 	stopPorts()
 	<-adminDone
 	<-triggerDone
-	if e := failed.Load(); e != nil {
-		return e
-	}
 	if !opens {
-		return nil
+		return portFailure(ctx)
 	}
 	slog.Info("store.file.retried", "detail", "the cause for which the store could not be opened is gone, so seadex-scout opens it now", "reason", held.Why)
 	return errOpensNow
