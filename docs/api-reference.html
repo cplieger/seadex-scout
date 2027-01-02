@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="document-digest" content="5495e898f2e36f67">
+<meta name="document-digest" content="3b4a4c08596da932">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 1.0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -523,6 +523,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeLogActorView">Shape <code>LogActorView</code></a></li>
 <li><a href="#shapeLogClassView">Shape <code>LogClassView</code></a></li>
 <li><a href="#shapeLogEntryView">Shape <code>LogEntryView</code></a></li>
+<li><a href="#shapeLogFormat">Shape <code>LogFormat</code></a></li>
 <li><a href="#shapeLogInput">Shape <code>LogInput</code></a></li>
 <li><a href="#shapeLogLevel">Shape <code>LogLevel</code></a></li>
 <li><a href="#shapeLogOrder">Shape <code>LogOrder</code></a></li>
@@ -11749,6 +11750,7 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
 </thead>
 <tbody>
+<tr><td><code>format</code></td><td><a href="#shapeLogFormat"><code>LogFormat</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>level</code></td><td><a href="#shapeLogLevel"><code>LogLevel</code></a></td><td>yes</td><td></td></tr>
 </tbody>
 </table>
@@ -11814,6 +11816,8 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td><code>username</code></td><td>string</td><td>no</td><td></td></tr>
 </tbody>
 </table>
+<h3 id="shapeLogFormat">Shape <code>LogFormat</code></h3>
+<p>Type: one of <code>&#34;json&#34;</code>, <code>&#34;text&#34;</code></p>
 <h3 id="shapeLogInput">Shape <code>LogInput</code></h3>
 <p>A member not listed here is refused.</p>
 <table>
@@ -11822,6 +11826,7 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
 </thead>
 <tbody>
+<tr><td><code>format</code></td><td><a href="#shapeLogFormat"><code>LogFormat</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>level</code></td><td><a href="#shapeLogLevel"><code>LogLevel</code></a></td><td>yes</td><td></td></tr>
 </tbody>
 </table>

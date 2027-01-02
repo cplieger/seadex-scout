@@ -21,6 +21,7 @@ import (
 	"github.com/cplieger/go/core/keylock"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/sqlitestore"
@@ -221,6 +222,8 @@ type composeDeps struct {
 	schema storeSchema
 	// level is the log's, which the settings say.
 	level *slog.LevelVar
+	// form is the log's as well.
+	form *slogx.FormatVar
 	// again begins to end the process, which then starts again, and end is how, nil for a
 	// process that nobody ends.
 	again func()
@@ -263,6 +266,7 @@ func daemonDeps(marks *healthmark.Status, clock passes.Clock, dir string) (compo
 		marks:   marks,
 		clock:   clock,
 		level:   logLevel,
+		form:    logForm,
 		listen:  readListenEnv(),
 		schema:  newStoreSchema(clock.Now),
 		dir:     dir,
@@ -353,6 +357,7 @@ type composed struct {
 	// judged is the last save SettingsSaved judged the copies in. Only a save touches it.
 	judged *sqlitestore.Tx
 	level  *slog.LevelVar
+	form   *slogx.FormatVar
 	loops  workLoops
 	// open tells the open pages, and told is what feedRound told them last.
 	open *pages
@@ -494,7 +499,9 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	}
 	inForce, owed := atStart(ctx, db.db, d.schema.settings)
 	level := cmp.Or(d.level, new(slog.LevelVar))
+	form := cmp.Or(d.form, new(slogx.FormatVar))
 	level.Set(inForce.log.Slog())
+	form.Set(inForce.log.Form())
 	secrets := newHeldSecrets(inForce.secrets)
 	d.schema.arrText.bind(secrets)
 	parts := inForce.fetchParts
@@ -523,6 +530,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 		inForce:    inForce,
 		owed:       owed,
 		level:      level,
+		form:       form,
 		started:    d.clock.Now(),
 		clock:      d.clock,
 		db:         db,

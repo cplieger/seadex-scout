@@ -101,7 +101,7 @@ seadex-scout cannot see your alert pipeline, which leaves these limits:
 
 ## Logs
 
-seadex-scout writes its log to standard output, as JSON by default or as text with `LOG_FORMAT=text`, at the level that Settings, Log sets, `info` by default. A line names an error by its kind in `error_type`, such as `canceled`, `upstream_refused` or `open: permission denied`, and never by its text, because that text can hold an address, a key or a stored value. A failed call to another service has its cause in `cause`: `dns`, `refused`, `reset`, `timeout`, `tls` or `too_large`. A path or an address that you need to find the cause has a field of its own, such as `path` for the key file or `leads_to` for the server that a refused redirect points at. The `msg` of each line is a name that never changes with the case, such as `scan.pass.finished`, and `detail` has a sentence where the name alone does not say what it means for you. The rules in `alerts/logql.yaml` read some of these lines, and a release that changes one of those changes the rules with it. Every other line is for diagnosis and may change in any release. These lines help when something is wrong, and [the last part of this section](#every-line) lists all of them:
+seadex-scout writes its log to standard output, as JSON by default or as text when Settings, Log says so, at the level that is set there, `info` by default. A line names an error by its kind in `error_type`, such as `canceled`, `upstream_refused` or `open: permission denied`, and never by its text, because that text can hold an address, a key or a stored value. A failed call to another service has its cause in `cause`: `dns`, `refused`, `reset`, `timeout`, `tls` or `too_large`. A path or an address that you need to find the cause has a field of its own, such as `path` for the key file or `leads_to` for the server that a refused redirect points at. The `msg` of each line is a name that never changes with the case, such as `scan.pass.finished`, and `detail` has a sentence where the name alone does not say what it means for you. The rules in `alerts/logql.yaml` read some of these lines, and a release that changes one of those changes the rules with it. Every other line is for diagnosis and may change in any release. These lines help when something is wrong, and [the last part of this section](#every-line) lists all of them:
 
 - `lifecycle.app.started` is the first line of each start and has the `version`, also when the start fails.
 - `arr.api.reachable` at start, or `arr.api.check_failed` when the address is wrong or the app is down. `arr` is `sonarr` or `radarr`.
@@ -177,7 +177,7 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 | `app.sign_in.stop_failed` | error | The sign-in did not stop cleanly at the end |
 | `app.health.stopped` | error | The health status is no longer kept, so `/healthz` answers `503` |
 | `app.command.refused` | error | The command after `seadex-scout` is not known. `valid` lists them |
-| `envx.value.malformed` | error, warn | A variable of the container cannot be used, and `key` names it. At `warn` for `LOG_FORMAT`, where the log is JSON then. At `error` for an entry of `ALLOWED_HOSTS` or `TRUSTED_PROXIES`, which does not count: `position` says which, from 1 |
+| `envx.value.malformed` | error | A variable of the container cannot be used, and `key` names it, such as for an entry of `ALLOWED_HOSTS` or `TRUSTED_PROXIES`, which does not count: `position` says which, from 1 |
 | `app.web_ui.unread` | error | The files of the web UI do not read, so the start ends |
 | `app.api.unbound` | error | The API does not fit together, so the start ends |
 
@@ -462,7 +462,7 @@ Both log formats work. What to know:
 - **Keep the log level at `info`.** At `warn`, `SeadexScoutScanStalled` and `SeadexScoutReconcileStalled` fire all the time, and `SeadexScoutMixedGroupManual` and `SeadexScoutReleaseUnverifiable` never do, because their lines are missing. Drop these four before you raise the level. The others work at `warn` and end up to 25 minutes later, because the line that says so is at `info`.
 - When quick checks come less often than once an hour, widen the 3 hours of `SeadexScoutScanStalled` to three of your intervals. With `trigger_only` set in Checks, make it 28 hours.
 - An alert ends with the line that says it is over. When seadex-scout itself stops, the alerts of the findings end 12 hours after their last line and the others after 25 minutes, and they come again once it runs. A restart that put something right has no line for its end either, so its alert goes on for up to 25 minutes.
-- After you change `LOG_FORMAT`, an alert may come or go up to 25 minutes late, and that of a finding up to 12 hours.
+- After you change the form of the log in Settings, Log, an alert may come or go up to 25 minutes late, and that of a finding up to 12 hours.
 - A collector may leave the time out of a JSON line or write its fields in another order. A text line has to arrive as seadex-scout wrote it.
 
 ### The release route

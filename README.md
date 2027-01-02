@@ -93,7 +93,6 @@ Settings live in seadex-scout's store, the folder `/data/sqlite-live`, and each 
 | `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, such as `127.0.0.1:29301`. `seadex-scout health`, the image's healthcheck, asks the same address. | `:29301` |
 | `DATA_DIR` | The folder in the container that holds everything seadex-scout keeps, as an absolute path. Mount your folder there. A container with nothing mounted there stops at its start, because everything in it would be gone at the next update. A volume without a name counts as nothing. To try seadex-scout without keeping anything, mount a `tmpfs`. | `/data` |
 | `TZ` | Optional. The clock of the container, such as `Europe/Paris`. It gives the hour of the nightly backup while General, `time_zone` is empty. The log stays in UTC. | `UTC` |
-| `LOG_FORMAT` | `json` or `text`. | `json` |
 
 The settings most people change:
 
@@ -109,6 +108,7 @@ The settings most people change:
 | Filters, `ignore` | none | AniList IDs of shows to stop warning about. They still appear in the library and the indexer. |
 | Filters, `arr_tags_include` and `arr_tags_exclude` | none | Check only items with one of the include tags, and never items with an exclude tag. An exclude wins. |
 | Log, `level` | `info` | How much the log says: `debug`, `info`, `warn` or `error`. |
+| Log, `format` | `json` | The form of each line of the log: `json` or `text`. |
 | General, `time_zone` | _(empty)_ | Your time zone, such as `Europe/Paris`, for the hour of the nightly backup. Empty is the clock of the container. |
 | Backups, `hour` | `2` | The hour of the nightly backup. `nightly`, `by_hand` and `by_key` say how many of each kind stay. |
 

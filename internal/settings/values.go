@@ -236,6 +236,12 @@ type LogLevel string
 // Values lists the levels.
 func (LogLevel) Values() []string { return []string{"debug", "info", "warn", "error"} }
 
+// LogFormat is the form of each line of the log.
+type LogFormat string
+
+// Values lists the forms.
+func (LogFormat) Values() []string { return []string{"json", "text"} }
+
 // keyAlphabet is every byte a key may hold: arrapi refuses an arr key with any other, and
 // the Prowlarr key and the passkey take the same rule.
 const keyAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"

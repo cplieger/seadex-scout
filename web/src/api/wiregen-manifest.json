@@ -3055,6 +3055,26 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "LogFormat"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbLogFormat"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
+        "name": "LogFormat"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "LogFormat"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/settings",
         "name": "LogLevel"
       },
       "ts": {

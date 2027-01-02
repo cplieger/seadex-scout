@@ -47,9 +47,8 @@ The environment holds only what seadex-scout needs before anyone can sign in:
 | `KEY_PATH` | The key file, as an absolute path. It seals the secrets in the settings and in the accounts. The first start writes it at mode 0600 in a 0700 directory and logs its path. Keep a protected copy apart from your backups: losing every copy loses every stored secret ([When the key file is gone](hardening.md#when-the-key-file-is-gone)). A start with this file and without a store counts as a loss: the container is unhealthy until you have brought a backup back or set seadex-scout up anew. | `keys/seadex-scout.key` in `DATA_DIR` |
 | `ADMIN_SOCKET` | The socket of the [admin commands](hardening.md#when-you-cannot-sign-in). The socket of `poll` lies beside it. seadex-scout makes the folder. | `admin/admin.sock` in `DATA_DIR` |
 | `TZ` | Optional. The clock of the container, such as `Europe/Paris`. It gives the hour of the nightly backup while General, `time_zone` is empty. The log stays in UTC. | `UTC` |
-| `LOG_FORMAT` | `json` or `text`. | `json` |
 
-Spaces at either end of a value are cut. A `DATA_DIR` or `KEY_PATH` that is not absolute stops the start with an error naming the variable. An unrecognized `LOG_FORMAT` logs a warning naming the variable and uses the default. An entry of `ALLOWED_HOSTS` or `TRUSTED_PROXIES` that cannot be used is ignored with an error naming the variable and the entry's position, never the entry itself, and the status page shows it under Access until a restart. A change to any variable needs a restart.
+Spaces at either end of a value are cut. A `DATA_DIR` or `KEY_PATH` that is not absolute stops the start with an error naming the variable. An entry of `ALLOWED_HOSTS` or `TRUSTED_PROXIES` that cannot be used is ignored with an error naming the variable and the entry's position, never the entry itself, and the status page shows it under Access until a restart. A change to any variable needs a restart.
 
 Two of the three addresses on one port stop the start with an error naming both variables. So does a port another program holds, as [Monitoring and alerts](monitoring.md#knowing-the-app-is-alive) describes.
 
@@ -116,6 +115,7 @@ The feed is served while either Torznab URL is set. A request needs a feed key, 
 | Setting | Default | Description |
 | --- | --- | --- |
 | `level` | `info` | How much the log says: `debug`, `info`, `warn` or `error`. Until the store is open at a start, it is `info`. Above `info`, some of the [alerts from the log](monitoring.md#alerts-from-the-log) no longer work. |
+| `format` | `json` | The form of each line: `json`, or `text` for a person who reads the log. A save counts from the next line on. Until the store is open at a start, it is `json`. |
 
 It belongs to this installation, so an imported file does not change it.
 

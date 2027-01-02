@@ -89,14 +89,14 @@ func TestSectionsSavedThroughTheAPIAreInForce(t *testing.T) {
 		saveThrough(t, p, c, settings.SectionFilters, wholeFilters(&settings.Filters{ArrTagsExclude: []settings.ArrTag{"4k"}}))
 		inForce("filters", slices.Equal(p.c.fetch.arrs.tags.exclude, []string{"4k"}))
 		saveThrough(t, p, c, settings.SectionDisplay, settings.Display{Columns: []settings.Column{"title", "verdict"}})
-		saveThrough(t, p, c, settings.SectionLog, settings.Log{Level: "debug"})
+		saveThrough(t, p, c, settings.SectionLog, settings.Log{Level: "debug", Format: "json"})
 		inForce("log", p.c.level.Level() == slog.LevelDebug)
 
 		saveThrough(t, p, c, settings.SectionSonarr, settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL)})
 		saveThrough(t, p, c, settings.SectionIndexer, settings.Indexer{})
 		saveThrough(t, p, c, settings.SectionChecks, settings.Checks{QuickIntervalMinutes: 15, KeepDays: 90})
 		saveThrough(t, p, c, settings.SectionFilters, wholeFilters(&settings.Filters{}))
-		saveThrough(t, p, c, settings.SectionLog, settings.Log{Level: "info"})
+		saveThrough(t, p, c, settings.SectionLog, settings.Log{Level: "info", Format: "json"})
 	}
 }
 
@@ -122,7 +122,7 @@ func TestAFileOfSettingsMovesToAnotherInstallation(t *testing.T) {
 	owner := from.ownerSession(t, time.Now())
 	saveThrough(t, from, owner, settings.SectionSonarr, settings.ArrConnection{Enabled: true, URL: settings.Address(up.sonarr.URL + "/moved")}, "api_key", key)
 	saveThrough(t, from, owner, settings.SectionChecks, settings.Checks{QuickIntervalMinutes: 60, KeepDays: 120})
-	saveThrough(t, from, owner, settings.SectionLog, settings.Log{Level: "debug"})
+	saveThrough(t, from, owner, settings.SectionLog, settings.Log{Level: "debug", Format: "json"})
 	file := from.call(t, owner, http.MethodGet, "/api/settings/export", nil)
 	if file.Code != http.StatusOK || strings.Contains(file.Body.String(), key) {
 		t.Fatalf("the export = %d, with the key in it %t", file.Code, strings.Contains(file.Body.String(), key))
@@ -228,17 +228,17 @@ func TestAClearedIndexerKeyIsNoLongerJudged(t *testing.T) {
 	}
 }
 
-// TestLogLevelHoldsFromTheNextLineOn: the level of the logger the daemon installed is the
-// saved one at once, and after a restart.
-func TestLogLevelHoldsFromTheNextLineOn(t *testing.T) {
-	prevLogger, prevLevel := slog.Default(), logLevel
+// TestTheLogGoesByItsSettingsFromTheNextLineOn: the level and the form of the logger the daemon
+// installed are the saved ones at once, and after a restart.
+func TestTheLogGoesByItsSettingsFromTheNextLineOn(t *testing.T) {
+	prevLogger, prevLevel, prevForm := slog.Default(), logLevel, logForm
 	t.Cleanup(func() {
 		slog.SetDefault(prevLogger)
-		logLevel = prevLevel
+		logLevel, logForm = prevLevel, prevForm
 	})
 	var out lockedBuffer
 	setLogger(slogx.Options{Format: slogx.JSON, Output: &out})
-	o := harnessOptions{level: logLevel}
+	o := harnessOptions{level: logLevel, form: logForm}
 	p := newPassHarness(t, newUpstreamFakes(t), o)
 	owner := p.ownerSession(t, time.Now())
 	const probe = "log level probe"
@@ -247,22 +247,34 @@ func TestLogLevelHoldsFromTheNextLineOn(t *testing.T) {
 		slog.Log(t.Context(), level, probe)
 		return bytes.Contains(out.take(), []byte(probe))
 	}
+	inJSON := func(when string, want bool) {
+		t.Helper()
+		out.take()
+		slog.Error(probe)
+		if line := out.take(); bytes.HasPrefix(line, []byte("{")) != want {
+			t.Errorf("%s: %s, want it in JSON: %t", when, line, want)
+		}
+	}
 	if logged(slog.LevelDebug) || !logged(slog.LevelInfo) {
 		t.Fatal("before any save the log is not at info")
 	}
-	saveThrough(t, p, owner, settings.SectionLog, settings.Log{Level: "debug"})
+	saveThrough(t, p, owner, settings.SectionLog, settings.Log{Level: "debug", Format: "json"})
 	if !logged(slog.LevelDebug) {
 		t.Error("the debug line after the debug save did not log")
 	}
-	saveThrough(t, p, owner, settings.SectionLog, settings.Log{Level: "error"})
+	inJSON("before a save of the form", true)
+	saveThrough(t, p, owner, settings.SectionLog, settings.Log{Level: "error", Format: "text"})
 	if logged(slog.LevelWarn) {
 		t.Error("a warning logged after the error save")
 	}
+	inJSON("after the save of text", false)
 	logLevel.Set(slog.LevelInfo)
+	logForm.Set(slogx.JSON)
 	p.reopen(t, o)
 	if logged(slog.LevelWarn) || !logged(slog.LevelError) {
 		t.Error("after a restart the log is not at the saved level")
 	}
+	inJSON("after a restart", false)
 }
 
 func TestStoreRoutes(t *testing.T) {

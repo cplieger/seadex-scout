@@ -27,6 +27,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cplieger/go/core/lifecycle"
 	"github.com/cplieger/go/core/memlimit"
 	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/health/v2"
@@ -82,7 +83,7 @@ func main() {
 		return
 	}
 	if len(args) == 0 || slices.Equal(args, []string{modeDaemon}) {
-		setupLogging(os.Stdout)
+		lifecycle.Begin(nil, program, buildName())
 	}
 	dir, err := readDataDir()
 	if err != nil {

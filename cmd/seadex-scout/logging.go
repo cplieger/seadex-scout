@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -13,9 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/cplieger/go/core/envx"
 	"github.com/cplieger/go/core/filesafe"
-	"github.com/cplieger/go/core/lifecycle"
 	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/httpserver/v3"
@@ -26,39 +23,26 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
-// envLogFormat is the log's format, read once at start.
-var envLogFormat = envx.K("LOG_FORMAT")
+// logLevel and logForm are the installed default logger's level and form, info and JSON until the
+// store is open and the settings say others. Like slog's default logger they are process state:
+// setLogger replaces them.
+var (
+	logLevel = new(slog.LevelVar)
+	logForm  = new(slogx.FormatVar)
+)
 
-// logLevel is the installed default logger's level, info until the store is open and
-// the settings say another. Like slog's default logger it is process state:
-// setLogger replaces it.
-var logLevel = new(slog.LevelVar)
-
-// installLogger installs the initial JSON handler on stdout before LOG_FORMAT
-// is read, so even its warning is structured JSON.
+// installLogger installs the JSON handler on stdout.
 func installLogger() {
 	setLogger(slogx.Options{Format: slogx.JSON, Output: os.Stdout})
 }
 
 // setLogger installs slogx's handler under errorKindHandler as the default
-// logger; every logger v3 builds or hands a library derives from it. Both formats
+// logger; every logger v3 builds or hands a library derives from it. Both forms
 // render the record time in UTC (slogx.UTCTime).
 func setLogger(opts slogx.Options) {
-	h, level, _ := slogx.NewHandler(opts)
-	logLevel = level
+	h, level, form := slogx.NewHandler(opts)
+	logLevel, logForm = level, form
 	slog.SetDefault(slog.New(errorKindHandler{h}))
-}
-
-// setupLogging installs the handler on out that LOG_FORMAT names, JSON while it
-// is unset or unrecognized, and writes the first line of a start. An unrecognized value is
-// warned of, through the installed handler, by the variable's name only.
-func setupLogging(out io.Writer) {
-	format, formatOK := slogx.ParseFormat(envx.String(envLogFormat))
-	setLogger(slogx.Options{Format: format, Output: out})
-	lifecycle.Begin(nil, program, buildName())
-	if !formatOK {
-		slog.Warn("envx.value.malformed", "detail", "it is json or text, so the log is json", "key", envLogFormat.String())
-	}
 }
 
 // errorKindHandler replaces every error-valued attribute, inside a group

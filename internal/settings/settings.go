@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/settings"
@@ -81,7 +82,8 @@ type Display struct {
 
 // Log is what the app writes about itself.
 type Log struct {
-	Level LogLevel `json:"level"`
+	Level  LogLevel  `json:"level"`
+	Format LogFormat `json:"format"`
 }
 
 // Sections are the settings, a section for each button "Save".
@@ -125,7 +127,7 @@ func New(keys *sealed.Sealer) *Sections {
 			return Filters{ExcludeTags: map[Tag][]Surface{}, ArrTagsInclude: []ArrTag{}, ArrTagsExclude: []ArrTag{}, Ignore: Ignored{}}
 		}},
 		Display: &settings.Section[Display]{Name: SectionDisplay, Default: func() Display { return Display{Columns: []Column{}} }},
-		Log:     &settings.Section[Log]{Name: SectionLog, Local: true, Default: func() Log { return Log{Level: "info"} }},
+		Log:     &settings.Section[Log]{Name: SectionLog, Local: true, Default: func() Log { return Log{Level: "info", Format: "json"} }},
 		General: settingsapi.General(), Backups: backupapi.Section(),
 	}
 	var err error
@@ -277,6 +279,12 @@ func (l *Log) Slog() slog.Level {
 	level := slog.LevelInfo
 	_ = level.UnmarshalText([]byte(l.Level)) // the type takes no other word, and info stands for one of a later version
 	return level
+}
+
+// Form is the form of the log's lines.
+func (l *Log) Form() slogx.Format {
+	form, _ := slogx.ParseFormat(string(l.Format)) // JSON stands for a word of a later version
+	return form
 }
 
 // Strings are the texts of a list.

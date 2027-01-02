@@ -62,6 +62,7 @@ func Enums() []reflect.Type {
 		reflect.TypeFor[backupapi.Trouble](),
 		reflect.TypeFor[backupapi.Replacer](),
 		reflect.TypeFor[settings.LogLevel](),
+		reflect.TypeFor[settings.LogFormat](),
 		reflect.TypeFor[settings.Column](),
 		reflect.TypeFor[settings.Surface](),
 		reflect.TypeFor[wire.ProwlarrClass](),

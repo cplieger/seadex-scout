@@ -5201,12 +5201,16 @@
       "Log": {
         "additionalProperties": true,
         "properties": {
+          "format": {
+            "$ref": "#/components/schemas/LogFormat"
+          },
           "level": {
             "$ref": "#/components/schemas/LogLevel"
           }
         },
         "required": [
-          "level"
+          "level",
+          "format"
         ],
         "type": "object"
       },
@@ -5372,15 +5376,26 @@
         ],
         "type": "object"
       },
+      "LogFormat": {
+        "enum": [
+          "json",
+          "text"
+        ],
+        "type": "string"
+      },
       "LogInput": {
         "additionalProperties": false,
         "properties": {
+          "format": {
+            "$ref": "#/components/schemas/LogFormat"
+          },
           "level": {
             "$ref": "#/components/schemas/LogLevel"
           }
         },
         "required": [
-          "level"
+          "level",
+          "format"
         ],
         "type": "object"
       },

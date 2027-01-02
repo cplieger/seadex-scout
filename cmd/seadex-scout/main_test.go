@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -361,34 +360,6 @@ func TestNewArrSet(t *testing.T) {
 				t.Errorf("no ERROR names %s: %v", tc.wantLog, rec.Records())
 			}
 		})
-	}
-}
-
-// TestSetupLogging pins LOG_FORMAT: an unrecognized value falls back to JSON and is
-// warned of by the variable's name, never its value, since the value may be a misplaced
-// secret. The log says info until the settings say another level. Serial (swaps
-// slog.Default and sets the environment).
-func TestSetupLogging(t *testing.T) {
-	ctx := t.Context()
-	capture.SwapDefault(t, slog.Default())
-	t.Setenv("LOG_LEVEL", "debug")
-	t.Setenv("LOG_FORMAT", "leaked-secret-2")
-	t.Setenv("BUILD_VERSION", "v9.8.7")
-	var out bytes.Buffer
-	setupLogging(&out)
-	if slog.Default().Enabled(ctx, slog.LevelDebug) || !slog.Default().Enabled(ctx, slog.LevelInfo) {
-		t.Error("the log does not start at info")
-	}
-	var first, line map[string]any
-	lines := json.NewDecoder(&out)
-	if err := errors.Join(lines.Decode(&first), lines.Decode(&line)); err != nil || lines.More() {
-		t.Fatalf("the log is not two JSON lines: %v", err)
-	}
-	if first["msg"] != "lifecycle.app.started" || first["version"] != "v9.8.7" {
-		t.Errorf("the first line is %v, want lifecycle.app.started with the version", first)
-	}
-	if line["key"] != "LOG_FORMAT" || strings.Contains(fmt.Sprint(line), "leaked-secret") {
-		t.Errorf("the warning %v, want it to name LOG_FORMAT and no value", line)
 	}
 }
 

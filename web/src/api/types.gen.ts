@@ -75,6 +75,8 @@ export type LibraryFilter = "in" | "out" | "unmonitored";
 
 export type LibrarySort = "title" | "-title" | "arr" | "-arr" | "verdict" | "-verdict" | "action" | "-action" | "size" | "-size" | "change" | "-change" | "special" | "-special";
 
+export type LogFormat = "json" | "text";
+
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
 export type MatchedBy = "mapping" | "title";
@@ -172,6 +174,7 @@ export const ENUM_VALUES = {
   Level: ["problem", "warning"],
   LibraryFilter: ["in", "out", "unmonitored"],
   LibrarySort: ["title", "-title", "arr", "-arr", "verdict", "-verdict", "action", "-action", "size", "-size", "change", "-change", "special", "-special"],
+  LogFormat: ["json", "text"],
   LogLevel: ["debug", "info", "warn", "error"],
   MatchedBy: ["mapping", "title"],
   NeedFilter: ["any", "upgrade", "manual", "maybe", "withheld"],
@@ -1780,6 +1783,7 @@ export interface ListsWord {
 /** Log is what the app writes about itself. */
 export interface Log {
   level: LogLevel;
+  format: LogFormat;
 }
 
 /** Mapping is an entry's mapping record: where it routes in each arr. */

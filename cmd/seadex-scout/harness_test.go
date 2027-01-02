@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
@@ -65,9 +66,10 @@ type harnessOptions struct {
 	keys *testSecrets
 	// held is composeDeps.held.
 	held *health.ConditionLog
-	// keyWait is composeDeps.keyWait, and level composeDeps.level.
+	// keyWait is composeDeps.keyWait, level composeDeps.level, and form composeDeps.form.
 	keyWait time.Duration
 	level   *slog.LevelVar
+	form    *slogx.FormatVar
 	// inBubble composes for a synctest bubble: the wall clock instead of
 	// the harness clock, the fakes served in memory (memoryFakes), and
 	// seed saved instead of parts' arrs and indexer.
@@ -512,7 +514,7 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 	}
 	p.deps.listen.proxies, p.deps.listen.hosts = o.trustedProxies, o.hosts
 	p.deps.backupPlace, p.deps.held = o.place, o.held
-	p.deps.keyWait, p.deps.level = o.keyWait, cmp.Or(o.level, new(slog.LevelVar))
+	p.deps.keyWait, p.deps.level, p.deps.form = o.keyWait, cmp.Or(o.level, new(slog.LevelVar)), o.form
 	keys := cmp.Or(o.keys, &harnessKeys)
 	if !o.noSeed {
 		seed := seedSettings(parts, keys, now)

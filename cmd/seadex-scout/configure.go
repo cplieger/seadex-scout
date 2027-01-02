@@ -286,7 +286,7 @@ func take[T any](s *stored, name string, dst *T, v T, err error) (read bool) {
 // atStart are the settings the daemon starts with. A store that cannot be read gives the
 // defaults and no secret, and the stored ones are owed: a check reads again, and fails.
 func atStart(ctx context.Context, db *store.Store, t *settings.Sections) (s stored, owed bool) {
-	d := stored{log: settings.Log{Level: "info"}}
+	d := stored{log: t.Log.Default()}
 	d.checks, d.filters = t.Checks.Default(), t.Filters.Default()
 	s, err := readStored(ctx, db, t, d)
 	if err != nil {
@@ -864,6 +864,7 @@ func (c *composed) put(s *stored) {
 	// The held secrets first: their Redactor has a new key before anything sends it.
 	c.secrets.take(s.secrets)
 	c.level.Set(s.log.Slog())
+	c.form.Set(s.log.Form())
 	c.copies.setZone(s.general.TimeZone)
 	offers, cadence := c.fetch.apply(configured{fetchParts: s.fetchParts, keys: s.secrets})
 	if offers {

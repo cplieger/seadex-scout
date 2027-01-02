@@ -31,6 +31,7 @@ const HIDDEN_REASONS = ["specials_off", "not_placed_in_series", "other_copy_judg
 const KEY_VERDICTS = ["accepted", "credential_wait", "credential_disabled"] as const;
 const LAST_CHANGES = ["added", "found", "resolved", "cleared", "verdict", "hidden", "kept"] as const;
 const LEVELS = ["problem", "warning"] as const;
+const LOG_FORMATS = ["json", "text"] as const;
 const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 const MATCHED_BYS = ["mapping", "title"] as const;
 const NOTICE_KINDS = ["store_restored"] as const;
@@ -1667,6 +1668,7 @@ export const decodeLog: Decoder<Log> = (v) => {
   const o = asObject(v, "$.log");
   const out: Log = {
     level: reqOneOf(o, "level", LOG_LEVELS, "$.log"),
+    format: reqOneOf(o, "format", LOG_FORMATS, "$.log"),
   };
   return out;
 };
