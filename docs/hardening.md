@@ -158,6 +158,8 @@ The indexer keeps its feed in the store. It stores the items without their downl
 
 The key file at `KEY_PATH` (default `/data/keys/seadex-scout.key`) seals the secrets in both files of `/data/sqlite-live`, so nothing secret in them opens without it. The first start makes the `keys` folder inside `/data` at mode 0700 and writes the key file in it at mode 0600, then logs its path. If others can read or change the key file, the store or the certificate's folder, seadex-scout goes on and logs one warning for each at the start. Many a NAS gives every file such rights, and who may open your folders is yours to decide.
 
+The data folder itself may stay as `mkdir` makes it, open for others to look into. What is secret in it lies in folders that are closed to them, at mode 0700: the store in `sqlite-live`, the key file in `keys` and the certificate in `tls`.
+
 A copy of `/data` carries the key with the values it seals, so encrypt it. The [backups](../README.md#backups) seadex-scout makes hold none of these values, only that each was set. They do hold your settings with the addresses of your services, the hash of each feed key, and your user name. An older copy of the store needs the key that sealed it, so keep a protected copy of the key, apart from that store copy, after the first start and after each `admin new-key`. Losing every copy loses every stored secret, because the app never makes a new key by itself for a store that holds sealed values.
 
 ### When the key file is gone
@@ -188,6 +190,8 @@ Until the file is back, seadex-scout does nothing that needs a restart or that a
 - A new API key of Sonarr, Radarr or Prowlarr, a new AnimeBytes passkey and a new authenticator app are refused. Every other setting can be saved.
 - `admin new-key` refuses, because the key is not lost yet.
 - No finished check and no old backup is deleted. Every backup stays for one more day after the file is back.
+
+One case needs the restart: the folder that you mount was itself deleted on the server and made anew. The running container still sees the deleted folder, and nobody can put a file into that one, `docker cp` included. So the alert stays with the reason `missing` although your copy is in the new folder. Make sure that the copy is there, is the right one and has its owner, then restart.
 
 If you have no copy, nothing is lost as long as seadex-scout runs. After a restart, [make a new key file](#when-the-key-file-is-gone) and type the keys again.
 

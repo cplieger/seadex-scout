@@ -287,7 +287,7 @@ groups:
       # the rule gives an hour to somebody who is at it just now.
       - alert: SeadexScoutNeedsYou
         expr: >-
-          seadex_scout_condition{code=~"settings_unconfirmed|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid"} == 1
+          seadex_scout_condition{code=~"settings_unconfirmed|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid|data_reach_wide"} == 1
           or seadex_scout_condition{code="settings_invalid",id!~"address|factors|stay|indexer"} == 1
         for: 1h
         labels:
@@ -300,6 +300,8 @@ groups:
             seadex-scout cannot use a stored setting
             {{- else if eq $labels.code "tls_root_expiring" -}}
             seadex-scout's own certificate ends within 90 days
+            {{- else if eq $labels.code "data_reach_wide" -}}
+            Everybody on the server can read a key of seadex-scout
             {{- else -}}
             seadex-scout waits for you: {{ $labels.code }}
             {{- end }}
@@ -316,6 +318,14 @@ groups:
             Every device that trusts it needs the next one before then. Make
             one with `docker exec seadex-scout /seadex-scout admin stage-root`,
             trust it, then run `admin activate-root <fingerprint>`.
+            {{- else if eq $labels.code "data_reach_wide" -}}
+            {{ if eq $labels.id "key_file:data" -}}
+            The key file and its folder are open to every user.
+            {{- else -}}
+            The private key of the certificate in `/data/tls` and its folder are
+            open to every user.
+            {{- end }} Take the folder from them: `chmod 700`. The status page
+            shows it until the next look, within an hour.
             {{- else -}}
             The certificate of seadex-scout could not be renewed or written:
             {{ $labels.code }}. The one of before is still in use. The status

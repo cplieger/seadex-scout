@@ -51,6 +51,9 @@ type reach struct {
 	// address the names of the settings, nil until somebody can read them.
 	hosts   []string
 	address atomic.Pointer[libsignin.Address]
+	// open are the keys that everybody on the machine can open, and tls is the certificate's folder.
+	open openFiles
+	tls  string
 	// byNumber is where somebody opens an app that has no address.
 	byNumber string
 	// renames run while the certificate for new names is made, one after the other.
@@ -102,10 +105,14 @@ func openReach(ctx context.Context, d *composeDeps, in *reachInputs) (r *reach, 
 		slog.Error("envx.value.malformed", "detail", "ignored an allowed host entry that no host name can match", "key", wire.AllowedHostsVar, "position", at+1)
 	}
 	r.openPeople(ctx, d, in) // first, since the certificate has the names of their settings
+	r.tls = filepath.Join(d.dir, "tls")
 	r.certs, err = httpserver.OpenCerts(ctx, httpserver.CertConfig{
-		Dir: filepath.Join(d.dir, "tls"), TrustBundleFile: filepath.Join(d.dir, "tls-public", "bundle.pem"),
+		Dir: r.tls, TrustBundleFile: filepath.Join(d.dir, "tls-public", "bundle.pem"),
 		FixedName: certName, Logger: slog.Default(),
 	}, r.authorities())
+	if err == nil {
+		r.open.look(r.key.path, r.tls, d.clock.Now())
+	}
 	return r, err
 }
 
@@ -182,7 +189,7 @@ func (r *reach) conditions(ctx context.Context) []health.Condition {
 	if since.IsZero() && r.lost != nil {
 		since = r.lost()
 	}
-	return (&healthstate.AccessFacts{AccountsSince: since, Certs: &certs, Proxies: r.trusted.Refused(), Names: r.names, SignIn: append(r.key.conditions(), r.ofSignIn(ctx)...)}).Conditions()
+	return (&healthstate.AccessFacts{AccountsSince: since, Certs: &certs, Proxies: r.trusted.Refused(), Names: r.names, SignIn: slices.Concat(r.key.conditions(), r.open.conditions(), r.ofSignIn(ctx))}).Conditions()
 }
 
 func (r *reach) ofSignIn(ctx context.Context) []health.Condition {

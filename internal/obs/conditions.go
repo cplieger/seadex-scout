@@ -21,7 +21,7 @@ var byClock = []string{status.DeadlinePassed, status.FullCheckStale}
 // ids are what a condition can name. A name outside them is dropped at the
 // scrape, so no other text, such as a secret's value, reaches the page.
 func ids() []string {
-	out := slices.Concat([]string{"", library.ArrSonarr, library.ArrRadarr}, secretNames(), sectionNames())
+	out := slices.Concat([]string{"", library.ArrSonarr, library.ArrRadarr, "key_file:data", "tls:data"}, secretNames(), sectionNames())
 	slices.Sort(out)
 	return slices.Compact(out)
 }

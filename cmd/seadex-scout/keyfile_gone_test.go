@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -203,14 +204,27 @@ func TestTheLogSaysWhatIsWrongWithAFileThatWasPutBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	look("without it", true)
-	want := []string{"missing", "damaged", "another_key"}
-	if os.Getuid() == 0 { // nobody else can give a file away
-		want[1] = "wrong_owner"
+	// What a look cannot tell ends nothing: the folder can be made again by root, and closed to the app.
+	want := []string{"missing", "damaged", "no_access", "another_key"}
+	if os.Getuid() == 0 { // nobody else can give a file away, and nothing is closed to root
+		want = []string{"missing", "wrong_owner", "another_key"}
 		put(right, 65534)
+		look("with the right one of another owner", true)
 	} else {
 		put(nil, -1)
+		look("with an empty one", true)
+		for _, mode := range []os.FileMode{0, 0o700} {
+			if err := os.Chmod(filepath.Dir(path), mode); err != nil {
+				t.Fatal(err)
+			}
+			if mode == 0 {
+				look("with a folder that is closed", true)
+			}
+		}
 	}
-	look("with one that does not open", true)
+	if got := goneReason(&fs.PathError{Op: "open", Path: path, Err: syscall.EACCES}); got != "no_access" {
+		t.Errorf("a look that may not read says %q, want no_access", got)
+	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}

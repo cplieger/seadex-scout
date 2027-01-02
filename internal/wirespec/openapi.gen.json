@@ -2018,6 +2018,7 @@
           "key_file_older",
           "key_file_unusable",
           "key_file_gone",
+          "data_reach_wide",
           "accounts_unavailable"
         ],
         "x-max-bytes": 64,

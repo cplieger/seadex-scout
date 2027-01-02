@@ -137,6 +137,8 @@ func idsOf(t *testing.T, c *health.Code) []string {
 		return []string{store.FileName, "accounts"}
 	case "trusted_proxy":
 		return []string{"0"}
+	case "path":
+		return []string{idKeyFile, idTLS}
 	case "host_entry":
 		return []string{"alias.0"}
 	}

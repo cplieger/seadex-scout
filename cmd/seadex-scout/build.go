@@ -1291,6 +1291,7 @@ func runCare(ctx context.Context, c *composed) {
 		case now := <-lp.C():
 			lp.Beat()
 			c.db.db.RunCare(ctx, now, lp.Beat)
+			c.reach.open.look(c.reach.key.path, c.reach.tls, c.clock.Now())
 			if err := c.copies.calls.Apply(ctx); err != nil && ctx.Err() == nil {
 				slog.Warn("backup.settings.unread", "detail", "as many backups stay as before", "error", err)
 			}
