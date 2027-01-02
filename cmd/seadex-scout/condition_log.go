@@ -11,10 +11,10 @@ import (
 )
 
 // What stands is told again while it does, for alerts/logql.yaml: conditions twice within the
-// hour that its rules look back, and findings twice within their 12 hours, each with room for a
-// line that gets lost.
+// 25 minutes that its rules look back, and findings twice within their 12 hours, each with room
+// for a line that gets lost.
 const (
-	repeatConditions = 20 * time.Minute
+	repeatConditions = 10 * time.Minute
 	repeatFindings   = 5 * time.Hour
 )
 

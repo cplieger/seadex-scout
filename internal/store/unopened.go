@@ -43,7 +43,7 @@ func whyOf(err, kept error) string {
 	case errors.Is(kept, fs.ErrPermission):
 		return WhyNoAccess
 	}
-	return string(why)
+	return why
 }
 
 // Helps is what somebody does first about a store that cannot be opened for why.

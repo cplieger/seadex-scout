@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -219,6 +220,15 @@ func takes(expr, code, id string) bool {
 // TestLogRules: alerts/logql.yaml reads lines that the app writes, in both formats, and has the
 // alerts of alerts/promql.yaml under the same names and with the same words.
 func TestLogRules(t *testing.T) {
+	// A rule on what stands has to find two lines of it, so that one can get lost, and no more, since
+	// its alert goes on for as long after a restart that put things right.
+	const looksBack = 2*repeatConditions + 5*time.Minute
+	for _, r := range alertrules.Load(t, filepath.Join(alertsDir, "logql.yaml")) {
+		if strings.Contains(r.Expr, `condition\.state\.`) && strings.Contains(r.Expr, "last_over_time") && strings.Count(r.Expr, fmt.Sprintf("[%dm]", int(looksBack/time.Minute))) != 2 {
+			t.Errorf("%s does not look back %v in both forms:\n%s", r.Alert, looksBack, r.Expr)
+		}
+	}
+
 	released := maps.Clone(shippedAlerts)
 	released["SeadexScoutCycleError"] = ""
 	for _, name := range []string{"SeadexScoutDown", "SeadexScoutFeedNotRead"} {
