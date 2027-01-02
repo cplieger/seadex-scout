@@ -768,7 +768,6 @@ const (
 	CodeCursorInvalid       errcode.Code = "cursor_invalid"
 	CodeBadQuery            errcode.Code = "bad_query"
 	CodeNotFound            errcode.Code = "not_found"
-	CodeMethodNotAllowed    errcode.Code = "method_not_allowed"
 	CodeInternal            errcode.Code = "internal_error"
 	CodeHostNotAllowed      errcode.Code = "host_not_allowed"
 	CodeUIUnbuilt           errcode.Code = "ui_unbuilt"

@@ -123,7 +123,7 @@ func (ix *Indexer) admit(next http.Handler) http.Handler {
 			return
 		}
 		a := &admission{cfg: ix.wire.ups.Live()}
-		if !a.cfg.Configured() {
+		if !a.cfg.configured() {
 			writeDisabled(w, notSetUp)
 			return
 		}

@@ -12,6 +12,7 @@ import type {
   GrabState,
   HarvestLatch,
   HealthState,
+  LogFormat,
   LogLevel,
   MatchedBy,
   Numbering,
@@ -357,6 +358,12 @@ const LOG_LEVEL: Labels<LogLevel> = {
   error: "Error",
 };
 export const logLevelLabel = (v: LogLevel): string => LOG_LEVEL[v];
+
+const LOG_FORMAT: Labels<LogFormat> = {
+  json: "JSON",
+  text: "Text",
+};
+export const logFormatLabel = (v: LogFormat): string => LOG_FORMAT[v];
 
 const TAG_STATE: Labels<TagState> = {
   in_use: "in use",

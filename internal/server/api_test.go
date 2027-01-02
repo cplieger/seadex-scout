@@ -52,7 +52,7 @@ func TestUnknownAndWrongMethod(t *testing.T) {
 	t.Run("method the table lacks", func(t *testing.T) {
 		w := serve(secure(t, s), http.MethodDelete, "192.0.2.10:29300", wirespec.Prefix+"/openapi.json", nil)
 		env := decodeEnvelope(t, w.Body)
-		if w.Code != http.StatusMethodNotAllowed || env.Code != wire.CodeMethodNotAllowed {
+		if w.Code != http.StatusMethodNotAllowed || env.Code != httpwire.CodeMethodNotAllowed {
 			t.Errorf("DELETE /api/openapi.json = %d %s, want 405 method_not_allowed", w.Code, env.Code)
 		}
 		if got := w.Header().Get("Allow"); got != "GET, HEAD" {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
@@ -82,7 +83,7 @@ func TestCrossSiteWritesMeetTheGuardOnlyOnTheAPI(t *testing.T) {
 func TestResponderAnswersInTheEnvelope(t *testing.T) {
 	respond := Responder()
 	declared := httpserver.CodeSpecs()
-	for _, code := range []errcode.Code{wire.CodeNotFound, wire.CodeMethodNotAllowed, wire.CodeUIUnbuilt, "precondition_failed"} {
+	for _, code := range []errcode.Code{wire.CodeNotFound, httpwire.CodeMethodNotAllowed, wire.CodeUIUnbuilt, "precondition_failed"} {
 		want, ok := declared[code]
 		if !ok {
 			t.Errorf("%s: go/httpserver declares no such code", code)

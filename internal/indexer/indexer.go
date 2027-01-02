@@ -79,9 +79,9 @@ func (c *UpstreamConfig) SameTarget(o *UpstreamConfig, scope string) bool {
 	return c.torznabURL(scope) == o.torznabURL(scope) && c.ProwlarrAPIKey == o.ProwlarrAPIKey
 }
 
-// Configured reports whether any scope is on: with none, the Torznab tree
+// configured reports whether any scope is on: with none, the Torznab tree
 // answers API Disabled.
-func (c *UpstreamConfig) Configured() bool {
+func (c *UpstreamConfig) configured() bool {
 	return slices.ContainsFunc(feedscope.Names(), c.Enabled)
 }
 

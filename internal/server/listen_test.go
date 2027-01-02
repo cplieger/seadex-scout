@@ -14,7 +14,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -24,32 +23,11 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-// lockedBuffer is a log sink a serving goroutine and the test share.
-type lockedBuffer struct {
-	b  bytes.Buffer
-	mu sync.Mutex
-}
-
-func (l *lockedBuffer) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.Write(p)
-}
-
-func (l *lockedBuffer) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.String()
-}
-
 // serveListeners opens ports with set for cfg's server and serves them until the test ends,
-// answering their addresses. logs holds the server's log unless cfg names its own logger.
-func serveListeners(t *testing.T, cfg *Config, set *httpserver.PortSettings) (at httpserver.PortAddrs, logs *lockedBuffer) {
+// answering their addresses.
+func serveListeners(t *testing.T, cfg *Config, set *httpserver.PortSettings) httpserver.PortAddrs {
 	t.Helper()
-	logs = &lockedBuffer{}
-	if cfg.Log == nil {
-		cfg.Log = slog.New(slog.NewTextHandler(logs, nil))
-	}
+	cfg.Log = slog.New(slog.DiscardHandler)
 	s, _ := testServer(t, cfg)
 	c := httpserver.PortsConfig{Name: "seadex-scout", DataDir: t.TempDir(), Addrs: porttest.Loopback, Logger: cfg.Log, Settings: *set}
 	c.Addrs.Ops = "127.0.0.1:0"
@@ -67,7 +45,7 @@ func serveListeners(t *testing.T, cfg *Config, set *httpserver.PortSettings) (at
 			t.Errorf("Serve after cancel = %v, want nil", err)
 		}
 	})
-	return ports.Addrs(), logs
+	return ports.Addrs()
 }
 
 // tcpAnswer is one response read whole.
@@ -117,7 +95,7 @@ func overURL(t *testing.T, url, host, method string) tcpAnswer {
 var opsPaths = []string{"/healthz", "/readyz", "/metrics"}
 
 func TestThreePorts(t *testing.T) {
-	at, _ := serveListeners(t, &Config{}, &httpserver.PortSettings{})
+	at := serveListeners(t, &Config{}, &httpserver.PortSettings{})
 	product, plain, ops := at.HTTPS, at.Plain, at.Ops
 	unmatched := overHTTPS(t, product, "192.0.2.10:29300", http.MethodGet, "/no-such-page")
 	for _, path := range opsPaths {
@@ -181,7 +159,7 @@ func TestThreePorts(t *testing.T) {
 // TestOpsListenerInTheHoldState: with the store unable to open the ops
 // listener still answers, and /healthz names the class.
 func TestOpsListenerInTheHoldState(t *testing.T) {
-	at, _ := serveListeners(t, &Config{Hold: "damaged", Deps: Deps{Health: failing()}}, &httpserver.PortSettings{})
+	at := serveListeners(t, &Config{Hold: "damaged", Deps: Deps{Health: failing()}}, &httpserver.PortSettings{})
 	ops := at.Ops
 	for _, host := range []string{"127.0.0.1:29301", "192.0.2.10:29301"} {
 		t.Run("healthz for "+host, func(t *testing.T) {
@@ -201,7 +179,7 @@ func TestOpsListenerInTheHoldState(t *testing.T) {
 
 // TestOpsHostCheck: the ops port answers to the names for monitoring, and refuses any other one.
 func TestOpsHostCheck(t *testing.T) {
-	at, _ := serveListeners(t, &Config{}, &httpserver.PortSettings{OpsHosts: []string{"seadex-scout"}})
+	at := serveListeners(t, &Config{}, &httpserver.PortSettings{OpsHosts: []string{"seadex-scout"}})
 	ops := at.Ops
 	for _, path := range opsPaths {
 		t.Run("a listed name answers "+strings.TrimPrefix(path, "/"), func(t *testing.T) {

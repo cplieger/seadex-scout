@@ -92,7 +92,7 @@ func TestWrongMethodBesideAWildcard(t *testing.T) {
 		t.Run(c.method+" "+c.target, func(t *testing.T) {
 			w := f.serve(t, unsafeRequest(c.method, c.target, "", ""))
 			env := decodeEnvelope(t, w.Body)
-			if w.Code != http.StatusMethodNotAllowed || env.Code != wire.CodeMethodNotAllowed || w.Header().Get("Allow") != c.allow {
+			if w.Code != http.StatusMethodNotAllowed || env.Code != httpwire.CodeMethodNotAllowed || w.Header().Get("Allow") != c.allow {
 				t.Errorf("= %d %s Allow %q, want 405 Allow %q", w.Code, env.Code, w.Header().Get("Allow"), c.allow)
 			}
 		})

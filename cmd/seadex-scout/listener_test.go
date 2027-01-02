@@ -20,23 +20,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/settings"
 )
 
-// freeAddrs answers three loopback addresses that differ and that no
-// listener holds when it returns: all listeners stay open until all ports
-// are chosen, so the kernel cannot hand one port out twice.
-func freeAddrs(t *testing.T) (product, plain, ops string) {
-	t.Helper()
-	var addrs [3]string
-	for i := range addrs {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = ln.Close() }()
-		addrs[i] = ln.Addr().String()
-	}
-	return addrs[0], addrs[1], addrs[2]
-}
-
 // probeClient bounds each request, so a connection a listener accepts and
 // never answers fails the poll within its deadline.
 var probeClient = &http.Client{Timeout: time.Second, Transport: &http.Transport{
