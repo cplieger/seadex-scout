@@ -20,6 +20,7 @@ import (
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
@@ -46,10 +47,8 @@ type harnessOptions struct {
 	beforeLines func(ctx context.Context)
 	// keyPath is where the key file lies, "" for the folder keys of the data.
 	keyPath string
-	// trustedProxies are the listener's trusted proxies.
-	trustedProxies []string
-	// hosts are the names the app answers to.
-	hosts []string
+	// ways are the settings the ports open with in place of those that are stored, nil for these.
+	ways *httpserver.PortSettings
 	// feed configures the Torznab feed over the Prowlarr fake.
 	feed bool
 	// abFeed also sets the AnimeBytes Torznab URL over the Prowlarr fake.
@@ -514,7 +513,7 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 			}
 		},
 	}
-	p.deps.listen.proxies, p.deps.listen.hosts = o.trustedProxies, o.hosts
+	p.deps.listen = listenEnv{addr: "127.0.0.1:0", plain: "127.0.0.1:0", ops: "127.0.0.1:0"}
 	p.deps.backupPlace, p.deps.held = o.place, o.held
 	p.deps.keyWait, p.deps.level, p.deps.form = o.keyWait, cmp.Or(o.level, new(slog.LevelVar)), o.form
 	keys := cmp.Or(o.keys, &harnessKeys)
@@ -528,13 +527,33 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 	if err != nil || held != nil {
 		t.Fatalf("compose = hold %v, error %v", held, err)
 	}
+	p.c, p.closed = c, false
+	p.openPorts(t, o)
+}
+
+// openPorts opens the ports of p as the daemon does, by what o says. No port serves: a test asks
+// what stands behind them.
+func (p *passHarness) openPorts(t harnessT, o harnessOptions) {
+	t.Helper()
+	srv, err := p.c.server()
+	if err != nil {
+		t.Fatalf("the server: %v", err)
+	}
+	if err := p.c.reach.openPorts(context.WithoutCancel(t.Context()), &p.deps, srv); err != nil {
+		t.Fatalf("the ports: %v", err)
+	}
+	ports := p.c.reach.ports.Load()
+	if o.ways != nil {
+		if err := ports.Apply(t.Context(), o.ways); err != nil {
+			t.Fatalf("the settings of the ports: %v", err)
+		}
+	}
 	if o.inBubble {
 		// Its watch of the routes waits on a socket, which no bubble bears.
-		if err := c.reach.trusted.Close(); err != nil {
+		if err := ports.TrustedProxies().Close(); err != nil {
 			t.Fatalf("closing the route watch: %v", err)
 		}
 	}
-	p.c, p.closed = c, false
 }
 
 // close releases what compose built and closes the store; a second call

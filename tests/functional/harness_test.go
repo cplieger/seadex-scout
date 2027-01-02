@@ -324,8 +324,8 @@ func startDaemon(t *testing.T, env []string) *daemon {
 func startDaemonAt(t *testing.T, env []string, addr string) *daemon {
 	t.Helper()
 	d := startProgram(t, env, addr)
-	d.logs.wait(t, "started line", 1, withMsg("app.server.started"))
-	d.logs.wait(t, "listening line", 3, withMsg("app.listener.opened"))
+	d.logs.wait(t, "line of the open ports", 1, withMsg("httpserver.ports.opened"))
+	d.logs.wait(t, "line of the settings", 1, withMsg("settings.values.loaded"))
 	return d
 }
 

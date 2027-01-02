@@ -27,7 +27,7 @@ export type Column = "action" | "arr" | "group" | "monitored" | "scope" | "since
 export type ComponentKind = "scout" | "arr" | "arr_watch" | "seadex" | "anilist" | "mapping" | "indexer" | "prowlarr" | "store" | "credentials" | "access";
 
 /** The values ConditionCode lists. An answer may carry another one, which a later server added: show it as it is. */
-export type ConditionCodeListed = "pass_failed" | "deadline_passed" | "full_check_stale" | "walk_failed" | "arr_unavailable" | "library_walk_partial" | "library_walk_empty" | "prowlarr_key_missing" | "no_feed_key" | "seadex_unreachable" | "seadex_catalogue_fetch_failing" | "seadex_window_oversize" | "anilist_lookups_failing" | "mapping_stale" | "secret_rejected" | "store_unreadable" | "store_lost" | "store_end_unknown" | "store_gone" | "store_damaged" | "store_saves_failing" | "store_limit_reached" | "store_limit_near" | "store_disk_low" | "store_log_long" | "backup_folder_gone" | "backup_failed" | "backup_late" | "backup_old_stay" | "settings_unconfirmed" | "settings_invalid" | "tls_root_expiring" | "tls_reissue_failed" | "tls_leaf_file_unwritten" | "tls_candidate_root_invalid" | "trusted_proxies_refused" | "trusted_proxies_unverifiable" | "host_list_refused" | "host_list_empty" | "host_setting_refused" | "key_file_missing" | "key_file_foreign" | "key_file_older" | "key_file_unusable" | "key_file_gone" | "data_reach_wide" | "accounts_unavailable";
+export type ConditionCodeListed = "pass_failed" | "deadline_passed" | "full_check_stale" | "walk_failed" | "arr_unavailable" | "library_walk_partial" | "library_walk_empty" | "prowlarr_key_missing" | "no_feed_key" | "seadex_unreachable" | "seadex_catalogue_fetch_failing" | "seadex_window_oversize" | "anilist_lookups_failing" | "mapping_stale" | "secret_rejected" | "store_unreadable" | "store_lost" | "store_end_unknown" | "store_gone" | "store_damaged" | "store_saves_failing" | "store_limit_reached" | "store_limit_near" | "store_disk_low" | "store_log_long" | "backup_folder_gone" | "backup_failed" | "backup_late" | "backup_old_stay" | "settings_unconfirmed" | "settings_invalid" | "tls_root_expiring" | "tls_reissue_failed" | "tls_leaf_file_unwritten" | "tls_candidate_root_invalid" | "tls_files_failing" | "tls_files_expiring" | "trusted_proxies_refused" | "trusted_proxies_unverifiable" | "host_list_refused" | "host_list_empty" | "host_setting_refused" | "key_file_missing" | "key_file_foreign" | "key_file_older" | "key_file_unusable" | "key_file_gone" | "data_reach_wide" | "accounts_unavailable";
 
 export type ConditionCode = ConditionCodeListed | (string & {});
 
@@ -151,7 +151,7 @@ export const ENUM_VALUES = {
   CancelState: ["dropped", "stopping"],
   Column: ["action", "arr", "group", "monitored", "scope", "since", "size", "title", "verdict"],
   ComponentKind: ["scout", "arr", "arr_watch", "seadex", "anilist", "mapping", "indexer", "prowlarr", "store", "credentials", "access"],
-  ConditionCode: ["pass_failed", "deadline_passed", "full_check_stale", "walk_failed", "arr_unavailable", "library_walk_partial", "library_walk_empty", "prowlarr_key_missing", "no_feed_key", "seadex_unreachable", "seadex_catalogue_fetch_failing", "seadex_window_oversize", "anilist_lookups_failing", "mapping_stale", "secret_rejected", "store_unreadable", "store_lost", "store_end_unknown", "store_gone", "store_damaged", "store_saves_failing", "store_limit_reached", "store_limit_near", "store_disk_low", "store_log_long", "backup_folder_gone", "backup_failed", "backup_late", "backup_old_stay", "settings_unconfirmed", "settings_invalid", "tls_root_expiring", "tls_reissue_failed", "tls_leaf_file_unwritten", "tls_candidate_root_invalid", "trusted_proxies_refused", "trusted_proxies_unverifiable", "host_list_refused", "host_list_empty", "host_setting_refused", "key_file_missing", "key_file_foreign", "key_file_older", "key_file_unusable", "key_file_gone", "data_reach_wide", "accounts_unavailable"],
+  ConditionCode: ["pass_failed", "deadline_passed", "full_check_stale", "walk_failed", "arr_unavailable", "library_walk_partial", "library_walk_empty", "prowlarr_key_missing", "no_feed_key", "seadex_unreachable", "seadex_catalogue_fetch_failing", "seadex_window_oversize", "anilist_lookups_failing", "mapping_stale", "secret_rejected", "store_unreadable", "store_lost", "store_end_unknown", "store_gone", "store_damaged", "store_saves_failing", "store_limit_reached", "store_limit_near", "store_disk_low", "store_log_long", "backup_folder_gone", "backup_failed", "backup_late", "backup_old_stay", "settings_unconfirmed", "settings_invalid", "tls_root_expiring", "tls_reissue_failed", "tls_leaf_file_unwritten", "tls_candidate_root_invalid", "tls_files_failing", "tls_files_expiring", "trusted_proxies_refused", "trusted_proxies_unverifiable", "host_list_refused", "host_list_empty", "host_setting_refused", "key_file_missing", "key_file_foreign", "key_file_older", "key_file_unusable", "key_file_gone", "data_reach_wide", "accounts_unavailable"],
   ConnectionOutcome: ["connected", "failed"],
   ConnectionReason: ["key", "base_path", "url", "wrong_app", "unsupported", "not_arr_api", "server"],
   CopyShape: ["judged", "hidden", "kept"],
@@ -1996,6 +1996,40 @@ export interface QueuedPass {
   id: number;
 }
 
+/** Reach is the section "reach". */
+export interface Reach {
+  /** TrustedProxies are the reverse proxies in front of the app, addresses or networks. */
+  trusted_proxies: string[];
+  /**
+   * MonitoringNames are the names a monitoring program calls the app's port for it by. A
+   * number needs none.
+   */
+  monitoring_names: string[];
+  /**
+   * CertificatePath and KeyPath are the files of a certificate that another program
+   * renews, both empty for none.
+   */
+  certificate_path: string;
+  key_path: string;
+}
+
+/** Reach is the section "reach". */
+export interface ReachInput {
+  /** TrustedProxies are the reverse proxies in front of the app, addresses or networks. */
+  trusted_proxies: string[] | null;
+  /**
+   * MonitoringNames are the names a monitoring program calls the app's port for it by. A
+   * number needs none.
+   */
+  monitoring_names: string[] | null;
+  /**
+   * CertificatePath and KeyPath are the files of a certificate that another program
+   * renews, both empty for none.
+   */
+  certificate_path: string;
+  key_path: string;
+}
+
 /**
  * ReleaseCopy is one copy a feed item is for, with that arr's current grab
  * record for the item. A copy the library does not hold has no ID.
@@ -2247,6 +2281,18 @@ export interface Save_Indexer_IndexerSecrets {
  */
 export interface Save_Log_NoSecrets {
   value: Log;
+  /** Secrets are the ones to change. One that is left out or empty stays. */
+  secrets?: NoSecrets;
+  /** Clear names the secrets to remove. */
+  clear?: string[] | null;
+}
+
+/**
+ * Save is a section as a save sends it, whole. S is a struct with one
+ * [httpwire.Secret] for each secret of the section, or [NoSecrets].
+ */
+export interface Save_Reach_NoSecrets {
+  value: ReachInput;
   /** Secrets are the ones to change. One that is left out or empty stays. */
   secrets?: NoSecrets;
   /** Clear names the secrets to remove. */
@@ -2739,6 +2785,31 @@ export interface View_Log {
    * installation. It has no effect until a person saves it.
    */
   offered?: Log;
+  /**
+   * Invalid is what this version no longer takes of what is stored. It has to be
+   * put right with the next save where it is the field's type that refuses it.
+   */
+  invalid?: Fault[];
+}
+
+/** View is a section as its calls answer it. */
+export interface View_Reach {
+  /**
+   * Value is what the app works with now. A field that has another type in this
+   * version stands there with its default, and Invalid names it.
+   */
+  value: Reach;
+  /** Tag comes back with a save, in If-Match. There is one before the first save too. */
+  tag: string;
+  /** Secrets says of each secret how it is, never what it is. */
+  secrets: { [key: string]: SecretState };
+  /** Saved is left out before the first save. */
+  saved?: Saved;
+  /**
+   * Offered is what a backup or a file says of a section that belongs to this
+   * installation. It has no effect until a person saves it.
+   */
+  offered?: Reach;
   /**
    * Invalid is what this version no longer takes of what is stored. It has to be
    * put right with the next save where it is the field's type that refuses it.

@@ -20,7 +20,6 @@ import (
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/core/envx"
 	"github.com/cplieger/go/core/masked"
-	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
@@ -82,7 +81,6 @@ var (
 	envListen      = envx.K(server.ListenVar)
 	envPlainListen = envx.K(server.PlainListenVar)
 	envOpsListen   = envx.K(server.OpsListenVar)
-	envAllowed     = envx.K(wire.AllowedHostsVar)
 )
 
 // adminSocketPath is the admin socket of the daemon and of its client, by default in a
@@ -99,24 +97,12 @@ func pollSocketPath(dir string) string {
 // healthProbeAddr is the ops listener's address, as the daemon reads it.
 func healthProbeAddr() string { return server.OpsAddr(envx.String(envOpsListen)) }
 
-// envTrustedProxies lists the reverse proxies whose X-Forwarded-For names
-// the client.
-var envTrustedProxies = envx.K("TRUSTED_PROXIES")
-
-// listenEnv is the listeners' environment, read once at start. An address left
-// empty is the server's own, and an entry of the two lists that is none is
-// named by its position when they are opened (openReach).
-type listenEnv struct {
-	addr, plain, ops string
-	hosts, proxies   []string
-}
+// listenEnv are the addresses of the ports as the environment has them, each empty for the
+// server's own.
+type listenEnv struct{ addr, plain, ops string }
 
 func readListenEnv() listenEnv {
-	return listenEnv{
-		addr: envx.String(envListen), plain: envx.String(envPlainListen), ops: envx.String(envOpsListen),
-		hosts:   httpserver.SplitHostSetting(envx.String(envAllowed)),
-		proxies: httpserver.SplitHostSetting(envx.String(envTrustedProxies)),
-	}
+	return listenEnv{addr: envx.String(envListen), plain: envx.String(envPlainListen), ops: envx.String(envOpsListen)}
 }
 
 // stored is what the app takes from the settings, as one moment of the store has it.

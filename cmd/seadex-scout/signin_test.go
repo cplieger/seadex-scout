@@ -20,6 +20,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
@@ -67,12 +68,12 @@ func TestSetupAtHome(t *testing.T) {
 // for which everybody does.
 func TestSetupAsksForTheCode(t *testing.T) {
 	t.Parallel()
-	proxied := harnessOptions{trustedProxies: []string{"192.168.1.2"}}
+	proxied := harnessOptions{ways: &httpserver.PortSettings{TrustedProxies: []string{"192.168.1.2"}}}
 	for name, tc := range map[string]struct {
 		o       harnessOptions
 		browser func(*browser)
 	}{
-		"by a name":           {o: harnessOptions{hosts: []string{"scout.lan"}}, browser: func(b *browser) { b.host = "scout.lan" }},
+		"by a name":           {o: harnessOptions{ways: &httpserver.PortSettings{Aliases: []string{"https://scout.lan"}}}, browser: func(b *browser) { b.host = "scout.lan" }},
 		"from outside":        {browser: func(b *browser) { b.peer = "198.51.100.8:1234" }},
 		"through their proxy": {o: proxied, browser: func(b *browser) { b.peer, b.proto = "192.168.1.2:1234", "https" }},
 	} {
@@ -150,7 +151,7 @@ func TestRightTakenAway(t *testing.T) {
 func TestSignInNeedsHTTPS(t *testing.T) {
 	t.Parallel()
 	const proxy = "192.168.1.2:1234"
-	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true, trustedProxies: []string{"192.168.1.2"}})
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true, ways: &httpserver.PortSettings{TrustedProxies: []string{"192.168.1.2"}}})
 	authenticator := p.atHomeBrowser().setUp(t, "")
 	skew := int64(-1) // each code counts once, and the setup spent this one
 	for _, tc := range []struct {

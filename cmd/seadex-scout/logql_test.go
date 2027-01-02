@@ -49,6 +49,7 @@ var ownWords = map[string]string{
 
 // libraryErrors are the ERROR lines of libraries whose trouble has an alert of its own.
 var libraryErrors = map[string]string{
+	"reach.settings.unreadable":    "accounts_unavailable",
 	"callgate.credential.disabled": "secret_rejected",
 	"sqlitestore.damage.found":     "store_damaged",
 	"backup.failed":                "backup_failed",

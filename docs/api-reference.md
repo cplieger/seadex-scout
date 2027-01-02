@@ -195,6 +195,9 @@ Version\: `1.0`
   - [`PUT /api/signin/factors` signin.factors.save](#put-apisigninfactors-signinfactorssave) - Save the settings How people sign in
   - [`POST /api/signin/factors/check` signin.factors.save.check](#post-apisigninfactorscheck-signinfactorssavecheck) - Check signin.factors.save
   - [`POST /api/signin/import` signin.import](#post-apisigninimport-signinimport) - Bring a file of settings in
+  - [`GET /api/signin/reach` signin.reach.get](#get-apisigninreach-signinreachget) - Read the settings Proxies, certificate and monitoring
+  - [`PUT /api/signin/reach` signin.reach.save](#put-apisigninreach-signinreachsave) - Save the settings Proxies, certificate and monitoring
+  - [`POST /api/signin/reach/check` signin.reach.save.check](#post-apisigninreachcheck-signinreachsavecheck) - Check signin.reach.save
   - [`GET /api/signin/sections` signin.sections](#get-apisigninsections-signinsections) - List the sections of the settings
   - [`GET /api/signin/stay` signin.stay.get](#get-apisigninstay-signinstayget) - Read the settings How long somebody stays signed in
   - [`PUT /api/signin/stay` signin.stay.save](#put-apisigninstay-signinstaysave) - Save the settings How long somebody stays signed in
@@ -445,6 +448,8 @@ Version\: `1.0`
   - [Shape `ProwlarrFailures`](#shape-prowlarrfailures)
   - [Shape `QueuedPass`](#shape-queuedpass)
   - [Shape `RangeUnit`](#shape-rangeunit)
+  - [Shape `Reach`](#shape-reach)
+  - [Shape `ReachInput`](#shape-reachinput)
   - [Shape `RecoveryCodeIssuedResponse`](#shape-recoverycodeissuedresponse)
   - [Shape `RecoveryCodeResponse`](#shape-recoverycoderesponse)
   - [Shape `Refused`](#shape-refused)
@@ -474,6 +479,7 @@ Version\: `1.0`
   - [Shape `Save_GeneralSettings_NoSecrets`](#shape-save_generalsettings_nosecrets)
   - [Shape `Save_Indexer_IndexerSecrets`](#shape-save_indexer_indexersecrets)
   - [Shape `Save_Log_NoSecrets`](#shape-save_log_nosecrets)
+  - [Shape `Save_Reach_NoSecrets`](#shape-save_reach_nosecrets)
   - [Shape `Save_Stay_NoSecrets`](#shape-save_stay_nosecrets)
   - [Shape `Saved`](#shape-saved)
   - [Shape `Scope`](#shape-scope)
@@ -531,6 +537,7 @@ Version\: `1.0`
   - [Shape `View_GeneralSettings`](#shape-view_generalsettings)
   - [Shape `View_Indexer`](#shape-view_indexer)
   - [Shape `View_Log`](#shape-view_log)
+  - [Shape `View_Reach`](#shape-view_reach)
   - [Shape `View_Stay`](#shape-view_stay)
   - [Shape `Why`](#shape-why)
   - [Shape `Withdraw`](#shape-withdraw)
@@ -612,6 +619,7 @@ How you sign in has settings of its own, which lie beside your account and stay 
 
 - `GET` and `PUT /api/signin/address`\: `address`, where you open seadex-scout, or empty, and `aliases`, the further names it answers to.
 - `GET` and `PUT /api/signin/factors`\: `second_factor`, whether everybody needs one, `true` at first, and `owner_passwords_only`, which changes nothing in an app with one owner.
+- `GET` and `PUT /api/signin/reach`\: `trusted_proxies`, the reverse proxies in front of seadex-scout, `monitoring_names`, the names your monitoring calls port `29301` by, and `certificate_path` with `key_path`, [a certificate of your own](https://github.com/cplieger/seadex-scout/blob/main/docs/hardening.md#a-certificate-of-your-own), both empty for none.
 - `GET` and `PUT /api/signin/stay`\: `trusted_days`, 7 at first, and `other_minutes`, 30 at first\: how long a sign-in lasts without use.
 
 They are read and saved like the sections above, with a tag, a `check` before the save, `GET /api/signin/changes` for the history, and `GET /api/signin/sections`. A key with the right `settings` reads them. Only the owner saves them, signed in a moment ago, and never a key.
@@ -7995,7 +8003,133 @@ Errors of signin.import
 | 412 Precondition Failed | [`stale_version`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors), [`upload_over_cap`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
-| 422 Unprocessable Entity | [`settings_file_newer`](#errors), [`settings_file_too_old`](#errors), [`settings_file_breaks_rule`](#errors), [`secret_in_the_open`](#errors), [`address_opened_elsewhere`](#errors), [`address_hidden_by_proxy`](#errors), [`address_needs_number`](#errors), [`address_old_name_missing`](#errors), [`address_shuts_this_page`](#errors), [`factors_owner_needs_one`](#errors), [`factors_yours_first`](#errors), [`settings_file_foreign`](#errors) |
+| 422 Unprocessable Entity | [`settings_file_newer`](#errors), [`settings_file_too_old`](#errors), [`settings_file_breaks_rule`](#errors), [`secret_in_the_open`](#errors), [`address_opened_elsewhere`](#errors), [`address_hidden_by_proxy`](#errors), [`address_needs_number`](#errors), [`address_old_name_missing`](#errors), [`address_shuts_this_page`](#errors), [`factors_owner_needs_one`](#errors), [`factors_yours_first`](#errors), [`certificate_bad_path`](#errors), [`certificate_expired`](#errors), [`certificate_half`](#errors), [`certificate_link_broken`](#errors), [`certificate_malformed`](#errors), [`certificate_mismatch`](#errors), [`certificate_missing`](#errors), [`certificate_no_host_name`](#errors), [`certificate_not_yet_valid`](#errors), [`certificate_unreadable`](#errors), [`reach_shuts_this_page`](#errors), [`reach_certificate_needs_number`](#errors), [`reach_addresses_unread`](#errors), [`settings_file_foreign`](#errors) |
+| 502 Bad Gateway | [`outcome_unknown`](#errors) |
+| 503 Service Unavailable | [`secret_without_key`](#errors), [`store_saves_failing`](#errors), [`store_damaged`](#errors), [`store_unavailable`](#errors), [`accounts_unavailable`](#errors) |
+| 507 Insufficient Storage | [`store_full`](#errors) |
+
+### `GET /api/signin/reach` signin.reach.get
+
+Read the settings Proxies, certificate and monitoring
+
+Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+
+Access\: an API key with scope `settings`
+
+Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `settings` or `key` (HTTP bearer) with scope `settings`
+
+Adapter\: `settingsapi`
+
+Errors\: those of every call, listed under [In common](#in-common), and those below
+
+Answers of signin.reach.get
+
+| Status | Answer |
+| --- | --- |
+| 200 OK | JSON [`View_Reach`](#shape-view_reach) |
+
+Errors of signin.reach.get
+
+| Status | Codes |
+| --- | --- |
+| 400 Bad Request | [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors) |
+| 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
+| 403 Forbidden | [`auth_right_required`](#errors), [`auth_forbidden`](#errors) |
+| 409 Conflict | [`account_mismatch`](#errors) |
+| 412 Precondition Failed | [`stale_version`](#errors) |
+| 422 Unprocessable Entity | [`settings_file_foreign`](#errors) |
+| 429 Too Many Requests | [`rate_limited`](#errors) |
+| 502 Bad Gateway | [`outcome_unknown`](#errors) |
+| 503 Service Unavailable | [`secret_without_key`](#errors), [`store_saves_failing`](#errors), [`store_damaged`](#errors), [`store_unavailable`](#errors), [`accounts_unavailable`](#errors) |
+| 507 Insufficient Storage | [`store_full`](#errors) |
+
+### `PUT /api/signin/reach` signin.reach.save
+
+Save the settings Proxies, certificate and monitoring
+
+Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+
+Access\: a signed-in session with scope `owner`, after a recent full sign-in, a person's own session and never an API key
+
+Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `owner`
+
+Person only\: Reachable only by a person's own session, stepped up where the row requires recent authentication, or by the owner's admin principal; by an API key only where the row takes keys and the app lets this one do it.
+
+Adapter\: `settingsapi`
+
+After a lost answer\: [`x-resend`](#sending-a-write-again) a client sends it again by itself, with the same tag
+
+Check\: [`signin.reach.save.check`](#post-apisigninreachcheck-signinreachsavecheck) takes the same request, changes nothing and says what this call would refuse; it warns with `reach_gateway_trusted`, `reach_network_trusted`
+
+Request body\: JSON [`Save_Reach_NoSecrets`](#shape-save_reach_nosecrets)
+
+Headers\: `If-Match` required, `Wire-Version`, `Account-Expect`; [In common](#in-common) says when to send each
+
+Errors\: those of every call, listed under [In common](#in-common), and those below
+
+Answers of signin.reach.save
+
+| Status | Answer |
+| --- | --- |
+| 200 OK | JSON [`View_Reach`](#shape-view_reach) |
+
+Errors of signin.reach.save
+
+| Status | Codes |
+| --- | --- |
+| 400 Bad Request | [`invalid_body`](#errors), [`bad_body`](#errors), [`if_match_invalid`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors) |
+| 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
+| 403 Forbidden | [`auth_recent_auth_required`](#errors), [`auth_right_required`](#errors), [`person_required`](#errors) |
+| 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
+| 412 Precondition Failed | [`stale_version`](#errors) |
+| 413 Request Entity Too Large | [`body_too_large`](#errors) |
+| 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
+| 422 Unprocessable Entity | [`secret_in_the_open`](#errors), [`certificate_bad_path`](#errors), [`certificate_expired`](#errors), [`certificate_half`](#errors), [`certificate_link_broken`](#errors), [`certificate_malformed`](#errors), [`certificate_mismatch`](#errors), [`certificate_missing`](#errors), [`certificate_no_host_name`](#errors), [`certificate_not_yet_valid`](#errors), [`certificate_unreadable`](#errors), [`reach_shuts_this_page`](#errors), [`reach_certificate_needs_number`](#errors), [`reach_addresses_unread`](#errors), [`settings_file_foreign`](#errors) |
+| 428 Precondition Required | [`if_match_required`](#errors) |
+| 502 Bad Gateway | [`outcome_unknown`](#errors) |
+| 503 Service Unavailable | [`secret_without_key`](#errors), [`store_saves_failing`](#errors), [`store_damaged`](#errors), [`store_unavailable`](#errors), [`accounts_unavailable`](#errors) |
+| 507 Insufficient Storage | [`store_full`](#errors) |
+
+### `POST /api/signin/reach/check` signin.reach.save.check
+
+Check signin.reach.save
+
+Takes what signin.reach.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+
+Access\: a signed-in session with scope `owner`, a person's own session and never an API key
+
+Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `owner`
+
+Person only\: Reachable only by a person's own session, stepped up where the row requires recent authentication, or by the owner's admin principal; by an API key only where the row takes keys and the app lets this one do it.
+
+Adapter\: `settingsapi`
+
+After a lost answer\: [`x-resend`](#sending-a-write-again) no client sends it again by itself
+
+Request body\: JSON [`Save_Reach_NoSecrets`](#shape-save_reach_nosecrets)
+
+Headers\: `Wire-Version`, `Account-Expect`; [In common](#in-common) says when to send each
+
+Errors\: those of every call, listed under [In common](#in-common), and those below
+
+Answers of signin.reach.save.check
+
+| Status | Answer |
+| --- | --- |
+| 200 OK | JSON [`Checked`](#shape-checked) |
+
+Errors of signin.reach.save.check
+
+| Status | Codes |
+| --- | --- |
+| 400 Bad Request | [`invalid_body`](#errors), [`bad_body`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors) |
+| 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
+| 403 Forbidden | [`auth_recent_auth_required`](#errors), [`auth_right_required`](#errors), [`person_required`](#errors) |
+| 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
+| 412 Precondition Failed | [`stale_version`](#errors) |
+| 413 Request Entity Too Large | [`body_too_large`](#errors) |
+| 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
+| 422 Unprocessable Entity | [`secret_in_the_open`](#errors), [`certificate_bad_path`](#errors), [`certificate_expired`](#errors), [`certificate_half`](#errors), [`certificate_link_broken`](#errors), [`certificate_malformed`](#errors), [`certificate_mismatch`](#errors), [`certificate_missing`](#errors), [`certificate_no_host_name`](#errors), [`certificate_not_yet_valid`](#errors), [`certificate_unreadable`](#errors), [`reach_shuts_this_page`](#errors), [`reach_certificate_needs_number`](#errors), [`reach_addresses_unread`](#errors), [`settings_file_foreign`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
 | 503 Service Unavailable | [`secret_without_key`](#errors), [`store_saves_failing`](#errors), [`store_damaged`](#errors), [`store_unavailable`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
@@ -8414,6 +8548,16 @@ Every error code
 | `bad_query` | 400 | yes | no | | [the error envelope](#the-error-envelope) | Fix the query parameters as the fields describe, then resend the request. |
 | `bad_release_key` | 400 | yes | no | | [the error envelope](#the-error-envelope) | Send release\_key as 32 lowercase hexadecimal characters. |
 | `body_too_large` | 413 | yes | yes | | [the error envelope](#the-error-envelope) | Send a smaller request body. |
+| `certificate_bad_path` | 422 | yes | no | | [the error envelope](#the-error-envelope) | Enter the full path, which begins with a slash and has no .. in it. |
+| `certificate_expired` | 422 | yes | no | | [the error envelope](#the-error-envelope) | Let the program that renews the certificate run, and save again. |
+| `certificate_half` | 422 | yes | no | | [the error envelope](#the-error-envelope) | Enter both files, the certificate and its key, or none. |
+| `certificate_link_broken` | 422 | yes | no | | [the error envelope](#the-error-envelope) | It is a link to a file that the app cannot find. Mount the whole folder, for certbot /etc/letsencrypt. |
+| `certificate_malformed` | 422 | yes | no | | [the error envelope](#the-error-envelope) | Choose a file in PEM form that holds the certificate, or a key without a password. |
+| `certificate_mismatch` | 422 | yes | no | | [the error envelope](#the-error-envelope) | Choose the key that belongs to this certificate. For certbot these are fullchain.pem and privkey.pem. |
+| `certificate_missing` | 422 | yes | no | | [the error envelope](#the-error-envelope) | Look whether the file is there and whether its folder is mounted into the app. |
+| `certificate_no_host_name` | 422 | yes | no | | [the error envelope](#the-error-envelope) | Choose a certificate that names the app's address. |
+| `certificate_not_yet_valid` | 422 | yes | no | | [the error envelope](#the-error-envelope) | Look whether the clock of the machine is right. |
+| `certificate_unreadable` | 422 | yes | no | | [the error envelope](#the-error-envelope) | The app cannot read it. Look whether the app may read the file, whether it is a file of 1 MiB at most, and whether its share answers within ten seconds. |
 | `cooldown_active` | 429 | yes | no | | [the error envelope](#the-error-envelope) | Wait for retry\_after\_ms; this action ran on this item recently. |
 | `cross_origin_refused` | 403 | yes | yes | | [the error envelope](#the-error-envelope) | Send the request from a page served by this server's own origin. |
 | `cursor_invalid` | 400 | yes | yes | | [the error envelope](#the-error-envelope) | Read the list again from its first page, without a cursor. |
@@ -8425,7 +8569,7 @@ Every error code
 | `finding_changed` | 409 | yes | no | | [the error envelope](#the-error-envelope) | Reload the entry; SeaDex's recommendation changed. |
 | `forwarded_proto_required` | 400 | yes | yes | | [the error envelope](#the-error-envelope) | Set the proxy to replace X-Forwarded-Proto with the scheme its client used, as exactly one field, and to take credentials only over its client's HTTPS. |
 | `held_limit` | 429 | yes | yes | | [the error envelope](#the-error-envelope) | Wait for an open request or stream to end, then retry. |
-| `host_not_allowed` | 403 | yes | yes | | [the error envelope](#the-error-envelope) | Add this request's host name to ALLOWED\_HOSTS, or use a host name it lists. |
+| `host_not_allowed` | 403 | yes | yes | | [the error envelope](#the-error-envelope) | Add this request's host name to the other names of seadex-scout in Settings, Security, or use a host name it lists. |
 | `http11_required` | 426 | yes | yes | | [the error envelope](#the-error-envelope) | Retry over HTTP/1.1 or HTTP/2. |
 | `idempotency_key_unsupported` | 400 | yes | yes | | [the error envelope](#the-error-envelope) | Resend without the Idempotency-Key header; this endpoint does not take one. |
 | `if_match_invalid` | 400 | yes | yes | | [the error envelope](#the-error-envelope) | Send If-Match as the quoted tag a read of the row returned. |
@@ -8449,6 +8593,9 @@ Every error code
 | `person_required` | 403 | yes | yes | | [the error envelope](#the-error-envelope) | This needs a person's signed-in session. |
 | `queue_full` | 503 | yes | no | | [the error envelope](#the-error-envelope) | Retry after the running passes finish. |
 | `rate_limited` | 429 | yes | yes | | [the error envelope](#the-error-envelope) | Wait for the Retry-After delay, then retry. |
+| `reach_addresses_unread` | 422 | yes | no | | [the error envelope](#the-error-envelope) | The app cannot read the addresses of its machine at the moment. Try again. |
+| `reach_certificate_needs_number` | 422 | yes | no | | [the error envelope](#the-error-envelope) | Open the app by its IP address, and change the certificate there. A browser that knows this name does not accept the app's own. |
+| `reach_shuts_this_page` | 422 | yes | no | | [the error envelope](#the-error-envelope) | With this list your app would refuse the page you are on now. Keep the proxy that you came through in the list and let it send X-Forwarded-Proto, or open the app by its IP address, from a device that is no proxy, and change it there. |
 | `right_missing` | 403 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | Use a key that has the right which the message names, or make the call as somebody who has it. An owner can give it. |
 | `sealing_key_unavailable` | 503 | yes | yes | | [the error envelope](#the-error-envelope) | Wait for the server's sealing key to load, then retry. |
 | `secret_in_the_open` | 422 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | Leave this entry out\: its name is that of a secret, and it would stand in every backup as plain text. |
@@ -9269,7 +9416,7 @@ Members of Condition
 
 ### Shape `ConditionCode`
 
-Type\: one of `"pass_failed"`, `"deadline_passed"`, `"full_check_stale"`, `"walk_failed"`, `"arr_unavailable"`, `"library_walk_partial"`, `"library_walk_empty"`, `"prowlarr_key_missing"`, `"no_feed_key"`, `"seadex_unreachable"`, `"seadex_catalogue_fetch_failing"`, `"seadex_window_oversize"`, `"anilist_lookups_failing"`, `"mapping_stale"`, `"secret_rejected"`, `"store_unreadable"`, `"store_lost"`, `"store_end_unknown"`, `"store_gone"`, `"store_damaged"`, `"store_saves_failing"`, `"store_limit_reached"`, `"store_limit_near"`, `"store_disk_low"`, `"store_log_long"`, `"backup_folder_gone"`, `"backup_failed"`, `"backup_late"`, `"backup_old_stay"`, `"settings_unconfirmed"`, `"settings_invalid"`, `"tls_root_expiring"`, `"tls_reissue_failed"`, `"tls_leaf_file_unwritten"`, `"tls_candidate_root_invalid"`, `"trusted_proxies_refused"`, `"trusted_proxies_unverifiable"`, `"host_list_refused"`, `"host_list_empty"`, `"host_setting_refused"`, `"key_file_missing"`, `"key_file_foreign"`, `"key_file_older"`, `"key_file_unusable"`, `"key_file_gone"`, `"data_reach_wide"`, `"accounts_unavailable"`, or a value a later version adds
+Type\: one of `"pass_failed"`, `"deadline_passed"`, `"full_check_stale"`, `"walk_failed"`, `"arr_unavailable"`, `"library_walk_partial"`, `"library_walk_empty"`, `"prowlarr_key_missing"`, `"no_feed_key"`, `"seadex_unreachable"`, `"seadex_catalogue_fetch_failing"`, `"seadex_window_oversize"`, `"anilist_lookups_failing"`, `"mapping_stale"`, `"secret_rejected"`, `"store_unreadable"`, `"store_lost"`, `"store_end_unknown"`, `"store_gone"`, `"store_damaged"`, `"store_saves_failing"`, `"store_limit_reached"`, `"store_limit_near"`, `"store_disk_low"`, `"store_log_long"`, `"backup_folder_gone"`, `"backup_failed"`, `"backup_late"`, `"backup_old_stay"`, `"settings_unconfirmed"`, `"settings_invalid"`, `"tls_root_expiring"`, `"tls_reissue_failed"`, `"tls_leaf_file_unwritten"`, `"tls_candidate_root_invalid"`, `"tls_files_failing"`, `"tls_files_expiring"`, `"trusted_proxies_refused"`, `"trusted_proxies_unverifiable"`, `"host_list_refused"`, `"host_list_empty"`, `"host_setting_refused"`, `"key_file_missing"`, `"key_file_foreign"`, `"key_file_older"`, `"key_file_unusable"`, `"key_file_gone"`, `"data_reach_wide"`, `"accounts_unavailable"`, or a value a later version adds
 
 ### Shape `ConnectionCheck`
 
@@ -11174,6 +11321,32 @@ Members of QueuedPass
 
 Type\: one of `"value"`, `"characters"`, `"bytes"`, `"items"`
 
+### Shape `Reach`
+
+An answer may carry members not listed here; a client ignores them.
+
+Members of Reach
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `certificate_path` | string | yes | at most `4095` bytes |
+| `key_path` | string | yes | at most `4095` bytes |
+| `monitoring_names` | array of string or null | yes | `0` to `64` items |
+| `trusted_proxies` | array of string or null | yes | `0` to `64` items |
+
+### Shape `ReachInput`
+
+A member not listed here is refused.
+
+Members of ReachInput
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `certificate_path` | string | yes | at most `4095` bytes |
+| `key_path` | string | yes | at most `4095` bytes |
+| `monitoring_names` | array of string or null | yes | `0` to `64` items |
+| `trusted_proxies` | array of string or null | yes | `0` to `64` items |
+
 ### Shape `RecoveryCodeIssuedResponse`
 
 An answer may carry members not listed here; a client ignores them.
@@ -11512,6 +11685,18 @@ Members of Save\_Log\_NoSecrets
 | `clear` | array of string or null | no | |
 | `secrets` | [`NoSecrets`](#shape-nosecrets) | no | |
 | `value` | [`LogInput`](#shape-loginput) | yes | |
+
+### Shape `Save_Reach_NoSecrets`
+
+A member not listed here is refused.
+
+Members of Save\_Reach\_NoSecrets
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `clear` | array of string or null | no | |
+| `secrets` | [`NoSecrets`](#shape-nosecrets) | no | |
+| `value` | [`ReachInput`](#shape-reachinput) | yes | |
 
 ### Shape `Save_Stay_NoSecrets`
 
@@ -12155,6 +12340,21 @@ Members of View\_Log
 | `secrets` | map of string to [`SecretState`](#shape-secretstate) or null | yes | |
 | `tag` | string | yes | |
 | `value` | [`Log`](#shape-log) | yes | |
+
+### Shape `View_Reach`
+
+An answer may carry members not listed here; a client ignores them.
+
+Members of View\_Reach
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `invalid` | array of [`Fault`](#shape-fault) | no | |
+| `offered` | [`Reach`](#shape-reach) | no | |
+| `saved` | [`Saved`](#shape-saved) | no | |
+| `secrets` | map of string to [`SecretState`](#shape-secretstate) or null | yes | |
+| `tag` | string | yes | |
+| `value` | [`Reach`](#shape-reach) | yes | |
 
 ### Shape `View_Stay`
 

@@ -152,6 +152,28 @@ const ERROR_CODE: Labels<ErrorCode> = {
   address_needs_number: "Open seadex-scout by its IP address to take the address away",
   address_old_name_missing: "Keep the old address among the other names",
   address_shuts_this_page: "Keep the name you opened this page by",
+  reach_shuts_this_page:
+    "With this list seadex-scout would refuse the page you are on. Keep the proxy you came through, or open seadex-scout by its IP address and change it there.",
+  reach_addresses_unread:
+    "seadex-scout cannot read the addresses of its machine right now. Try again.",
+  reach_certificate_needs_number:
+    "Open seadex-scout by its IP address and change the certificate there. Your browser does not accept another one by this name.",
+  certificate_half: "Enter both files, the certificate and its key, or none",
+  certificate_bad_path: "Enter the full path, which begins with a slash and has no .. in it",
+  certificate_missing:
+    "There is no such file. Look whether its folder is mounted into the container.",
+  certificate_link_broken:
+    "This is a link to a file that seadex-scout cannot find. Mount the whole folder, for certbot /etc/letsencrypt.",
+  certificate_unreadable:
+    "seadex-scout cannot read this file. Look whether its user may, whether it has 1 MiB at most, and whether its share answers.",
+  certificate_malformed: "This is no certificate or key in PEM form, or the key has a password",
+  certificate_mismatch:
+    "This key belongs to another certificate. For certbot take fullchain.pem and privkey.pem.",
+  certificate_expired: "This certificate has run out. Let the program that renews it run.",
+  certificate_not_yet_valid:
+    "This certificate is not valid yet. Look whether the clock of the server is right.",
+  certificate_no_host_name:
+    "This certificate names no host. Choose one with the name of seadex-scout.",
   factors_yours_first: "Set up your own authenticator app first",
   factors_owner_needs_one: "The owner needs an authenticator app first",
   backup_running: "A backup is being made or brought back right now. Try again when it is done.",

@@ -112,7 +112,7 @@ func TestAdminCertificate(t *testing.T) {
 	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	socket := p.adminSocket(t)
-	certs := p.c.reach.certs
+	certs := p.c.reach.ports.Load().Certs()
 	serving, root := certs.ServingFingerprint(), certs.RootFingerprint()
 	code, out, errs := adminRun(t, socket, "fingerprint")
 	if want := "certificate " + words(serving) + "\nroot        " + words(root) + "\n"; code != 0 || out != want {

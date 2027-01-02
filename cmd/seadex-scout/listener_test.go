@@ -3,14 +3,10 @@ package main
 import (
 	"context"
 	"crypto/tls"
-	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
-	"reflect"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,10 +14,10 @@ import (
 
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // freeAddrs answers three loopback addresses that differ and that no
@@ -84,12 +80,14 @@ func pollDraining(t *testing.T, url string) (code int, body string) {
 	}
 }
 
-// listen binds cfg's server on free loopback ports, answering the listeners
-// and the HTTPS and ops addresses. Nobody has an account in it.
-func listen(t *testing.T, cfg *server.Config) (ls *server.Listeners, product, ops string) {
+// loopback are addresses that no other listener has.
+var loopback = listenEnv{addr: "127.0.0.1:0", plain: "127.0.0.1:0", ops: "127.0.0.1:0"}
+
+// listen opens ports for cfg's server, which hang on re. Nobody has an account in it.
+func listen(t *testing.T, cfg *server.Config) (srv *server.Server, re *reach, at httpserver.PortAddrs) {
 	t.Helper()
-	cfg.Addr, cfg.PlainAddr, cfg.OpsAddr = freeAddrs(t)
 	d := storeDeps(t, t.TempDir(), nil)
+	d.listen = loopback
 	c, err := openCopies(&d)
 	if err != nil {
 		t.Fatal(err)
@@ -104,33 +102,33 @@ func listen(t *testing.T, cfg *server.Config) (ls *server.Listeners, product, op
 		t.Fatal(err)
 	}
 	cfg.Keys = sealed.NewEphemeral()
-	re, err := openReach(t.Context(), &d, &reachInputs{db: people, key: &keyFile{sealer: cfg.Keys}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	re = openReach(t.Context(), &d, &reachInputs{db: people, key: &keyFile{sealer: cfg.Keys}})
 	t.Cleanup(func() { _ = re.close() })
-	cfg.People, cfg.Certs, cfg.Trusted = re.people, re.certs, re.trusted
+	cfg.People = re.people
 	cfg.Sections, cfg.File, cfg.Backups, cfg.Deps.Settings = settings.New(cfg.Keys), st.File, c.calls, &composed{}
-	srv, err := server.New(cfg)
+	if srv, err = server.New(cfg); err == nil {
+		err = re.openPorts(t.Context(), &d, srv)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	ls, err = srv.Listen(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ls, cfg.Addr, cfg.OpsAddr
+	return srv, re, re.ports.Load().Addrs()
 }
 
-// TestStartListener runs the two listeners the daemon starts: they serve
-// until stop, and stop returns once they drained, or once a request that
-// outlasts the grace was cut off and has ended. Serial: capture swaps slog.Default.
-func TestStartListener(t *testing.T) {
+// noEnd is for ports that do not fail.
+func noEnd(t *testing.T) func(error) {
+	return func(err error) { t.Errorf("a port failed: %v", err) }
+}
+
+// TestServePorts runs the ports the daemon opens: they serve until stop, and stop returns once they
+// drained, or once a request that outlasts the time was cut off and has ended. Serial: capture
+// swaps slog.Default.
+func TestServePorts(t *testing.T) {
 	t.Run("serves until stop and stops clean", func(t *testing.T) {
 		rec := capture.Default(t)
-		cfg := &server.Config{}
-		ls, product, ops := listen(t, cfg)
-		stop := startListener(t.Context(), ls)
+		srv, re, at := listen(t, &server.Config{})
+		product, ops := at.HTTPS, at.Ops
+		stop := servePorts(t.Context(), srv, re, noEnd(t))
 		resp := waitServing(t, "http://"+ops+"/healthz")
 		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
@@ -142,7 +140,7 @@ func TestStartListener(t *testing.T) {
 			t.Errorf("GET /api/openapi.json on the product port = %d, want 200", resp.StatusCode)
 		}
 		stop()
-		for _, addr := range []string{product, cfg.PlainAddr, ops} {
+		for _, addr := range []string{product, at.Plain, ops} {
 			if _, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
 				t.Errorf("%s still accepts after stop returned", addr)
 			}
@@ -170,12 +168,13 @@ func TestStartListener(t *testing.T) {
 		ownHealth(ctx, marks)
 		marks.Ready()
 		cfg := &server.Config{Torznab: feed, Deps: server.Deps{Health: marks.Checks()}}
-		ls, _, ops := listen(t, cfg)
-		stop := startListener(ctx, ls)
+		srv, re, at := listen(t, cfg)
+		ops := at.Ops
+		stop := servePorts(ctx, srv, re, noEnd(t))
 		resp := waitServing(t, "http://"+ops+"/healthz")
 		_ = resp.Body.Close()
 		go func() {
-			if resp, err := http.Get("http://" + cfg.PlainAddr + "/nyaa/api?t=caps"); err == nil {
+			if resp, err := http.Get("http://" + at.Plain + "/nyaa/api?t=caps"); err == nil {
 				_ = resp.Body.Close()
 			}
 		}()
@@ -192,8 +191,8 @@ func TestStartListener(t *testing.T) {
 		if code != http.StatusServiceUnavailable || !strings.Contains(body, "starting or stopping") {
 			t.Errorf("ops /healthz during the drain = %d %s, want 503 naming starting or stopping", code, body)
 		}
-		if d := <-took; d < 2*time.Second || d > 8*time.Second {
-			t.Errorf("stop took %v, want the grace of 3 s and not much more", d)
+		if d := <-took; d < 4*time.Second || d > 9*time.Second {
+			t.Errorf("stop took %v, want the 5 s that a request has and not much more", d)
 		}
 		if !ended.Load() {
 			t.Error("stop returned while the request still ran")
@@ -204,112 +203,36 @@ func TestStartListener(t *testing.T) {
 	})
 }
 
-// TestLogListenerStop classifies the listener's Run errors: the end of a
-// shutdown is a WARN, a failure while the daemon runs an ERROR. Serial:
-// capture swaps slog.Default.
-func TestLogListenerStop(t *testing.T) {
-	cancelled, cancel := context.WithCancel(t.Context())
-	cancel()
-	for name, tc := range map[string]struct {
-		ctx       context.Context
-		err       error
-		wantMsg   string
-		wantLevel slog.Level
-	}{
-		"the shutdown grace expired": {
-			ctx: cancelled, err: fmt.Errorf("server: %w", context.DeadlineExceeded),
-			wantMsg: "lifecycle.part.cut", wantLevel: slog.LevelWarn,
-		},
-		"the shutdown ended it": {
-			ctx: cancelled, err: fmt.Errorf("server: %w", context.Canceled),
-			wantMsg: "app.listener.stopped", wantLevel: slog.LevelWarn,
-		},
-		"a fault while running": {
-			ctx: t.Context(), err: errors.New("server: accept: too many open files"),
-			wantMsg: "app.listener.failed", wantLevel: slog.LevelError,
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			rec := capture.Default(t)
-			logListenerStop(tc.ctx, tc.err)
-			got := rec.Records()
-			if len(got) != 1 || got[0].Message != tc.wantMsg || got[0].Level != tc.wantLevel {
-				t.Errorf("records = %v, want one %v %q", rec.Messages(), tc.wantLevel, tc.wantMsg)
-			}
-		})
+// TestAPortThatFailsEndsTheApp: nobody reaches an app without its ports. Serial: capture swaps
+// slog.Default.
+func TestAPortThatFailsEndsTheApp(t *testing.T) {
+	rec := capture.Default(t)
+	srv, re, _ := listen(t, &server.Config{})
+	if err := re.ports.Load().Close(); err != nil {
+		t.Fatal(err)
+	}
+	ends := make(chan error, 1)
+	stop := servePorts(t.Context(), srv, re, func(err error) { ends <- err })
+	cause := <-ends
+	stop()
+	ctx, end := context.WithCancelCause(t.Context())
+	end(cause)
+	if portFailure(ctx) == nil || portFailure(t.Context()) != nil {
+		t.Fatalf("the app ends for %v, want the ports", cause)
+	}
+	logFailure(cause, "/data")
+	if stage, _ := rec.AttrValueExact("app.run.failed", "stage"); rec.CountLevel(slog.LevelError, "app.run.failed") != 1 || stage != "ports" {
+		t.Errorf("the log says %v, want one app.run.failed at ERROR with the stage ports", rec.Messages())
 	}
 }
 
-// TestReadListenEnv reads the listeners' variables: the addresses, and the two
-// lists as they were written, which openReach judges.
+// TestReadListenEnv reads the variables of the ports' addresses, and nothing is set by one that
+// the settings have taken over.
 func TestReadListenEnv(t *testing.T) {
 	t.Setenv(server.ListenVar, "127.0.0.1:9201")
 	t.Setenv(server.PlainListenVar, "127.0.0.1:9202")
 	t.Setenv(server.OpsListenVar, "127.0.0.1:9200")
-	t.Setenv(wire.AllowedHostsVar, "nas.lan, ab.example.com")
-	t.Setenv(envTrustedProxies.String(), "172.18.0.0/16, 10.0.0.5")
-	got := readListenEnv()
-	want := listenEnv{
-		addr: "127.0.0.1:9201", plain: "127.0.0.1:9202", ops: "127.0.0.1:9200",
-		hosts: []string{"nas.lan", "ab.example.com"}, proxies: []string{"172.18.0.0/16", "10.0.0.5"},
-	}
-	if !reflect.DeepEqual(got, want) {
+	if got, want := readListenEnv(), (listenEnv{addr: "127.0.0.1:9201", plain: "127.0.0.1:9202", ops: "127.0.0.1:9200"}); got != want {
 		t.Errorf("readListenEnv = %+v, want %+v", got, want)
-	}
-}
-
-// TestAnUnsetListIsNoFault: a start without ALLOWED_HOSTS and TRUSTED_PROXIES logs no
-// ERROR, and nothing is wrong with how people reach the app.
-func TestAnUnsetListIsNoFault(t *testing.T) {
-	t.Setenv(wire.AllowedHostsVar, "")
-	t.Setenv(envTrustedProxies.String(), "")
-	rec := capture.Default(t)
-	env := readListenEnv()
-	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{hosts: env.hosts, trustedProxies: env.proxies})
-	if n := rec.CountLevel(slog.LevelError, ""); n != 0 {
-		t.Errorf("%d ERROR lines, want none: %v", n, rec.Messages())
-	}
-	if got := p.c.reach.conditions(t.Context()); len(got) != 0 {
-		t.Errorf("the conditions of the ways in = %+v, want none", got)
-	}
-}
-
-// TestBadListEntriesAreNamedByPlace: an entry of either list that cannot be
-// used is dropped with one ERROR naming the variable and its place, never its
-// text, since a credential miswired into the variable would reach the log. The
-// others count.
-func TestBadListEntriesAreNamedByPlace(t *testing.T) {
-	const typed = "sentinel_not_an_address"
-	rec := capture.Default(t)
-	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{
-		trustedProxies: []string{typed, "10.0.0.5", "0.0.0.0/0"}, hosts: []string{"nas.lan", typed + "/x"},
-	})
-	for variable, want := range map[string][]string{envTrustedProxies.String(): {"1", "3"}, wire.AllowedHostsVar: {"2"}} {
-		var at []string
-		for _, r := range rec.Records() {
-			attrs := map[string]string{}
-			r.Attrs(func(a slog.Attr) bool { attrs[a.Key] = a.Value.String(); return true })
-			if r.Level == slog.LevelError && attrs["key"] == variable {
-				at = append(at, attrs["position"])
-			}
-		}
-		if !slices.Equal(at, want) {
-			t.Errorf("%s: refused at %v, want %v", variable, at, want)
-		}
-	}
-	if strings.Contains(logText(t, rec), typed) {
-		t.Error("an entry's text reached the log")
-	}
-	b := p.atHomeBrowser()
-	b.host = "nas.lan"
-	if w := b.ask(t, http.MethodGet, "/api/auth/state", ""); w.Code != http.StatusOK {
-		t.Errorf("by the name beside the bad one = %d %s, want 200", w.Code, w.Body)
-	}
-	if got := p.c.reach.trusted.Live(); len(got) != 1 || got[0].String() != "10.0.0.5/32" {
-		t.Errorf("trusted = %v, want the one address", got)
-	}
-	d := decodeAnswer[wire.ComponentDetail](t, "access", p.call(t, p.ownerSession(t, time.Now()), http.MethodGet, "/api/status/components/access", nil), http.StatusOK)
-	if d.Component.State == wire.HealthOK {
-		t.Errorf("the component access = %+v, want the bad entries told", d.Component)
 	}
 }

@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
 	"path/filepath"
 	"slices"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -21,44 +23,29 @@ import (
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/signin"
-	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-const (
-	// certName is a name the certificate always carries. No public DNS answers
-	// it.
-	certName = "seadex-scout.internal"
-	// reachClose bounds the wait for the sign-in's last writes at the end.
-	reachClose = 10 * time.Second
-)
+// reachClose bounds the wait for the sign-in's last writes at the end.
+const reachClose = 10 * time.Second
 
-// reach is how people and programs reach the app: the sign-in, the
-// certificates and the two lists of the start. The normal start and the hold
-// state open it alike, since people sign in in both.
+// reach is how people and programs reach the app: the sign-in and the ports. The normal start and
+// the hold state open it alike, since people sign in in both.
 type reach struct {
 	key *keyFile
 	// people is nil while its file or its key does not open, which since says.
 	people *signin.Service
 	since  time.Time
 	// lost is since when its file is damaged or gone, and which of both, zero for a sound one.
-	lost    func() (at time.Time, gone bool)
-	certs   *httpserver.Certs
-	trusted *httpserver.TrustedProxies
-	names   httpserver.AuthorityRefusals
+	lost func() (at time.Time, gone bool)
+	// ports are nil until openPorts.
+	ports atomic.Pointer[httpserver.Ports]
 	// known are the sign-in's own conditions as they were asked last.
 	known health.LastKnown
-	// hosts are the names of ALLOWED_HOSTS as addresses, "" for an entry that is none, and
-	// address the names of the settings, nil until somebody can read them.
-	hosts   []string
+	// address are the names of the settings, nil until somebody can read them.
 	address atomic.Pointer[libsignin.Address]
 	// open are the keys that everybody on the machine can open, and tls is the certificate's folder.
 	open openFiles
 	tls  string
-	// byNumber is where somebody opens an app that has no address.
-	byNumber string
-	// renames run while the certificate for new names is made, one after the other.
-	renames  sync.WaitGroup
-	renaming sync.Mutex
 }
 
 // reachInputs are what a start opens reach over.
@@ -76,46 +63,49 @@ type reachInputs struct {
 	lost func() (at time.Time, gone bool)
 }
 
-// openReach opens reach. A sign-in that does not open is one ERROR, and the
-// checks and the feed go on without it; certificates that do not open are the
-// start's failure, since no port could serve.
-func openReach(ctx context.Context, d *composeDeps, in *reachInputs) (r *reach, err error) {
-	// close ends what these start, not the end of ctx: the ports still drain.
-	ctx = context.WithoutCancel(ctx)
-	r = &reach{
-		key: in.key, lost: in.lost, hosts: make([]string, len(d.listen.hosts)),
-		byNumber: "https://<IP address of this server>:" + server.WebPort(d.listen.addr),
+// openReach opens reach but for its ports. A sign-in that does not open is one ERROR, and the
+// checks and the feed go on without it.
+func openReach(ctx context.Context, d *composeDeps, in *reachInputs) *reach {
+	r := &reach{key: in.key, lost: in.lost, tls: filepath.Join(d.dir, "tls")}
+	r.openPeople(context.WithoutCancel(ctx), d, in) // close ends what it starts, and not the end of ctx
+	return r
+}
+
+// portError is a port that does not open. Its text is the library's, which names the variable of
+// the port and a fixed reason, never what stands in the variable.
+type portError struct{ error }
+
+func (e *portError) Unwrap() error { return e.error }
+
+// openPorts opens the ports, on which srv answers, by what the settings of the sign-in say.
+func (r *reach) openPorts(ctx context.Context, d *composeDeps, srv *server.Server) error {
+	c := httpserver.PortsConfig{Name: "seadex-scout", DataDir: d.dir, Addrs: server.Addrs(d.listen.addr, d.listen.plain, d.listen.ops), Logger: slog.Default()}
+	srv.Ops(&c)
+	ports, err := d.schema.signIn.Reach.OpenPorts(ctx, &c)
+	if errors.Is(err, httpserver.ErrPortsCertificates) {
+		return err
 	}
-	trusted, refused := httpserver.NewTrustedProxies(ctx, d.listen.proxies, slog.Default())
-	r.trusted = trusted
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, r.close())
-			r = nil
-		}
-	}()
-	for _, at := range refused {
-		slog.Error("envx.value.malformed", "detail", "ignored a trusted proxy that is no address or network, or that names everybody", "key", envTrustedProxies.String(), "position", at+1)
+	if err != nil {
+		return &portError{err}
 	}
-	for i, h := range d.listen.hosts {
-		if h != "" { // what a variable that is not set reads as
-			r.hosts[i] = "https://" + h
-		}
+	r.ports.Store(ports)
+	r.open.look(r.key.path, r.tls, d.clock.Now())
+	return nil
+}
+
+// visitor is who a request comes from, and trusted are the proxies whose word on that is taken.
+func (r *reach) visitor(of *http.Request) httpserver.Visitor {
+	if ports := r.ports.Load(); ports != nil {
+		return ports.Visitor(of)
 	}
-	_, r.names = httpserver.NewAuthorities(nil, r.hosts)
-	for _, at := range r.names.Aliases {
-		slog.Error("envx.value.malformed", "detail", "ignored an allowed host entry that no host name can match", "key", wire.AllowedHostsVar, "position", at+1)
+	return httpserver.Visitor{}
+}
+
+func (r *reach) trusted() []netip.Prefix {
+	if ports := r.ports.Load(); ports != nil {
+		return ports.TrustedProxies().Live()
 	}
-	r.openPeople(ctx, d, in) // first, since the certificate has the names of their settings
-	r.tls = filepath.Join(d.dir, "tls")
-	r.certs, err = httpserver.OpenCerts(ctx, httpserver.CertConfig{
-		Dir: r.tls, TrustBundleFile: filepath.Join(d.dir, "tls-public", "bundle.pem"),
-		FixedName: certName, Logger: slog.Default(),
-	}, r.authorities())
-	if err == nil {
-		r.open.look(r.key.path, r.tls, d.clock.Now())
-	}
-	return r, err
+	return nil
 }
 
 // openPeople opens the sign-in, or says why nobody can sign in.
@@ -123,7 +113,7 @@ func (r *reach) openPeople(ctx context.Context, d *composeDeps, in *reachInputs)
 	err := errors.Join(in.key.err, in.err)
 	if err == nil {
 		r.people, err = signin.Open(ctx, &signin.Options{
-			DB: in.db, Settings: d.schema.signIn, Named: r.rename, Keys: in.key.sealer, Trusted: r.trusted.Live, Copy: in.copy, Log: slog.Default(),
+			DB: in.db, Settings: d.schema.signIn, Named: func(a libsignin.Address) { r.address.Store(&a) }, Keys: in.key.sealer, Visitor: r.visitor, Copy: in.copy, Log: slog.Default(),
 		})
 	}
 	if err == nil {
@@ -137,42 +127,12 @@ func (r *reach) openPeople(ctx context.Context, d *composeDeps, in *reachInputs)
 	slog.Error("auth.accounts.unavailable", "detail", says, "error", err)
 }
 
-// authorities are the names the app answers to: those of ALLOWED_HOSTS and of the settings.
-func (r *reach) authorities() *httpserver.Authorities {
-	var address []string
-	aliases := slices.Clone(r.hosts)
-	if of := r.address.Load(); of != nil {
-		address = append(address, string(of.Address))
-		for _, a := range of.Aliases {
-			aliases = append(aliases, string(a))
-		}
-	}
-	names, _ := httpserver.NewAuthorities(address, aliases)
-	return names
-}
-
 // openedAt is the address people open the app by, "" while it has none.
 func (r *reach) openedAt() string {
 	if of := r.address.Load(); of != nil {
 		return string(of.Address)
 	}
 	return ""
-}
-
-// rename has the app answer to the names of the settings. It can run inside a save, which must
-// not wait for a certificate.
-func (r *reach) rename(to libsignin.Address) {
-	r.address.Store(&to)
-	if r.certs == nil {
-		return // the start makes one for them
-	}
-	r.renames.Go(func() {
-		r.renaming.Lock()
-		defer r.renaming.Unlock()
-		if err := r.certs.Save(r.authorities(), func() error { return nil }); err != nil {
-			slog.Warn("tls.certificate.names_failed", "detail", "the certificate for the new names of the app could not be made or not be written; the next start tries again", "error", err)
-		}
-	})
 }
 
 // setAddress is the command that saves where people open the app.
@@ -191,13 +151,17 @@ func (r *reach) accounts() *account.Service {
 
 // conditions are what is wrong now with how people reach the app.
 func (r *reach) conditions(ctx context.Context) []health.Condition {
-	certs, since := r.certs.Facts(), r.since
+	since := r.since
 	if since.IsZero() && r.lost != nil {
 		if at, gone := r.lost(); !gone { // for a file that went away store_gone speaks
 			since = at
 		}
 	}
-	return (&healthstate.AccessFacts{AccountsSince: since, Certs: &certs, Proxies: r.trusted.Refused(), Names: r.names, SignIn: slices.Concat(r.key.conditions(ctx), r.open.conditions(), r.ofSignIn(ctx))}).Conditions()
+	var ofPorts []health.Condition
+	if ports := r.ports.Load(); ports != nil {
+		ofPorts = ports.Conditions()
+	}
+	return healthstate.AccessConditions(since, slices.Concat(r.key.conditions(ctx), r.open.conditions(), r.ofSignIn(ctx), ofPorts))
 }
 
 func (r *reach) ofSignIn(ctx context.Context) []health.Condition {
@@ -239,10 +203,12 @@ func (r *reach) owned(ctx context.Context) (is bool, err error) {
 
 // sayHowToSetUp tells the start's log how the first person gets in, while there is nobody.
 func (r *reach) sayHowToSetUp(ctx context.Context) {
-	accessadmin.LogSetup(ctx, slog.Default(), r.accounts(), "docker exec <container> /seadex-scout", cmp.Or(r.openedAt(), r.byNumber))
+	_, port, _ := net.SplitHostPort(r.ports.Load().Addrs().HTTPS) // of a port that is open
+	byNumber := "https://<IP address of this server>:" + port     // where somebody opens an app that has no address
+	accessadmin.LogSetup(ctx, slog.Default(), r.accounts(), "docker exec <container> /seadex-scout", cmp.Or(r.openedAt(), byNumber))
 }
 
-// close ends what openReach opened. Call it once the ports have stopped.
+// close ends what openReach and openPorts opened. Call it once no port serves any more.
 func (r *reach) close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), reachClose)
 	defer cancel()
@@ -250,9 +216,8 @@ func (r *reach) close() error {
 	if r.people != nil {
 		errs = append(errs, r.people.Close(ctx))
 	}
-	r.renames.Wait()
-	if r.certs != nil {
-		errs = append(errs, r.certs.Close())
+	if ports := r.ports.Load(); ports != nil {
+		errs = append(errs, ports.Close())
 	}
-	return errors.Join(append(errs, r.trusted.Close())...)
+	return errors.Join(errs...)
 }

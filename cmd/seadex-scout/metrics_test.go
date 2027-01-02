@@ -310,26 +310,28 @@ func TestHealthReadsTheGates(t *testing.T) {
 	}
 }
 
-func TestHoldStateAdmitsAnAllowedHost(t *testing.T) {
+// TestHoldStateAnswersTheMonitoring: the names for monitoring lie beside the accounts, so they count
+// also while the store of the app does not open.
+func TestHoldStateAnswersTheMonitoring(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true})
+	owner := p.atHomeBrowser()
+	owner.setUp(t, "")
+	if w := owner.saveSignIn(t, "reach", `{"trusted_proxies":[],"monitoring_names":["seadex-scout"],"certificate_path":"","key_path":""}`); w.Code != http.StatusOK {
+		t.Fatalf("the name = %d %s", w.Code, w.Body)
+	}
+	p.close(t)
+	garbageStore(t, p.dir)
 	marks := healthmark.New()
 	t.Cleanup(marks.Close)
-	garbageStore(t, dir)
-	d := storeDeps(t, dir, marks)
-	d.listen.hosts = []string{"seadex-scout"}
-	d.listen.addr, d.listen.plain, d.listen.ops = freeAddrs(t)
+	d := storeDeps(t, p.dir, marks)
 	_, oerr, err := compose(t.Context(), &d)
 	if err != nil || oerr == nil {
 		t.Fatalf("compose over a garbage file = %v, %v; want the hold state", oerr, err)
 	}
-	srv := heldServer(t, &d, oerr)
-	ls, err := srv.Listen(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(startListener(t.Context(), ls))
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+d.listen.ops+"/metrics", nil)
+	srv, re := heldServer(t, &d, oerr)
+	t.Cleanup(servePorts(t.Context(), srv, re, noEnd(t)))
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+re.ports.Load().Addrs().Ops+"/metrics", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

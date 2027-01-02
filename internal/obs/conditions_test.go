@@ -12,7 +12,6 @@ import (
 	"github.com/cplieger/go/apptest/alertrules"
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/health/v2"
-	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/measure/v3"
 	"github.com/cplieger/go/sqlitestore"
 	sqltest "github.com/cplieger/go/sqlitestore/storetest"
@@ -450,16 +449,17 @@ func TestInfoFollowsThePublicURL(t *testing.T) {
 // warning too, and no position of a list reaches a label.
 func TestAccessConditionsEachHaveTheirSeries(t *testing.T) {
 	m, p := obs.New("v3.0.0-test"), newConditionStore(t)
-	facts := healthstate.AccessFacts{}
-	p.tables.Access = func(context.Context) []health.Condition { return facts.Conditions() }
+	var wrong []health.Condition
+	p.tables.Access = func(context.Context) []health.Condition { return wrong }
 	m.WatchConditions(p.st, p.tables)
 	people, proxy := plain("accounts_unavailable"), plain("trusted_proxies_refused")
 	wantCondition(t, m, "nothing wrong", people, 0)
 	wantCondition(t, m, "nothing wrong", plain("tls_root_expiring"), 0)
-	facts = healthstate.AccessFacts{
-		AccountsSince: at, Certs: &httpserver.CertFacts{RootFinalWindowSince: at, RootNotAfter: at.AddDate(0, 0, 90)},
-		Proxies: httpserver.ProxyRefusals{Positions: []int{0, 2}, RefusedSince: at},
-	}
+	wrong = healthstate.AccessConditions(at, []health.Condition{
+		{Code: "tls_root_expiring", Level: health.LevelWarning, Since: at},
+		{Code: "trusted_proxies_refused", ID: "0", Level: health.LevelProblem, Since: at},
+		{Code: "trusted_proxies_refused", ID: "2", Level: health.LevelProblem, Since: at},
+	})
 	for _, c := range []series{people, proxy, plain("tls_root_expiring")} {
 		wantCondition(t, m, "all three wrong", c, 1)
 	}

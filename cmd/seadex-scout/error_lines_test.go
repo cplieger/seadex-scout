@@ -32,6 +32,7 @@ var errorLines = map[string]string{
 	"store.key.close_failed":       ends,
 	"store.file.close_failed":      ends,
 	"app.start.failed":             ends,
+	"app.run.failed":               ends,
 	"app.command.refused":          ends,
 	"app.test_hooks.refused":       ends,
 	"app.web_ui.unread":            ends,
@@ -47,7 +48,6 @@ var errorLines = map[string]string{
 	"store.key.foreign":            "key_file_foreign",
 	"store.key.gone":               "key_file_gone",
 	"auth.accounts.unavailable":    "accounts_unavailable",
-	"envx.value.malformed":         "host_list_refused", // or trusted_proxies_refused
 	"store.file.open_failed":       "SeadexScoutStoreUnavailable",
 	"backup.list.unread":           "SeadexScoutStoreUnavailable", // it is written beside the line above alone
 	"settings.store.unread":        "pass_failed",
@@ -57,7 +57,6 @@ var errorLines = map[string]string{
 	"arr.key.unopened":             "walk_failed",
 	"connection.address.unchanged": "walk_failed",
 	"app.health.stopped":           unhealthy,
-	"app.listener.failed":          "SeadexScoutDown",
 	// internal
 	"arr.gate.code_unknown":   "walk_failed",
 	"settings.value.refused":  kept,

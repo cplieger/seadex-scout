@@ -171,6 +171,9 @@ signin.address.save.check            POST   /api/signin/address/check           
 signin.factors.get                   GET    /api/signin/factors                            both settings
 signin.factors.save                  PUT    /api/signin/factors                            person+fresh owner
 signin.factors.save.check            POST   /api/signin/factors/check                      person owner
+signin.reach.get                     GET    /api/signin/reach                              both settings
+signin.reach.save                    PUT    /api/signin/reach                              person+fresh owner
+signin.reach.save.check              POST   /api/signin/reach/check                        person owner
 signin.stay.get                      GET    /api/signin/stay                               both settings
 signin.stay.save                     PUT    /api/signin/stay                               person+fresh owner
 signin.stay.save.check               POST   /api/signin/stay/check                         person owner

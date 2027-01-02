@@ -7,9 +7,6 @@ services:
     # Create ./data and run "sudo chown 1000:1000 data" before the first start,
     # or the container restarts in a loop. If you set PUID and PGID in .env, use those numbers.
     user: "${PUID:-1000}:${PGID:-1000}"
-    environment:
-      - "ALLOWED_HOSTS=seadex-scout"  # the names it answers to beside its IP address, separated by commas. Add yours, such as nas.lan
-      - TRUSTED_PROXIES  # optional, from .env, the IP address of your reverse proxy
     ports:
       - "29300:29300"  # the web UI, over HTTPS
       - "29302:29302"  # the indexer for Sonarr and Radarr, over plain HTTP

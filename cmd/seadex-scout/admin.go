@@ -166,7 +166,7 @@ func serveAdmin(ctx context.Context, ln net.Listener, re *reach) <-chan struct{}
 	}
 	mux := http.NewServeMux()
 	mux.Handle(accessadmin.Path, keyWords(re.key, accessadmin.Handler(accessadmin.Config{Accounts: re.accounts, SetAddress: re.setAddress, NewKey: re.key.renew, Program: program})))
-	mux.Handle(certificatePath, certificateHandler(re.certs))
+	mux.Handle(certificatePath, certificateHandler(re.ports.Load().Certs()))
 	srv := httpserver.New(mux)
 	srv.ConnContext = ownersock.ConnContext
 	go func() {

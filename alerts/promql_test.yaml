@@ -44,7 +44,7 @@ tests:
       - series: 'seadex_scout_errors_logged_total{job="seadex-scout",instance="a:29301",event="other"}'
         values: "0x80"
       # The first line of this name is logged at 30m, and no other one.
-      - series: 'seadex_scout_errors_logged_total{job="seadex-scout",instance="a:29301",event="app.listener.failed"}'
+      - series: 'seadex_scout_errors_logged_total{job="seadex-scout",instance="a:29301",event="app.health.stopped"}'
         values: "_x30 1x50"
       - series: 'seadex_scout_errors_logged_total{job="seadex-scout",instance="a:29301",event="store.key.missing"}'
         values: "_x30 1x50"
@@ -55,9 +55,9 @@ tests:
       - eval_time: 30m
         alertname: SeadexScoutCycleError
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301", event: app.listener.failed}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:29301", event: app.health.stopped}
             exp_annotations:
-              summary: "seadex-scout logged the error app.listener.failed"
+              summary: "seadex-scout logged the error app.health.stopped"
               description: "It is an error that no other alert here tells of. Search the log for it: `detail` says what it means, and docs/monitoring.md lists each line. The alert ends 15 minutes after the last one."
       - eval_time: 47m
         alertname: SeadexScoutCycleError
@@ -321,12 +321,12 @@ tests:
               description: "The section factors is not valid any more, such as after an update. Save it again in Settings. A second factor that cannot be read counts as asked for. Who has none gets in with `admin temporary-password <user> --reset-second-factor`."
           - exp_labels: {severity: warning, instance: "j:29301", code: host_list_refused}
             exp_annotations:
-              summary: "seadex-scout ignores an entry of ALLOWED_HOSTS"
-              description: "An entry is no host name, so seadex-scout refuses whoever asks by it, Sonarr and Radarr too. Correct it and restart the container."
+              summary: "seadex-scout cannot use a name that you entered"
+              description: "It is no address of a page, so seadex-scout refuses whoever asks by it, Sonarr and Radarr too. Correct it in Settings, Security."
           - exp_labels: {severity: warning, instance: "k:29301", code: trusted_proxies_refused}
             exp_annotations:
-              summary: "seadex-scout ignores an entry of TRUSTED_PROXIES"
-              description: "An entry is no address or network, or it names everybody, so that proxy is not trusted. People who come through it may not get in. Correct it and restart the container."
+              summary: "seadex-scout cannot use a trusted proxy that you entered"
+              description: "It is no address or network, or it names everybody, so that proxy is not trusted. People who come through it may not get in. Correct it in Settings, Security."
 
   - name: SeadexScoutFault resolves when the component recovers
     interval: 1m

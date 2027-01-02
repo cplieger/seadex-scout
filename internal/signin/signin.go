@@ -51,8 +51,8 @@ type Options struct {
 	Named func(libsignin.Address)
 	// Keys is the key file's sealer, which holds no key while that is missing.
 	Keys *sealed.Sealer
-	// Trusted answers the proxies whose word on a client is taken.
-	Trusted func() []netip.Prefix
+	// Visitor answers who a request comes from, as the ports have judged it.
+	Visitor func(*http.Request) httpserver.Visitor
 	// Forwarder reports an address that passes on what others send, such as the
 	// gateway of a container's network; nil asks this machine's own routes.
 	Forwarder func(netip.Addr) bool
@@ -113,7 +113,7 @@ func Open(ctx context.Context, o *Options) (s *Service, err error) {
 	hasher, err2 := access.NewHasher(access.HasherConfig{})
 	people := accessdb.New(o.DB)
 	authn, err3 := access.New(account.AuthStore(people), access.Config{
-		Cookie: access.CookieConfig{Name: cookieName}, ActivityThrottle: time.Minute, ClientAddr: clientAddr(o.Trusted), Logger: log,
+		Cookie: access.CookieConfig{Name: cookieName}, ActivityThrottle: time.Minute, ClientAddr: func(r *http.Request) access.ClientAddr { return access.ClientAddr(o.Visitor(r)) }, Logger: log,
 		TimeoutSource: o.Settings.Timeouts,
 	})
 	if e := errors.Join(err1, err2, err3); e != nil {
@@ -125,6 +125,7 @@ func Open(ctx context.Context, o *Options) (s *Service, err error) {
 	if o.Forwarder == nil {
 		o.Settings.home.Forwarder = httpserver.NewForwarderCheck().IsForwarder
 	}
+	o.Settings.db.Store(o.DB)
 	unfollow, err := o.Settings.Open(ctx, o.DB)
 	if err != nil {
 		return nil, err
@@ -155,24 +156,4 @@ func Open(ctx context.Context, o *Options) (s *Service, err error) {
 func (s *Service) Close(ctx context.Context) error {
 	defer s.unfollow()
 	return errors.Join(s.Shutdown(ctx), s.limiter.Shutdown(ctx))
-}
-
-// clientAddr is how a request reached the app. The gates let no request
-// through to the accounts that does not count as HTTPS.
-func clientAddr(trusted func() []netip.Prefix) func(*http.Request) access.ClientAddr {
-	return func(r *http.Request) access.ClientAddr {
-		var from []netip.Prefix
-		if trusted != nil {
-			from = trusted()
-		}
-		c := httpserver.ResolveClient(r, from...)
-		a := access.ClientAddr{
-			Peer: c.Peer, Direct: !c.ForwardingSeen,
-			Secure: httpserver.CountsAsHTTPS(r.Context()) || r.TLS != nil && !c.PeerTrusted,
-		}
-		if c.Forwarded {
-			a.Forwarded = c.IP
-		}
-		return a
-	}
 }

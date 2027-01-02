@@ -10,7 +10,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"errors"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -27,6 +26,7 @@ import (
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/storewire/backupapi"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
+	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/signin"
@@ -56,10 +56,6 @@ type Config struct {
 	// Backups are the calls over the backups. In the hold state, too, somebody brings one back.
 	Backups *backupapi.Calls
 	File    func() (*sqlitestore.DB, error)
-	// Certs are the HTTPS port's certificates, and Trusted the proxies whose
-	// word on a client is taken.
-	Certs   *httpserver.Certs
-	Trusted *httpserver.TrustedProxies
 	// KeyGone reports that the key file is not in its place and only the app's memory has its key.
 	// nil is never.
 	KeyGone func(ctx context.Context) bool
@@ -72,18 +68,13 @@ type Config struct {
 	Held func(ctx context.Context) (stored, access []health.Condition)
 	// Version is this build, as the API's version call says it.
 	Version string
-	// Addr and PlainAddr are LISTEN_ADDR and PLAIN_LISTEN_ADDR, and OpsAddr is
-	// OPS_LISTEN_ADDR, each "" for its default.
-	Addr, PlainAddr, OpsAddr string
-	// Hosts are the names of ALLOWED_HOSTS, for the ops listener.
-	Hosts []string
-	Deps  Deps
+	Deps    Deps
 	// TorznabWriteTimeout is the Torznab tree's write deadline; 0 is the UI
 	// tree's.
 	TorznabWriteTimeout time.Duration
 }
 
-// Server is the ports' handlers and their binding.
+// Server is what the ports answer.
 type Server struct {
 	handler http.Handler
 	// api is nil while the people's file does not open.
@@ -94,8 +85,8 @@ type Server struct {
 	cfg                      *Config
 	errors                   httpserver.ErrorResponder
 	names                    httpserver.CredentialNames
-	// ready holds from the start of serving to the pre-drain hook, and never
-	// in the hold state, whose store did not open.
+	// ready holds from the start of serving to the drain, and never in the
+	// hold state, whose store did not open.
 	ready atomic.Bool
 }
 
@@ -204,18 +195,6 @@ func (s *Server) Moved(part string, persons ...string) {
 	}
 }
 
-// Handlers are what the HTTPS port and the plain one answer, the plain one
-// leading to httpsPort.
-func (s *Server) Handlers(httpsPort int) (https, plain http.Handler, err error) {
-	gates := s.gates()
-	secure, err1 := httpserver.HTTPSGate(gates)
-	open, err2 := httpserver.HTTPGate(gates, httpsPort)
-	if err := errors.Join(err1, err2); err != nil {
-		return nil, nil, err
-	}
-	return s.port(secure), s.port(open), nil
-}
-
 // isFeed reports a request of the Torznab tree.
 func isFeed(r *http.Request) bool { return feedscope.For(r.Host, r.URL.Path) != "" }
 
@@ -252,9 +231,9 @@ func noStore(next http.Handler) http.Handler {
 	})
 }
 
-// gates is the one configuration of both ports' gates. What a gate refuses of
-// the feed is Torznab's own error, which the arrs read only at 200.
-func (s *Server) gates() httpserver.GateConfig {
+// Site is what the two product ports answer. What a gate refuses of the feed is Torznab's own
+// error, which the arrs read only at 200.
+func (s *Server) Site() *httpserver.Site {
 	surfaces := make([]httpserver.ProtocolSurface, 0, 2)
 	for _, scope := range feedscope.Names() {
 		surfaces = append(surfaces, httpserver.ProtocolSurface{
@@ -264,11 +243,9 @@ func (s *Server) gates() httpserver.GateConfig {
 			},
 		})
 	}
-	return httpserver.GateConfig{
-		Certs: s.cfg.Certs, Trusted: s.cfg.Trusted, Surfaces: surfaces, Logger: s.log,
+	return &httpserver.Site{
+		Handler: s.handler, Surfaces: surfaces, PagePolicy: csp, Drain: s.drain,
 		CredentialNames: func() httpserver.CredentialNames { return s.names },
-		Security:        []httpserver.SecurityOption{httpserver.WithCSP(csp), httpserver.WithReferrerPolicy("same-origin")},
-		HSTS:            httpserver.HSTS{MaxAge: hstsFor},
 		Errors: func(w http.ResponseWriter, r *http.Request, status int, code errcode.Code, msg string) {
 			if isFeed(r) {
 				indexer.WriteError(w, feedRefusal(code))
@@ -276,6 +253,14 @@ func (s *Server) gates() httpserver.GateConfig {
 			}
 			s.errors(w, r, status, code, msg)
 		},
+		Log: []httpserver.LogOption{
+			httpserver.WithSkipPaths(wirespec.Prefix+"/lists/live", wirespec.Prefix+"/lists/now"),
+			httpserver.WithSkipFunc(isFeed), httpserver.WithPathFunc(routeOf), httpserver.WithRecordRouteMetric(s.cfg.Deps.RecordHTTP),
+		},
+		Recover: []httpserver.RecoverOption{httpserver.WithRecoverResponder(func(w http.ResponseWriter, r *http.Request, _ int, _ errcode.Code, _ string) {
+			setAPIPolicy(w)
+			writeError(w, r, &httpwire.Error{Code: wire.CodeInternal})
+		})},
 	}
 }
 
@@ -284,33 +269,38 @@ func (s *Server) gates() httpserver.GateConfig {
 func feedRefusal(code errcode.Code) string {
 	switch code {
 	case wire.CodeHostNotAllowed:
-		return "seadex-scout does not answer on this address. Use its IP address in the feed URL, or add this host name to " + wire.AllowedHostsVar + " and restart."
+		return "seadex-scout does not answer on this address. Use its IP address in the feed URL, or add this host name to " + wirespec.OtherNames + "."
 	case wire.CodeAuthHTTPSRequired:
 		return "seadex-scout answers the feed over plain HTTP only to another machine of the home network. A program on the same server takes the container's name in one Docker network, or https:// and the port of the web UI."
 	}
 	return "seadex-scout refuses this feed address: " + string(code)
 }
 
-// port is the chain of one port behind gate.
-func (s *Server) port(gate httpserver.Middleware) http.Handler {
-	return httpserver.Chain(s.handler,
-		httpserver.Logging(httpserver.WithLogger(s.log), httpserver.WithSkipPaths(wirespec.Prefix+"/lists/live", wirespec.Prefix+"/lists/now"),
-			httpserver.WithSkipFunc(isFeed), httpserver.WithPathFunc(routeOf),
-			httpserver.WithClientIPFunc(func(r *http.Request) string {
-				return httpserver.ResolveClient(r, s.cfg.Trusted.Live()...).IP.String()
-			}),
-			httpserver.WithRecordRouteMetric(s.cfg.Deps.RecordHTTP)),
-		httpserver.Recoverer(httpserver.WithRecoverLogger(s.log), httpserver.WithRecoverResponder(func(w http.ResponseWriter, r *http.Request, _ int, _ errcode.Code, _ string) {
-			setAPIPolicy(w)
-			writeError(w, r, &httpwire.Error{Code: wire.CodeInternal})
-		})),
-		gate)
+// shown are the parts of a route whose value the log has, one of a few that somebody looks for.
+var shown = map[string]func(value string) bool{
+	"{arr}":       func(v string) bool { return slices.Contains(wire.Arr("").Values(), v) },
+	"{component}": knownComponent,
 }
 
-// routeOf names a request by the path of the pattern it matched, never by what
-// the caller typed.
+func knownComponent(id string) bool {
+	_, key, err := healthstate.ParseComponentID(id)
+	return err == nil && (key == "" || slices.Contains(wire.Arr("").Values(), key) || slices.Contains(feedscope.Names(), key))
+}
+
+// routeOf names a request by the path of the pattern it matched, and never by what the caller
+// typed, which can be a key, but for the values of shown.
 func routeOf(r *http.Request) string {
-	return cmp.Or(r.Pattern[strings.IndexByte(r.Pattern, ' ')+1:], "(no route)")
+	route := r.Pattern[strings.IndexByte(r.Pattern, ' ')+1:]
+	if route == "" {
+		return "(no route)"
+	}
+	parts, typed := strings.Split(route, "/"), strings.Split(r.URL.Path, "/")
+	for i := range min(len(parts), len(typed)) {
+		if known := shown[parts[i]]; known != nil && known(typed[i]) {
+			parts[i] = typed[i]
+		}
+	}
+	return strings.Join(parts, "/")
 }
 
 // csp is the API policy, which every answer but the web UI's own carries; the

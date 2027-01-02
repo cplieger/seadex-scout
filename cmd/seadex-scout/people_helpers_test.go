@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/base32"
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/totp"
 	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/seadex-scout/internal/server/porttest"
 	"github.com/cplieger/seadex-scout/internal/signin"
 )
 
@@ -154,7 +156,7 @@ func (p *passHarness) ports(t harnessT) (https, plain http.Handler) {
 	p.portsMu.Lock()
 	defer p.portsMu.Unlock()
 	if p.portsOf != srv {
-		if p.https, p.plain, err = srv.Handlers(29300); err != nil {
+		if p.https, p.plain, err = porttest.Handlers(p.c.reach.ports.Load(), srv.Site(), slog.Default()); err != nil {
 			t.Fatalf("the ports: %v", err)
 		}
 		p.portsOf = srv

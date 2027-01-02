@@ -369,6 +369,7 @@ func productCases(t *testing.T, f *readsFixture, api *httpwire.API, dropped uint
 		"address": `{"value":{"address":"","aliases":["https://scout.example.org"]}}`,
 		"factors": `{"value":{"second_factor":true,"owner_passwords_only":true}}`,
 		"stay":    `{"value":{"trusted_days":7,"other_minutes":60}}`,
+		"reach":   `{"value":{"trusted_proxies":[],"monitoring_names":["prometheus.lan"],"certificate_path":"","key_path":""}}`,
 	} {
 		row, at := "signin."+section, "/api/signin/"+section
 		get(row+".get", "", allKey, at)

@@ -1252,7 +1252,7 @@ func TestAFailedStartSaysWhatHelps(t *testing.T) {
 		"a full disk":      {at(syscall.ENOSPC), ""},
 		"a forbidden port": {&net.OpError{Op: "listen", Net: "tcp", Err: os.NewSyscallError("bind", syscall.EACCES)}, ""},
 		"a port in use": {
-			&server.PortError{Err: fmt.Errorf("cannot listen on LISTEN_ADDR: %w", syscall.EADDRINUSE)},
+			&portError{fmt.Errorf("cannot listen on LISTEN_ADDR: %w", syscall.EADDRINUSE)},
 			"cannot listen on LISTEN_ADDR: address already in use; stop the program that has it",
 		},
 		"no mounted folder": {sqlitestore.ErrNotMounted, "the data folder is not mounted"},

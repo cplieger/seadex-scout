@@ -428,10 +428,7 @@ func TestTheLoopsLookAtTheKeyFile(t *testing.T) {
 		p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 		p.close(t)
 		held := &store.OpenError{Why: "damaged", Err: errors.New("made-up"), Files: p.c.db.db.Files()}
-		re, kf, err := holdReach(t.Context(), &p.deps, held)
-		if err != nil {
-			t.Fatal(err)
-		}
+		re, kf := holdReach(t.Context(), &p.deps, held)
 		t.Cleanup(func() { _ = re.close(); closeKeyFile(kf) })
 		if kf.Sealer().KeyIDs().Current == "" {
 			t.Fatal("the key file did not open")

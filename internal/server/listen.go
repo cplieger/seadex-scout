@@ -2,40 +2,11 @@ package server
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"net"
-	"net/http"
-	"strconv"
-	"sync"
-	"time"
 
-	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpserver/v3"
-	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-// The product ports' limits. WriteTimeout stays 0 because a line of the
-// live lists is long-lived; each tree sets its own write deadline instead.
-const (
-	readHeaderTimeout = 15 * time.Second
-	readTimeout       = 30 * time.Second
-	idleTimeout       = 120 * time.Second
-	// maxHeaderBytes bounds the request line plus headers, the allocation a
-	// caller can force before any authentication.
-	maxHeaderBytes = 16 << 10
-	// shutdownGrace is what a request has to end in once the shutdown starts,
-	// and cutOffWait what one then cut off has: together well below the 10 s
-	// Docker gives the whole stop.
-	shutdownGrace = 3 * time.Second
-	cutOffWait    = 2 * time.Second
-	// hstsFor is the shortest time httpserver's gates take.
-	hstsFor = 365 * 24 * time.Hour
-)
-
-// The listeners' settings, as a bind or clash error names them, and their
-// defaults.
+// The variables of the ports' addresses, and what one that is not set means.
 const (
 	ListenVar      = "LISTEN_ADDR"
 	PlainListenVar = "PLAIN_LISTEN_ADDR"
@@ -45,169 +16,35 @@ const (
 	defaultOpsAddr = ":29301"
 )
 
-// OpsAddr is the ops listener's address from OPS_LISTEN_ADDR's raw value:
-// edge spaces cut, and [defaultOpsAddr] for a blank one. The daemon and the
-// health subcommand both read it here.
+// Addrs are the ports' addresses from the raw values of the variables.
+func Addrs(https, plain, ops string) httpserver.PortAddrs {
+	return httpserver.PortAddrs{HTTPS: httpserver.ListenAddr(https, defaultAddr), Plain: httpserver.ListenAddr(plain, defaultPlain), Ops: OpsAddr(ops)}
+}
+
+// OpsAddr is the ops port's address from OPS_LISTEN_ADDR's raw value, which the health subcommand
+// reads here too.
 func OpsAddr(raw string) string { return httpserver.ListenAddr(raw, defaultOpsAddr) }
 
-// WebPort is the port of the web UI from LISTEN_ADDR's raw value.
-func WebPort(raw string) string {
-	_, port, _ := net.SplitHostPort(httpserver.ListenAddr(raw, defaultAddr)) // Listen refuses one that has none
-	return port
+// Ops has c answer with s on the ops port.
+func (s *Server) Ops(c *httpserver.PortsConfig) {
+	c.Metrics, c.Healthz, c.Readyz = s.metrics, s.healthz, s.readyz
 }
 
-// Listeners are the bound ports, served by [Listeners.Serve].
-type Listeners struct {
-	s            *Server
-	ops          *httpserver.Ops
-	https, plain httpserver.Served
-	// running is read-locked by each request of the product ports while it runs.
-	running sync.RWMutex
+// Serve answers on ports until ctx ends or a port fails, and returns when no request runs any
+// more. /readyz answers ready from now to the drain, outside the hold state.
+func (s *Server) Serve(ctx context.Context, ports *httpserver.Ports) error {
+	s.ready.Store(s.cfg.Hold == "")
+	defer s.ready.Store(false)
+	return ports.Run(ctx, s.Site())
 }
 
-// Listen binds the HTTPS port, the plain one and the ops listener, each by
-// httpserver's bind rule: a port in use is retried for 5 s, any other failure
-// returns at once. The error names the setting, or both settings when two
-// would bind one socket. Nothing is left bound on an error.
-func (s *Server) Listen(ctx context.Context) (l *Listeners, err error) {
-	setting := func(name, addr, fallback string) httpserver.ListenSetting {
-		return httpserver.ListenSetting{Name: name, Addr: httpserver.ListenAddr(addr, fallback)}
+// drain ends the lines of the live lists, which never go idle.
+func (s *Server) drain(ctx context.Context) {
+	s.ready.Store(false)
+	if s.api == nil {
+		return
 	}
-	https, plain, ops := setting(ListenVar, s.cfg.Addr, defaultAddr), setting(PlainListenVar, s.cfg.PlainAddr, defaultPlain), setting(OpsListenVar, s.cfg.OpsAddr, defaultOpsAddr)
-	if clash := httpserver.CheckListenAddrs(https, plain, ops); clash != nil {
-		return nil, &PortError{Err: clash}
-	}
-	l = &Listeners{s: s}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, l.close())
-			l = nil
-		}
-	}()
-	if l.https.Listener, err = httpserver.ListenTLS(ctx, https, s.cfg.Certs); err != nil {
-		return l, &PortError{Err: err}
-	}
-	if l.plain.Listener, err = httpserver.Listen(ctx, plain); err != nil {
-		return l, &PortError{Err: err}
-	}
-	port := l.https.Listener.Addr().(*net.TCPAddr).Port //nolint:errcheck // httpserver.ListenTLS listens on TCP
-	secure, open, err := s.Handlers(port)
-	if err != nil {
-		return l, err
-	}
-	l.https.Server, l.plain.Server = productServer(l.counted(secure)), productServer(l.counted(open))
-	s.log.Info("app.listener.opened", "serves", "web UI and API", "addr", l.https.Listener.Addr().String(), "url", uiURL(https.Addr, port))
-	s.log.Info("app.listener.opened", "serves", "Torznab feed over plain HTTP", "addr", l.plain.Listener.Addr().String())
-	l.ops, err = httpserver.ListenOps(ctx, httpserver.OpsConfig{
-		Metrics: s.metrics, Healthz: s.healthz, Readyz: s.readyz, Errors: opsError, Logger: s.log,
-		Setting: ops.Name, Addr: ops.Addr, Hosts: s.cfg.Hosts, HostsSetting: wire.AllowedHostsVar,
-	})
-	if err != nil {
-		return l, &PortError{Err: err}
-	}
-	s.log.Info("app.listener.opened", "serves", "/healthz, /readyz and /metrics", "addr", l.ops.Addr().String())
-	return l, nil
-}
-
-// PortError is a port that does not open. Its text is the library's, which names the
-// variable of the port and a fixed reason, never what stands in the variable.
-type PortError struct{ Err error }
-
-func (e *PortError) Error() string { return e.Err.Error() }
-func (e *PortError) Unwrap() error { return e.Err }
-
-func (l *Listeners) close() error {
-	var errs []error
-	for _, s := range []httpserver.Served{l.https, l.plain} {
-		if s.Listener != nil {
-			errs = append(errs, s.Listener.Close())
-		}
-	}
-	return errors.Join(errs...)
-}
-
-func productServer(h http.Handler) *http.Server {
-	srv := httpserver.New(h)
-	srv.ReadHeaderTimeout, srv.ReadTimeout, srv.WriteTimeout = readHeaderTimeout, readTimeout, 0
-	srv.IdleTimeout, srv.MaxHeaderBytes = idleTimeout, maxHeaderBytes
-	return srv
-}
-
-// Serve serves the ports until ctx ends, then drains the product ports
-// within their grace and stops the ops listener last, so /healthz answers
-// through the drain. /readyz answers ready from now to the drain, outside
-// the hold state. It returns once all have stopped and no request runs any
-// more: one that outlasts the grace is cut off.
-func (l *Listeners) Serve(ctx context.Context) error {
-	// The lines of the live lists never go idle, so Shutdown would wait out its
-	// grace on them unless they end as the shutdown starts.
-	if l.s.api != nil {
-		l.https.Server.RegisterOnShutdown(l.s.endLines)
-	}
-	l.s.ready.Store(l.s.cfg.Hold == "")
-	options := []httpserver.RunOption{
-		httpserver.WithShutdownGrace(shutdownGrace),
-		httpserver.WithPreDrain(func(context.Context) { l.s.ready.Store(false) }),
-	}
-	l.https.Options, l.plain.Options = options, options
-	err := httpserver.RunWithOps(ctx, l.ops, l.https, l.plain)
-	if err != nil {
-		err = fmt.Errorf("server: %w", err)
-		for _, s := range []*http.Server{l.https.Server, l.plain.Server} {
-			_ = s.Close() // ends each request's context
-		}
-	}
-	idle := make(chan struct{})
-	go func() {
-		l.running.Lock()
-		close(idle)
-	}()
-	select {
-	case <-idle:
-	case <-time.After(cutOffWait):
-		l.s.log.Warn("lifecycle.part.cut", "stage", "ports", "detail", "a request still runs after it was cut off; the shutdown goes on")
-	}
-	return err
-}
-
-func (l *Listeners) counted(h http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		l.running.RLock()
-		defer l.running.RUnlock()
-		h.ServeHTTP(w, r)
-	})
-}
-
-// opsError answers the ops listener's own refusals in the error envelope.
-func opsError(w http.ResponseWriter, r *http.Request, _ int, code errcode.Code, _ string) {
-	setAPIPolicy(w)
-	switch code {
-	case wire.CodeNotFound:
-		writeError(w, r, &httpwire.Error{Code: wire.CodeNotFound, Message: "no such route"})
-	case wire.CodeMethodNotAllowed:
-		writeError(w, r, &httpwire.Error{Code: wire.CodeMethodNotAllowed, Message: "this method is not allowed here"})
-	case wire.CodeHostNotAllowed:
-		writeError(w, r, &httpwire.Error{Code: wire.CodeHostNotAllowed, Message: "seadex-scout does not answer on this address"})
-	default:
-		writeError(w, r, &httpwire.Error{Code: wire.CodeInternal})
-	}
-}
-
-func (s *Server) endLines() {
-	ctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
-	defer cancel()
 	if err := s.api.Shutdown(ctx); err != nil {
-		s.log.Warn("live.lists.timed_out", "detail", "the lines of the live lists did not end within the shutdown grace", "error", err)
+		s.log.Warn("live.lists.timed_out", "detail", "the lines of the live lists did not end within the time of the stop", "error", err)
 	}
-}
-
-// uiURL is the address a browser opens, for the start line: addr's host with
-// the bound port, and localhost for an address with no host, which listens on
-// every interface. addr is one Listen bound, so it splits.
-func uiURL(addr string, port int) string {
-	host, _, _ := net.SplitHostPort(addr)
-	if host == "" {
-		host = "localhost"
-	}
-	return "https://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/"
 }

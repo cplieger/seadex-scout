@@ -72,6 +72,7 @@ How you sign in has settings of its own, which lie beside your account and stay 
 
 - `GET` and `PUT /api/signin/address`: `address`, where you open seadex-scout, or empty, and `aliases`, the further names it answers to.
 - `GET` and `PUT /api/signin/factors`: `second_factor`, whether everybody needs one, `true` at first, and `owner_passwords_only`, which changes nothing in an app with one owner.
+- `GET` and `PUT /api/signin/reach`: `trusted_proxies`, the reverse proxies in front of seadex-scout, `monitoring_names`, the names your monitoring calls port `29301` by, and `certificate_path` with `key_path`, [a certificate of your own](https://github.com/cplieger/seadex-scout/blob/main/docs/hardening.md#a-certificate-of-your-own), both empty for none.
 - `GET` and `PUT /api/signin/stay`: `trusted_days`, 7 at first, and `other_minutes`, 30 at first: how long a sign-in lasts without use.
 
 They are read and saved like the sections above, with a tag, a `check` before the save, `GET /api/signin/changes` for the history, and `GET /api/signin/sections`. A key with the right `settings` reads them. Only the owner saves them, signed in a moment ago, and never a key.

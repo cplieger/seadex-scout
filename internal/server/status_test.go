@@ -13,7 +13,6 @@ import (
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/health/v2"
-	"github.com/cplieger/go/httpserver/v3"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/seadex-scout/internal/callfail"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
@@ -484,8 +483,8 @@ func TestHealthWork(t *testing.T) {
 // its place, and the worst first.
 func TestHealthAccess(t *testing.T) {
 	f := newReadsFixture(t)
-	facts := healthstate.AccessFacts{}
-	f.rd.Access = func(context.Context) []health.Condition { return facts.Conditions() }
+	var wrong []health.Condition
+	f.rd.Access = func(context.Context) []health.Condition { return wrong }
 	component := func(t *testing.T) wire.Component {
 		t.Helper()
 		var got status.Status
@@ -504,10 +503,10 @@ func TestHealthAccess(t *testing.T) {
 	if d := f.detail(t, "access"); d.Access == nil || d.Access.Conditions == nil || len(d.Access.Conditions) != 0 {
 		t.Errorf("its detail = %+v, want an empty list", d.Access)
 	}
-	facts = healthstate.AccessFacts{
-		Names:   httpserver.AuthorityRefusals{Aliases: []int{1}, Since: readsT0},
-		Proxies: httpserver.ProxyRefusals{Positions: []int{0}, RefusedSince: readsT0},
-	}
+	wrong = healthstate.AccessConditions(time.Time{}, []health.Condition{
+		{Code: "host_list_refused", ID: "alias.1", Level: health.LevelWarning, Since: readsT0},
+		{Code: "trusted_proxies_refused", ID: "0", Level: health.LevelProblem, Since: readsT0},
+	})
 	if c := component(t); c.State != wire.HealthFailing || c.Reason != "trusted_proxies_refused" {
 		t.Errorf("access = %+v, want failing trusted_proxies_refused", c)
 	}

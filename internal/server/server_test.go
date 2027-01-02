@@ -78,7 +78,9 @@ func testServer(t *testing.T, cfg *Config) (*Server, *bytes.Buffer) {
 	if cfg.Deps.Metrics == nil {
 		cfg.Deps.Metrics = treeHandler("metrics")
 	}
-	withPorts(t, cfg)
+	if cfg.Keys == nil {
+		cfg.Keys = sealed.NewEphemeral()
+	}
 	if cfg.People == nil {
 		cfg.People = newCredentials(t, storetest.Open(t)).people
 	}
@@ -124,8 +126,8 @@ func serve(h http.Handler, method, host, target string, hdr http.Header) *httpte
 }
 
 func TestProductPortSplitsIntoTwoTrees(t *testing.T) {
-	s, _ := testServer(t, &Config{Hosts: []string{"nyaa.example.com", "ab.example.com"}})
-	h := secure(t, s)
+	s, _ := testServer(t, &Config{})
+	h := secure(t, s, "nyaa.example.com", "ab.example.com")
 	for _, tc := range []struct{ host, target, want string }{
 		{"192.0.2.10:29300", "/nyaa/api?t=caps", "torznab"},
 		{"192.0.2.10:29300", "/ab", "torznab"},
@@ -182,11 +184,11 @@ func torznabError(code int, description string) string {
 // TestTorznabHostCheck: the Torznab tree checks the Host as the UI tree
 // does, admitting an IP literal, localhost and a listed name, a nyaa. or
 // ab. one included, and refuses any other with 200 and Newznab's code 900
-// naming the IP address and ALLOWED_HOSTS, logged once, so a
+// naming the IP address and where a name is added, logged once, so a
 // page on another site cannot reach the feed through a DNS name it controls.
 func TestTorznabHostCheck(t *testing.T) {
-	s, _ := testServer(t, &Config{Hosts: []string{"nyaa.lan", "ab.example.com"}})
-	h := secure(t, s)
+	s, _ := testServer(t, &Config{})
+	h := secure(t, s, "nyaa.lan", "ab.example.com")
 	var buf bytes.Buffer
 	before := slog.Default() // where httpserver's names log
 	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
@@ -214,9 +216,8 @@ func TestTorznabHostCheck(t *testing.T) {
 			t.Errorf("%s %s = %d %q, want 200 with the feed's host refusal", tc.host, tc.target, w.Code, body)
 		}
 	}
-	if !strings.Contains(feedRefusal(wire.CodeHostNotAllowed), "IP address") || !strings.Contains(feedRefusal(wire.CodeHostNotAllowed), wire.AllowedHostsVar) ||
-		strings.Contains(feedRefusal(wire.CodeHostNotAllowed), "Settings") {
-		t.Errorf("the feed's refusal %q, want the IP address and %s and no settings page", feedRefusal(wire.CodeHostNotAllowed), wire.AllowedHostsVar)
+	if !strings.Contains(feedRefusal(wire.CodeHostNotAllowed), "IP address") || !strings.Contains(feedRefusal(wire.CodeHostNotAllowed), "Settings, Security") {
+		t.Errorf("the feed's refusal %q, want the IP address and where a name is added", feedRefusal(wire.CodeHostNotAllowed))
 	}
 	if n := strings.Count(buf.String(), "httpserver.host.refused"); n != 3 {
 		t.Errorf("%d host refusal lines for 3 refusals:\n%s", n, &buf)
@@ -318,8 +319,8 @@ func TestTorznabRefusesANonCanonicalPath(t *testing.T) {
 }
 
 func TestUIHostCheck(t *testing.T) {
-	s, _ := testServer(t, &Config{Hosts: []string{"nas.lan", "seadex.example.com"}})
-	h := secure(t, s)
+	s, _ := testServer(t, &Config{})
+	h := secure(t, s, "nas.lan", "seadex.example.com")
 	for _, host := range []string{"192.0.2.10:29300", "[2001:db8::1]:29302", "localhost:29302", "nas.lan", "NAS.lan:29302", "seadex.example.com"} {
 		t.Run("admits "+host, func(t *testing.T) {
 			w := serve(h, http.MethodGet, host, "/api/openapi.json", nil)
@@ -345,7 +346,7 @@ func TestUIHostCheck(t *testing.T) {
 		if w.Code != http.StatusForbidden || env.Code != wire.CodeHostNotAllowed {
 			t.Errorf("Host rebind.example = %d %s, want 403 host_not_allowed", w.Code, env.Code)
 		}
-		if !strings.Contains(env.Remediation, "ALLOWED_HOSTS") {
+		if !strings.Contains(env.Remediation, "Settings, Security") {
 			t.Errorf("remediation %q does not say where a name is added", env.Remediation)
 		}
 	})
@@ -390,7 +391,7 @@ func TestUIChainHeaders(t *testing.T) {
 		w := serve(secure(t, plain), http.MethodGet, "192.0.2.10:29300", "/api/openapi.json", nil)
 		for k, want := range map[string]string{
 			"Content-Security-Policy": wantCSP,
-			"Referrer-Policy":         "same-origin",
+			"Referrer-Policy":         "no-referrer",
 			"X-Content-Type-Options":  "nosniff",
 			"Cache-Control":           "no-store",
 		} {
@@ -487,7 +488,9 @@ func TestAPIPolicy(t *testing.T) {
 // answers so, and the feed, the pages and the ops listener go on.
 func TestPeopleUnreadable(t *testing.T) {
 	cfg := &Config{Log: slog.New(slog.DiscardHandler), Torznab: treeHandler("torznab"), UI: treeHandler("page")}
-	withPorts(t, cfg)
+	if cfg.Keys == nil {
+		cfg.Keys = sealed.NewEphemeral()
+	}
 	s, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -536,14 +539,14 @@ func gatewayPeer(t *testing.T) string {
 }
 
 func TestPlainPort(t *testing.T) {
-	s, _ := testServer(t, &Config{Hosts: []string{"seadex-scout", "nyaa.lan"}})
+	s, _ := testServer(t, &Config{})
 	const lan, abroad = "192.168.1.20:40000", "198.51.100.7:40000"
 	ask := func(method, peer, host, target string, hdr http.Header) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, target, nil)
 		r.RemoteAddr, r.Host = peer, host
 		maps.Copy(r.Header, hdr)
 		w := httptest.NewRecorder()
-		plainPort(t, s).ServeHTTP(w, r)
+		plainPort(t, s, "seadex-scout", "nyaa.lan").ServeHTTP(w, r)
 		return w
 	}
 	t.Run("the feed", func(t *testing.T) {
@@ -665,12 +668,8 @@ func TestUnsafeRoutesRefuse(t *testing.T) {
 // and the peer itself where no trusted one does; it names the route by its
 // pattern, never what the caller typed.
 func TestAccessLogNamesTheClient(t *testing.T) {
-	proxies, refused := httpserver.NewTrustedProxies(context.Background(), []string{"172.18.0.2"}, slog.New(slog.DiscardHandler))
-	if len(refused) > 0 {
-		t.Fatalf("refused %v", refused)
-	}
-	t.Cleanup(func() { _ = proxies.Close() })
-	s, buf := testServer(t, &Config{Trusted: proxies})
+	s, buf := testServer(t, &Config{})
+	behind := overHTTPSAlone(asked(t, s, "a proxy", &httpserver.PortSettings{TrustedProxies: []string{"172.18.0.2"}}).https)
 	for _, tc := range []struct{ name, remote, xff, want string }{
 		{name: "a direct LAN peer", remote: "192.168.1.50:40000", want: "192.168.1.50"},
 		{name: "a proxy that hands on a LAN client", remote: "172.18.0.2:40000", xff: "192.168.1.50", want: "192.168.1.50"},
@@ -684,11 +683,30 @@ func TestAccessLogNamesTheClient(t *testing.T) {
 				r.Header.Set("X-Forwarded-For", tc.xff)
 				r.Header.Set("X-Forwarded-Proto", "https")
 			}
-			secure(t, s).ServeHTTP(httptest.NewRecorder(), r)
+			behind.ServeHTTP(httptest.NewRecorder(), r)
 			if l := buf.String(); !strings.Contains(l, "client_ip="+tc.want) || strings.Contains(l, "424242") || !strings.Contains(l, "/api/entries/{al_id}") {
 				t.Errorf("the line, want client_ip=%s and the route's pattern alone:\n%s", tc.want, l)
 			}
 		})
+	}
+}
+
+// TestAccessLogSaysWhichArr: the log has the values of a route that somebody looks for, and of no
+// other part, nor an address that no route has, since either can be a key that was pasted there.
+func TestAccessLogSaysWhichArr(t *testing.T) {
+	s, buf := testServer(t, &Config{})
+	for asked, want := range map[string]string{
+		"/api/status/components/arr:sonarr":      "path=/api/status/components/arr:sonarr ",
+		"/api/status/components/store":           "path=/api/status/components/store ",
+		"/api/status/components/made-up-key":     "path=/api/status/components/{component} ",
+		"/api/status/components/arr:made-up-key": "path=/api/status/components/{component} ",
+		"/api/made-up-key":                       "path=\"(no route)\" ",
+	} {
+		buf.Reset()
+		serve(secure(t, s), http.MethodGet, "192.0.2.10:29300", asked, nil)
+		if l := buf.String(); !strings.Contains(l, want) || strings.Contains(l, "made-up-key") {
+			t.Errorf("GET %s is logged as %s, want %s", asked, l, want)
+		}
 	}
 }
 
@@ -714,7 +732,9 @@ func TestRecovererAnswersTheEnvelope(t *testing.T) {
 // /metrics answers 404 on the ops listener and the table still binds.
 func TestMetricsUnset(t *testing.T) {
 	cfg := &Config{Log: slog.New(slog.DiscardHandler)}
-	withPorts(t, cfg)
+	if cfg.Keys == nil {
+		cfg.Keys = sealed.NewEphemeral()
+	}
 	s, err := New(cfg)
 	if err != nil {
 		t.Fatalf("New with no metrics handler: %v", err)

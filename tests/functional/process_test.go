@@ -122,7 +122,7 @@ func TestADamagedStoreHoldsTheProgram(t *testing.T) {
 	}
 	d := startProgram(t, u.env(dir), freeAddr(t))
 	d.logs.wait(t, "line of the closed store", 1, withMsg("store.file.open_failed"))
-	d.logs.wait(t, "listening line", 3, withMsg("app.listener.opened"))
+	d.logs.wait(t, "line of the open ports", 1, withMsg("httpserver.ports.opened"))
 	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 		code, body := d.getOps(t, "/healthz")
 		if code == http.StatusServiceUnavailable && strings.Contains(string(body), `["store_unreadable: `) {

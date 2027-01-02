@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/go/storewire/reachapi"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -23,7 +24,7 @@ func mustCatalog() *httpwire.Catalog {
 	for code, advice := range settings.AddressCodes() {
 		addresses[code] = refused(400, advice)
 	}
-	c, err := httpwire.NewCatalog(appCodes, addresses, accesswire.Specs(), accesswire.RouteSpecs())
+	c, err := httpwire.NewCatalog(appCodes, addresses, reachapi.Specs(), accesswire.Specs(), accesswire.RouteSpecs())
 	if err != nil {
 		panic(err)
 	}
@@ -52,9 +53,11 @@ func failure(status int, noEffect bool, remediation string) httpwire.Spec {
 	return httpwire.Spec{Status: status, NoEffect: noEffect, Remediation: remediation, Detail: reflect.TypeFor[wire.ArrFailure]()}
 }
 
-// hostRefusal is host_not_allowed in httpserver's words, naming the variable
-// that lists the names the app answers to.
-var hostRefusal = httpwire.PlainSpecs(httpserver.HostRefusalSpecs(wire.AllowedHostsVar))[wire.CodeHostNotAllowed]
+// OtherNames is where somebody adds a name that the app answers to.
+const OtherNames = "the other names of seadex-scout in Settings, Security"
+
+// hostRefusal is host_not_allowed in httpserver's words, over OtherNames.
+var hostRefusal = httpwire.PlainSpecs(httpserver.HostRefusalSpecs(OtherNames))[wire.CodeHostNotAllowed]
 
 // appCodes are seadex-scout's own codes, with host_not_allowed in
 // httpserver's words over its sources and outcome_unknown in seadex-scout's,

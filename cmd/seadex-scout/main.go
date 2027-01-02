@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -42,7 +43,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/server"
-	"github.com/cplieger/seadex-scout/internal/shutdown"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
@@ -147,7 +147,7 @@ func logFailure(err error, dir string) {
 	if e, ok := errors.AsType[*relativePathError](err); ok {
 		attrs = append(attrs, slog.String("fix", e.Error()))
 	}
-	if e, ok := errors.AsType[*server.PortError](err); ok {
+	if e, ok := errors.AsType[*portError](err); ok {
 		fix := e.Error()
 		if errors.Is(err, syscall.EADDRINUSE) {
 			fix += "; stop the program that has it, or give seadex-scout another one with this variable"
@@ -156,11 +156,14 @@ func logFailure(err error, dir string) {
 	}
 	attrs = append(attrs, folderFix(err, dir)...)
 	ctx := context.Background()
+	_, failed := errors.AsType[*portsFailedError](err)
 	switch {
 	case errors.Is(err, context.Canceled):
 		slog.LogAttrs(ctx, slog.LevelWarn, "app.start.cancelled", attrs...)
 	case errors.Is(err, errUnknownCommit):
 		slog.LogAttrs(ctx, slog.LevelWarn, "app.run.failed", append(attrs, slog.String("stage", "store"), slog.String("detail", "nobody knows whether the last save is on the disk; the next start reads what is there"))...)
+	case failed:
+		slog.LogAttrs(ctx, slog.LevelError, "app.run.failed", append(attrs, slog.String("stage", "ports"), slog.String("detail", "a port failed while seadex-scout ran, so it ended; the next start opens the ports again"))...)
 	default:
 		slog.LogAttrs(ctx, slog.LevelError, "app.start.failed", append(attrs, slog.String("stage", stageOf(err)))...)
 	}
@@ -169,7 +172,7 @@ func logFailure(err error, dir string) {
 // stageOf says at what a start failed.
 func stageOf(err error) string {
 	_, relative := errors.AsType[*relativePathError](err)
-	_, port := errors.AsType[*server.PortError](err)
+	_, port := errors.AsType[*portError](err)
 	_, file := errors.AsType[*fs.PathError](err)
 	switch {
 	case relative:
@@ -330,9 +333,9 @@ func noPassSays(reason string) string {
 
 // --- Daemon mode: passes, the trigger socket and the listener ---
 
-// run wires up the daemon over the data folder dir and runs passes until a signal or an unknown
-// commit ends it. It returns a startup failure, or errUnknownCommit after the
-// shutdown's drain wrote the answers in flight. before are the runs before this one whose store did
+// run wires up the daemon over the data folder dir and runs passes until a signal, a port that
+// fails or an unknown commit ends it. It returns a startup failure, the port's, or
+// errUnknownCommit after the shutdown's drain wrote the answers in flight. before are the runs before this one whose store did
 // not open; this one answers errOpensNow when it was so again and the cause is gone.
 func run(dir string, before *holds) (err error) {
 	sig, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -399,8 +402,7 @@ func run(dir string, before *holds) (err error) {
 		c.indexer.cleanup()
 		return err
 	}
-	listeners, err := srv.Listen(ctx)
-	if err != nil {
+	if err := c.reach.openPorts(ctx, &deps, srv); err != nil {
 		sockets.close()
 		c.indexer.cleanup()
 		return err
@@ -411,13 +413,13 @@ func run(dir string, before *holds) (err error) {
 	adminDone := serveAdmin(ctx, adminLn, c.reach)
 	defer func() { <-adminDone }()
 
-	stopListener := startListener(ctx, listeners)
+	stopPorts := servePorts(ctx, srv, c.reach, end)
 	defer func() {
-		stopListener()
+		stopPorts()
 		c.indexer.cleanup()
 	}()
 
-	cadence, ex := c.cadence, c.ex
+	ex := c.ex
 	defer startTestControl(ctx, ex)()
 	triggerDone := onTrigger(triggerLn, func(ln net.Listener) error { return ex.Serve(ctx, ln) })
 	first := c.firstPass(ctx, deps.open.Build)
@@ -426,7 +428,6 @@ func run(dir string, before *holds) (err error) {
 	// first pass never gates startup health.
 	c.tell(ctx) // the health checks go by what it sees
 	marks.Ready()
-	slog.Info("app.server.started", "cadence", cadenceLabel(cadence.Load()), "indexer", c.fetch.upstream().Configured())
 	c.sayInForce(ctx)
 	if c.db.db.Lost() {
 		sayLost(ctx, c.db.db, c.reach.key.path)
@@ -448,15 +449,16 @@ func run(dir string, before *holds) (err error) {
 	loops.Go(func() { runFeedWatch(ctx, c) })
 
 	<-ctx.Done()
-	if !unknownCommit.Load() { // else nobody has asked for this end, and the store takes no more
+	failed := portFailure(ctx)
+	if failed == nil && !unknownCommit.Load() { // else nobody has asked for this end
 		c.serving(ctx, false)
 	}
 	loops.Wait()
 	ex.Close()
 	<-executorDone
 	<-triggerDone
-	normalShutdown = true
-	return nil
+	normalShutdown = failed == nil
+	return failed
 }
 
 // servingNoted is how long a start and a stop wait for the note of Store.Serving.
@@ -550,12 +552,8 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 		return err
 	}
 	ownHealth(ctx, deps.marks)
-	re, kf, err := holdReach(ctx, deps, held)
+	re, kf := holdReach(ctx, deps, held)
 	defer closeKeyFile(kf)
-	if err != nil {
-		sockets.close()
-		return err
-	}
 	defer func() {
 		if cerr := re.close(); cerr != nil {
 			slog.Error("app.sign_in.stop_failed", "detail", "the sign-in did not stop cleanly", "error", cerr)
@@ -568,34 +566,35 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 		sockets.close()
 		return err
 	}
-	listeners, err := srv.Listen(ctx)
-	if err != nil {
+	if err := re.openPorts(ctx, deps, srv); err != nil {
 		sockets.close()
 		return err
 	}
 	triggerDone := onTrigger(sockets.trigger, func(ln net.Listener) error { return passes.RefuseTrigger(ctx, ln, sqlitestore.CondUnreadable) })
 	adminDone := serveAdmin(ctx, sockets.admin, re)
-	stopListener := startListener(ctx, listeners)
+	var failed atomic.Pointer[portsFailedError]
+	stopPorts := servePorts(ctx, srv, re, func(cause error) {
+		if e, is := errors.AsType[*portsFailedError](cause); is {
+			failed.Store(e)
+		}
+		end()
+	})
 	re.sayHowToSetUp(ctx)
 	opens := serveHold(ctx, deps, held, before.said, loop, heldLook(held, re), func(look int) bool {
 		return look >= min(1<<min(before.count, 10), longestHold) && re.key.gone.Load() == nil && held.MayOpen(deps.dir)
 	})
 	end()
-	stopListener()
+	stopPorts()
 	<-adminDone
 	<-triggerDone
+	if e := failed.Load(); e != nil {
+		return e
+	}
 	if !opens {
 		return nil
 	}
 	slog.Info("store.file.retried", "detail", "the cause for which the store could not be opened is gone, so seadex-scout opens it now", "reason", held.Why)
 	return errOpensNow
-}
-
-func cadenceLabel(c passes.Cadence) string {
-	if interval, ok := c.Interval(); ok {
-		return interval.String()
-	}
-	return "trigger-only"
 }
 
 // installStartSnapshot serves the stored feed from the first request, read in
@@ -612,7 +611,7 @@ func installStartSnapshot(ctx context.Context, db openedStore, served *indexer.F
 
 // ownHealth runs marks' owner in a goroutine until ctx ends, which starts
 // the drain, so /healthz answers 503 "starting or stopping" from then;
-// [server.Listeners.Serve] owns how long it keeps answering. Call it once
+// [httpserver.Ports.Run] owns how long it keeps answering. Call it once
 // every work loop is registered.
 func ownHealth(ctx context.Context, marks *healthmark.Status) {
 	go func() {
@@ -622,34 +621,41 @@ func ownHealth(ctx context.Context, marks *healthmark.Status) {
 	}()
 }
 
-// startListener serves ls in a goroutine, returning the func that stops the
-// listeners and waits until no request runs, which Serve bounds.
-func startListener(ctx context.Context, ls *server.Listeners) func() {
-	listenCtx, stopServer := context.WithCancel(ctx)
+// portsFailedError is a port that failed while the app ran, which ends it: nobody reaches an app
+// without its ports, and its next start opens them again.
+type portsFailedError struct{ error }
+
+func (e *portsFailedError) Unwrap() error { return e.error }
+
+// portFailure is the port that failed and ended the app, nil where something else did.
+func portFailure(ctx context.Context) error {
+	if e, is := errors.AsType[*portsFailedError](context.Cause(ctx)); is {
+		return e
+	}
+	return nil
+}
+
+// servePorts has srv answer on the ports of re in a goroutine, and calls end when one fails. The
+// func it answers stops them and waits until no request runs.
+func servePorts(ctx context.Context, srv *server.Server, re *reach, end func(cause error)) func() {
+	ctx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if err := ls.Serve(listenCtx); err != nil {
-			logListenerStop(listenCtx, err)
+		err := srv.Serve(ctx, re.ports.Load())
+		switch {
+		case err == nil:
+		case ctx.Err() == nil:
+			end(&portsFailedError{err})
+		case errors.Is(err, context.DeadlineExceeded):
+			slog.Warn("lifecycle.part.cut", "stage", "ports", "detail", "the time for the stop was over, so what still ran on the ports was cut off", "error", err, "cause", context.Cause(ctx))
+		default:
+			slog.Warn("app.stop.failed", "stage", "ports", "detail", "the ports did not stop cleanly", "error", err, "cause", context.Cause(ctx))
 		}
 	}()
 	return func() {
-		stopServer()
+		stop()
 		<-done
-	}
-}
-
-// logListenerStop classifies the listener's Run error. An expired shutdown
-// grace means in-flight requests were cut off, which a redeploy does
-// routinely, so it is a WARN like any shutdown; anything else is a fault.
-func logListenerStop(ctx context.Context, err error) {
-	switch {
-	case ctx.Err() != nil && errors.Is(err, context.DeadlineExceeded):
-		slog.Warn("lifecycle.part.cut", "stage", "ports", "detail", "the time for the stop was over, so what still ran on the ports was cut off", "error", err, "cause", context.Cause(ctx))
-	case shutdown.Is(ctx, err):
-		slog.Warn("app.listener.stopped", "error", err, "cause", context.Cause(ctx))
-	default:
-		slog.Error("app.listener.failed", "error", err)
 	}
 }
 

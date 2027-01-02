@@ -181,11 +181,11 @@ func (p *passHarness) heldFiles(t *testing.T) (files *store.Files, end func()) {
 	if err != nil || oerr == nil || oerr.Why != "damaged" {
 		t.Fatalf("open = hold %v, error %v; want the hold state", oerr, err)
 	}
-	re, kf, err := holdReach(t.Context(), &p.deps, oerr)
-	if err != nil {
-		t.Fatal(err)
-	}
+	re, kf := holdReach(t.Context(), &p.deps, oerr)
 	srv, err := holdServer(&p.deps, oerr, re, newConditionLog())
+	if err == nil {
+		err = re.openPorts(t.Context(), &p.deps, srv)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

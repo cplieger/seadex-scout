@@ -525,7 +525,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	fetch := newFetchConfig(ctx, &parts, inForce.secrets, d.clock.Now, gs, prowlarr, calls)
 	ups := indexer.Upstreams{Live: fetch.upstream, Calls: calls, Redact: secrets.text}
 	var re *reach // opened below, before a port serves
-	bi := buildIndexer(&db, &d.schema, &ups, prowlarr, d.clock.Now, func() []netip.Prefix { return re.trusted.Live() })
+	bi := buildIndexer(&db, &d.schema, &ups, prowlarr, d.clock.Now, func() []netip.Prefix { return re.trusted() })
 	b := buildScout(ctx, d, db, bi.feed, &parts, gs, al, fetch, &ups, prowlarr)
 	cadence := fetch.cadence
 	c := &composed{
@@ -602,18 +602,8 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 		_ = db.Close()
 		return nil, nil, err
 	}
-	fail := func(err error) (*composed, *store.OpenError, error) {
-		b.cleanup()
-		bi.cleanup()
-		_ = db.Close()
-		return nil, nil, err
-	}
 	people, perr := db.db.People()
-	if re, err = openReach(ctx, d, &reachInputs{
-		db: people, err: perr, key: key, copy: c.copies.calls.Found, lost: db.db.PeopleLostAt,
-	}); err != nil {
-		return fail(err)
-	}
+	re = openReach(ctx, d, &reachInputs{db: people, err: perr, key: key, copy: c.copies.calls.Found, lost: db.db.PeopleLostAt})
 	c.copies.begin(ctx, re, inForce.general.TimeZone)
 	db.db.Retain("runs", passes.Prune(oldChecks(d.schema.settings, c.copies.allStay)))
 	c.reach, reads.Access, tables.Access, tables.PublicURL = re, re.conditions, re.conditions, re.openedAt
@@ -1186,8 +1176,7 @@ func buildServer(d *composeDeps, bi *builtIndexer, p *listenerParts) (*server.Se
 // listenerConfig is the listeners' configuration in both modes.
 func listenerConfig(d *composeDeps, re *reach) server.Config {
 	return server.Config{
-		Addr: d.listen.addr, PlainAddr: d.listen.plain, OpsAddr: d.listen.ops, Hosts: d.listen.hosts,
-		People: re.people, KeyGone: re.key.look, Keys: re.key.cursors(), Sections: d.schema.settings, Certs: re.certs, Trusted: re.trusted, Version: d.open.Build,
+		People: re.people, KeyGone: re.key.look, Keys: re.key.cursors(), Sections: d.schema.settings, Version: d.open.Build,
 		TorznabWriteTimeout: indexer.WriteTimeout(),
 	}
 }
@@ -1666,15 +1655,14 @@ func openOrHold(ctx context.Context, d *composeDeps) (openedStore, *store.OpenEr
 // holdReach opens how people reach the app in the hold state for oerr. No key file is made
 // while the store cannot say whether it keeps something sealed. A first setup asks everybody
 // for the code.
-func holdReach(ctx context.Context, d *composeDeps, oerr *store.OpenError) (*reach, *sealed.KeyFile, error) {
+func holdReach(ctx context.Context, d *composeDeps, oerr *store.OpenError) (*reach, *sealed.KeyFile) {
 	kctx, cancel := context.WithTimeout(ctx, cmp.Or(d.keyWait, keyFileWait))
 	defer cancel()
 	kf, kerr := sealed.OpenKeyFile(kctx, d.keyPath)
 	people, perr := oerr.People()
-	re, err := openReach(ctx, d, &reachInputs{
+	return openReach(ctx, d, &reachInputs{
 		db: people, err: perr, key: d.keyOf(ctx, oerr.Files.Set(), kf, kerr), held: true, copy: func(context.Context) bool { return true },
-	})
-	return re, kf, err
+	}), kf
 }
 
 // heldConditions are what is wrong in the hold state for oerr: with the store, and with how

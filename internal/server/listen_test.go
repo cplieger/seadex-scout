@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/seadex-scout/internal/server/porttest"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -40,32 +42,32 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
-// serveListeners binds cfg's server on three loopback ports and serves them
-// until the test ends, answering their bound addresses. logs holds the
-// server's log unless cfg names its own logger.
-func serveListeners(t *testing.T, cfg *Config) (product, plain, ops string, logs *lockedBuffer) {
+// serveListeners opens ports with set for cfg's server and serves them until the test ends,
+// answering their addresses. logs holds the server's log unless cfg names its own logger.
+func serveListeners(t *testing.T, cfg *Config, set *httpserver.PortSettings) (at httpserver.PortAddrs, logs *lockedBuffer) {
 	t.Helper()
 	logs = &lockedBuffer{}
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.NewTextHandler(logs, nil))
 	}
-	cfg.Addr, cfg.PlainAddr, cfg.OpsAddr = "127.0.0.1:0", "127.0.0.1:0", "127.0.0.1:0"
 	s, _ := testServer(t, cfg)
-	ctx, cancel := context.WithCancel(t.Context())
-	ls, err := s.Listen(ctx)
+	c := httpserver.PortsConfig{Name: "seadex-scout", DataDir: t.TempDir(), Addrs: porttest.Loopback, Logger: cfg.Log, Settings: *set}
+	c.Addrs.Ops = "127.0.0.1:0"
+	s.Ops(&c)
+	ports, err := httpserver.OpenPorts(t.Context(), &c)
 	if err != nil {
-		cancel()
-		t.Fatalf("Listen: %v", err)
+		t.Fatalf("OpenPorts: %v", err)
 	}
+	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- ls.Serve(ctx) }()
+	go func() { done <- s.Serve(ctx, ports) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {
 			t.Errorf("Serve after cancel = %v, want nil", err)
 		}
 	})
-	return ls.https.Listener.Addr().String(), ls.plain.Listener.Addr().String(), ls.ops.Addr().String(), logs
+	return ports.Addrs(), logs
 }
 
 // tcpAnswer is one response read whole.
@@ -115,7 +117,8 @@ func overURL(t *testing.T, url, host, method string) tcpAnswer {
 var opsPaths = []string{"/healthz", "/readyz", "/metrics"}
 
 func TestThreePorts(t *testing.T) {
-	product, plain, ops, logs := serveListeners(t, &Config{})
+	at, _ := serveListeners(t, &Config{}, &httpserver.PortSettings{})
+	product, plain, ops := at.HTTPS, at.Plain, at.Ops
 	unmatched := overHTTPS(t, product, "192.0.2.10:29300", http.MethodGet, "/no-such-page")
 	for _, path := range opsPaths {
 		name := strings.TrimPrefix(path, "/")
@@ -148,10 +151,6 @@ func TestThreePorts(t *testing.T) {
 			if env := decodeEnvelope(t, bytes.NewReader(a.body)); a.code != http.StatusNotFound || env.Code != wire.CodeNotFound {
 				t.Errorf("GET %s on the ops listener = %d %s, want 404 not_found", path, a.code, a.body)
 			}
-			if got := a.header.Get("Cache-Control"); got != "no-store" {
-				t.Errorf("GET %s on the ops listener Cache-Control = %q, want no-store", path, got)
-			}
-			checkPolicy(t, "GET "+path+" on the ops listener", a.header, wantCSP)
 		})
 	}
 	t.Run("an ops path refuses POST", func(t *testing.T) {
@@ -159,10 +158,6 @@ func TestThreePorts(t *testing.T) {
 		if a.code != http.StatusMethodNotAllowed {
 			t.Errorf("POST /healthz on the ops listener = %d, want 405", a.code)
 		}
-		if got := a.header.Get("Cache-Control"); got != "no-store" {
-			t.Errorf("POST /healthz Cache-Control = %q, want no-store", got)
-		}
-		checkPolicy(t, "POST /healthz on the ops listener", a.header, wantCSP)
 	})
 	t.Run("the plain port serves the feed, and leads the rest to HTTPS", func(t *testing.T) {
 		_, port, err := net.SplitHostPort(product)
@@ -181,20 +176,13 @@ func TestThreePorts(t *testing.T) {
 			t.Errorf("GET /nyaa over HTTPS = %d %s, did not reach the feed", a.code, a.body)
 		}
 	})
-	t.Run("each bind logs its INFO line", func(t *testing.T) {
-		l := logs.String()
-		for _, want := range []string{"https://" + product + "/", "addr=" + plain, "addr=" + ops} {
-			if !strings.Contains(l, "level=INFO") || !strings.Contains(l, want) {
-				t.Errorf("no INFO line naming %s:\n%s", want, l)
-			}
-		}
-	})
 }
 
 // TestOpsListenerInTheHoldState: with the store unable to open the ops
 // listener still answers, and /healthz names the class.
 func TestOpsListenerInTheHoldState(t *testing.T) {
-	_, _, ops, _ := serveListeners(t, &Config{Hold: "damaged", Deps: Deps{Health: failing()}})
+	at, _ := serveListeners(t, &Config{Hold: "damaged", Deps: Deps{Health: failing()}}, &httpserver.PortSettings{})
+	ops := at.Ops
 	for _, host := range []string{"127.0.0.1:29301", "192.0.2.10:29301"} {
 		t.Run("healthz for "+host, func(t *testing.T) {
 			a := overTCP(t, ops, host, http.MethodGet, "/healthz")
@@ -211,10 +199,10 @@ func TestOpsListenerInTheHoldState(t *testing.T) {
 	}
 }
 
-// TestOpsHostCheck: the ops listener answers to the names of ALLOWED_HOSTS,
-// and refuses any other one.
+// TestOpsHostCheck: the ops port answers to the names for monitoring, and refuses any other one.
 func TestOpsHostCheck(t *testing.T) {
-	_, _, ops, _ := serveListeners(t, &Config{Hosts: []string{"seadex-scout"}})
+	at, _ := serveListeners(t, &Config{}, &httpserver.PortSettings{OpsHosts: []string{"seadex-scout"}})
+	ops := at.Ops
 	for _, path := range opsPaths {
 		t.Run("a listed name answers "+strings.TrimPrefix(path, "/"), func(t *testing.T) {
 			if a := overTCP(t, ops, "seadex-scout:29301", http.MethodGet, path); a.code != http.StatusOK {
@@ -224,13 +212,9 @@ func TestOpsHostCheck(t *testing.T) {
 		t.Run("an unlisted name is refused on "+strings.TrimPrefix(path, "/"), func(t *testing.T) {
 			a := overTCP(t, ops, "rebind.example", http.MethodGet, path)
 			env := decodeEnvelope(t, bytes.NewReader(a.body))
-			if a.code != http.StatusForbidden || env.Code != wire.CodeHostNotAllowed || !strings.Contains(env.Remediation, wire.AllowedHostsVar) {
+			if a.code != http.StatusForbidden || env.Code != wire.CodeHostNotAllowed || !strings.Contains(env.Remediation, "monitoring") {
 				t.Errorf("GET %s with Host rebind.example = %d %s, want 403 host_not_allowed with the remedy", path, a.code, a.body)
 			}
-			if got := a.header.Get("Cache-Control"); got != "no-store" {
-				t.Errorf("GET %s with Host rebind.example Cache-Control = %q, want no-store", path, got)
-			}
-			checkPolicy(t, "GET "+path+" with Host rebind.example", a.header, wantCSP)
 		})
 	}
 }
@@ -245,71 +229,6 @@ func TestOpsAddr(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := OpsAddr(tc.raw); got != tc.want {
 				t.Errorf("OpsAddr(%q) = %q, want %q", tc.raw, got, tc.want)
-			}
-		})
-	}
-}
-
-// TestTwoSettingsForOnePortRefuseTheStart: each pair of the three ports that
-// would bind one socket is refused, naming both variables.
-func TestTwoSettingsForOnePortRefuseTheStart(t *testing.T) {
-	for name, tc := range map[string]struct {
-		cfg  Config
-		want []string
-	}{
-		"ops on the HTTPS port":   {Config{OpsAddr: " :29300 "}, []string{OpsListenVar, ListenVar}},
-		"ops on the plain port":   {Config{OpsAddr: "0.0.0.0:29302"}, []string{OpsListenVar, PlainListenVar}},
-		"plain on the HTTPS port": {Config{PlainAddr: ":29300"}, []string{PlainListenVar, ListenVar}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			s, _ := testServer(t, &tc.cfg)
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-			defer cancel()
-			_, err := s.Listen(ctx)
-			if err == nil {
-				t.Fatal("Listen = nil, want the refusal")
-			}
-			for _, want := range append(tc.want, "another port") {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("Listen = %v, want it to name %q", err, want)
-				}
-			}
-		})
-	}
-}
-
-// TestHeldPortEndsTheStart: a port another listener holds fails Listen
-// after the bind rule's retry window, naming the setting; go/httpserver
-// keeps the address out of the error.
-func TestHeldPortEndsTheStart(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		setting string
-	}{{"the HTTPS port", ListenVar}, {"the plain port", PlainListenVar}, {"the ops listener", OpsListenVar}} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			held, err := net.Listen("tcp", "127.0.0.1:0")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = held.Close() })
-			cfg := &Config{Addr: "127.0.0.1:0", PlainAddr: "127.0.0.1:0", OpsAddr: "127.0.0.1:0"}
-			*map[string]*string{ListenVar: &cfg.Addr, PlainListenVar: &cfg.PlainAddr, OpsListenVar: &cfg.OpsAddr}[tc.setting] = held.Addr().String()
-			s, _ := testServer(t, cfg)
-			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-			defer cancel()
-			start := time.Now()
-			ls, err := s.Listen(ctx)
-			if err == nil {
-				t.Fatalf("Listen over a held port bound %v", ls.https.Listener.Addr())
-			}
-			if took := time.Since(start); took > 10*time.Second {
-				t.Errorf("Listen failed after %v, want the 5 s retry window", took)
-			}
-			for _, want := range []string{tc.setting, "port already in use"} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("Listen = %v, want it to name %q", err, want)
-				}
 			}
 		})
 	}

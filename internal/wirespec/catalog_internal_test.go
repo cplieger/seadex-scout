@@ -34,10 +34,9 @@ func TestOnlyArrFailuresCarryTheDetail(t *testing.T) {
 	}
 }
 
-// host_not_allowed answers httpserver's sentence over the variable that lists
-// the names.
+// host_not_allowed answers httpserver's sentence over the place that lists the names.
 func TestHostNotAllowedIsHttpserversSentence(t *testing.T) {
-	want := httpserver.HostRefusalSpecs("ALLOWED_HOSTS")[wire.CodeHostNotAllowed]
+	want := httpserver.HostRefusalSpecs(OtherNames)[wire.CodeHostNotAllowed]
 	got, ok := Catalog.Lookup(wire.CodeHostNotAllowed)
 	if !ok || got.Remediation != want.Remediation || got.Status != want.Status {
 		t.Errorf("host_not_allowed = %+v, want httpserver's %+v", got, want)

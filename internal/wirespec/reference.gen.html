@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="document-digest" content="6646f42b87fbc820">
+<meta name="document-digest" content="55c580aa93fd26a5">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 1.0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -317,6 +317,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#opSigninFactorsSave"><code>PUT /api/signin/factors</code> signin.factors.save</a> - Save the settings How people sign in</li>
 <li><a href="#opSigninFactorsSaveCheck"><code>POST /api/signin/factors/check</code> signin.factors.save.check</a> - Check signin.factors.save</li>
 <li><a href="#opSigninImport"><code>POST /api/signin/import</code> signin.import</a> - Bring a file of settings in</li>
+<li><a href="#opSigninReachGet"><code>GET /api/signin/reach</code> signin.reach.get</a> - Read the settings Proxies, certificate and monitoring</li>
+<li><a href="#opSigninReachSave"><code>PUT /api/signin/reach</code> signin.reach.save</a> - Save the settings Proxies, certificate and monitoring</li>
+<li><a href="#opSigninReachSaveCheck"><code>POST /api/signin/reach/check</code> signin.reach.save.check</a> - Check signin.reach.save</li>
 <li><a href="#opSigninSections"><code>GET /api/signin/sections</code> signin.sections</a> - List the sections of the settings</li>
 <li><a href="#opSigninStayGet"><code>GET /api/signin/stay</code> signin.stay.get</a> - Read the settings How long somebody stays signed in</li>
 <li><a href="#opSigninStaySave"><code>PUT /api/signin/stay</code> signin.stay.save</a> - Save the settings How long somebody stays signed in</li>
@@ -579,6 +582,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeProwlarrFailures">Shape <code>ProwlarrFailures</code></a></li>
 <li><a href="#shapeQueuedPass">Shape <code>QueuedPass</code></a></li>
 <li><a href="#shapeRangeUnit">Shape <code>RangeUnit</code></a></li>
+<li><a href="#shapeReach">Shape <code>Reach</code></a></li>
+<li><a href="#shapeReachInput">Shape <code>ReachInput</code></a></li>
 <li><a href="#shapeRecoveryCodeIssuedResponse">Shape <code>RecoveryCodeIssuedResponse</code></a></li>
 <li><a href="#shapeRecoveryCodeResponse">Shape <code>RecoveryCodeResponse</code></a></li>
 <li><a href="#shapeRefused">Shape <code>Refused</code></a></li>
@@ -608,6 +613,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeSaveGeneralSettingsNoSecrets">Shape <code>Save_GeneralSettings_NoSecrets</code></a></li>
 <li><a href="#shapeSaveIndexerIndexerSecrets">Shape <code>Save_Indexer_IndexerSecrets</code></a></li>
 <li><a href="#shapeSaveLogNoSecrets">Shape <code>Save_Log_NoSecrets</code></a></li>
+<li><a href="#shapeSaveReachNoSecrets">Shape <code>Save_Reach_NoSecrets</code></a></li>
 <li><a href="#shapeSaveStayNoSecrets">Shape <code>Save_Stay_NoSecrets</code></a></li>
 <li><a href="#shapeSaved">Shape <code>Saved</code></a></li>
 <li><a href="#shapeScope">Shape <code>Scope</code></a></li>
@@ -665,6 +671,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeViewGeneralSettings">Shape <code>View_GeneralSettings</code></a></li>
 <li><a href="#shapeViewIndexer">Shape <code>View_Indexer</code></a></li>
 <li><a href="#shapeViewLog">Shape <code>View_Log</code></a></li>
+<li><a href="#shapeViewReach">Shape <code>View_Reach</code></a></li>
 <li><a href="#shapeViewStay">Shape <code>View_Stay</code></a></li>
 <li><a href="#shapeWhy">Shape <code>Why</code></a></li>
 <li><a href="#shapeWithdraw">Shape <code>Withdraw</code></a></li>
@@ -730,6 +737,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <ul>
 <li><code>GET</code> and <code>PUT /api/signin/address</code>: <code>address</code>, where you open seadex-scout, or empty, and <code>aliases</code>, the further names it answers to.</li>
 <li><code>GET</code> and <code>PUT /api/signin/factors</code>: <code>second_factor</code>, whether everybody needs one, <code>true</code> at first, and <code>owner_passwords_only</code>, which changes nothing in an app with one owner.</li>
+<li><code>GET</code> and <code>PUT /api/signin/reach</code>: <code>trusted_proxies</code>, the reverse proxies in front of seadex-scout, <code>monitoring_names</code>, the names your monitoring calls port <code>29301</code> by, and <code>certificate_path</code> with <code>key_path</code>, <a href="https://github.com/cplieger/seadex-scout/blob/main/docs/hardening.md#a-certificate-of-your-own">a certificate of your own</a>, both empty for none.</li>
 <li><code>GET</code> and <code>PUT /api/signin/stay</code>: <code>trusted_days</code>, 7 at first, and <code>other_minutes</code>, 30 at first: how long a sign-in lasts without use.</li>
 </ul>
 <p>They are read and saved like the sections above, with a tag, a <code>check</code> before the save, <code>GET /api/signin/changes</code> for the history, and <code>GET /api/signin/sections</code>. A key with the right <code>settings</code> reads them. Only the owner saves them, signed in a moment ago, and never a key.</p>
@@ -9092,7 +9100,148 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
 <tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a>, <a href="#errors"><code>upload_over_cap</code></a></td></tr>
 <tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
-<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>settings_file_newer</code></a>, <a href="#errors"><code>settings_file_too_old</code></a>, <a href="#errors"><code>settings_file_breaks_rule</code></a>, <a href="#errors"><code>secret_in_the_open</code></a>, <a href="#errors"><code>address_opened_elsewhere</code></a>, <a href="#errors"><code>address_hidden_by_proxy</code></a>, <a href="#errors"><code>address_needs_number</code></a>, <a href="#errors"><code>address_old_name_missing</code></a>, <a href="#errors"><code>address_shuts_this_page</code></a>, <a href="#errors"><code>factors_owner_needs_one</code></a>, <a href="#errors"><code>factors_yours_first</code></a>, <a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>settings_file_newer</code></a>, <a href="#errors"><code>settings_file_too_old</code></a>, <a href="#errors"><code>settings_file_breaks_rule</code></a>, <a href="#errors"><code>secret_in_the_open</code></a>, <a href="#errors"><code>address_opened_elsewhere</code></a>, <a href="#errors"><code>address_hidden_by_proxy</code></a>, <a href="#errors"><code>address_needs_number</code></a>, <a href="#errors"><code>address_old_name_missing</code></a>, <a href="#errors"><code>address_shuts_this_page</code></a>, <a href="#errors"><code>factors_owner_needs_one</code></a>, <a href="#errors"><code>factors_yours_first</code></a>, <a href="#errors"><code>certificate_bad_path</code></a>, <a href="#errors"><code>certificate_expired</code></a>, <a href="#errors"><code>certificate_half</code></a>, <a href="#errors"><code>certificate_link_broken</code></a>, <a href="#errors"><code>certificate_malformed</code></a>, <a href="#errors"><code>certificate_mismatch</code></a>, <a href="#errors"><code>certificate_missing</code></a>, <a href="#errors"><code>certificate_no_host_name</code></a>, <a href="#errors"><code>certificate_not_yet_valid</code></a>, <a href="#errors"><code>certificate_unreadable</code></a>, <a href="#errors"><code>reach_shuts_this_page</code></a>, <a href="#errors"><code>reach_certificate_needs_number</code></a>, <a href="#errors"><code>reach_addresses_unread</code></a>, <a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>secret_without_key</code></a>, <a href="#errors"><code>store_saves_failing</code></a>, <a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opSigninReachGet"><code>GET /api/signin/reach</code> signin.reach.get</h3>
+<p>Read the settings Proxies, certificate and monitoring</p>
+<p>Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.</p>
+<dl>
+<dt>Access</dt>
+<dd>an API key with scope <code>settings</code></dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>settings</code> or <code>key</code> (HTTP bearer) with scope <code>settings</code></dd>
+<dt>Adapter</dt>
+<dd><code>settingsapi</code></dd>
+<dt>Errors</dt>
+<dd>those of every call, listed under <a href="#shared">In common</a>, and those below</dd>
+</dl>
+<table>
+<caption>Answers of signin.reach.get</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeViewReach"><code>View_Reach</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of signin.reach.get</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>secret_without_key</code></a>, <a href="#errors"><code>store_saves_failing</code></a>, <a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opSigninReachSave"><code>PUT /api/signin/reach</code> signin.reach.save</h3>
+<p>Save the settings Proxies, certificate and monitoring</p>
+<p>Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.</p>
+<dl>
+<dt>Access</dt>
+<dd>a signed-in session with scope <code>owner</code>, after a recent full sign-in, a person&#39;s own session and never an API key</dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>owner</code></dd>
+<dt>Person only</dt>
+<dd>Reachable only by a person&#39;s own session, stepped up where the row requires recent authentication, or by the owner&#39;s admin principal; by an API key only where the row takes keys and the app lets this one do it.</dd>
+<dt>Adapter</dt>
+<dd><code>settingsapi</code></dd>
+<dt>After a lost answer</dt>
+<dd><a href="#conceptResend"><code>x-resend</code></a> a client sends it again by itself, with the same tag</dd>
+<dt>Check</dt>
+<dd><a href="#opSigninReachSaveCheck"><code>signin.reach.save.check</code></a> takes the same request, changes nothing and says what this call would refuse; it warns with <code>reach_gateway_trusted</code>, <code>reach_network_trusted</code></dd>
+<dt>Request body</dt>
+<dd>JSON <a href="#shapeSaveReachNoSecrets"><code>Save_Reach_NoSecrets</code></a></dd>
+<dt>Headers</dt>
+<dd><code>If-Match</code> required, <code>Wire-Version</code>, <code>Account-Expect</code>; <a href="#shared">In common</a> says when to send each</dd>
+<dt>Errors</dt>
+<dd>those of every call, listed under <a href="#shared">In common</a>, and those below</dd>
+</dl>
+<table>
+<caption>Answers of signin.reach.save</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeViewReach"><code>View_Reach</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of signin.reach.save</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>if_match_invalid</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_recent_auth_required</code></a>, <a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>person_required</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
+<tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a></td></tr>
+<tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>secret_in_the_open</code></a>, <a href="#errors"><code>certificate_bad_path</code></a>, <a href="#errors"><code>certificate_expired</code></a>, <a href="#errors"><code>certificate_half</code></a>, <a href="#errors"><code>certificate_link_broken</code></a>, <a href="#errors"><code>certificate_malformed</code></a>, <a href="#errors"><code>certificate_mismatch</code></a>, <a href="#errors"><code>certificate_missing</code></a>, <a href="#errors"><code>certificate_no_host_name</code></a>, <a href="#errors"><code>certificate_not_yet_valid</code></a>, <a href="#errors"><code>certificate_unreadable</code></a>, <a href="#errors"><code>reach_shuts_this_page</code></a>, <a href="#errors"><code>reach_certificate_needs_number</code></a>, <a href="#errors"><code>reach_addresses_unread</code></a>, <a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>428 Precondition Required</td><td><a href="#errors"><code>if_match_required</code></a></td></tr>
+<tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
+<tr><td>503 Service Unavailable</td><td><a href="#errors"><code>secret_without_key</code></a>, <a href="#errors"><code>store_saves_failing</code></a>, <a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
+<tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
+</tbody>
+</table>
+<h3 id="opSigninReachSaveCheck"><code>POST /api/signin/reach/check</code> signin.reach.save.check</h3>
+<p>Check signin.reach.save</p>
+<p>Takes what signin.reach.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.</p>
+<dl>
+<dt>Access</dt>
+<dd>a signed-in session with scope <code>owner</code>, a person&#39;s own session and never an API key</dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>owner</code></dd>
+<dt>Person only</dt>
+<dd>Reachable only by a person&#39;s own session, stepped up where the row requires recent authentication, or by the owner&#39;s admin principal; by an API key only where the row takes keys and the app lets this one do it.</dd>
+<dt>Adapter</dt>
+<dd><code>settingsapi</code></dd>
+<dt>After a lost answer</dt>
+<dd><a href="#conceptResend"><code>x-resend</code></a> no client sends it again by itself</dd>
+<dt>Request body</dt>
+<dd>JSON <a href="#shapeSaveReachNoSecrets"><code>Save_Reach_NoSecrets</code></a></dd>
+<dt>Headers</dt>
+<dd><code>Wire-Version</code>, <code>Account-Expect</code>; <a href="#shared">In common</a> says when to send each</dd>
+<dt>Errors</dt>
+<dd>those of every call, listed under <a href="#shared">In common</a>, and those below</dd>
+</dl>
+<table>
+<caption>Answers of signin.reach.save.check</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeChecked"><code>Checked</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of signin.reach.save.check</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Codes</th></tr>
+</thead>
+<tbody>
+<tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a></td></tr>
+<tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
+<tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_recent_auth_required</code></a>, <a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>person_required</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
+<tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a></td></tr>
+<tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>secret_in_the_open</code></a>, <a href="#errors"><code>certificate_bad_path</code></a>, <a href="#errors"><code>certificate_expired</code></a>, <a href="#errors"><code>certificate_half</code></a>, <a href="#errors"><code>certificate_link_broken</code></a>, <a href="#errors"><code>certificate_malformed</code></a>, <a href="#errors"><code>certificate_mismatch</code></a>, <a href="#errors"><code>certificate_missing</code></a>, <a href="#errors"><code>certificate_no_host_name</code></a>, <a href="#errors"><code>certificate_not_yet_valid</code></a>, <a href="#errors"><code>certificate_unreadable</code></a>, <a href="#errors"><code>reach_shuts_this_page</code></a>, <a href="#errors"><code>reach_certificate_needs_number</code></a>, <a href="#errors"><code>reach_addresses_unread</code></a>, <a href="#errors"><code>settings_file_foreign</code></a></td></tr>
 <tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
 <tr><td>503 Service Unavailable</td><td><a href="#errors"><code>secret_without_key</code></a>, <a href="#errors"><code>store_saves_failing</code></a>, <a href="#errors"><code>store_damaged</code></a>, <a href="#errors"><code>store_unavailable</code></a>, <a href="#errors"><code>accounts_unavailable</code></a></td></tr>
 <tr><td>507 Insufficient Storage</td><td><a href="#errors"><code>store_full</code></a></td></tr>
@@ -9563,6 +9712,16 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td><code>bad_query</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Fix the query parameters as the fields describe, then resend the request.</td></tr>
 <tr><td><code>bad_release_key</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Send release_key as 32 lowercase hexadecimal characters.</td></tr>
 <tr><td><code>body_too_large</code></td><td>413</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Send a smaller request body.</td></tr>
+<tr><td><code>certificate_bad_path</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Enter the full path, which begins with a slash and has no .. in it.</td></tr>
+<tr><td><code>certificate_expired</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Let the program that renews the certificate run, and save again.</td></tr>
+<tr><td><code>certificate_half</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Enter both files, the certificate and its key, or none.</td></tr>
+<tr><td><code>certificate_link_broken</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>It is a link to a file that the app cannot find. Mount the whole folder, for certbot /etc/letsencrypt.</td></tr>
+<tr><td><code>certificate_malformed</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Choose a file in PEM form that holds the certificate, or a key without a password.</td></tr>
+<tr><td><code>certificate_mismatch</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Choose the key that belongs to this certificate. For certbot these are fullchain.pem and privkey.pem.</td></tr>
+<tr><td><code>certificate_missing</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Look whether the file is there and whether its folder is mounted into the app.</td></tr>
+<tr><td><code>certificate_no_host_name</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Choose a certificate that names the app&#39;s address.</td></tr>
+<tr><td><code>certificate_not_yet_valid</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Look whether the clock of the machine is right.</td></tr>
+<tr><td><code>certificate_unreadable</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The app cannot read it. Look whether the app may read the file, whether it is a file of 1 MiB at most, and whether its share answers within ten seconds.</td></tr>
 <tr><td><code>cooldown_active</code></td><td>429</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for retry_after_ms; this action ran on this item recently.</td></tr>
 <tr><td><code>cross_origin_refused</code></td><td>403</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Send the request from a page served by this server&#39;s own origin.</td></tr>
 <tr><td><code>cursor_invalid</code></td><td>400</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Read the list again from its first page, without a cursor.</td></tr>
@@ -9574,7 +9733,7 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td><code>finding_changed</code></td><td>409</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Reload the entry; SeaDex&#39;s recommendation changed.</td></tr>
 <tr><td><code>forwarded_proto_required</code></td><td>400</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Set the proxy to replace X-Forwarded-Proto with the scheme its client used, as exactly one field, and to take credentials only over its client&#39;s HTTPS.</td></tr>
 <tr><td><code>held_limit</code></td><td>429</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for an open request or stream to end, then retry.</td></tr>
-<tr><td><code>host_not_allowed</code></td><td>403</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Add this request&#39;s host name to ALLOWED_HOSTS, or use a host name it lists.</td></tr>
+<tr><td><code>host_not_allowed</code></td><td>403</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Add this request&#39;s host name to the other names of seadex-scout in Settings, Security, or use a host name it lists.</td></tr>
 <tr><td><code>http11_required</code></td><td>426</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry over HTTP/1.1 or HTTP/2.</td></tr>
 <tr><td><code>idempotency_key_unsupported</code></td><td>400</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Resend without the Idempotency-Key header; this endpoint does not take one.</td></tr>
 <tr><td><code>if_match_invalid</code></td><td>400</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Send If-Match as the quoted tag a read of the row returned.</td></tr>
@@ -9598,6 +9757,9 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td><code>person_required</code></td><td>403</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>This needs a person&#39;s signed-in session.</td></tr>
 <tr><td><code>queue_full</code></td><td>503</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the running passes finish.</td></tr>
 <tr><td><code>rate_limited</code></td><td>429</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the Retry-After delay, then retry.</td></tr>
+<tr><td><code>reach_addresses_unread</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The app cannot read the addresses of its machine at the moment. Try again.</td></tr>
+<tr><td><code>reach_certificate_needs_number</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Open the app by its IP address, and change the certificate there. A browser that knows this name does not accept the app&#39;s own.</td></tr>
+<tr><td><code>reach_shuts_this_page</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>With this list your app would refuse the page you are on now. Keep the proxy that you came through in the list and let it send X-Forwarded-Proto, or open the app by its IP address, from a device that is no proxy, and change it there.</td></tr>
 <tr><td><code>right_missing</code></td><td>403</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Use a key that has the right which the message names, or make the call as somebody who has it. An owner can give it.</td></tr>
 <tr><td><code>sealing_key_unavailable</code></td><td>503</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s sealing key to load, then retry.</td></tr>
 <tr><td><code>secret_in_the_open</code></td><td>422</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Leave this entry out: its name is that of a secret, and it would stand in every backup as plain text.</td></tr>
@@ -10445,7 +10607,7 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 </tbody>
 </table>
 <h3 id="shapeConditionCode">Shape <code>ConditionCode</code></h3>
-<p>Type: one of <code>&#34;pass_failed&#34;</code>, <code>&#34;deadline_passed&#34;</code>, <code>&#34;full_check_stale&#34;</code>, <code>&#34;walk_failed&#34;</code>, <code>&#34;arr_unavailable&#34;</code>, <code>&#34;library_walk_partial&#34;</code>, <code>&#34;library_walk_empty&#34;</code>, <code>&#34;prowlarr_key_missing&#34;</code>, <code>&#34;no_feed_key&#34;</code>, <code>&#34;seadex_unreachable&#34;</code>, <code>&#34;seadex_catalogue_fetch_failing&#34;</code>, <code>&#34;seadex_window_oversize&#34;</code>, <code>&#34;anilist_lookups_failing&#34;</code>, <code>&#34;mapping_stale&#34;</code>, <code>&#34;secret_rejected&#34;</code>, <code>&#34;store_unreadable&#34;</code>, <code>&#34;store_lost&#34;</code>, <code>&#34;store_end_unknown&#34;</code>, <code>&#34;store_gone&#34;</code>, <code>&#34;store_damaged&#34;</code>, <code>&#34;store_saves_failing&#34;</code>, <code>&#34;store_limit_reached&#34;</code>, <code>&#34;store_limit_near&#34;</code>, <code>&#34;store_disk_low&#34;</code>, <code>&#34;store_log_long&#34;</code>, <code>&#34;backup_folder_gone&#34;</code>, <code>&#34;backup_failed&#34;</code>, <code>&#34;backup_late&#34;</code>, <code>&#34;backup_old_stay&#34;</code>, <code>&#34;settings_unconfirmed&#34;</code>, <code>&#34;settings_invalid&#34;</code>, <code>&#34;tls_root_expiring&#34;</code>, <code>&#34;tls_reissue_failed&#34;</code>, <code>&#34;tls_leaf_file_unwritten&#34;</code>, <code>&#34;tls_candidate_root_invalid&#34;</code>, <code>&#34;trusted_proxies_refused&#34;</code>, <code>&#34;trusted_proxies_unverifiable&#34;</code>, <code>&#34;host_list_refused&#34;</code>, <code>&#34;host_list_empty&#34;</code>, <code>&#34;host_setting_refused&#34;</code>, <code>&#34;key_file_missing&#34;</code>, <code>&#34;key_file_foreign&#34;</code>, <code>&#34;key_file_older&#34;</code>, <code>&#34;key_file_unusable&#34;</code>, <code>&#34;key_file_gone&#34;</code>, <code>&#34;data_reach_wide&#34;</code>, <code>&#34;accounts_unavailable&#34;</code>, or a value a later version adds</p>
+<p>Type: one of <code>&#34;pass_failed&#34;</code>, <code>&#34;deadline_passed&#34;</code>, <code>&#34;full_check_stale&#34;</code>, <code>&#34;walk_failed&#34;</code>, <code>&#34;arr_unavailable&#34;</code>, <code>&#34;library_walk_partial&#34;</code>, <code>&#34;library_walk_empty&#34;</code>, <code>&#34;prowlarr_key_missing&#34;</code>, <code>&#34;no_feed_key&#34;</code>, <code>&#34;seadex_unreachable&#34;</code>, <code>&#34;seadex_catalogue_fetch_failing&#34;</code>, <code>&#34;seadex_window_oversize&#34;</code>, <code>&#34;anilist_lookups_failing&#34;</code>, <code>&#34;mapping_stale&#34;</code>, <code>&#34;secret_rejected&#34;</code>, <code>&#34;store_unreadable&#34;</code>, <code>&#34;store_lost&#34;</code>, <code>&#34;store_end_unknown&#34;</code>, <code>&#34;store_gone&#34;</code>, <code>&#34;store_damaged&#34;</code>, <code>&#34;store_saves_failing&#34;</code>, <code>&#34;store_limit_reached&#34;</code>, <code>&#34;store_limit_near&#34;</code>, <code>&#34;store_disk_low&#34;</code>, <code>&#34;store_log_long&#34;</code>, <code>&#34;backup_folder_gone&#34;</code>, <code>&#34;backup_failed&#34;</code>, <code>&#34;backup_late&#34;</code>, <code>&#34;backup_old_stay&#34;</code>, <code>&#34;settings_unconfirmed&#34;</code>, <code>&#34;settings_invalid&#34;</code>, <code>&#34;tls_root_expiring&#34;</code>, <code>&#34;tls_reissue_failed&#34;</code>, <code>&#34;tls_leaf_file_unwritten&#34;</code>, <code>&#34;tls_candidate_root_invalid&#34;</code>, <code>&#34;tls_files_failing&#34;</code>, <code>&#34;tls_files_expiring&#34;</code>, <code>&#34;trusted_proxies_refused&#34;</code>, <code>&#34;trusted_proxies_unverifiable&#34;</code>, <code>&#34;host_list_refused&#34;</code>, <code>&#34;host_list_empty&#34;</code>, <code>&#34;host_setting_refused&#34;</code>, <code>&#34;key_file_missing&#34;</code>, <code>&#34;key_file_foreign&#34;</code>, <code>&#34;key_file_older&#34;</code>, <code>&#34;key_file_unusable&#34;</code>, <code>&#34;key_file_gone&#34;</code>, <code>&#34;data_reach_wide&#34;</code>, <code>&#34;accounts_unavailable&#34;</code>, or a value a later version adds</p>
 <h3 id="shapeConnectionCheck">Shape <code>ConnectionCheck</code></h3>
 <p>Type: one of <a href="#shapeConnectionCheckConnected"><code>ConnectionCheck.connected</code></a>, <a href="#shapeConnectionCheckFailed"><code>ConnectionCheck.failed</code></a> by <code>outcome</code></p>
 <h3 id="shapeConnectionCheckConnected">Shape <code>ConnectionCheck.connected</code></h3>
@@ -12396,6 +12558,34 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 </table>
 <h3 id="shapeRangeUnit">Shape <code>RangeUnit</code></h3>
 <p>Type: one of <code>&#34;value&#34;</code>, <code>&#34;characters&#34;</code>, <code>&#34;bytes&#34;</code>, <code>&#34;items&#34;</code></p>
+<h3 id="shapeReach">Shape <code>Reach</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of Reach</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>certificate_path</code></td><td>string</td><td>yes</td><td>at most <code>4095</code> bytes</td></tr>
+<tr><td><code>key_path</code></td><td>string</td><td>yes</td><td>at most <code>4095</code> bytes</td></tr>
+<tr><td><code>monitoring_names</code></td><td>array of string or null</td><td>yes</td><td><code>0</code> to <code>64</code> items</td></tr>
+<tr><td><code>trusted_proxies</code></td><td>array of string or null</td><td>yes</td><td><code>0</code> to <code>64</code> items</td></tr>
+</tbody>
+</table>
+<h3 id="shapeReachInput">Shape <code>ReachInput</code></h3>
+<p>A member not listed here is refused.</p>
+<table>
+<caption>Members of ReachInput</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>certificate_path</code></td><td>string</td><td>yes</td><td>at most <code>4095</code> bytes</td></tr>
+<tr><td><code>key_path</code></td><td>string</td><td>yes</td><td>at most <code>4095</code> bytes</td></tr>
+<tr><td><code>monitoring_names</code></td><td>array of string or null</td><td>yes</td><td><code>0</code> to <code>64</code> items</td></tr>
+<tr><td><code>trusted_proxies</code></td><td>array of string or null</td><td>yes</td><td><code>0</code> to <code>64</code> items</td></tr>
+</tbody>
+</table>
 <h3 id="shapeRecoveryCodeIssuedResponse">Shape <code>RecoveryCodeIssuedResponse</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -12747,6 +12937,19 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td><code>clear</code></td><td>array of string or null</td><td>no</td><td></td></tr>
 <tr><td><code>secrets</code></td><td><a href="#shapeNoSecrets"><code>NoSecrets</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>value</code></td><td><a href="#shapeLogInput"><code>LogInput</code></a></td><td>yes</td><td></td></tr>
+</tbody>
+</table>
+<h3 id="shapeSaveReachNoSecrets">Shape <code>Save_Reach_NoSecrets</code></h3>
+<p>A member not listed here is refused.</p>
+<table>
+<caption>Members of Save_Reach_NoSecrets</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>clear</code></td><td>array of string or null</td><td>no</td><td></td></tr>
+<tr><td><code>secrets</code></td><td><a href="#shapeNoSecrets"><code>NoSecrets</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>value</code></td><td><a href="#shapeReachInput"><code>ReachInput</code></a></td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeSaveStayNoSecrets">Shape <code>Save_Stay_NoSecrets</code></h3>
@@ -13411,6 +13614,22 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td><code>secrets</code></td><td>map of string to <a href="#shapeSecretState"><code>SecretState</code></a> or null</td><td>yes</td><td></td></tr>
 <tr><td><code>tag</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>value</code></td><td><a href="#shapeLog"><code>Log</code></a></td><td>yes</td><td></td></tr>
+</tbody>
+</table>
+<h3 id="shapeViewReach">Shape <code>View_Reach</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of View_Reach</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>invalid</code></td><td>array of <a href="#shapeFault"><code>Fault</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>offered</code></td><td><a href="#shapeReach"><code>Reach</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>saved</code></td><td><a href="#shapeSaved"><code>Saved</code></a></td><td>no</td><td></td></tr>
+<tr><td><code>secrets</code></td><td>map of string to <a href="#shapeSecretState"><code>SecretState</code></a> or null</td><td>yes</td><td></td></tr>
+<tr><td><code>tag</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>value</code></td><td><a href="#shapeReach"><code>Reach</code></a></td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeViewStay">Shape <code>View_Stay</code></h3>

@@ -10,9 +10,7 @@ seadex-scout listens on three ports:
 - Port `29302` serves the [indexer](torznab-indexer.md) under `/nyaa` and `/ab` over plain HTTP, because many Sonarr and Radarr setups ask it that way. Only a machine of the home network gets an answer there. A page opened on `29302` leads to `29300`, and a request with an API key or a change is refused with `403` and the code `auth_https_required`.
 - Port `29301`, unless `OPS_LISTEN_ADDR` moves it, serves `/healthz`, `/readyz` and `/metrics` and nothing else. They need no sign-in, so publish the port to your monitoring network only. `/healthz` answers `{"status":"ok"}`, or `503` with one fixed sentence for each of seadex-scout's own faults, which names no folder and no address. `/readyz` answers `503` while seadex-scout starts, stops or cannot open its store. [Monitoring](monitoring.md#metrics) lists the series of `/metrics`.
 
-Every port answers only when the address names seadex-scout: an IP address, `localhost`, a name in `ALLOWED_HOSTS`, or on ports `29300` and `29302` a name in [the address of seadex-scout](#the-address-of-seadex-scout). A web page on another site cannot reach it through a name of its own. Any other name gets `403` with the code `host_not_allowed`, and `<error code="900">` from the indexer, because Sonarr, Radarr and Prowlarr read an error only on a `200` answer.
-
-`ALLOWED_HOSTS` takes names separated by commas, such as `seadex-scout,nas.lan`. An entry that is no host name is ignored. The start log names the variable and the entry's position, never the entry itself, and the status page shows it under Access until a restart with the variable fixed. A wrong entry can refuse a name but never admit one.
+Every port answers only when the address names seadex-scout: an IP address, `localhost`, or a name that you have entered. Port `29301` has names of its own, those of your monitoring. A web page on another site cannot reach it through a name of its own. Any other name gets `403` with the code `host_not_allowed`, and `<error code="900">` from the indexer, because Sonarr, Radarr and Prowlarr read an error only on a `200` answer.
 
 A change made in a browser has to come from seadex-scout's own page. One sent from another site gets `403` with the code `cross_origin_refused`. A script makes its changes with an API key. Every answer carries a strict Content Security Policy, and an API answer is never cached.
 
@@ -28,9 +26,15 @@ docker exec seadex-scout /seadex-scout admin fingerprint
 
 The certificate is signed by a root of seadex-scout's own, whose fingerprint is the line `root`. A device that trusts `bundle.pem` never warns. The root lasts for years. In its last 90 days the status page and the alert `SeadexScoutNeedsYou` say so. `admin stage-root` then makes the next root and prints its fingerprint. `bundle.pem` holds both from then on. Once your devices trust the new one, `admin activate-root <fingerprint>` changes to it.
 
+### A certificate of your own
+
+If another program already keeps a certificate that your browsers trust, such as certbot, acme.sh or lego, mount its folder into the container and enter the two paths as [the names of seadex-scout](#the-names-of-seadex-scout) shows: the certificate with its chain, for certbot `fullchain.pem`, and its key, `privkey.pem`. seadex-scout shows it to whoever comes by a name that is in it, and its own certificate to everybody else. So the IP address always works. It looks at both files every minute and takes a renewed pair by itself.
+
+When the files cannot be used any more, the last good one stays until it runs out. The alert `SeadexScoutNeedsYou` tells you with the code `tls_files_failing`, and with `tls_files_expiring` when nobody has renewed it in time. Then open seadex-scout by its IP address.
+
 ### Behind a reverse proxy
 
-1. Put the name you open into `ALLOWED_HOSTS`, such as `scout.example.com`, and the proxy's IP address into `TRUSTED_PROXIES`. For a proxy on the same server, put both containers into one Docker network and list that network, such as `172.18.0.0/16`. Through the published port such a proxy arrives with the address of the network's gateway, which never counts.
+1. Open seadex-scout by its IP address and sign in. Enter the name you will open, such as `https://scout.example.com`, among [the other names](#the-names-of-seadex-scout), and the proxy's IP address as a trusted proxy. Both count from the save on. For a proxy on the same server, put both containers into one Docker network and enter that network, such as `172.18.0.0/16`. Through the published port such a proxy arrives with the address of the network's gateway, which never counts as part of a network.
 2. Give the proxy the file `data/tls-public/bundle.pem`, so that it knows seadex-scout's certificate. It has to check the certificate for the name `seadex-scout.internal`, which is always in it.
 3. Point the proxy at port `29300` over HTTPS. From another machine that is `https://<server>:29300`, as in the examples below. In one Docker network with seadex-scout it is `https://seadex-scout:29300`, the name of its container. Let the proxy pass the visitor's `Host`, `X-Forwarded-Proto` and `X-Forwarded-For`. Without `X-Forwarded-Proto`, seadex-scout answers `forwarded_proto_required`. What anybody else sends in these headers does not count.
 
@@ -66,7 +70,7 @@ location / {
 
 A proxy that cannot check a certificate asks `http://<server>:29302` instead. Then what it sends to seadex-scout crosses your network unencrypted.
 
-A network in `TRUSTED_PROXIES`, such as `172.18.0.0/16`, trusts every machine in it. The gateway of the container's own network is left out of it, because every caller through a published port can seem to come from there.
+A network among the trusted proxies, such as `172.18.0.0/16`, trusts every machine in it. The gateway of the container's own network is left out of it, because every caller through a published port can seem to come from there.
 
 ### What the indexer hands out
 
@@ -82,7 +86,7 @@ The indexer also holds two secrets of its own. A feed key opens the feed, and ne
 
 After ten wrong keys from one address within 15 minutes, every feed request with a key from that address gets `429` until the oldest of them is 15 minutes old. The right key is refused too, so that an answer never tells a guesser which key is right. Requests without a key do not count. They share a limit of their own, get `429` above it, and also appear as `bad apikey` in the log.
 
-Several apps can share one address: in the same public IPv6 `/64` network, where Docker forwards the connection, or behind a reverse proxy that `TRUSTED_PROXIES` does not name. The `client_ip` in the log lines with `bad apikey` shows the address. After you correct a wrong key in Sonarr or Radarr, restart seadex-scout to end the wait at once.
+Several apps can share one address: in the same public IPv6 `/64` network, where Docker forwards the connection, or behind a reverse proxy that you have not entered. The `client_ip` in the log lines with `bad apikey` shows the address. After you correct a wrong key in Sonarr or Radarr, restart seadex-scout to end the wait at once.
 
 ## Your account
 
@@ -100,13 +104,24 @@ docker exec seadex-scout /seadex-scout admin setup-token
 
 The address is the name you open seadex-scout by, such as `https://scout.example.com`. Passkeys belong to it. If you open a new seadex-scout by its name when you set it up, that name is saved as the address. If you set it up by its IP address, it has none, and works with a password and an authenticator app.
 
-To change the address, seadex-scout first has to answer to the new name. Add it to `aliases`, up to 32 further names, or to `ALLOWED_HOSTS`. Then open seadex-scout by the new name and save it there as the address. Passkeys of the old address stop working, and the check before the save says how many. The old name still works until you remove it from `aliases`. The web UI has no page for this yet, so [the API](api-reference.md#the-settings-of-the-sign-in) shows the calls. If you cannot open seadex-scout by its name at all, save the address on the server:
+To change the address, seadex-scout first has to answer to the new name. Add it to [the other names](#the-names-of-seadex-scout). Then open seadex-scout by the new name and save it there as the address. Passkeys of the old address stop working, and the check before the save says how many. The old name still works until you remove it from the other names. If you cannot open seadex-scout by its name at all, save the address on the server:
 
 ```sh
 docker exec seadex-scout /seadex-scout admin set-address https://scout.example.com
 ```
 
-The certificate names the address and the further names too. They lie beside your account, so seadex-scout does not know them while the accounts cannot be read. Put the names that Sonarr, Radarr and Prowlarr use for the feed into `ALLOWED_HOSTS`, which always counts.
+### The names of seadex-scout
+
+Settings, Security has the ways into seadex-scout. Each counts from the save on, with no restart:
+
+- **The other names** beside the address, up to 32, each as `https://` and the name, such as `https://seadex-scout` or `https://nas.lan`. Enter the name of the container when Sonarr, Radarr or Prowlarr calls the feed by it, such as `http://seadex-scout:29302/nyaa`.
+- **The trusted proxies**: the IP address of your reverse proxy, such as `192.0.2.10`, or a network. Only what a trusted proxy says about its visitor counts. `0.0.0.0/0` and the like are refused.
+- **The names for monitoring**: what a scraper or an uptime probe calls port `29301` by, such as `seadex-scout`. An IP address needs none.
+- **The certificate and its key** of [another program](#a-certificate-of-your-own).
+
+Only you save them, signed in a moment ago, and a key with the right `settings` reads them. A save that would shut out the page you are on is refused, and the answer says how to go about it. The web UI has no page for these settings yet, so [the API](api-reference.md#the-settings-of-the-sign-in) shows the calls.
+
+The certificate names the address and the other names too. All of this lies beside your account. So after a start at which the accounts cannot be read, seadex-scout knows neither the names nor the proxies and answers by its IP address alone, the feed too. A Sonarr that calls the feed by a name gets an error until the accounts are back. They belong to this installation: a backup that comes back leaves them as they are.
 
 ### The second factor
 

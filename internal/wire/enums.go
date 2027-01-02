@@ -761,10 +761,6 @@ func (GateDisable) Values() []string {
 	return []string{string(DisableRepeated)}
 }
 
-// AllowedHostsVar is the variable that lists the names the app answers to,
-// which a refusal of another name says.
-const AllowedHostsVar = "ALLOWED_HOSTS"
-
 // The error answers' codes, the values a client branches on. The auth codes
 // are access's, which the app's gate answers in its own envelope.
 const (

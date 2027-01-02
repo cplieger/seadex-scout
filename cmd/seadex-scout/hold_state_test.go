@@ -25,6 +25,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/server"
+	"github.com/cplieger/seadex-scout/internal/server/porttest"
 	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
@@ -60,20 +61,21 @@ func backUp(t *testing.T, dir string) string {
 // holdCommands are the two offline remedies every hold answer names.
 var holdCommands = []string{"seadex-scout store restore <backup>", "seadex-scout store reset seadex-scout"}
 
-// heldServer is the hold state's server over the people's file as it is.
-func heldServer(t *testing.T, d *composeDeps, held *store.OpenError) *server.Server {
+// heldServer is the hold state's server over the people's file as it is, with its ports open.
+func heldServer(t *testing.T, d *composeDeps, held *store.OpenError) (*server.Server, *reach) {
 	t.Helper()
-	re, kf, err := holdReach(t.Context(), d, held)
+	d.listen = loopback
+	re, kf := holdReach(t.Context(), d, held)
 	t.Cleanup(func() { closeKeyFile(kf) })
-	if err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() { _ = re.close() })
 	srv, err := holdServer(d, held, re, newConditionLog())
+	if err == nil {
+		err = re.openPorts(t.Context(), d, srv)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	return srv
+	return srv, re
 }
 
 // TestALostStoreIsNoFirstStart: with the live folder gone, the key file or a backup still says
@@ -291,8 +293,8 @@ func TestHoldState(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			srv := heldServer(t, &d, held)
-			https, _, err := srv.Handlers(29300)
+			srv, re := heldServer(t, &d, held)
+			https, _, err := porttest.Handlers(re.ports.Load(), srv.Site(), slog.Default())
 			if err != nil {
 				t.Fatal(err)
 			}

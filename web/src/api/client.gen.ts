@@ -4,8 +4,8 @@ import { clientRequest } from "@cplieger/reactive/fetch";
 import type { ClientFailure, ClientResult, EndpointSpec } from "@cplieger/reactive/fetch";
 import { ifMatchHeader } from "@cplieger/httpwire";
 import { decodeArray, checkCount, checkUnique, checkInstant } from "./validators.gen.js";
-import { decodeActivity, decodeArrTags, decodeAsked, decodeAttempt, decodeBackupState, decodeBootstrap, decodeChecked, decodeCheckedFile, decodeCode, decodeComponentDetail, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeEntryGrabs, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeFinding, decodeFolders, decodeIgnoreSaved, decodeImported, decodeIndexerCheck, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeList_Change, decodeListsWord, decodeOverridePreview, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeReplaced, decodeRuns, decodeSections, decodeStatus, decodeStoreVerify, decodeTags, decodeVersionAnswer, decodeView_Address, decodeView_ArrConnection, decodeView_BackupSettings, decodeView_Checks, decodeView_Display, decodeView_Factors, decodeView_Filters, decodeView_GeneralSettings, decodeView_Indexer, decodeView_Log, decodeView_Stay } from "./decoders.gen.js";
-import type { Action, Activity, ActivityFilter, Arr, ArrTags, Asked, Attempt, Back, BackupState, Bootstrap, Checked, CheckedFile, Code, ComponentDetail, ConnectionCheck, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, Entry, EntryChecked, EntryGrabs, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Finding, Flag, Folders, IgnoreSaved, Imported, IndexerCheck, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, List_Change, ListsWord, Move, NeedFilter, Only, OverrideBody, OverridePreview, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, Replaced, Restore, Runs, Save_Address_NoSecrets, Save_ArrConnection_ArrSecrets, Save_BackupSettings_NoSecrets, Save_Checks_NoSecrets, Save_Display_NoSecrets, Save_Factors_NoSecrets, Save_Filters_NoSecrets, Save_GeneralSettings_NoSecrets, Save_Indexer_IndexerSecrets, Save_Log_NoSecrets, Save_Stay_NoSecrets, SeaDexFilter, Sections, SeenFilter, SettingsOf, SinceMark, Status, StoreVerify, Tags, TrackerFilter, Verdict, VersionAnswer, View_Address, View_ArrConnection, View_BackupSettings, View_Checks, View_Display, View_Factors, View_Filters, View_GeneralSettings, View_Indexer, View_Log, View_Stay, Withdraw } from "./types.gen.js";
+import { decodeActivity, decodeArrTags, decodeAsked, decodeAttempt, decodeBackupState, decodeBootstrap, decodeChecked, decodeCheckedFile, decodeCode, decodeComponentDetail, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeEntryGrabs, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeFinding, decodeFolders, decodeIgnoreSaved, decodeImported, decodeIndexerCheck, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeList_Change, decodeListsWord, decodeOverridePreview, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeReplaced, decodeRuns, decodeSections, decodeStatus, decodeStoreVerify, decodeTags, decodeVersionAnswer, decodeView_Address, decodeView_ArrConnection, decodeView_BackupSettings, decodeView_Checks, decodeView_Display, decodeView_Factors, decodeView_Filters, decodeView_GeneralSettings, decodeView_Indexer, decodeView_Log, decodeView_Reach, decodeView_Stay } from "./decoders.gen.js";
+import type { Action, Activity, ActivityFilter, Arr, ArrTags, Asked, Attempt, Back, BackupState, Bootstrap, Checked, CheckedFile, Code, ComponentDetail, ConnectionCheck, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, Entry, EntryChecked, EntryGrabs, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Finding, Flag, Folders, IgnoreSaved, Imported, IndexerCheck, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, List_Change, ListsWord, Move, NeedFilter, Only, OverrideBody, OverridePreview, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, Replaced, Restore, Runs, Save_Address_NoSecrets, Save_ArrConnection_ArrSecrets, Save_BackupSettings_NoSecrets, Save_Checks_NoSecrets, Save_Display_NoSecrets, Save_Factors_NoSecrets, Save_Filters_NoSecrets, Save_GeneralSettings_NoSecrets, Save_Indexer_IndexerSecrets, Save_Log_NoSecrets, Save_Reach_NoSecrets, Save_Stay_NoSecrets, SeaDexFilter, Sections, SeenFilter, SettingsOf, SinceMark, Status, StoreVerify, Tags, TrackerFilter, Verdict, VersionAnswer, View_Address, View_ArrConnection, View_BackupSettings, View_Checks, View_Display, View_Factors, View_Filters, View_GeneralSettings, View_Indexer, View_Log, View_Reach, View_Stay, Withdraw } from "./types.gen.js";
 
 /** Options of every generated client function, which it hands the transport unchanged: expect is the Account-Expect value. */
 export interface ClientOpts {
@@ -5571,7 +5571,7 @@ export interface SigninImportArgs {
   readonly body: globalThis.Blob;
 }
 
-const signinImportCodes = ["invalid_body", "right_missing", "settings_file_newer", "settings_file_too_old", "settings_file_breaks_rule", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "address_opened_elsewhere", "address_hidden_by_proxy", "address_needs_number", "address_old_name_missing", "address_shuts_this_page", "factors_owner_needs_one", "factors_yours_first", "stale_version", "settings_file_foreign", "secret_without_key", "outcome_unknown", "store_full", "store_saves_failing", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "upload_over_cap", "bad_query", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+const signinImportCodes = ["invalid_body", "right_missing", "settings_file_newer", "settings_file_too_old", "settings_file_breaks_rule", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "address_opened_elsewhere", "address_hidden_by_proxy", "address_needs_number", "address_old_name_missing", "address_shuts_this_page", "factors_owner_needs_one", "factors_yours_first", "certificate_bad_path", "certificate_expired", "certificate_half", "certificate_link_broken", "certificate_malformed", "certificate_mismatch", "certificate_missing", "certificate_no_host_name", "certificate_not_yet_valid", "certificate_unreadable", "reach_shuts_this_page", "reach_certificate_needs_number", "reach_addresses_unread", "stale_version", "settings_file_foreign", "secret_without_key", "outcome_unknown", "store_full", "store_saves_failing", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "upload_over_cap", "bad_query", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
 
 export type SigninImportError = (typeof signinImportCodes)[number];
 
@@ -5602,7 +5602,7 @@ export const signinImportEndpoint = {
       body: { kind: "bytes", value: args.body, type: "application/json" },
       answers: { 200: { body: "json" } },
       codes: signinImportCodes,
-      noEffect: ["invalid_body", "right_missing", "settings_file_newer", "settings_file_too_old", "settings_file_breaks_rule", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "address_opened_elsewhere", "address_hidden_by_proxy", "address_needs_number", "address_old_name_missing", "address_shuts_this_page", "factors_owner_needs_one", "factors_yours_first", "stale_version", "settings_file_foreign", "secret_without_key", "store_full", "store_saves_failing", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "bad_query", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      noEffect: ["invalid_body", "right_missing", "settings_file_newer", "settings_file_too_old", "settings_file_breaks_rule", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "address_opened_elsewhere", "address_hidden_by_proxy", "address_needs_number", "address_old_name_missing", "address_shuts_this_page", "factors_owner_needs_one", "factors_yours_first", "certificate_bad_path", "certificate_expired", "certificate_half", "certificate_link_broken", "certificate_malformed", "certificate_mismatch", "certificate_missing", "certificate_no_host_name", "certificate_not_yet_valid", "certificate_unreadable", "reach_shuts_this_page", "reach_certificate_needs_number", "reach_addresses_unread", "stale_version", "settings_file_foreign", "secret_without_key", "store_full", "store_saves_failing", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "bad_query", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
       preLookup: ["auth_recent_auth_required", "auth_right_required", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
     };
   },
@@ -5621,6 +5621,167 @@ export const signinImportEndpoint = {
  */
 export function signinImport(args: SigninImportArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Imported, SigninImportError, 200>> {
   return clientRequest<Imported, SigninImportError, 200>(buildSpec(() => signinImportEndpoint.request(args)), signinImportEndpoint.decode, opts);
+}
+
+const signinReachGetCodes = ["stale_version", "settings_file_foreign", "secret_without_key", "outcome_unknown", "store_full", "store_saves_failing", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SigninReachGetError = (typeof signinReachGetCodes)[number];
+
+export type SigninReachGetFieldCode = SigninReachGetError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read the settings Proxies, certificate and monitoring
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export const signinReachGetEndpoint = {
+  name: "signin.reach.get",
+  method: "GET",
+  path: "/api/signin/reach",
+  codes: signinReachGetCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/signin/reach",
+      operation: "signin.reach.get",
+      route: "GET /api/signin/reach",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: signinReachGetCodes,
+      noEffect: ["stale_version", "settings_file_foreign", "secret_without_key", "store_full", "store_saves_failing", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_key_invalid", "auth_right_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): View_Reach => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_Reach(v);
+  },
+} as const;
+
+/**
+ * Read the settings Proxies, certificate and monitoring
+ *
+ * Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
+ */
+export function signinReachGet(opts?: ClientOpts): globalThis.Promise<ClientResult<View_Reach, SigninReachGetError, 200>> {
+  return clientRequest<View_Reach, SigninReachGetError, 200>(buildSpec(() => signinReachGetEndpoint.request()), signinReachGetEndpoint.decode, opts);
+}
+
+export interface SigninReachSaveArgs {
+  readonly body: Save_Reach_NoSecrets;
+  /** The tag a read of the row answered, sent as If-Match. */
+  readonly ifMatch: string;
+}
+
+const signinReachSaveCodes = ["invalid_body", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "certificate_bad_path", "certificate_expired", "certificate_half", "certificate_link_broken", "certificate_malformed", "certificate_mismatch", "certificate_missing", "certificate_no_host_name", "certificate_not_yet_valid", "certificate_unreadable", "reach_shuts_this_page", "reach_certificate_needs_number", "reach_addresses_unread", "stale_version", "settings_file_foreign", "secret_without_key", "outcome_unknown", "store_full", "store_saves_failing", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SigninReachSaveError = (typeof signinReachSaveCodes)[number];
+
+export type SigninReachSaveFieldCode = SigninReachSaveError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Save the settings Proxies, certificate and monitoring
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export const signinReachSaveEndpoint = {
+  name: "signin.reach.save",
+  method: "PUT",
+  path: "/api/signin/reach",
+  codes: signinReachSaveCodes,
+  statuses: [200],
+  request(args: SigninReachSaveArgs): EndpointSpec<200, "PUT"> | undefined {
+    const headers: globalThis.Record<string, string> = globalThis.Object.create(null);
+    const ifMatch = ifMatchHeader(args.ifMatch);
+    if (ifMatch === undefined) {
+      return undefined;
+    }
+    headers["If-Match"] = ifMatch;
+    return {
+      method: "PUT",
+      path: "/api/signin/reach",
+      operation: "signin.reach.save",
+      route: "PUT /api/signin/reach",
+      wire: WIRE_VERSION,
+      headers,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: signinReachSaveCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "certificate_bad_path", "certificate_expired", "certificate_half", "certificate_link_broken", "certificate_malformed", "certificate_mismatch", "certificate_missing", "certificate_no_host_name", "certificate_not_yet_valid", "certificate_unreadable", "reach_shuts_this_page", "reach_certificate_needs_number", "reach_addresses_unread", "stale_version", "settings_file_foreign", "secret_without_key", "store_full", "store_saves_failing", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["auth_recent_auth_required", "auth_right_required", "unsupported_media_type", "bad_body", "body_too_large", "if_match_required", "if_match_invalid", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+      replay: { tag: true },
+    };
+  },
+  decode: (v: unknown, status: number): View_Reach => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeView_Reach(v);
+  },
+} as const;
+
+/**
+ * Save the settings Proxies, certificate and monitoring
+ *
+ * Saves the section whole and answers it as it is then. A secret that is left out or empty stays, and clear removes one.
+ */
+export function signinReachSave(args: SigninReachSaveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<View_Reach, SigninReachSaveError, 200>> {
+  return clientRequest<View_Reach, SigninReachSaveError, 200>(buildSpec(() => signinReachSaveEndpoint.request(args)), signinReachSaveEndpoint.decode, opts);
+}
+
+export interface SigninReachSaveCheckArgs {
+  readonly body: Save_Reach_NoSecrets;
+}
+
+const signinReachSaveCheckCodes = ["invalid_body", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "certificate_bad_path", "certificate_expired", "certificate_half", "certificate_link_broken", "certificate_malformed", "certificate_mismatch", "certificate_missing", "certificate_no_host_name", "certificate_not_yet_valid", "certificate_unreadable", "reach_shuts_this_page", "reach_certificate_needs_number", "reach_addresses_unread", "stale_version", "settings_file_foreign", "secret_without_key", "outcome_unknown", "store_full", "store_saves_failing", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
+
+export type SigninReachSaveCheckError = (typeof signinReachSaveCheckCodes)[number];
+
+export type SigninReachSaveCheckFieldCode = SigninReachSaveCheckError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Check signin.reach.save
+ *
+ * Takes what signin.reach.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export const signinReachSaveCheckEndpoint = {
+  name: "signin.reach.save.check",
+  method: "POST",
+  path: "/api/signin/reach/check",
+  codes: signinReachSaveCheckCodes,
+  statuses: [200],
+  request(args: SigninReachSaveCheckArgs): EndpointSpec<200, "POST"> {
+    return {
+      method: "POST",
+      path: "/api/signin/reach/check",
+      operation: "signin.reach.save.check",
+      route: "POST /api/signin/reach/check",
+      wire: WIRE_VERSION,
+      body: { kind: "json", value: args.body },
+      answers: { 200: { body: "json" } },
+      codes: signinReachSaveCheckCodes,
+      noEffect: ["invalid_body", "secret_in_the_open", "auth_recent_auth_required", "auth_right_required", "certificate_bad_path", "certificate_expired", "certificate_half", "certificate_link_broken", "certificate_malformed", "certificate_mismatch", "certificate_missing", "certificate_no_host_name", "certificate_not_yet_valid", "certificate_unreadable", "reach_shuts_this_page", "reach_certificate_needs_number", "reach_addresses_unread", "stale_version", "settings_file_foreign", "secret_without_key", "store_full", "store_saves_failing", "store_damaged", "store_unavailable", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "not_found", "account_mismatch"],
+      preLookup: ["auth_recent_auth_required", "auth_right_required", "unsupported_media_type", "bad_body", "body_too_large", "idempotency_key_unsupported", "wire_mismatch", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "person_required", "auth_https_required", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): Checked => {
+    if (status !== 200) {
+      throw new globalThis.TypeError("$: expected status 200");
+    }
+    return decodeChecked(v);
+  },
+} as const;
+
+/**
+ * Check signin.reach.save
+ *
+ * Takes what signin.reach.save takes and saves nothing. It answers which fields that call would refuse, which values cannot be chosen now, and what it warns of.
+ */
+export function signinReachSaveCheck(args: SigninReachSaveCheckArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Checked, SigninReachSaveCheckError, 200>> {
+  return clientRequest<Checked, SigninReachSaveCheckError, 200>(buildSpec(() => signinReachSaveCheckEndpoint.request(args)), signinReachSaveCheckEndpoint.decode, opts);
 }
 
 const signinSectionsCodes = ["stale_version", "settings_file_foreign", "secret_without_key", "outcome_unknown", "store_full", "store_saves_failing", "store_damaged", "store_unavailable", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_right_required", "auth_https_required", "auth_forbidden", "accounts_unavailable", "auth_mixed_credentials", "host_not_allowed", "loopback_only", "non_canonical_path", "forwarded_proto_required", "cross_origin_refused", "internal_error", "internal_not_run", "not_found", "method_not_allowed", "account_mismatch"] as const;
@@ -6177,6 +6338,9 @@ export const ENDPOINTS = {
   "signin.factors.save": signinFactorsSaveEndpoint,
   "signin.factors.save.check": signinFactorsSaveCheckEndpoint,
   "signin.import": signinImportEndpoint,
+  "signin.reach.get": signinReachGetEndpoint,
+  "signin.reach.save": signinReachSaveEndpoint,
+  "signin.reach.save.check": signinReachSaveCheckEndpoint,
   "signin.sections": signinSectionsEndpoint,
   "signin.stay.get": signinStayGetEndpoint,
   "signin.stay.save": signinStaySaveEndpoint,
@@ -6209,7 +6373,7 @@ export const ERROR_CODES = {
   "auth_forbidden": { status: 403, remediation: "This action is not allowed.", noEffect: false, preLookup: true },
   "accounts_unavailable": { status: 503, remediation: "The service is unavailable. Try again shortly.", noEffect: true, preLookup: true },
   "auth_mixed_credentials": { status: 400, remediation: "Send one credential, a session cookie or an API key, not both.", noEffect: true, preLookup: true },
-  "host_not_allowed": { status: 403, remediation: "Add this request's host name to ALLOWED_HOSTS, or use a host name it lists.", noEffect: true, preLookup: true },
+  "host_not_allowed": { status: 403, remediation: "Add this request's host name to the other names of seadex-scout in Settings, Security, or use a host name it lists.", noEffect: true, preLookup: true },
   "loopback_only": { status: 403, remediation: "Call this endpoint from the server's own host.", noEffect: true, preLookup: true },
   "non_canonical_path": { status: 400, remediation: "Resend the path exactly as the API documents it, with no empty, \".\" or \"..\" segment, written or percent-encoded, no percent-encoded \"/\" or \"\\\" inside a segment, and every byte but a letter, a digit and -._~!$&'()*+,;=:@ percent-encoded.", noEffect: true, preLookup: true },
   "forwarded_proto_required": { status: 400, remediation: "Set the proxy to replace X-Forwarded-Proto with the scheme its client used, as exactly one field, and to take credentials only over its client's HTTPS.", noEffect: true, preLookup: true },
@@ -6283,6 +6447,19 @@ export const ERROR_CODES = {
   "address_shuts_this_page": { status: 422, remediation: "Keep the name you opened this page by, or open the app by another one and remove it there.", noEffect: true, preLookup: false },
   "factors_owner_needs_one": { status: 422, remediation: "Let each owner set up an authenticator app first. A passkey does not work when the app is opened by a number.", noEffect: true, preLookup: false },
   "factors_yours_first": { status: 422, remediation: "Set up your own authenticator app first, then ask everybody for a second factor.", noEffect: true, preLookup: false },
+  "certificate_bad_path": { status: 422, remediation: "Enter the full path, which begins with a slash and has no .. in it.", noEffect: true, preLookup: false },
+  "certificate_expired": { status: 422, remediation: "Let the program that renews the certificate run, and save again.", noEffect: true, preLookup: false },
+  "certificate_half": { status: 422, remediation: "Enter both files, the certificate and its key, or none.", noEffect: true, preLookup: false },
+  "certificate_link_broken": { status: 422, remediation: "It is a link to a file that the app cannot find. Mount the whole folder, for certbot /etc/letsencrypt.", noEffect: true, preLookup: false },
+  "certificate_malformed": { status: 422, remediation: "Choose a file in PEM form that holds the certificate, or a key without a password.", noEffect: true, preLookup: false },
+  "certificate_mismatch": { status: 422, remediation: "Choose the key that belongs to this certificate. For certbot these are fullchain.pem and privkey.pem.", noEffect: true, preLookup: false },
+  "certificate_missing": { status: 422, remediation: "Look whether the file is there and whether its folder is mounted into the app.", noEffect: true, preLookup: false },
+  "certificate_no_host_name": { status: 422, remediation: "Choose a certificate that names the app's address.", noEffect: true, preLookup: false },
+  "certificate_not_yet_valid": { status: 422, remediation: "Look whether the clock of the machine is right.", noEffect: true, preLookup: false },
+  "certificate_unreadable": { status: 422, remediation: "The app cannot read it. Look whether the app may read the file, whether it is a file of 1 MiB at most, and whether its share answers within ten seconds.", noEffect: true, preLookup: false },
+  "reach_shuts_this_page": { status: 422, remediation: "With this list your app would refuse the page you are on now. Keep the proxy that you came through in the list and let it send X-Forwarded-Proto, or open the app by its IP address, from a device that is no proxy, and change it there.", noEffect: true, preLookup: false },
+  "reach_certificate_needs_number": { status: 422, remediation: "Open the app by its IP address, and change the certificate there. A browser that knows this name does not accept the app's own.", noEffect: true, preLookup: false },
+  "reach_addresses_unread": { status: 422, remediation: "The app cannot read the addresses of its machine at the moment. Try again.", noEffect: true, preLookup: false },
 } as const;
 
 /** The version of the API this client was built for, which the transport compares with each answer's Wire-Version. */

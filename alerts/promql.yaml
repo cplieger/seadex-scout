@@ -29,10 +29,10 @@ groups:
       # each count of a process that is younger than that.
       - alert: SeadexScoutCycleError
         expr: >-
-          increase(seadex_scout_errors_logged_total{event!~"arr.client.refused|arr.gate.code_unknown|arr.key.missing|arr.key.unopened|auth.accounts.unavailable|backup.failed|backup.list.unread|backup.remove_failed|callgate.credential.disabled|condition.state.began|condition.state.changed|condition.state.stands|connection.address.unchanged|envx.value.malformed|feed.request.refused|scan.pass.finished|scan.pass.panicked|settings.section.unread|settings.store.unread|sqlitestore.damage.found|store.data.missing|store.file.damaged|store.file.open_failed|store.key.create_failed|store.key.foreign|store.key.gone|store.key.missing|store.key.older|store.key.unchecked|store.key.unread|store.write.disk_failed|store.write.no_room"}[15m]) > 0
-          or (seadex_scout_errors_logged_total{event!~"arr.client.refused|arr.gate.code_unknown|arr.key.missing|arr.key.unopened|auth.accounts.unavailable|backup.failed|backup.list.unread|backup.remove_failed|callgate.credential.disabled|condition.state.began|condition.state.changed|condition.state.stands|connection.address.unchanged|envx.value.malformed|feed.request.refused|scan.pass.finished|scan.pass.panicked|settings.section.unread|settings.store.unread|sqlitestore.damage.found|store.data.missing|store.file.damaged|store.file.open_failed|store.key.create_failed|store.key.foreign|store.key.gone|store.key.missing|store.key.older|store.key.unchecked|store.key.unread|store.write.disk_failed|store.write.no_room"} unless seadex_scout_errors_logged_total{event!~"arr.client.refused|arr.gate.code_unknown|arr.key.missing|arr.key.unopened|auth.accounts.unavailable|backup.failed|backup.list.unread|backup.remove_failed|callgate.credential.disabled|condition.state.began|condition.state.changed|condition.state.stands|connection.address.unchanged|envx.value.malformed|feed.request.refused|scan.pass.finished|scan.pass.panicked|settings.section.unread|settings.store.unread|sqlitestore.damage.found|store.data.missing|store.file.damaged|store.file.open_failed|store.key.create_failed|store.key.foreign|store.key.gone|store.key.missing|store.key.older|store.key.unchecked|store.key.unread|store.write.disk_failed|store.write.no_room"} offset 15m) > 0
+          increase(seadex_scout_errors_logged_total{event!~"arr.client.refused|arr.gate.code_unknown|arr.key.missing|arr.key.unopened|auth.accounts.unavailable|backup.failed|backup.list.unread|backup.remove_failed|callgate.credential.disabled|condition.state.began|condition.state.changed|condition.state.stands|connection.address.unchanged|feed.request.refused|reach.settings.unreadable|scan.pass.finished|scan.pass.panicked|settings.section.unread|settings.store.unread|sqlitestore.damage.found|store.data.missing|store.file.damaged|store.file.open_failed|store.key.create_failed|store.key.foreign|store.key.gone|store.key.missing|store.key.older|store.key.unchecked|store.key.unread|store.write.disk_failed|store.write.no_room"}[15m]) > 0
+          or (seadex_scout_errors_logged_total{event!~"arr.client.refused|arr.gate.code_unknown|arr.key.missing|arr.key.unopened|auth.accounts.unavailable|backup.failed|backup.list.unread|backup.remove_failed|callgate.credential.disabled|condition.state.began|condition.state.changed|condition.state.stands|connection.address.unchanged|feed.request.refused|reach.settings.unreadable|scan.pass.finished|scan.pass.panicked|settings.section.unread|settings.store.unread|sqlitestore.damage.found|store.data.missing|store.file.damaged|store.file.open_failed|store.key.create_failed|store.key.foreign|store.key.gone|store.key.missing|store.key.older|store.key.unchecked|store.key.unread|store.write.disk_failed|store.write.no_room"} unless seadex_scout_errors_logged_total{event!~"arr.client.refused|arr.gate.code_unknown|arr.key.missing|arr.key.unopened|auth.accounts.unavailable|backup.failed|backup.list.unread|backup.remove_failed|callgate.credential.disabled|condition.state.began|condition.state.changed|condition.state.stands|connection.address.unchanged|feed.request.refused|reach.settings.unreadable|scan.pass.finished|scan.pass.panicked|settings.section.unread|settings.store.unread|sqlitestore.damage.found|store.data.missing|store.file.damaged|store.file.open_failed|store.key.create_failed|store.key.foreign|store.key.gone|store.key.missing|store.key.older|store.key.unchecked|store.key.unread|store.write.disk_failed|store.write.no_room"} offset 15m) > 0
           and on (job, instance) seadex_scout_errors_logged_total{event="other"} offset 15m
-          or seadex_scout_errors_logged_total{event!~"arr.client.refused|arr.gate.code_unknown|arr.key.missing|arr.key.unopened|auth.accounts.unavailable|backup.failed|backup.list.unread|backup.remove_failed|callgate.credential.disabled|condition.state.began|condition.state.changed|condition.state.stands|connection.address.unchanged|envx.value.malformed|feed.request.refused|scan.pass.finished|scan.pass.panicked|settings.section.unread|settings.store.unread|sqlitestore.damage.found|store.data.missing|store.file.damaged|store.file.open_failed|store.key.create_failed|store.key.foreign|store.key.gone|store.key.missing|store.key.older|store.key.unchecked|store.key.unread|store.write.disk_failed|store.write.no_room"} > 0
+          or seadex_scout_errors_logged_total{event!~"arr.client.refused|arr.gate.code_unknown|arr.key.missing|arr.key.unopened|auth.accounts.unavailable|backup.failed|backup.list.unread|backup.remove_failed|callgate.credential.disabled|condition.state.began|condition.state.changed|condition.state.stands|connection.address.unchanged|feed.request.refused|reach.settings.unreadable|scan.pass.finished|scan.pass.panicked|settings.section.unread|settings.store.unread|sqlitestore.damage.found|store.data.missing|store.file.damaged|store.file.open_failed|store.key.create_failed|store.key.foreign|store.key.gone|store.key.missing|store.key.older|store.key.unchecked|store.key.unread|store.write.disk_failed|store.write.no_room"} > 0
           and on (job, instance) process_start_time_seconds > time() - 900
         for: 0m
         labels:
@@ -206,7 +206,7 @@ groups:
       - alert: SeadexScoutAccessFault
         expr: >-
           seadex_scout_condition{code=~"accounts_unavailable|key_file_missing|key_file_foreign|key_file_older|key_file_unusable|key_file_gone|trusted_proxies_refused|trusted_proxies_unverifiable|host_list_refused|host_list_empty|host_setting_refused"} == 1
-          or seadex_scout_condition{code="settings_invalid",id=~"address|factors|stay|indexer"} == 1
+          or seadex_scout_condition{code="settings_invalid",id=~"address|factors|reach|stay|indexer"} == 1
         for: 5m
         labels:
           severity: warning
@@ -229,9 +229,11 @@ groups:
             {{- else if eq $labels.code "settings_invalid" -}}
             seadex-scout cannot use a setting of the sign-in
             {{- else if eq $labels.code "trusted_proxies_refused" -}}
-            seadex-scout ignores an entry of TRUSTED_PROXIES
+            seadex-scout cannot use a trusted proxy that you entered
             {{- else if eq $labels.code "host_list_refused" -}}
-            seadex-scout ignores an entry of ALLOWED_HOSTS
+            seadex-scout cannot use a name that you entered
+            {{- else if eq $labels.code "host_setting_refused" -}}
+            seadex-scout cannot use a name for monitoring
             {{- else -}}
             Not everybody may reach seadex-scout: {{ $labels.code }}
             {{- end }}
@@ -271,12 +273,15 @@ groups:
             read counts as asked for. Who has none gets in with `admin
             temporary-password <user> --reset-second-factor`.
             {{- else if eq $labels.code "trusted_proxies_refused" -}}
-            An entry is no address or network, or it names everybody, so that
-            proxy is not trusted. People who come through it may not get in.
-            Correct it and restart the container.
+            It is no address or network, or it names everybody, so that proxy is
+            not trusted. People who come through it may not get in. Correct it
+            in Settings, Security.
             {{- else if eq $labels.code "host_list_refused" -}}
-            An entry is no host name, so seadex-scout refuses whoever asks by
-            it, Sonarr and Radarr too. Correct it and restart the container.
+            It is no address of a page, so seadex-scout refuses whoever asks by
+            it, Sonarr and Radarr too. Correct it in Settings, Security.
+            {{- else if eq $labels.code "host_setting_refused" -}}
+            It is no host name, so a program that asks for the health or the
+            metrics by it is refused. Correct it in Settings, Security.
             {{- else -}}
             seadex-scout reports the fault {{ $labels.code }}. GET
             /api/status says since when, and the log says why.
@@ -287,8 +292,8 @@ groups:
       # the rule gives an hour to somebody who is at it just now.
       - alert: SeadexScoutNeedsYou
         expr: >-
-          seadex_scout_condition{code=~"settings_unconfirmed|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid|data_reach_wide"} == 1
-          or seadex_scout_condition{code="settings_invalid",id!~"address|factors|stay|indexer"} == 1
+          seadex_scout_condition{code=~"settings_unconfirmed|tls_root_expiring|tls_reissue_failed|tls_leaf_file_unwritten|tls_candidate_root_invalid|tls_files_failing|tls_files_expiring|data_reach_wide"} == 1
+          or seadex_scout_condition{code="settings_invalid",id!~"address|factors|reach|stay|indexer"} == 1
         for: 1h
         labels:
           severity: warning
@@ -302,6 +307,10 @@ groups:
             seadex-scout's own certificate ends within 90 days
             {{- else if eq $labels.code "data_reach_wide" -}}
             Everybody on the server can read a key of seadex-scout
+            {{- else if eq $labels.code "tls_files_failing" -}}
+            seadex-scout cannot use the certificate of your own
+            {{- else if eq $labels.code "tls_files_expiring" -}}
+            The certificate of your own for seadex-scout runs out
             {{- else -}}
             seadex-scout waits for you: {{ $labels.code }}
             {{- end }}
@@ -326,6 +335,12 @@ groups:
             open to every user.
             {{- end }} Take the folder from them: `chmod 700`. The status page
             shows it until the next look, within an hour.
+            {{- else if eq $labels.code "tls_files_failing" -}}
+            The last good one stays in use until it runs out. `GET /api/status`
+            says which file is wrong and why.
+            {{- else if eq $labels.code "tls_files_expiring" -}}
+            Nobody has renewed it. Let the program that does run. After its end
+            open seadex-scout by its IP address.
             {{- else -}}
             The certificate of seadex-scout could not be renewed or written:
             {{ $labels.code }}. The one of before is still in use. The status

@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/tls"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/httpserver/v3"
 )
 
 const signInCalls = "/api/signin/"
@@ -59,7 +61,7 @@ func TestTheFirstSetupSavesTheAddress(t *testing.T) {
 	const name = "scout.example.org"
 	for how, want := range map[string]string{"192.0.2.10:29300": "", name: "https://" + name} {
 		t.Run(how, func(t *testing.T) {
-			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true, hosts: []string{name}})
+			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true, ways: &httpserver.PortSettings{Aliases: []string{"https://" + name}}})
 			code, out, errs := adminRun(t, p.adminSocket(t), "setup-token")
 			if code != 0 {
 				t.Fatalf("setup-token: exit %d, %s", code, errs)
@@ -76,11 +78,11 @@ func TestTheFirstSetupSavesTheAddress(t *testing.T) {
 
 // TestTheAppMovesToAnotherName: the owner adds a name and makes it the address on a page
 // opened there. The app answers to it, its certificate has it, and both outlive a restart
-// without ALLOWED_HOSTS.
+// with nothing but what was saved.
 func TestTheAppMovesToAnotherName(t *testing.T) {
 	t.Parallel()
 	const old, next = "scout.example.org", "pages.example.net"
-	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true, hosts: []string{old}})
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{noSeed: true, ways: &httpserver.PortSettings{Aliases: []string{"https://" + old}}})
 	code, out, errs := adminRun(t, p.adminSocket(t), "setup-token")
 	if code != 0 {
 		t.Fatalf("setup-token: exit %d, %s", code, errs)
@@ -105,11 +107,11 @@ func TestTheAppMovesToAnotherName(t *testing.T) {
 	p.answersTo(t, next, true)
 	p.answersTo(t, old, true)
 	p.answersTo(t, "other.example.com", false)
-	leaf, err := p.c.reach.certs.TLSConfig().GetCertificate(&tls.ClientHelloInfo{ServerName: next})
+	leaf, err := p.c.reach.ports.Load().Certs().TLSConfig().GetCertificate(&tls.ClientHelloInfo{ServerName: next})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{old, next, certName} {
+	for _, name := range []string{old, next, "seadex-scout.internal"} {
 		if !slices.Contains(leaf.Leaf.DNSNames, name) {
 			t.Errorf("the certificate names %v, want %s among them", leaf.Leaf.DNSNames, name)
 		}
@@ -143,7 +145,8 @@ func TestSetAddressCommand(t *testing.T) {
 	if code, _, errs := adminRun(t, socket, "set-address", "none"); code != 0 {
 		t.Fatalf("set-address none: exit %d, %s", code, errs)
 	}
-	if got := said(); got != "https://<IP address of this server>:29300" {
+	_, port, err := net.SplitHostPort(p.c.reach.ports.Load().Addrs().HTTPS)
+	if got := said(); err != nil || got != "https://<IP address of this server>:"+port {
 		t.Errorf("the start names %q, want the IP address and the port", got)
 	}
 }

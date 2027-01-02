@@ -22,8 +22,8 @@ func TestUIPageCarriesTheChainsHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := w.Header()
-	if got := h.Get("Referrer-Policy"); got != "same-origin" {
-		t.Errorf("Referrer-Policy = %q, want same-origin", got)
+	if got := h.Get("Referrer-Policy"); got != "no-referrer" {
+		t.Errorf("Referrer-Policy = %q, want no-referrer", got)
 	}
 	if got := h.Get("X-Frame-Options"); got != "DENY" {
 		t.Errorf("X-Frame-Options = %q, want DENY", got)

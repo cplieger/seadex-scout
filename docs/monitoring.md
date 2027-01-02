@@ -15,7 +15,7 @@ seadex-scout serves a Prometheus metrics page on port `29301` and ships alert ru
 
 seadex-scout serves `/metrics`, `/healthz` and `/readyz` on their own port, `29301`, which `OPS_LISTEN_ADDR` moves. The web UI on port `29300` and the [indexer](torznab-indexer.md) on `29302` do not serve these paths, so a reverse proxy that publishes the web UI never reaches them. The page needs no sign-in, and its labels name your shows, your Sonarr and Radarr addresses and your AnimeBytes links. Publish the port to your monitoring network only, never to the internet. The quick start's `compose.yaml` binds it to `127.0.0.1`; for a scraper on another machine, bind it to a LAN address, such as `192.0.2.10:29301:29301`. Scrape it as the job `seadex-scout`, the name `SeadexScoutDown` reads.
 
-The page answers only to an IP address, `localhost` and the names in `ALLOWED_HOSTS`. A scraper that calls the container by name, such as `seadex-scout:29301`, needs that name in `ALLOWED_HOSTS`, and any other host name gets `403` with the code `host_not_allowed`. Each refusal logs one warning, `httpserver.host.refused`, with the host it was sent.
+The page answers only to an IP address, `localhost` and [the names for monitoring](hardening.md#the-names-of-seadex-scout). A scraper that calls the container by name, such as `seadex-scout:29301`, needs `seadex-scout` among them, and any other host name gets `403` with the code `host_not_allowed`. Each refusal logs one warning, `httpserver.host.refused`, with the host it was sent.
 
 | Series | Type | Labels | Meaning |
 | --- | --- | --- | --- |
@@ -161,24 +161,21 @@ seadex-scout writes its log to standard output, as JSON by default or as text wh
 
 | Line | Level | What it says |
 | --- | --- | --- |
-| `app.server.started` | info | seadex-scout serves. `cadence` is how often it checks |
+| `httpserver.ports.opened` | info | seadex-scout answers on its three ports. `https`, `plain` and `ops` say where |
 | `app.last_run.cut_off` | warn | The last run ended though nobody had stopped it, as [Notes on each alert](#notes-on-each-alert) explains. `check` and `check_started_at` name the check that was running |
 | `app.stop.finished` | info | seadex-scout has ended because somebody stopped it, or for a restore. `cause` says which |
-| `app.run.failed` | warn | seadex-scout has ended by itself after a save whose end nobody knows. `stage` is `store` |
+| `app.run.failed` | error, warn | seadex-scout has ended by itself, and its next start goes on. `stage` says for what: `ports` at `error` when a port failed while it ran, `store` at `warn` after a save whose end nobody knows |
+| `app.stop.failed` | warn | Something failed while seadex-scout ended, and `stage` says what, such as `ports` |
 | `app.start.failed` | error | The start failed. `stage` says at what: `variables`, `ports`, `data_folder`, `store`, or `start` for the rest. `fix` says what to do where that is known |
 | `app.start.cancelled` | warn | The container was stopped during the start |
 | `app.restart.wanted` | info | seadex-scout ends so that its next start brings a backup back |
 | `app.restart.postponed` | warn | seadex-scout has to start again and waits for its key file with that, because a restart would lose the key. `cause` says why it has to |
-| `app.listener.opened` | info | A port is open: `serves` says what for, `addr` and `url` where |
-| `app.listener.failed` | error | A port stopped, and the others with it. The checks go on, and `SeadexScoutDown` fires. Restart the container |
-| `app.listener.stopped` | warn | A port stopped with an error during the end |
 | `lifecycle.part.cut` | warn | A part was still at work when the time for the stop was over, and was cut off. `stage` says which: `ports` for requests that still ran |
 | `live.lists.timed_out` | warn | Open pages did not let go of their connection in time at the end |
 | `app.serving.unnoted` | warn | The next start can miscount `seadex_scout_unclean_ends_total` |
 | `app.sign_in.stop_failed` | error | The sign-in did not stop cleanly at the end |
 | `app.health.stopped` | error | The health status is no longer kept, so `/healthz` answers `503` |
 | `app.command.refused` | error | The command after `seadex-scout` is not known. `valid` lists them |
-| `envx.value.malformed` | error | A variable of the container cannot be used, and `key` names it, such as for an entry of `ALLOWED_HOSTS` or `TRUSTED_PROXIES`, which does not count: `position` says which, from 1 |
 | `app.web_ui.unread` | error | The files of the web UI do not read, so the start ends |
 | `app.api.unbound` | error | The API does not fit together, so the start ends |
 
@@ -215,7 +212,6 @@ seadex-scout writes its log to standard output, as JSON by default or as text wh
 | `settings.apply.failed` | warn | The saved settings are not in force yet. seadex-scout tries again every minute |
 | `settings.apply.recovered` | info | They are in force now |
 | `settings.value.refused` | error, warn | A stored setting cannot be used, and `setting` names it. At `warn` for `general.time_zone`, where the clock of the container counts. At `error` for an address of Sonarr, Radarr or Prowlarr, where nothing is sent |
-| `tls.certificate.names_failed` | warn | The certificate could not be made for the new names. The next start tries again |
 | `auth.accounts.unavailable` | error | The accounts cannot be read, so nobody can sign in and no API key works |
 
 #### The store, the key file and the backups
@@ -431,7 +427,7 @@ Firing alerts go to your Alertmanager.
 | `SeadexScoutArrUnavailable` | Sonarr or Radarr has not answered for 5 minutes | warning |
 | `SeadexScoutStoreFault` | the store is lost, damaged, gone, full or cannot save, its disk is nearly full, or a backup is late or has no folder | warning |
 | `SeadexScoutBackupFailed` | every backup has failed for an hour | warning |
-| `SeadexScoutAccessFault` | people or programs may not get in: the accounts or a setting of the sign-in cannot be read, the key file is missing, another one or of no use, or an entry of `ALLOWED_HOSTS` or `TRUSTED_PROXIES` cannot be used | warning |
+| `SeadexScoutAccessFault` | people or programs may not get in: the accounts or a setting of the sign-in cannot be read, the key file is missing, another one or of no use, or a name, a trusted proxy or a name for monitoring cannot be used | warning |
 | `SeadexScoutNeedsYou` | something has waited for you for an hour: settings to confirm, a setting that is not valid any more, or the certificate of seadex-scout | warning |
 | `SeadexScoutUpstreamUnavailable` | SeaDex, AniList or the anime ID map keeps failing | warning |
 | `SeadexScoutLibraryDegraded` | Sonarr or Radarr keeps returning an incomplete or empty library | warning |
@@ -520,17 +516,19 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
   - `key_file_older`: the container is unhealthy. The key file is one from before a change of the key, such as an old copy that turned up after `admin new-key`. `later_key_at` in the log and on the status page says since when seadex-scout has had another key, so you know which copy to look for. Until the later file is back, nothing opens, as when the key file is missing. If the later one is lost, `admin new-key` goes on with the one that is there ([When the key file is gone](hardening.md#when-the-key-file-is-gone)).
   - `key_file_unusable`: the container is unhealthy. A key file lies at its path, and seadex-scout cannot use it. What works meanwhile is the same as when it is missing. `reason` in the log line `store.key.unread` and on the status page says why: `damaged` for a file without a key in it, such as an empty one, `wrong_owner` for one that belongs to another user, such as a copy that root has made, `no_access` for one that seadex-scout may not read, and `other` for the rest, such as a disk that fails. The `detail` of the line says what helps ([When the key file is gone](hardening.md#when-the-key-file-is-gone)).
   - `key_file_gone`: the key file went away while seadex-scout runs, or another file lies in its place. The container stays healthy, and the checks, the feed and the sign-in go on, because seadex-scout still has the key in memory. Put the file back at the path in the log line `store.key.gone` before you restart or update the container: a restart now would lose the key, and with it every stored key and the authenticator app. Until then seadex-scout saves no new key and no new authenticator app, brings no backup back, and does not start again by itself ([When the key file goes away while seadex-scout runs](hardening.md#when-the-key-file-goes-away-while-seadex-scout-runs)).
-  - `host_list_refused`: an entry of `ALLOWED_HOSTS` cannot be used, so whoever asks by that name gets `403`, Sonarr and Radarr too. `id` in the log and at `GET /api/status` names its position, counted from 0. Fix the variable and restart.
-  - `trusted_proxies_refused`: an entry of `TRUSTED_PROXIES` cannot be used, so that proxy is not trusted. Whoever comes through it may not get in, such as when it asks over plain HTTP. `id` names the position here too.
-  - `trusted_proxies_unverifiable`: seadex-scout cannot read the network routes of its container, so no network in `TRUSTED_PROXIES` counts for now. Single addresses do.
+  - `host_list_refused`: one of the names of seadex-scout that is stored cannot be used, so whoever asks by it gets `403`, Sonarr and Radarr too. `id` in the log and at `GET /api/status` says which, counted from 0: `public_url.0` is the address, and `alias.` stands before one of the other names. `host_setting_refused` says the same of a name for monitoring. Correct it in Settings, Security. A save refuses such an entry, so it comes from an update or a file that was changed by hand.
+  - `trusted_proxies_refused`: a trusted proxy that is stored cannot be used, so it is not trusted. Whoever comes through it may not get in, such as when it asks over plain HTTP. `id` names the position here too.
+  - `trusted_proxies_unverifiable`: seadex-scout cannot read the network routes of its container, so no network among the trusted proxies counts for now. Single addresses do.
   - `settings_invalid` with the `id` `indexer`: a stored setting of the indexer is not valid any more, such as after an update. Until you save that section again in Settings, Sonarr and Radarr get nothing from the Torznab feed, and every check fails.
-  - `settings_invalid` with the `id` `address`, `factors` or `stay`, the sections of [the sign-in](api-reference.md#the-settings-of-the-sign-in): a stored setting of it is not valid any more, such as after an update. Save the section again in Settings. A second factor that cannot be read counts as asked for. Who has none gets in with `docker exec seadex-scout /seadex-scout admin temporary-password <user> --reset-second-factor`.
+  - `settings_invalid` with the `id` `address`, `factors`, `reach` or `stay`, the sections of [the sign-in](api-reference.md#the-settings-of-the-sign-in): a stored setting of it is not valid any more, such as after an update. Save the section again in Settings. A second factor that cannot be read counts as asked for. Who has none gets in with `docker exec seadex-scout /seadex-scout admin temporary-password <user> --reset-second-factor`.
 - `SeadexScoutNeedsYou` tells you that something waits for a person, once it has waited for an hour. It fires once per `code`, and the status page has the same code and says since when. The container stays healthy, the checks and the feed go on as far as they can, and nothing is lost meanwhile.
   - `settings_unconfirmed`: the settings came with a backup, or an update brought a new one that deletes something. Finished checks and old backups all stay until somebody has looked at the settings and confirmed them.
   - `settings_invalid`: a stored setting is not valid any more, such as after an update to a version that does not take it. `id` names the section, and what rests on the setting waits. [Configuration](configuration.md#where-settings-live) says what that is for each section. Save the section again in Settings. `SeadexScoutAccessFault` has those of the sign-in and of the indexer.
   - `tls_root_expiring`: the root of seadex-scout's own certificate ends within 90 days. Run `admin stage-root`, let your devices trust the new root, then run `admin activate-root <fingerprint>` ([HTTPS and the certificate](hardening.md#https-and-the-certificate)).
   - `data_reach_wide`: every user of the server can open a key of seadex-scout, because the file and its folder let everybody in. `id` is `key_file:data` for the key file, or `tls:data` for the private key of the certificate in `/data/tls`. Run `chmod 700` on that folder. seadex-scout looks at each start and once an hour. A group or a single user that you let in is no reason for it, and neither is a disk that cannot show who may open a file, such as a share.
   - `tls_reissue_failed`, `tls_leaf_file_unwritten` and `tls_candidate_root_invalid`: seadex-scout could not renew or write its certificate. Check that `/data/tls` can be written and that the disk has room.
+  - `tls_files_failing`: [the certificate of your own](hardening.md#a-certificate-of-your-own) cannot be used as its files are now. `file` and `reason` in the log and at `GET /api/status` say why. The last good one stays in use until it runs out.
+  - `tls_files_expiring`: nobody has renewed that certificate, and it runs out soon or has run out, at `not_after_at`. Let the program that renews it run. After its end open seadex-scout by its IP address.
 - `SeadexScoutUpstreamUnavailable` carries a `code`: `seadex_unreachable`, `seadex_catalogue_fetch_failing`, `seadex_window_oversize`, `anilist_lookups_failing` or `mapping_stale`. Findings and the feed are kept while it fires, and it clears on its own once the service answers again. `mapping_stale` means animap map refreshes have kept failing for over 8 check intervals, counted from the first failed refresh (8 daily full checks when quick checks run less often than daily or only on request), because the download failed or `animap/mapread` refused the release (its checksum, schema version or shape). A new install that has no map yet waits as long. seadex-scout keeps using the map it has and runs no check of its own on a release `mapread` verified.
 - `SeadexScoutLibraryDegraded` carries the `code` `library_walk_partial` or `library_walk_empty`, and the arr in `id`. With `library_walk_partial`, Sonarr did not return the episodes of a series, or Radarr says that a film has a file and does not say which: let Radarr scan that film again. With `library_walk_empty`, check that arr's library and the `arr_tags` settings.
 - `SeadexScoutFeedNotRead` fires for Sonarr or Radarr when it read the feed in the last week but not in the last 8 hours, with any feed key. The longest RSS interval Sonarr and Radarr accept is 2 hours. It ends when the app reads again or is turned off, or after a week. If you use the feed for manual searches only, leave this rule out.
@@ -545,7 +543,7 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
 
 | Route | Method | Port | Login | Answers |
 | --- | --- | --- | --- | --- |
-| `/healthz` | `GET`, `HEAD` | `29301`, set by `OPS_LISTEN_ADDR` | none. The host must be an IP address, `localhost` or a name in `ALLOWED_HOSTS`, or it gets `403` | `200 {"status":"ok"}`, or `503 {"status":"unhealthy","reasons":[...]}` |
+| `/healthz` | `GET`, `HEAD` | `29301`, set by `OPS_LISTEN_ADDR` | none. The host must be an IP address, `localhost` or one of [the names for monitoring](hardening.md#the-names-of-seadex-scout), or it gets `403` | `200 {"status":"ok"}`, or `503 {"status":"unhealthy","reasons":[...]}` |
 | `/readyz` | `GET`, `HEAD` | the same port | none, on the same hosts | `200 {"status":"ok"}` while ports `29300` and `29302` serve, or `503 {"status":"unhealthy","reasons":[...]}` while seadex-scout starts, stops or cannot open its store |
 | `/metrics` | `GET` | the same port | none, on the same hosts. Keep the port on your network | Prometheus text format |
 
@@ -601,4 +599,4 @@ Traefik's Docker provider sends nobody to a container that is unhealthy. While s
 | Loki with the log rules | `SeadexScoutScanStalled` after 3 hours, or sooner an uptime prober on `/healthz` | the same |
 | Docker or Unraid only | an uptime prober on `/healthz`, or something that watches Docker health | the same |
 
-**Probing from outside.** Check `GET http://<host>:29301/healthz` and pass on status 200 only. Do not match the body. Use a 5-second timeout, check every 60 seconds, alert after 3 failures, and wait 15 seconds after a first start. Address seadex-scout by an IP address or a name in `ALLOWED_HOSTS`, or it refuses the probe with `403`. The monitoring guide's [Knowing that an app is alive](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#knowing-that-an-app-is-alive) shows a probe for the starting stack.
+**Probing from outside.** Check `GET http://<host>:29301/healthz` and pass on status 200 only. Do not match the body. Use a 5-second timeout, check every 60 seconds, alert after 3 failures, and wait 15 seconds after a first start. Address seadex-scout by an IP address or one of [the names for monitoring](hardening.md#the-names-of-seadex-scout), or it refuses the probe with `403`. The monitoring guide's [Knowing that an app is alive](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#knowing-that-an-app-is-alive) shows a probe for the starting stack.

@@ -17,6 +17,7 @@ import (
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/seadex-scout/internal/server/porttest"
 	"github.com/cplieger/seadex-scout/internal/signin"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/triage"
@@ -47,11 +48,13 @@ func newCredentials(t testing.TB, st *store.Store) *credentials {
 	if err != nil {
 		t.Fatal(err)
 	}
-	people, err := signin.Open(t.Context(), &signin.Options{DB: db, Settings: signin.NewSettings(), Keys: sealed.NewEphemeral(), Log: slog.New(slog.DiscardHandler)})
+	set := signin.NewSettings()
+	people, err := signin.Open(t.Context(), &signin.Options{Visitor: porttest.Direct, DB: db, Settings: set, Keys: sealed.NewEphemeral(), Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = people.Close(context.Background()) })
+	porttest.Open(t, set.Reach.OpenPorts, &httpserver.PortSettings{}) // which a save takes effect on
 	c := &credentials{people: people, rows: accessdb.New(db)}
 	// They came after all that the fixtures seed, so nothing reads as new.
 	c.owner = access.User{CreatedAt: readsT0.Add(24 * time.Hour), UpdatedAt: readsT0, Username: ownerName, Owner: true, Enabled: true}
@@ -180,61 +183,58 @@ func overTLS(r *http.Request) {
 	}
 }
 
-// withPorts gives cfg what both gates need, over a folder of the test's own.
-func withPorts(t testing.TB, cfg *Config) {
-	t.Helper()
-	silent := slog.New(slog.DiscardHandler)
-	if cfg.Trusted == nil {
-		cfg.Trusted, _ = httpserver.NewTrustedProxies(context.Background(), nil, silent)
-		// Its watch of the routes waits on a socket, which no synctest bubble bears.
-		if err := cfg.Trusted.Close(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if cfg.Certs == nil {
-		aliases := make([]string, len(cfg.Hosts))
-		for i, h := range cfg.Hosts {
-			aliases[i] = "https://" + h
-		}
-		authorities, refused := httpserver.NewAuthorities(nil, aliases)
-		if len(refused.Aliases) > 0 {
-			t.Fatalf("refused names %v", refused.Aliases)
-		}
-		dir := t.TempDir()
-		certs, err := httpserver.OpenCerts(context.Background(), httpserver.CertConfig{
-			Dir: dir + "/tls", TrustBundleFile: dir + "/public/bundle.pem", FixedName: "seadex-scout.internal", Logger: silent,
-		}, authorities)
-		if err != nil {
-			t.Fatal(err)
-		}
-		cfg.Certs = certs
-		t.Cleanup(func() { _ = certs.Close() })
-	}
-	if cfg.Keys == nil {
-		cfg.Keys = sealed.NewEphemeral()
-	}
-}
+// portsOf are the ports that a test's server has been asked on, by the names it answers to.
+var portsOf sync.Map
 
-// secure is what s's HTTPS port answers, and plainPort what its plain one
-// does.
-func secure(t testing.TB, s *Server) http.Handler {
+type askedPorts struct{ https, plain http.Handler }
+
+// asked are both ports of s under set, which key tells from another.
+func asked(t testing.TB, s *Server, key string, set *httpserver.PortSettings) askedPorts {
 	t.Helper()
-	h, _, err := s.Handlers(29300)
-	if err != nil {
+	type of struct {
+		s   *Server
+		key string
+	}
+	if got, is := portsOf.Load(of{s, key}); is {
+		return got.(askedPorts)
+	}
+	ports := porttest.Open(t, httpserver.OpenPorts, set)
+	var a askedPorts
+	var err error
+	if a.https, a.plain, err = porttest.Handlers(ports, s.Site(), s.log); err != nil {
 		t.Fatal(err)
 	}
+	portsOf.Store(of{s, key}, a)
+	t.Cleanup(func() { portsOf.Delete(of{s, key}) })
+	return a
+}
+
+// named are settings by which the app answers to names.
+func named(names []string) *httpserver.PortSettings {
+	set := &httpserver.PortSettings{}
+	for _, n := range names {
+		set.Aliases = append(set.Aliases, "https://"+n)
+	}
+	return set
+}
+
+// secure is what s's HTTPS port answers while the app has names, and plainPort what its plain one
+// does.
+func secure(t testing.TB, s *Server, names ...string) http.Handler {
+	t.Helper()
+	return overHTTPSAlone(asked(t, s, strings.Join(names, ","), named(names)).https)
+}
+
+func overHTTPSAlone(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		overTLS(r)
 		h.ServeHTTP(w, r)
 	})
 }
 
-func plainPort(t testing.TB, s *Server) http.Handler {
+func plainPort(t testing.TB, s *Server, names ...string) http.Handler {
 	t.Helper()
-	_, h, err := s.Handlers(29300)
-	if err != nil {
-		t.Fatal(err)
-	}
+	h := asked(t, s, strings.Join(names, ","), named(names)).plain
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.RemoteAddr == "192.0.2.1:1234" { // httptest's own, which is no address of a home network
 			r.RemoteAddr = "192.168.1.20:40000"

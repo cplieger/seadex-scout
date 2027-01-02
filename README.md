@@ -39,9 +39,6 @@ services:
     # Create ./data and run "sudo chown 1000:1000 data" before the first start,
     # or the container restarts in a loop. If you set PUID and PGID in .env, use those numbers.
     user: "${PUID:-1000}:${PGID:-1000}"
-    environment:
-      - "ALLOWED_HOSTS=seadex-scout"  # the names it answers to beside its IP address, separated by commas. Add yours, such as nas.lan
-      - TRUSTED_PROXIES  # optional, from .env, the IP address of your reverse proxy
     ports:
       - "29300:29300"  # the web UI, over HTTPS
       - "29302:29302"  # the indexer for Sonarr and Radarr, over plain HTTP
@@ -86,8 +83,6 @@ Settings live in seadex-scout's store, the folder `/data/sqlite-live`, and each 
 
 | Variable | Description | Default |
 | --- | --- | --- |
-| `ALLOWED_HOSTS` | Optional. The names seadex-scout answers to beside its IP address and `localhost`, separated by commas, such as `seadex-scout,nas.lan`. It needs the name of the web UI behind a reverse proxy, the container's name when Sonarr, Radarr or Prowlarr calls the feed by it, such as `http://seadex-scout:29302/nyaa`, and the name a scraper or an uptime probe uses. | _(unset)_ |
-| `TRUSTED_PROXIES` | Optional. The IP address of your reverse proxy, such as `192.0.2.10`, or several separated by commas. Only what a listed proxy says about its caller counts. For a proxy in the same Docker network, see [Security](docs/hardening.md#behind-a-reverse-proxy). `0.0.0.0/0` and the like are refused. | _(unset)_ |
 | `LISTEN_ADDR` | The address of the web UI and the API over HTTPS, as `host:port`. | `:29300` |
 | `PLAIN_LISTEN_ADDR` | The address of the feed over plain HTTP. Everything else there leads to HTTPS. | `:29302` |
 | `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, such as `127.0.0.1:29301`. `seadex-scout health`, the image's healthcheck, asks the same address. | `:29301` |
@@ -135,7 +130,7 @@ v3 has ports of its own, so the indexer moved from port `9118` to `29302`. Chang
 
 `/healthz` and `/metrics` are new too, on port `29301`. Publish it to your monitoring network only, as the comment in the quick start's `compose.yaml` shows. v2 wrote its health into the file `/tmp/.healthy`, which v3 does not have, so let a probe of your own ask `/healthz`. The Docker healthcheck follows by itself. On Unraid, an existing install keeps the ports and the path it saved. Add a path for the container path `/data` and port mappings for the container ports `29300` and `29301`, and set the container port of the indexer to `29302`, all by hand.
 
-The indexer now answers only to the names in `ALLOWED_HOSTS`. A Torznab URL by IP address keeps working from another machine. For a Sonarr on the same server it does not: [the Torznab guide](docs/torznab-indexer.md#when-sonarr-runs-on-the-same-server) shows which address to use there. One that names the container, such as `http://seadex-scout:29302/nyaa`, or a host name such as `nyaa.example.com`, needs that name in `ALLOWED_HOSTS`, then a restart. Until then the indexer answers it with an error that names both remedies, which Sonarr, Radarr and Prowlarr show as the indexer's error. A name per tracker, such as `nyaa.example.com`, now leads to the feed only through your reverse proxy or over HTTPS. On port `29302` take the path, such as `http://192.0.2.10:29302/nyaa`.
+The indexer now answers only to an IP address and to names that you have entered. A Torznab URL by IP address keeps working from another machine. For a Sonarr on the same server it does not: [the Torznab guide](docs/torznab-indexer.md#when-sonarr-runs-on-the-same-server) shows which address to use there. One that names the container, such as `http://seadex-scout:29302/nyaa`, or a host name such as `nyaa.example.com`, needs that name among [the other names of seadex-scout](docs/hardening.md#the-names-of-seadex-scout). It counts from the save on. Until then the indexer answers it with an error that names both remedies, which Sonarr, Radarr and Prowlarr show as the indexer's error. A name per tracker, such as `nyaa.example.com`, now leads to the feed only through your reverse proxy or over HTTPS. On port `29302` take the path, such as `http://192.0.2.10:29302/nyaa`.
 
 ## Security
 
@@ -143,7 +138,7 @@ seadex-scout serves its web UI and API over HTTPS alone, on port `29300`, with a
 
 The indexer, under `/nyaa` and `/ab`, serves only requests that carry a feed key made in Settings, Indexer. Sonarr, Radarr and Prowlarr show a missing or wrong key as an invalid API key, and a feed with no feed key or no Prowlarr Torznab URL as "API Disabled". [The Torznab guide](docs/torznab-indexer.md#when-the-feed-refuses-a-request) lists every refusal. An API key never reads the indexer, and a feed key opens nothing else.
 
-seadex-scout answers only when the address names it: an IP address, `localhost`, or a name in `ALLOWED_HOSTS`. That stops a web page on another site from reaching it through a name of its own. Keep port `29301` off the internet, because the metrics name your shows, your Sonarr and Radarr addresses and your AnimeBytes links.
+seadex-scout answers only when the address names it: an IP address, `localhost`, or [a name that you have entered](docs/hardening.md#the-names-of-seadex-scout). That stops a web page on another site from reaching it through a name of its own. Keep port `29301` off the internet, because the metrics name your shows, your Sonarr and Radarr addresses and your AnimeBytes links.
 
 Keep the indexer on your local network, because its answers hold secrets. The AnimeBytes links it serves for RSS and for special searches contain your AnimeBytes passkey. The download links of Prowlarr's search results are passed on as Prowlarr gives them, and each contains your Prowlarr API key. Anyone who has a feed key can read both, so give a feed key only to a program you trust with your Prowlarr.
 
@@ -162,7 +157,7 @@ The image has a Docker healthcheck. [Knowing the app is alive](docs/monitoring.m
 - The indexer finds nothing on searches. Tick **Anime Standard Format Search** on the indexer in Sonarr.
 - Nothing can be saved, and the log says `store.write.no_room` or names a disk that can only be read. Free space on the disk of `/data` or repair it. Saves go on by themselves then. The alert `SeadexScoutStoreFault` tells you of it.
 - The container restarts in a loop, and `fix` in the log names `LISTEN_ADDR`, `PLAIN_LISTEN_ADDR` or `OPS_LISTEN_ADDR`. Another program holds that port, which happens under host networking, or two of the three addresses are the same. Stop that program, or move the port with the variable.
-- You opened seadex-scout by a name, and it does not answer. Open it by IP address, or add the name to `ALLOWED_HOSTS` and restart.
+- You opened seadex-scout by a name, and it does not answer. Open it by IP address, or add the name to [the other names of seadex-scout](docs/hardening.md#the-names-of-seadex-scout).
 - The log says `the store cannot be opened`. The same line says what helps. When the disk is full, make room and start the container again. When seadex-scout may not read or write the files in `/data/sqlite-live`, the line has the commands that let it, and then it goes on by itself. When the store is damaged or gone, the line names the newest backup and the commands that help. To begin anew, run `docker compose run --rm seadex-scout store reset seadex-scout`.
 - The log says `the store is gone, and a backup or the key file of it is still here`, and the container is unhealthy. The folder `/data/sqlite-live` was deleted, or another disk is mounted at `/data`. Mount the right disk and restart. If the data is lost, bring a backup back as [Backups](#backups) shows, or set seadex-scout up anew. Until then it makes no backup, deletes none and runs no check.
 - The browser says that the connection is not safe. That is seadex-scout's own certificate, as step 2 of the quick start explains.

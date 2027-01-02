@@ -22,7 +22,7 @@ func holdServer(t *testing.T, why string) (*Server, *credentials) {
 	creds := newCredentials(t, storetest.Open(t))
 	wrong := []health.Condition{{Code: sqlitestore.CondUnreadable, ID: "seadex-scout", Level: health.LevelProblem, Since: readsT0}}
 	s, _ := testServer(t, &Config{
-		Hold: why, Hosts: []string{"nas.lan"}, People: creds.people, Deps: Deps{Health: failing()}, Version: "v3.0.0-test",
+		Hold: why, People: creds.people, Deps: Deps{Health: failing()}, Version: "v3.0.0-test",
 		Held: func(context.Context) (stored, access []health.Condition) { return wrong, nil },
 	})
 	return s, creds
@@ -44,10 +44,10 @@ func TestHoldAnswersEveryPageAndTheFeedWithOneText(t *testing.T) {
 			}{
 				{secure(t, s), "192.0.2.10:29300", "/"},
 				{secure(t, s), "192.0.2.10:29300", "/library"},
-				{secure(t, s), "nas.lan", "/library"},
-				{secure(t, s), "nas.lan", "/nyaa/api?t=caps&apikey=k"},
+				{secure(t, s, "nas.lan"), "nas.lan", "/library"},
+				{secure(t, s, "nas.lan"), "nas.lan", "/nyaa/api?t=caps&apikey=k"},
 				{plainPort(t, s), "192.0.2.10:29302", "/nyaa/api?t=caps&apikey=k"},
-				{plainPort(t, s), "nas.lan", "/ab/api?t=caps&apikey=k"},
+				{plainPort(t, s, "nas.lan"), "nas.lan", "/ab/api?t=caps&apikey=k"},
 			} {
 				w := serve(tc.h, http.MethodGet, tc.host, tc.target, nil)
 				where := tc.host + tc.target
@@ -170,8 +170,8 @@ func TestHoldKeepsTheHostCheck(t *testing.T) {
 	}
 	for _, target := range []string{"/", "/library", "/api/library"} {
 		w := serve(secure(t, s), http.MethodGet, "rebind.example", target, nil)
-		if env := decodeEnvelope(t, w.Body); w.Code != http.StatusForbidden || env.Code != wire.CodeHostNotAllowed || !strings.Contains(env.Remediation, wire.AllowedHostsVar) {
-			t.Errorf("GET %s by an unlisted name = %d %s %q, want 403 naming %s", target, w.Code, env.Code, env.Remediation, wire.AllowedHostsVar)
+		if env := decodeEnvelope(t, w.Body); w.Code != http.StatusForbidden || env.Code != wire.CodeHostNotAllowed || !strings.Contains(env.Remediation, "Settings, Security") {
+			t.Errorf("GET %s by an unlisted name = %d %s %q, want 403 naming where it is added", target, w.Code, env.Code, env.Remediation)
 		}
 	}
 }

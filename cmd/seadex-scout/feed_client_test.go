@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/httpserver/v3"
 )
 
 // TestFeedNamesTheCallerBehindATrustedProxy: with the listener's trusted
@@ -24,7 +25,7 @@ func TestFeedNamesTheCallerBehindATrustedProxy(t *testing.T) {
 	keys := harnessKeys
 	keys.feedKey = "test-feed-key"
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{
-		feed: true, keys: &keys, trustedProxies: []string{proxy},
+		feed: true, keys: &keys, ways: &httpserver.PortSettings{TrustedProxies: []string{proxy}},
 	})
 	logs.take()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://192.0.2.10:29302/nyaa/api?t=caps&apikey=wrong", nil)

@@ -1624,6 +1624,46 @@
     },
     {
       "go": {
+        "package": "github.com/cplieger/go/storewire/reachapi",
+        "name": "Reach"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbReach"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/reachapi",
+        "name": "Reach"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeReach"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/reachapi",
+        "name": "Reach"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Reach"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/reachapi",
+        "name": "Reach"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ReachInput"
+      }
+    },
+    {
+      "go": {
         "package": "github.com/cplieger/go/storewire/settingsapi",
         "name": "Change"
       },
@@ -2009,6 +2049,16 @@
       },
       "ts": {
         "file": "arbitraries.gen.ts",
+        "export": "arbSave_Reach_NoSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
         "export": "arbSave_Stay_NoSecrets"
       }
     },
@@ -2110,6 +2160,16 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "Save_Log_NoSecrets"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "Save"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Save_Reach_NoSecrets"
       }
     },
     {
@@ -2449,6 +2509,16 @@
       },
       "ts": {
         "file": "arbitraries.gen.ts",
+        "export": "arbView_Reach"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
         "export": "arbView_Stay"
       }
     },
@@ -2569,6 +2639,16 @@
       },
       "ts": {
         "file": "client.gen.ts",
+        "export": "signinReachGetEndpoint"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "client.gen.ts",
         "export": "signinStayGetEndpoint"
       }
     },
@@ -2679,6 +2759,16 @@
       },
       "ts": {
         "file": "decoders.gen.ts",
+        "export": "decodeView_Reach"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
         "export": "decodeView_Stay"
       }
     },
@@ -2780,6 +2870,16 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "View_Log"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/settingsapi",
+        "name": "View"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "View_Reach"
       }
     },
     {

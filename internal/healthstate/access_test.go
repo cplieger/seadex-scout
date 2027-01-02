@@ -2,47 +2,37 @@ package healthstate_test
 
 import (
 	"testing"
+	"time"
 
-	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 )
 
 func TestAccess(t *testing.T) {
-	expiring := &httpserver.CertFacts{RootFinalWindowSince: t0, RootNotAfter: t0.AddDate(0, 0, 90)}
+	expiring := health.Condition{Code: "tls_root_expiring", Level: health.LevelWarning, Since: t0}
+	proxy := health.Condition{Code: "trusted_proxies_refused", ID: "2", Level: health.LevelProblem, Since: t0}
 	for name, tc := range map[string]struct {
-		facts healthstate.AccessFacts
+		lost  time.Time
 		want  healthstate.Verdict
-		ids   []string
+		all   []health.Condition
+		codes []string
 	}{
-		"nothing wrong":                            {healthstate.AccessFacts{Certs: &httpserver.CertFacts{RootNotAfter: t0}}, v(healthstate.OK, ""), nil},
-		"no certificate is open yet":               {healthstate.AccessFacts{}, v(healthstate.OK, ""), nil},
-		"a certificate's last months warn":         {healthstate.AccessFacts{Certs: expiring}, v(healthstate.Degraded, "tls_root_expiring"), []string{""}},
-		"the people's file outranks a certificate": {healthstate.AccessFacts{AccountsSince: t0, Certs: expiring}, v(healthstate.Failing, "accounts_unavailable"), []string{"", ""}},
-		"each refused proxy by its position": {
-			healthstate.AccessFacts{Proxies: httpserver.ProxyRefusals{Positions: []int{0, 2}, RefusedSince: t0}},
-			v(healthstate.Failing, "trusted_proxies_refused"),
-			[]string{"0", "2"},
-		},
-		"a refused name by its position": {
-			healthstate.AccessFacts{Names: httpserver.AuthorityRefusals{Aliases: []int{1}, Since: t0}},
-			v(healthstate.Degraded, "host_list_refused"),
-			[]string{"alias.1"},
-		},
+		"nothing wrong":                            {want: v(healthstate.OK, "")},
+		"a certificate's last months warn":         {all: []health.Condition{expiring}, want: v(healthstate.Degraded, "tls_root_expiring"), codes: []string{"tls_root_expiring"}},
+		"the people's file outranks a certificate": {lost: t0, all: []health.Condition{expiring}, want: v(healthstate.Failing, "accounts_unavailable"), codes: []string{"accounts_unavailable", "tls_root_expiring"}},
+		"a proxy that does not count outranks it":  {all: []health.Condition{expiring, proxy}, want: v(healthstate.Failing, "trusted_proxies_refused"), codes: []string{"trusted_proxies_refused", "tls_root_expiring"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := tc.facts.Conditions()
+			got := healthstate.AccessConditions(tc.lost, tc.all)
 			if verdict := healthstate.Worst(got); verdict != tc.want {
 				t.Errorf("Worst = %+v, want %+v", verdict, tc.want)
 			}
-			if len(got) != len(tc.ids) {
-				t.Fatalf("conditions = %+v, want %d", got, len(tc.ids))
+			if len(got) != len(tc.codes) {
+				t.Fatalf("conditions = %+v, want %q", got, tc.codes)
 			}
 			for i := range got {
-				if got[i].ID != tc.ids[i] {
-					t.Errorf("condition %d names %q, want %q", i, got[i].ID, tc.ids[i])
-				}
-				if err := healthstate.AccessCodes().Check(got[i]); err != nil {
-					t.Error(err)
+				if got[i].Code != tc.codes[i] || got[i].Unhealthy != (got[i].Code == healthstate.CodeAccountsUnavailable) {
+					t.Errorf("condition %d = %+v, want %s", i, got[i], tc.codes[i])
 				}
 			}
 		})
