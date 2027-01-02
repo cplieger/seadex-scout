@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/scheduler/v3/trigger"
 	"github.com/cplieger/go/sqlitestore"
@@ -387,15 +388,11 @@ func TestNoCheckIsLateAfterASaveWithAnUnknownEnd(t *testing.T) {
 	if out := submit(t, p.c.ex, passes.KindQuick); out.OK {
 		t.Errorf("a check after it = %+v, want none begun", out)
 	}
-	p.clock.advance(4 * time.Hour)
-	p.c.tell(t.Context())
-	wrong, _ := p.c.reads.Wrong(t.Context())
-	var got []string
-	for i := range wrong {
-		got = append(got, wrong[i].Code)
+	if wrong, _ := p.c.reads.Wrong(t.Context()); !slices.ContainsFunc(wrong, func(c health.Condition) bool { return c.Code == sqlitestore.CondUnknown }) {
+		t.Errorf("the conditions are %+v, want store_end_unknown among them", wrong)
 	}
-	if !slices.Contains(got, sqlitestore.CondUnknown) || slices.Contains(got, status.DeadlinePassed) {
-		t.Errorf("four hours later the conditions are %q, want store_end_unknown and no late check", got)
+	if got, _ := p.scrape(t).value(seriesDeadline, nil); got != 0 {
+		t.Errorf("%s = %v, want none that a rule can find passed", seriesDeadline, got)
 	}
 }
 

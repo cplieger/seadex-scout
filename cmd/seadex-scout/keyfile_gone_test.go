@@ -226,6 +226,15 @@ func TestAKeyFolderThatHangsHoldsNoOtherSave(t *testing.T) {
 	}
 	giveUp()
 	<-waits
+	began := time.Now()
+	p.write(t, func(tx *store.Tx) error {
+		ctx, sq := tx.Read().SQL()
+		_ = p.c.refuseSecret(ctx, sq, settings.SectionSonarr, []string{"secrets.api_key"}) // it goes by the last look
+		return nil
+	})
+	if took := time.Since(began); took > keyLookLimit/2 {
+		t.Errorf("inside of a save the key file is looked at for %v", took)
+	}
 }
 
 // TestTheDataGoesAwayWithItsKeyFile: one message tells both, since whoever follows it brings both
