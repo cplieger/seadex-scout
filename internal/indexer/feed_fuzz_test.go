@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -59,34 +60,41 @@ func FuzzDerivedTitle_singleVideoPreservesName(f *testing.F) {
 	f.Add("Season 1/Show - S01E01")
 	f.Add("[Grp] Show S01E01-E12 (1080p)/01")
 	f.Add("S01E01/Movie Cut A")
+	f.Add("Show - S01E01v2 (1080p)")
+	f.Add("Show - S01E01 - (DVD)")
 	f.Fuzz(func(t *testing.T, base string) {
 		tor, meta := &seadex.Torrent{Files: []seadex.File{{Name: base + ".mkv"}}}, &EntryInfo{TvdbID: routedTvdbID}
 		got, placed := derivedTitle(tor, meta, true), tokenFor(tor, meta) != ""
 		components := strings.Split(base, "/")
+		if own := components[len(components)-1]; stated(own) {
+			components = []string{own} // a base name carrying episode evidence headlines
+		}
 		if slices.ContainsFunc(components, func(c string) bool {
-			// A number that proves no place is taken out or respelled, also one
-			// only the trimmed name shows.
-			trimmed := stated(strings.TrimSpace(c))
-			if !trimmed && unmarkedName(c) != c {
+			// A number that proves no place is taken out or respelled, also one only the trimmed
+			// name shows, or the name with single spaces.
+			shown := strings.TrimSpace(multiSpace.ReplaceAllString(c, " "))
+			if !stated(shown) && unmarkedName(shown) != shown {
 				return true // a season on its own
 			}
-			return !placed && trimmed || trimmed != stated(c)
+			return !placed && stated(shown) || stated(shown) != stated(c)
 		}) {
 			return
 		}
-		own := components[len(components)-1]
-		if stated(own) {
-			if want := strings.TrimSpace(own); got != want && !strings.Contains(got, tokenFor(tor, meta)) {
-				t.Errorf("derivedTitle(single video %q) = %q, want %q (a base name carrying episode evidence headlines)", base, got, want)
+		if !slices.ContainsFunc(components, func(c string) bool {
+			c = strings.TrimSpace(c)
+			if got == c {
+				return true
 			}
-			return
-		}
-		for _, component := range components {
-			if got == strings.TrimSpace(component) {
-				return
+			// Its number may be spelled anew, "S1E1" as "S01E01", with the revision behind it.
+			n := payload.ReadName(c, false)
+			if !placed || len(n.Marks) != 1 {
+				return placed && n.Stated() && strings.Contains(got, tokenFor(tor, meta)) // what else it says goes
 			}
+			m, tok := n.Marks[0], tokenFor(tor, meta)
+			return got == withRevision(c[:m.From]+tok+c[m.To:], m.From+len(tok), tor, false)
+		}) {
+			t.Errorf("derivedTitle(single video %q) = %q, want a trimmed component of the file's own path, out of %q", base, got, components)
 		}
-		t.Errorf("derivedTitle(single video %q) = %q, want a trimmed component of the file's own path", base, got)
 	})
 }
 

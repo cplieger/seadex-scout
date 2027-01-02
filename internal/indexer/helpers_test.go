@@ -103,8 +103,14 @@ func censusOf(files []seadex.File) *payload.Episodes {
 	return &e
 }
 
-// unmarkedName is name without its seasons and episodes.
+// unmarkedName is name without its seasons and episodes, those included that show only once
+// another is gone ("S0S0E0").
 func unmarkedName(name string) string {
-	n := payload.ReadName(name, false)
-	return unmarked(name, n.Marks, 0)
+	for {
+		n := payload.ReadName(name, false)
+		if len(n.Marks) == 0 {
+			return name
+		}
+		name = multiSpace.ReplaceAllString(unmarked(name, n.Marks, 0), " ") // two spaces hide the next
+	}
 }
