@@ -73,13 +73,15 @@ var ErrDamaged = sqlitestore.ErrDamaged
 var ErrFull = sqlitestore.ErrFull
 
 // NoSaves reports that err is of a store that takes no save now and says so by itself: its
-// folder is gone, or no room is left. Work that would fetch something to save does not begin.
+// folder is gone, no room is left, or its disk refuses it. Work that would fetch something to save
+// does not begin.
 func NoSaves(err error) bool {
-	return errors.Is(err, sqlitestore.ErrGone) || errors.Is(err, sqlitestore.ErrFull)
+	return errors.Is(err, sqlitestore.ErrGone) || errors.Is(err, sqlitestore.ErrFull) || errors.Is(err, sqlitestore.ErrDisk)
 }
 
-// full is the line of a store without room, told once an hour: each save would write it.
-var full = slogx.NewLimited(time.Hour, 1)
+// full is the line of a store without room and failing that of a disk that takes nothing, each told
+// once an hour: each save would write it.
+var full, failing = slogx.NewLimited(time.Hour, 1), slogx.NewLimited(time.Hour, 1)
 
 // ErrStopping is every Write's and View's answer after an ErrUnknown.
 var ErrStopping = errors.New("store: stopping after a write whose end nobody knows")
@@ -253,6 +255,8 @@ func (st *Store) classify(ctx context.Context, op Op, err error) {
 		}
 	case errors.Is(err, sqlitestore.ErrFull):
 		full.Log(ctx, slog.Default(), slog.LevelError, "", "store.write.no_room", append(LineAttrs(ctx), "op", op.Name, "detail", "nothing was saved")...)
+	case errors.Is(err, sqlitestore.ErrDisk):
+		failing.Log(ctx, slog.Default(), slog.LevelError, "", "store.write.disk_failed", append(LineAttrs(ctx), "op", op.Name, "detail", "the disk takes nothing, so nothing was saved: it can only be read, or it is failing", "error", err)...)
 	default:
 		st.noteDamage(op.Name, err)
 	}

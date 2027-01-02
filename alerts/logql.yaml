@@ -26,7 +26,7 @@ groups:
                 | msg!~`feed\.request\.refused|scan\.pass\.finished|scan\.pass\.panicked|settings\.section\.unread|settings\.store\.unread`
                 | msg!~`auth\.accounts\.unavailable|envx\.value\.malformed`
                 | msg!~`store\.key\.create_failed|store\.key\.foreign|store\.key\.gone|store\.key\.missing|store\.key\.older|store\.key\.unchecked|store\.key\.unread`
-                | msg!~`store\.data\.missing|store\.file\.damaged|store\.file\.open_failed|store\.write\.no_room|sqlitestore\.damage\.found`
+                | msg!~`store\.data\.missing|store\.file\.damaged|store\.file\.open_failed|store\.write\.disk_failed|store\.write\.no_room|sqlitestore\.damage\.found`
                 | msg!~`backup\.failed|backup\.list\.unread|backup\.remove_failed`
                 [1h]
             ))
@@ -38,7 +38,7 @@ groups:
                 | msg!~`feed\.request\.refused|scan\.pass\.finished|scan\.pass\.panicked|settings\.section\.unread|settings\.store\.unread`
                 | msg!~`auth\.accounts\.unavailable|envx\.value\.malformed`
                 | msg!~`store\.key\.create_failed|store\.key\.foreign|store\.key\.gone|store\.key\.missing|store\.key\.older|store\.key\.unchecked|store\.key\.unread`
-                | msg!~`store\.data\.missing|store\.file\.damaged|store\.file\.open_failed|store\.write\.no_room|sqlitestore\.damage\.found`
+                | msg!~`store\.data\.missing|store\.file\.damaged|store\.file\.open_failed|store\.write\.disk_failed|store\.write\.no_room|sqlitestore\.damage\.found`
                 | msg!~`backup\.failed|backup\.list\.unread|backup\.remove_failed`
                 [1h]
             ))

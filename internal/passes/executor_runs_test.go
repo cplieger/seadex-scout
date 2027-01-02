@@ -593,6 +593,7 @@ func TestExecutor_AHoldIsQuietOnlyWhereSomethingElseRings(t *testing.T) {
 	}{
 		"a start that takes too long": {context.DeadlineExceeded, false},
 		"a full disk":                 {sqlitestore.ErrFull, true},
+		"a disk for reading alone":    {sqlitestore.ErrDisk, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

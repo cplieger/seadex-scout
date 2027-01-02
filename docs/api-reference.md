@@ -1082,7 +1082,7 @@ Errors of activity.list
 | 409 Conflict | [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`sealing_key_unavailable`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`sealing_key_unavailable`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Area `arr_tags`
@@ -1117,7 +1117,7 @@ Errors of arr\_tags.all
 | 409 Conflict | [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Area `auth`
@@ -4597,7 +4597,7 @@ Errors of bootstrap.get
 | 409 Conflict | [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Area `copies`
@@ -4649,7 +4649,7 @@ Errors of copies.dismiss
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `POST /api/copies/dismiss-many` copies.dismiss\_many
@@ -4688,7 +4688,7 @@ Errors of copies.dismiss\_many
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `POST /api/copies/{al_id}/{arr}/restore` copies.restore
@@ -4731,7 +4731,7 @@ Errors of copies.restore
 | 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `POST /api/copies/restore-many` copies.restore\_many
@@ -4770,7 +4770,7 @@ Errors of copies.restore\_many
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Area `document`
@@ -4915,7 +4915,7 @@ Errors of entries.get
 | 409 Conflict | [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `GET /api/entries/{al_id}/grabs` entries.grabs
@@ -4953,7 +4953,7 @@ Errors of entries.grabs
 | 409 Conflict | [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `POST /api/entries/{al_id}/ignore` entries.ignore
@@ -4995,7 +4995,7 @@ Errors of entries.ignore
 | 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `POST /api/entries/{al_id}/recheck` entries.recheck
@@ -5037,7 +5037,7 @@ Errors of entries.recheck
 | 409 Conflict | [`job_running`](#errors), [`pass_publishing`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`queue_full`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`queue_full`](#errors), [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `POST /api/entries/{al_id}/unignore` entries.unignore
@@ -5079,7 +5079,7 @@ Errors of entries.unignore
 | 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `POST /api/entries/{al_id}/verify` entries.verify
@@ -5121,7 +5121,7 @@ Errors of entries.verify
 | 409 Conflict | [`job_running`](#errors), [`pass_publishing`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`queue_full`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`queue_full`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Area `feed`
@@ -5156,7 +5156,7 @@ Errors of feed.get
 | 409 Conflict | [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Area `feed_keys`
@@ -5191,7 +5191,7 @@ Errors of feed\_keys.all
 | 409 Conflict | [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `POST /api/feed/keys` feed\_keys.create
@@ -5232,7 +5232,7 @@ Errors of feed\_keys.create
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `DELETE /api/feed/keys/{id}` feed\_keys.delete
@@ -5274,7 +5274,7 @@ Errors of feed\_keys.delete
 | 409 Conflict | [`feed_key_name_taken`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `POST /api/feed/keys/{id}/rename` feed\_keys.rename
@@ -5320,7 +5320,7 @@ Errors of feed\_keys.rename
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Area `findings`
@@ -5362,7 +5362,7 @@ Errors of findings.get
 | 409 Conflict | [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Area `last_seen`
@@ -5406,7 +5406,7 @@ Errors of last\_seen.mark
 | 413 Request Entity Too Large | [`body_too_large`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `POST /api/me/last-seen/undo` last\_seen.undo
@@ -5447,7 +5447,7 @@ Errors of last\_seen.undo
 | 413 Request Entity Too Large | [`body_too_large`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Area `library`
@@ -5502,7 +5502,7 @@ Errors of library.counts
 | 409 Conflict | [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `GET /api/library/export` library.export
@@ -5557,7 +5557,7 @@ Errors of library.export
 | 426 Upgrade Required | [`http11_required`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `GET /api/library` library.list
@@ -5611,7 +5611,7 @@ Errors of library.list
 | 409 Conflict | [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`sealing_key_unavailable`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`sealing_key_unavailable`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Area `lists`
@@ -5726,7 +5726,7 @@ Errors of overrides.all
 | 409 Conflict | [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `DELETE /api/overrides/{al_id}` overrides.delete
@@ -5771,7 +5771,7 @@ Errors of overrides.delete
 | 428 Precondition Required | [`if_match_required`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `GET /api/overrides/export` overrides.export
@@ -5803,7 +5803,7 @@ Errors of overrides.export
 | 426 Upgrade Required | [`http11_required`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `POST /api/overrides/import` overrides.import
@@ -5844,7 +5844,7 @@ Errors of overrides.import
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `POST /api/overrides/{al_id}/preview` overrides.preview
@@ -5891,7 +5891,7 @@ Errors of overrides.preview
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `PUT /api/overrides/{al_id}` overrides.save
@@ -5939,7 +5939,7 @@ Errors of overrides.save
 | 428 Precondition Required | [`if_match_required`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Area `passes`
@@ -5985,7 +5985,7 @@ Errors of passes.cancel
 | 409 Conflict | [`job_running`](#errors), [`pass_publishing`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`queue_full`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`queue_full`](#errors), [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `POST /api/passes` passes.start
@@ -6025,7 +6025,7 @@ Errors of passes.start
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`queue_full`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`queue_full`](#errors), [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Area `releases`
@@ -6075,7 +6075,7 @@ Errors of releases.list
 | 409 Conflict | [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`sealing_key_unavailable`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`sealing_key_unavailable`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Area `settings`
@@ -7116,7 +7116,7 @@ Errors of settings.indexer.test
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
 | 429 Too Many Requests | [`cooldown_active`](#errors), [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `GET /api/settings/log` settings.log.get
@@ -7403,7 +7403,7 @@ Errors of settings.radarr.test
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
 | 429 Too Many Requests | [`cooldown_active`](#errors), [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `GET /api/settings/sections` settings.sections
@@ -7601,7 +7601,7 @@ Errors of settings.sonarr.test
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
 | 429 Too Many Requests | [`cooldown_active`](#errors), [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Area `signin`
@@ -8193,7 +8193,7 @@ Errors of status.codes.all
 | 409 Conflict | [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `GET /api/status/components/{component}` status.component.get
@@ -8231,7 +8231,7 @@ Errors of status.component.get
 | 409 Conflict | [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ### `GET /api/status` status.get
@@ -8262,7 +8262,7 @@ Errors of status.get
 | 409 Conflict | [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Area `store`
@@ -8301,7 +8301,7 @@ Errors of store.verify
 | 409 Conflict | [`job_running`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Area `tags`
@@ -8336,7 +8336,7 @@ Errors of tags.all
 | 409 Conflict | [`account_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
-| 503 Service Unavailable | [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
+| 503 Service Unavailable | [`store_saves_failing`](#errors), [`store_unavailable`](#errors), [`store_damaged`](#errors), [`accounts_unavailable`](#errors) |
 | 507 Insufficient Storage | [`store_full`](#errors) |
 
 ## Errors
@@ -8459,6 +8459,7 @@ Every error code
 | `stale_version` | 412 | yes | no | | [the error envelope](#the-error-envelope) | Read the row again, reapply the change, and resend with the new tag. |
 | `store_damaged` | 503 | yes | no | | [the error envelope](#the-error-envelope) | The server cannot read its data. Restore a backup, then send the request again. |
 | `store_full` | 507 | yes | no | | [the error envelope](#the-error-envelope) | The disk with the server's data is full. Free some space on it, then send the request again. |
+| `store_saves_failing` | 503 | yes | no | | [the error envelope](#the-error-envelope) | The server cannot write its data. Check that the disk is connected and not failing, and that the server may write to the folder with its data. Put that right, then send the request again. If the error stays, restart the server. |
 | `store_unavailable` | 503 | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 | `unsupported_media_type` | 415 | yes | yes | | [the error envelope](#the-error-envelope) | Send the body as JSON, with Content-Type\: application/json. |
 | `upload_over_cap` | 413 | no | no | | [the error envelope](#the-error-envelope) | The body went over its cap while the request ran, so part of it may have taken effect. Read the result, then send a smaller body. |

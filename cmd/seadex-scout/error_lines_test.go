@@ -59,16 +59,17 @@ var errorLines = map[string]string{
 	"app.health.stopped":           unhealthy,
 	"app.listener.failed":          "SeadexScoutDown",
 	// internal
-	"arr.gate.code_unknown":  "walk_failed",
-	"settings.value.refused": kept,
-	"feed.request.refused":   "no_feed_key",
-	"scan.pass.panicked":     "pass_failed",
-	"func finishLine":        "pass_failed",
-	"app.api.unbound":        ends,
-	"store.file.damaged":     "store_damaged",
-	"store.data.missing":     "store_lost",
-	"store.write.failed":     ends,
-	"store.write.no_room":    "pass_failed", // the next check fails for the same reason
+	"arr.gate.code_unknown":   "walk_failed",
+	"settings.value.refused":  kept,
+	"feed.request.refused":    "no_feed_key",
+	"scan.pass.panicked":      "pass_failed",
+	"func finishLine":         "pass_failed",
+	"app.api.unbound":         ends,
+	"store.file.damaged":      "store_damaged",
+	"store.data.missing":      "store_lost",
+	"store.write.failed":      ends,
+	"store.write.no_room":     "pass_failed", // the next check fails for the same reason
+	"store.write.disk_failed": "store_saves_failing",
 }
 
 // TestEveryErrorLineHasAnAlarm: each ERROR line has a condition or an alert that stands with

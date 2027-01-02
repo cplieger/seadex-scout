@@ -386,7 +386,7 @@ func TestCodes(t *testing.T) {
 		return ""
 	}
 	for err, want := range map[error]string{
-		store.ErrUnknown: "outcome_unknown", store.ErrStopping: "store_unavailable", store.ErrFull: "store_full",
+		store.ErrUnknown: "outcome_unknown", store.ErrStopping: "store_unavailable", store.ErrFull: "store_full", sqlitestore.ErrDisk: "store_saves_failing",
 		sqlitestore.ErrBusy: "store_unavailable", sqlitestore.ErrClosed: "store_unavailable", store.ErrDamaged: "store_damaged",
 		context.Canceled: "",
 	} {

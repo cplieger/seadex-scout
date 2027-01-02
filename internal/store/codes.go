@@ -26,5 +26,6 @@ var readCodes = []Failure{
 var Codes = append([]Failure{
 	{sqlitestore.ErrUnknown, "ErrUnknown", "outcome_unknown"},
 	{sqlitestore.ErrFull, "ErrFull", "store_full"},
+	{sqlitestore.ErrDisk, "ErrDisk", "store_saves_failing"},
 	{sqlitestore.ErrBusy, "ErrBusy", codeUnavailable},
 }, readCodes...)
