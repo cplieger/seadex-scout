@@ -144,7 +144,7 @@ Whoever runs the server can always let you back in. The commands talk to the run
 
 `docker exec seadex-scout /seadex-scout admin help` lists every command. The secret alone goes to standard output and every other word to standard error. The exit code is `1` for a refusal and `2` for a command that does not exist. The log says that a command ran, never what it printed.
 
-If `/data/sqlite-live/accounts.db` cannot be read, nobody can sign in and no API key works, but the checks and the feed go on. The container is unhealthy, and the log and the alert `SeadexScoutAccessFault` say so. Meanwhile seadex-scout deletes no finished check and no old backup, because the good accounts are then only in those. Once you can sign in again, also after a restart, it waits one more day before it deletes any. Restore the newest `seadex-scout-accounts-` file as [Backups](../README.md#backups) shows. Add `--without-today=accounts` when the damaged file is still there. Your account comes back without a password, so set it up again with the code that `admin setup-token` prints. Without a backup, `docker compose run --rm seadex-scout store reset accounts` makes a new, empty file, and you set up a new account the same way.
+If `/data/sqlite-live/accounts.db` cannot be read, nobody can sign in and no API key works, but the checks and the feed go on. The container is unhealthy, and the log and the alert `SeadexScoutAccessFault` say so. Meanwhile seadex-scout deletes no finished check and no old backup, because the good accounts are then only in those. Once you can sign in again, also after a restart, it keeps every backup for one more day. Restore the newest `seadex-scout-accounts-` file as [Backups](../README.md#backups) shows. Add `--without-today=accounts` when the damaged file is still there. Your account comes back without a password, so set it up again with the code that `admin setup-token` prints. Without a backup, `docker compose run --rm seadex-scout store reset accounts` makes a new, empty file, and you set up a new account the same way.
 
 If the store of the findings cannot be opened, you can still sign in, see the backups and bring one back over [the API](api-reference.md#the-backups). Everything that needs that store answers `503` with the command that helps.
 
@@ -165,7 +165,7 @@ A copy of `/data` carries the key with the values it seals, so encrypt it. The [
 A start that finds no key file beside something sealed, in the store or in the accounts, makes no new one. When it finds the key file of another installation, one from before the last `admin new-key`, or one without a key in it, it leaves that file alone and does not use it. The container is unhealthy, the alert `SeadexScoutAccessFault` fires, and the log names the path and what helps. Most often that is to stop the container, put your copy back at that path and start it. When the file belongs to another user, such as a copy that root has made, give it back with `chown`. Until then:
 
 - Browsers that are signed in, API keys and passkeys work as before. A code of your authenticator app answers `503` with `auth_second_factor_unavailable`, and your recovery code is refused too. Your password alone does not let you in while a second factor is asked for or an authenticator app is set up.
-- No finished check and no old backup is deleted, and none for one more day after the right file is back.
+- No finished check and no old backup is deleted. Every backup stays for one more day after the right file is back.
 - The checks do not ask Sonarr, Radarr or Prowlarr, because their API keys do not open. The Torznab feed keeps serving. No secret can be saved.
 - seadex-scout deletes no finished check and no old backup, because you may be locked out.
 
@@ -187,7 +187,7 @@ Until the file is back, seadex-scout does nothing that needs a restart or that a
 - A backup cannot be brought back, and you cannot go back to an earlier state. The answer is `409` with `backup_key_file_gone`.
 - A new API key of Sonarr, Radarr or Prowlarr, a new AnimeBytes passkey and a new authenticator app are refused. Every other setting can be saved.
 - `admin new-key` refuses, because the key is not lost yet.
-- No finished check and no old backup is deleted, and none for one more day after the file is back.
+- No finished check and no old backup is deleted. Every backup stays for one more day after the file is back.
 
 If you have no copy, nothing is lost as long as seadex-scout runs. After a restart, [make a new key file](#when-the-key-file-is-gone) and type the keys again.
 

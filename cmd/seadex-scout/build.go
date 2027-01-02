@@ -600,7 +600,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	}); err != nil {
 		return fail(err)
 	}
-	c.copies.begin(ctx, db.db, re, inForce.general.TimeZone)
+	c.copies.begin(ctx, re, inForce.general.TimeZone)
 	db.db.Retain("runs", passes.Prune(oldChecks(d.schema.settings, c.copies.allStay)))
 	c.reach, reads.Access, tables.Access, tables.PublicURL = re, re.conditions, re.conditions, re.openedAt
 	c.checks = checksOf(d.marks, c.conditions)
@@ -1306,7 +1306,6 @@ func runFeedWatch(ctx context.Context, c *composed) {
 			c.reach.key.look(ctx)
 		}
 		minute = false
-		c.copies.noteSignIn(ctx)
 		c.tell(ctx)
 		lp.Beat()
 		c.feedRound(ctx)
@@ -1686,8 +1685,7 @@ func holdServer(d *composeDeps, oerr *store.OpenError, re *reach, said *health.C
 	if err != nil {
 		return nil, err
 	}
-	c.people.Store(re.people)
-	c.reach.Store(re)
+	c.meet(re)
 	cfg := listenerConfig(d, re)
 	cfg.Hold, cfg.HoldWhy, cfg.Backups, cfg.Deps.Health = oerr.Reason, oerr.Why, c.calls, checksOf(d.marks, said)
 	cfg.Held = heldConditions(oerr, re)

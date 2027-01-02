@@ -180,8 +180,6 @@ type Store struct {
 	stopping    atomic.Bool
 	// uncleanEnds is what UncleanEnds answers.
 	uncleanEnds uint64
-	// shut is what ShutOut answers, never nil in an open store.
-	shut atomic.Pointer[shutOut]
 	// cutOff is what CutOff answers.
 	cutOff bool
 	// broughtBack is that one of the files came from a backup.
@@ -217,13 +215,20 @@ type Files struct {
 	set     atomic.Pointer[sqlitestore.Set]
 	conf    backup.Config
 	opts    Options
+	// keyGone is what GoByKey has been given.
+	keyGone atomic.Pointer[func() bool]
 }
+
+// GoByKey has the backups ask gone from now on whether the key file has gone and the app alone still
+// has its key. While it says so no restore is taken, which would start the app anew, and no backup
+// goes.
+func (f *Files) GoByKey(gone func() bool) { f.keyGone.Store(&gone) }
 
 // NewFiles answers the files in dir as o opens them, and touches none.
 func NewFiles(dir string, o Options) (*Files, error) { //nolint:gocritic // hugeParam: they keep a copy
 	f := &Files{opts: o}
 	f.conf = BackupConfig(dir, &f.opts)
-	f.conf.Open = f.Set
+	f.conf.Open, f.conf.KeyGone = f.Set, func() bool { gone := f.keyGone.Load(); return gone != nil && (*gone)() }
 	var err error
 	f.Backups, err = backup.New(f.conf)
 	return f, err
@@ -269,10 +274,7 @@ func (f *Files) Open(ctx context.Context) (*Store, error) {
 		if off, err = Value[Millis](r, "select feed_keys_off_at from meta"); err != nil {
 			return err
 		}
-		if err := st.readEnds(r); err != nil {
-			return err
-		}
-		return st.readShutOut(r)
+		return st.readEnds(r)
 	}); err != nil {
 		return nil, f.classifyOpen(err)
 	}

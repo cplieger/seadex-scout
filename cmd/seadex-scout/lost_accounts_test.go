@@ -32,15 +32,15 @@ func (p *passHarness) unhealthy() (reasons []string) {
 
 // TestNothingGoesWhileTheAccountsAreLost: the good accounts are then only in the old backups,
 // and nobody can sign in to change how long something stays. So neither a finished check nor
-// a backup goes, and the container is unhealthy. Once somebody can sign in again nothing goes for
+// a backup goes, and the container is unhealthy. Once somebody can sign in again no backup goes for
 // a day more, also over a restart, since nobody may have had the time to look. Nothing goes either
-// without the key file, which opens the authenticator app, nor after a start that could not look
-// whether somebody has confirmed the settings.
+// without the key file, which opens the authenticator app, while it is away or since a start, nor
+// after a start that could not look whether somebody has confirmed the settings.
 func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 	t.Parallel()
-	for name, how := range map[string]struct{ lost, running, notLooked, noKey bool }{
+	for name, how := range map[string]struct{ lost, running, notLooked, noKey, keyAway bool }{
 		"with the accounts": {}, "without them": {lost: true}, "taken away while it runs": {lost: true, running: true},
-		"after a start that could not look": {notLooked: true}, "without the key file": {noKey: true},
+		"after a start that could not look": {notLooked: true}, "without the key file": {noKey: true}, "the key file goes away while it runs": {keyAway: true, running: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -69,10 +69,14 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 			away := filepath.Join(p.dir, "away.db")
 			if how.running {
 				p.reopen(t, harnessOptions{noSeed: true})
-				if err := os.Rename(peopleFile(p.dir), away); err != nil {
+				from := peopleFile(p.dir)
+				if how.keyAway {
+					from = p.deps.keyPath
+				}
+				if err := os.Rename(from, away); err != nil {
 					t.Fatal(err)
 				}
-				p.c.copies.noteSignIn(t.Context())
+				p.c.reach.key.look(t.Context())
 			} else {
 				p.close(t)
 				if lost {
@@ -90,6 +94,7 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 			if got := p.unhealthy(); slices.ContainsFunc(got, reason) != lost {
 				t.Errorf("/healthz says %q, want the accounts among it: %t", got, lost)
 			}
+			lookAtBackups(t.Context(), p.c.db.db.Files()) // as the nights do each minute
 			for range 3 {
 				p.write(t, func(tx *store.Tx) error { _, err := tx.Seq(); return err })
 				if _, err := p.c.db.db.Files().Backups.Run(t.Context(), backup.ByHand, "anna"); (err != nil) != lost {
@@ -104,7 +109,7 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 					backups++
 				}
 			}
-			if want := map[bool][2]int{false: {0, 1}, true: {1, 3}}[lost || how.notLooked || how.noKey]; runs != want[0] || backups != want[1] {
+			if want := map[bool][2]int{false: {0, 1}, true: {1, 3}}[lost || how.notLooked || how.noKey || how.keyAway]; runs != want[0] || backups != want[1] {
 				t.Errorf("%d finished checks and %d backups are left, want %v", runs, backups, want)
 			}
 			if hour, _ := p.c.copies.calls.Night(); hour != 4 {
@@ -118,10 +123,14 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 				}
 				p.compose(t, harnessOptions{noSeed: true})
 			case how.running:
-				if err := os.Rename(away, peopleFile(p.dir)); err != nil {
+				to := peopleFile(p.dir)
+				if how.keyAway {
+					to = p.deps.keyPath
+				}
+				if err := os.Rename(away, to); err != nil {
 					t.Fatal(err)
 				}
-				p.c.copies.noteSignIn(t.Context())
+				p.c.reach.key.look(t.Context())
 			default:
 				return
 			}
@@ -130,7 +139,7 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 			}
 			care := func() (runs, files int) {
 				t.Helper()
-				lookAtBackups(t.Context(), p.c.db.db.Files()) // as the nights do each minute
+				lookAtBackups(t.Context(), p.c.db.db.Files())
 				time.Sleep(1100 * time.Millisecond)
 				if _, err := p.c.db.db.Files().Backups.Run(t.Context(), backup.ByHand, "anna"); err != nil {
 					t.Errorf("a backup once it is over: %v", err)
@@ -140,16 +149,14 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 			}
 			stay := func(when string) {
 				t.Helper()
-				checks, files := len(p.runRows(t)), len(p.backupFiles(t))
-				if r, f := care(); r != checks || f != files+2 {
-					t.Errorf("%s %d finished checks and %d backup files are left, want all: %d and %d", when, r, f, checks, files+2)
+				files := len(p.backupFiles(t))
+				if r, f := care(); r != 0 || f != files+2 {
+					t.Errorf("%s %d finished checks and %d backup files are left, want none, and all %d", when, r, f, files+2)
 				}
 			}
 			stay("right after it was over")
-			p.clock.advance(23 * time.Hour)
 			p.reopen(t, harnessOptions{noSeed: true})
-			stay("23 hours and a restart later")
-			p.clock.advance(2 * time.Hour)
+			stay("after one more restart")
 			p.close(t)
 			over, err := json.Marshal(map[string]time.Time{"over": time.Now().Add(-25 * time.Hour)})
 			if err == nil { // the library counts the day by the clock of the system

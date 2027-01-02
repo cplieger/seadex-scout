@@ -28,8 +28,6 @@ const backupPlace = "/backups"
 // ends, and its next start brings the backup back before it opens the store.
 var errAgain = errors.New("somebody has asked for a backup back, which the next start does")
 
-var errKeyGone = errors.New("the key file is gone, and a restart would lose its key")
-
 // copies are the backups of the store and the calls over them, from before the store is open.
 type copies struct {
 	files *store.Files
@@ -40,19 +38,17 @@ type copies struct {
 	zone atomic.Pointer[time.Location]
 	// begun is that the start could look whether somebody has confirmed the settings.
 	begun bool
-	// reach is how people reach the app, nil before they can, and st the open store.
+	// reach is how people reach the app, nil before they can.
 	reach atomic.Pointer[reach]
-	st    *store.Store
-	now   func() time.Time
 }
 
 // newCopies answers the backups of files.
 func newCopies(d *composeDeps, files *store.Files) (*copies, error) {
-	c := &copies{files: files, now: d.clock.Now}
+	c := &copies{files: files}
 	var err error
 	c.calls, err = wirespec.Backups(&wirespec.BackupsBehind{
 		Files: files, Section: d.schema.settings.Backups, Place: cmp.Or(d.backupPlace, backupPlace),
-		Who: server.Who, Before: c.before, Restart: d.again, Zone: c.zone.Load,
+		Who: server.Who, Before: c.note, Restart: d.again, Zone: c.zone.Load,
 	})
 	return c, err
 }
@@ -92,25 +88,20 @@ func (c *copies) carryOut(ctx context.Context) {
 	}
 }
 
-// begin takes over what the open store st and re say, once both are there.
-func (c *copies) begin(ctx context.Context, st *store.Store, re *reach, zone settingsapi.TimeZone) {
+// meet takes over how people reach the app.
+func (c *copies) meet(re *reach) {
 	c.people.Store(re.people)
-	c.st = st
 	c.reach.Store(re)
-	c.noteSignIn(ctx)
+	c.files.GoByKey(func() bool { return re.key.look(context.Background()) })
+}
+
+// begin takes over what the open store and re say, once both are there.
+func (c *copies) begin(ctx context.Context, re *reach, zone settingsapi.TimeZone) {
+	c.meet(re)
 	c.setZone(zone)
 	if err := c.calls.Apply(ctx); err != nil {
 		slog.Warn("backup.settings.unread", "detail", "the settings of the backups could not be read; no backup is removed until they can", "error", err)
 	}
-}
-
-// before refuses what starts the app again while only its memory has the key of the key file, and
-// notes what it lets through.
-func (c *copies) before(ctx context.Context, a backupapi.Act) error { //nolint:gocritic // hugeParam: the library's own form
-	if re := c.reach.Load(); (a.Does == backupapi.DeedRestore || a.Does == backupapi.DeedBack) && re != nil && re.key.look(ctx) {
-		return errKeyGone // the server answers it with its code, but for a file that went away just now
-	}
-	return c.note(ctx, a)
 }
 
 // note writes down who is about to do what to the backups: in the log, and in the security log
@@ -136,22 +127,11 @@ func (c *copies) older(ctx context.Context, st *store.Store) bool {
 }
 
 // allStay reports that nothing may go by its age, neither a backup nor a finished check: the
-// start could not look whether somebody has confirmed the settings, or nobody can sign in, or
-// that was so within the last day, in which nobody may have had the time to look.
+// start could not look whether somebody has confirmed the settings, or nobody can sign in. The
+// library keeps every backup for a day after that, also over a restart.
 func (c *copies) allStay() bool {
 	re := c.reach.Load()
-	if re == nil || !c.begun || re.lockedOut() {
-		return true
-	}
-	is, ended := c.st.ShutOut()
-	return is || !ended.IsZero() && c.now().Sub(ended) < settingsapi.SpareTime
-}
-
-// noteSignIn notes in the store whether nobody can sign in, for allStay after the next start.
-func (c *copies) noteSignIn(ctx context.Context) {
-	if err := c.st.NoteShutOut(ctx, c.reach.Load().lockedOut()); err != nil && ctx.Err() == nil && !store.NoSaves(err) {
-		slog.Warn("store.sign_in.unnoted", "detail", "whether nobody can sign in could not be noted for the next start; the next try comes in a minute", "error", err)
-	}
+	return re == nil || !c.begun || re.lockedOut()
 }
 
 // setZone takes over the time zone of the settings.

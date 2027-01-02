@@ -164,35 +164,6 @@ func TestTheKeyFileGoesAway(t *testing.T) {
 	}
 }
 
-// TestNothingGoesForADayAfterTheKeyFileIsBack: that it was away counts as a time in which the
-// owner could not sign in, also over a restart.
-func TestNothingGoesForADayAfterTheKeyFileIsBack(t *testing.T) {
-	t.Parallel()
-	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
-	p.owner(t)
-	path, aside := p.deps.keyPath, filepath.Join(p.dir, "aside.key")
-	look := func() {
-		p.c.reach.key.look(t.Context())
-		p.c.copies.noteSignIn(t.Context())
-	}
-	if look(); p.c.copies.allStay() {
-		t.Fatal("nothing may go though all is well")
-	}
-	moveFile(t, path, aside)
-	look()
-	moveFile(t, aside, path)
-	look()
-	p.reopen(t, harnessOptions{})
-	p.clock.advance(23 * time.Hour)
-	if look(); !p.c.copies.allStay() {
-		t.Error("something may go by its age within a day after the key file is back")
-	}
-	p.clock.advance(2 * time.Hour)
-	if look(); p.c.copies.allStay() {
-		t.Error("a day later still nothing may go")
-	}
-}
-
 // TestTheAppWaitsForItsKeyFileBeforeItEnds: a save whose end nobody knows makes the app start
 // again, and a restore does. While only its memory has the key it waits with that, and begins
 // within a minute after the file is back.

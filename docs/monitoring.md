@@ -228,7 +228,6 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 | `store.data.missing` | error | The store is gone, and a backup or the key file of it is still there. `found_at` says where |
 | `store.signs.unread` | warn | Not every folder could be searched for what the store that is gone has left |
 | `store.loss.unsettled` | warn | Somebody has set seadex-scout up anew after the store was gone, and that could not be saved. The next try comes in a minute |
-| `store.sign_in.unnoted` | warn | That nobody can sign in, or can again, could not be noted for the next start. The next try comes in a minute |
 | `store.write.failed` | error | Nobody knows whether a save is on the disk, so seadex-scout ends and starts again. `op` names the save |
 | `store.write.no_room` | error | The store has no room, and nothing was saved |
 | `store.start.failed` | warn | The first save of the start failed |

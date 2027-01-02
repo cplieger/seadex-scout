@@ -150,9 +150,7 @@ CREATE TABLE meta (
   covered_at integer not null default 0,
   feed_keys_off_at integer not null default 0,
   serving integer not null default 0,
-  unclean_ends integer not null default 0,
-  shut_out integer not null default 0,
-  let_in_at integer not null default 0
+  unclean_ends integer not null default 0
 ) strict;
 CREATE TABLE overrides (
   al_id integer primary key check (al_id > 0),
