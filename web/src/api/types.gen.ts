@@ -101,7 +101,7 @@ export type ProwlarrClass = "credentials" | "rate_limited" | "malformed" | "reje
 
 export type RangeUnit = "value" | "characters" | "bytes" | "items";
 
-export type Refused = "backup_newer" | "backup_older" | "backup_damaged" | "backup_other_app";
+export type Refused = "backup_newer" | "backup_older" | "backup_damaged" | "backup_other_app" | "backup_no_access";
 
 export type ReleaseNote = "broken" | "incomplete" | "url_error" | "unknown_tracker" | "unobtainable" | "filtered";
 
@@ -187,7 +187,7 @@ export const ENUM_VALUES = {
   PlaceCause: ["not_placed", "order_no_mapping_id", "order_no_sonarr_id", "order_not_in_order"],
   ProwlarrClass: ["credentials", "rate_limited", "malformed", "rejected", "unavailable"],
   RangeUnit: ["value", "characters", "bytes", "items"],
-  Refused: ["backup_newer", "backup_older", "backup_damaged", "backup_other_app"],
+  Refused: ["backup_newer", "backup_older", "backup_damaged", "backup_other_app", "backup_no_access"],
   ReleaseNote: ["broken", "incomplete", "url_error", "unknown_tracker", "unobtainable", "filtered"],
   ReleaseStatus: ["not_grabbed", "grabbed", "downloading", "downloaded", "import_blocked", "download_failed", "not_in_queue", "imported", "failed", "ignored", "unknown"],
   Replacer: ["update", "restore", "back", "reset"],

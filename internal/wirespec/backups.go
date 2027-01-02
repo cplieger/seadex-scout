@@ -3,12 +3,10 @@ package wirespec
 import (
 	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesswire"
-	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
@@ -16,7 +14,6 @@ import (
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // listBackups moves with the backups, their folder and what is wrong with them.
@@ -55,19 +52,6 @@ func Backups(b *BackupsBehind) (*backupapi.Calls, error) {
 		Who: b.Who, Before: b.Before, Restart: b.Restart, Zone: b.Zone, Counts: counts, Changes: listBackups,
 		Read: configure, Make: configure, Settings: configure, Restore: replacing, Setup: accesswire.SetupAccess(),
 	})
-}
-
-// backupCalls are the library's calls. Those after which the app starts again also refuse while
-// only its memory has the key of the key file.
-func backupCalls(c *backupapi.Calls) *httpwire.Adapter {
-	a := c.Adapter()
-	for i := range a.Endpoints {
-		switch ep := &a.Endpoints[i]; ep.Name {
-		case "backups.restore", "backups.setup.restore", "backups.back":
-			ep.Codes = slices.Concat(ep.Codes, []errcode.Code{wire.CodeBackupKeyFileGone})
-		}
-	}
-	return a
 }
 
 // backupsRow is the section of the backups. Whoever may look at the app sees how they are set, and

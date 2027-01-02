@@ -29,6 +29,7 @@ import (
 
 	"github.com/cplieger/go/core/lifecycle"
 	"github.com/cplieger/go/core/memlimit"
+	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/health/v2/probe"
@@ -658,7 +659,9 @@ func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	o, began := offline(dir, backupPlace), time.Now()
-	code := storecmd.Run(ctx, store.BackupConfig(dir, &o), args, out, errs)
+	conf := store.BackupConfig(dir, &o)
+	conf.KeyGone = func() bool { return keyAway(ctx, dir) }
+	code := storecmd.Run(ctx, conf, args, out, errs)
 	if code != storecmd.Done || len(args) == 0 || !slices.Contains([]string{verbRestore, verbReset, verbBack}, args[0]) {
 		return code
 	}
@@ -678,6 +681,20 @@ func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 		return storecmd.Failed
 	}
 	return storecmd.Done
+}
+
+// keyAway reports that the store in dir has no key file that opens, so that a seadex-scout that
+// runs on it may be the only one that still has the key.
+func keyAway(ctx context.Context, dir string) bool {
+	path, err := readKeyPath(dir)
+	if err != nil {
+		return false
+	}
+	if _, err = os.Stat(store.LiveDir(dir)); err != nil {
+		return false
+	}
+	_, err = sealed.OpenKeyFileReadOnly(ctx, path, sealed.WithLogger(slog.New(slog.DiscardHandler)))
+	return err != nil
 }
 
 // offline is how the command opens the store in dir of a stopped app, whose backups can also lie

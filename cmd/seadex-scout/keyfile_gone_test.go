@@ -83,11 +83,32 @@ func TestTheKeyFileGoesAway(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			made, err := filepath.Glob(filepath.Join(store.BackupsDir(p.deps.dir), store.FileName+"-*.db"))
+			if err != nil || len(made) == 0 {
+				t.Fatalf("the backups = %v, %v, want one", made, err)
+			}
+			backup := filepath.Base(made[0])
 			key := p.c.reach.key
 			if key.look(t.Context()) || p.c.reach.lockedOut() {
 				t.Fatal("the key file counts as gone while it is there")
 			}
+			command := func(words ...string) string {
+				var said strings.Builder
+				runStoreCommand(words, p.dir, &said, &said)
+				return said.String()
+			}
+			if got := command("restore", backup); !strings.Contains(got, "Stop it first") {
+				t.Errorf("store restore beside the running app says %q, want to stop it first", got)
+			}
 			tc.away(t, path)
+			if tc.reason != "another_key" { // the command cannot tell whose key lies there
+				if got := command("restore", backup); !strings.Contains(got, "Do not stop it") || strings.Contains(got, "Stop it first") {
+					t.Errorf("store restore says %q, want not to stop the app", got)
+				}
+				if got := command("help"); !strings.Contains(got, "put the file back before you stop it") {
+					t.Errorf("store help says %q, want the key file first", got)
+				}
+			}
 			for range 2 {
 				if !key.look(t.Context()) {
 					t.Fatal("nobody has seen that the key file is gone")
@@ -117,10 +138,7 @@ func TestTheKeyFileGoesAway(t *testing.T) {
 					t.Errorf("%s = %d %s, want %d %s that says what comes first", what, w.Code, body, status, code)
 				}
 			}
-			for call, body := range map[string]string{"restore": `{"run":"` + run + `"}`, "back": `{"state":"20270101-000000.000"}`} {
-				w := p.call(t, session, http.MethodPost, "/api/backups/"+call, []byte(body))
-				refused(call, w, http.StatusConflict, "backup_key_file_gone")
-			}
+			refused("a restore", p.call(t, session, http.MethodPost, "/api/backups/restore", []byte(`{"run":"`+run+`"}`)), http.StatusConflict, "backup_key_file_gone")
 			if code, _, errs := adminRun(t, p.adminSocket(t), "new-key"); code != 1 || !strings.Contains(errs, first) {
 				t.Errorf("new-key: exit %d, %q; want 1 and what comes first", code, errs)
 			}

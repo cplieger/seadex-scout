@@ -382,6 +382,11 @@ func TestHoldStateKeepsTheLock(t *testing.T) {
 		t.Fatalf("open = hold %v, error %v; want the hold state", held, err)
 	}
 	t.Cleanup(func() { _ = held.Release() })
+	key := filepath.Join(dir, "keys", "seadex-scout.key")
+	if err := os.MkdirAll(filepath.Dir(key), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	moveFile(t, madeKeyFile(t), key)
 	var said strings.Builder
 	if code := runStoreCommand([]string{"reset", "seadex-scout"}, dir, io.Discard, &said); code != 1 || !strings.Contains(said.String(), "is running. Stop it first.") {
 		t.Errorf("store reset while the daemon holds = exit %d, %q; want 1 and to stop it first", code, said.String())

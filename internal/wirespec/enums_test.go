@@ -103,7 +103,7 @@ var wantEnums = map[string][]string{
 	"Effect":      {"deletes", "trusts", "shares", "starts"},
 	// Those of the backups.
 	"Why":       {"nightly", "by_hand", "by_key", "unknown"},
-	"Refused":   {"backup_newer", "backup_older", "backup_damaged", "backup_other_app"},
+	"Refused":   {"backup_newer", "backup_older", "backup_damaged", "backup_other_app", "backup_no_access"},
 	"Condition": {"backup_folder_gone", "backup_failed", "backup_late", "backup_old_stay"},
 	"Trouble":   {"running", "store_lost", "not_kept", "folder_gone", "no_room", "damaged", "refused", "unknown", "failed"},
 	"Replacer":  {"update", "restore", "back", "reset"},
@@ -138,7 +138,7 @@ var wantEnums = map[string][]string{
 		"bad_body", "bad_query", "cursor_invalid", "not_found", "method_not_allowed",
 		"internal_error", "host_not_allowed", "ui_unbuilt", "auth_required",
 		"cooldown_active",
-		"queue_full", "held_limit", "job_running", "backup_key_file_gone", "pass_not_found", "pass_publishing",
+		"queue_full", "held_limit", "job_running", "pass_not_found", "pass_publishing",
 		"bad_release_key", "duplicate_item", "feed_key_name_taken", "feed_key_invalid",
 		"overrides_invalid", "overrides_too_large", "override_not_found", "invalid_body", "accounts_unavailable",
 		"finding_changed",

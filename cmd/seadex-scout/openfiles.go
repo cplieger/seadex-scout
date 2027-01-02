@@ -43,12 +43,7 @@ func (o *openFiles) look(keyPath, tls string, now time.Time) {
 			id    string
 			files []string
 		}{{idKeyFile, []string{keyPath}}, {idTLS, []string{filepath.Join(tls, "root.pem"), filepath.Join(tls, "root.candidate.pem"), filepath.Join(tls, "leaf.pem")}}} {
-			grant := ""
-			for _, file := range of.files {
-				if grantToAll(filepath.Dir(file)) != "" && grant == "" {
-					grant = grantToAll(file)
-				}
-			}
+			grant := openTo(of.files)
 			if grant == "" {
 				continue
 			}
@@ -74,6 +69,20 @@ func (o *openFiles) conditions() []health.Condition {
 		return *all
 	}
 	return nil
+}
+
+// openTo is the word of grantToAll for the first of files that lies open in an open folder, "" for
+// none.
+func openTo(files []string) string {
+	for _, file := range files {
+		if grantToAll(filepath.Dir(file)) == "" {
+			continue
+		}
+		if grant := grantToAll(file); grant != "" {
+			return grant
+		}
+	}
+	return ""
 }
 
 // grantToAll is the word of data_reach_wide for what lets everybody on the machine into the file or

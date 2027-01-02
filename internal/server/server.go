@@ -12,6 +12,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -151,13 +152,9 @@ func (s *Server) routes() (http.Handler, error) {
 	return mux, nil
 }
 
-// needKeyFile are the calls that wait for the key file, with the code each answers meanwhile: what
-// starts the app again, and what keeps a new authenticator app, which the next start could not open.
-var needKeyFile = map[string]errcode.Code{
-	"/backups/restore": wire.CodeBackupKeyFileGone, "/backups/setup/restore": wire.CodeBackupKeyFileGone, "/backups/back": wire.CodeBackupKeyFileGone,
-	"/auth/totp/begin": access.CodeTOTPDisabled, "/auth/totp/finish": access.CodeTOTPDisabled,
-	"/auth/pending/totp/begin": access.CodeTOTPDisabled, "/auth/pending/totp/finish": access.CodeTOTPDisabled,
-}
+// needKeyFile are the calls that wait for the key file: they keep a new authenticator app, which
+// the next start could not open.
+var needKeyFile = []string{"/auth/totp/begin", "/auth/totp/finish", "/auth/pending/totp/begin", "/auth/pending/totp/finish"}
 
 // waitsForKeyFile has api refuse the calls of needKeyFile while KeyGone.
 func (s *Server) waitsForKeyFile(api http.Handler) http.Handler {
@@ -166,8 +163,8 @@ func (s *Server) waitsForKeyFile(api http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path, _ := strings.CutPrefix(r.URL.Path, wirespec.Prefix)
-		if code, needs := needKeyFile[path]; needs && s.cfg.KeyGone(r.Context()) {
-			writeError(w, r, &httpwire.Error{Code: code, Message: wirespec.PutKeyFileBack})
+		if slices.Contains(needKeyFile, path) && s.cfg.KeyGone(r.Context()) {
+			writeError(w, r, &httpwire.Error{Code: access.CodeTOTPDisabled, Message: wirespec.PutKeyFileBack})
 			return
 		}
 		api.ServeHTTP(w, r)

@@ -85,5 +85,4 @@ var appCodes = map[errcode.Code]httpwire.Spec{
 	wire.CodePassPublishing:    refused(409, "The pass is publishing, which a cancel does not stop; read GET "+Prefix+"/activity for its result."),
 	wire.CodeQueueFull:         refused(503, "Retry after the running passes finish."),
 	wire.CodeJobRunning:        refused(409, "Retry once the conflicting job finishes."),
-	wire.CodeBackupKeyFileGone: refused(409, PutKeyFileBack),
 }

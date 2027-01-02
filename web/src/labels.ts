@@ -161,6 +161,8 @@ const ERROR_CODE: Labels<ErrorCode> = {
   backup_older: "Only the seadex-scout from before the update can go back to this",
   backup_damaged: "This backup cannot be read. Choose another one.",
   backup_other_app: "Another app made this backup",
+  backup_no_access:
+    "seadex-scout may not read this backup. Give it to the user that seadex-scout runs as, if you are sure that it comes from this server.",
   backup_not_agreed: "Say first that you agree to what goes with it",
   secret_in_the_open: "This would keep a secret as plain text",
   settings_file_foreign: "This is no file of seadex-scout's settings",

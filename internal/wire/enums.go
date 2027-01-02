@@ -780,7 +780,6 @@ const (
 	CodeQueueFull           errcode.Code = "queue_full"
 	CodeHeldLimit           errcode.Code = "held_limit"
 	CodeJobRunning          errcode.Code = "job_running"
-	CodeBackupKeyFileGone   errcode.Code = "backup_key_file_gone"
 	CodePassNotFound        errcode.Code = "pass_not_found"
 	CodePassPublishing      errcode.Code = "pass_publishing"
 	CodeBadReleaseKey       errcode.Code = "bad_release_key"

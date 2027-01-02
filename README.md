@@ -203,7 +203,7 @@ On the server, first stop the container with `docker compose stop seadex-scout`.
 | `docker compose run --rm seadex-scout store back` | Returns to the store from before the last update, restore or reset, with the API keys it held. The feed keys you have now stay, as after a restore. |
 | `docker compose run --rm seadex-scout store reset seadex-scout` | Starts a new, empty store. You enter the settings again. |
 
-While seadex-scout runs, `backups` still lists, and every other command answers `seadex-scout is running. Stop it first.` and changes nothing. What `restore`, `back` and `reset` replace stays in `/data/sqlite-live` for 30 days. After a reset, the backups of the old store stay until you delete them. `store help` lists every command and option.
+While seadex-scout runs, `backups` still lists, and every other command answers `seadex-scout is running. Stop it first.` and changes nothing. If the key file is not in its place at that time, they say not to stop it, because [only the running seadex-scout still has the key](docs/hardening.md#when-the-key-file-goes-away-while-seadex-scout-runs). What `restore`, `back` and `reset` replace stays in `/data/sqlite-live` for 30 days. After a reset, the backups of the old store stay until you delete them. `store help` lists every command and option.
 
 A restore replaces what was saved since the backup, with these exceptions:
 
