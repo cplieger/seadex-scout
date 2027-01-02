@@ -135,7 +135,8 @@ func TestTheKeyFileGoesAway(t *testing.T) {
 			const first = "Put the key file back first"
 			refused := func(what string, w *httptest.ResponseRecorder, status int, code string) {
 				t.Helper()
-				if body := w.Body.String(); w.Code != status || !strings.Contains(body, `"code":"`+code+`"`) || !strings.Contains(body, first) {
+				body := w.Body.String()
+				if w.Code != status || !strings.Contains(body, `"code":"`+code+`"`) || !strings.Contains(body, first) || strings.Contains(body, "start it again") || !strings.Contains(envelopeOf(w).Remediation, first) {
 					t.Errorf("%s = %d %s, want %d %s that says what comes first", what, w.Code, body, status, code)
 				}
 			}
@@ -145,7 +146,7 @@ func TestTheKeyFileGoesAway(t *testing.T) {
 			}
 			is := section[settings.ArrConnection](t, p, session, settings.SectionSonarr)
 			w := p.putSection(t, session, settings.SectionSonarr, is.Tag, is.Value, "api_key", "made-up-new-key")
-			refused("a new key of Sonarr", w, http.StatusServiceUnavailable, "secret_without_key")
+			refused("a new key of Sonarr", w, http.StatusConflict, "secret_key_file_gone")
 			if got := p.c.secrets.held().Secrets[settings.SecretSonarrAPIKey].Value.Reveal(); got != harnessKeys.sonarrKey {
 				t.Error("the key that was refused is in use")
 			}
@@ -161,7 +162,7 @@ func TestTheKeyFileGoesAway(t *testing.T) {
 				t.Errorf("the code of the authenticator app = %+v, want the owner signed in", s)
 			}
 			w = b.ask(t, http.MethodPost, "/api/auth/totp/begin", `{}`)
-			refused("a new authenticator app", w, http.StatusForbidden, "auth_totp_disabled")
+			refused("a new authenticator app", w, http.StatusConflict, "secret_key_file_gone")
 			for _, path := range []string{"/api/auth/totp/begin", "/api/auth/pending/totp/begin", "/api/backups/restore", "/api/settings/sonarr"} { // nobody else learns of it
 				method, body := http.MethodPost, `{"ticket":"made-up"}`
 				if strings.HasSuffix(path, "sonarr") {

@@ -19,13 +19,13 @@ A request carries one of two credentials, never both:
 
 The owner may do everything. An API key has the rights ticked for it and no others. Each route asks for one of them, which stands with the route below:
 
-- `view`: every read but those of the settings, an override preview and the live lists. Of the settings it reads the section `backups`. A key reads the last-visit mark in `GET /api/bootstrap`, and only a person sets it.
+- `view`: every read but those of the settings, an override preview and the live lists. Of the backups it reads the state, which also says when one is made and how many stay. A key reads the last-visit mark in `GET /api/bootstrap`, and only a person sets it.
 - `triage`: starting and cancelling checks, checking an entry again, dismissing, hiding, saving, removing and importing overrides.
-- `settings`: reading and saving the sections `checks`, `filters`, `display`, `log` and `general`, saving the section `backups`, the history and the file of the settings, the check of the store, the list and the state of the backups, making one, and choosing their folder.
+- `settings`: reading and saving the sections `checks`, `filters`, `display`, `log`, `general` and `backups`, the history and the file of the settings, the check of the store, the list of the backups, making one, and choosing their folder.
 - `connections`: reading and saving the sections `sonarr`, `radarr` and `indexer`, their connection tests and the feed keys.
 - `api_keys`: listing, making, renaming and deleting API keys, and the security log.
 
-A request without the right gets `403` with the code `auth_right_required`, which names the right. A right that is taken away counts from the next request. Bringing a backup back, deleting one and saving fewer of them take the owner, who signed in a moment ago, and never a key. A key needs `view` and `settings` to change the section `backups`, since a save takes the tag of a read. A key that saves a smaller number there, or switches a kind of backup on again after `0`, gets `person_required`, and `fields` names each of these numbers. The owner's own account, such as the password, the sessions and the known browsers, takes the owner too. `GET /api/auth/apikeys/self` tells a key what it may do and when it ends, with any right.
+A request without the right gets `403` with the code `auth_right_required`, which names the right. A right that is taken away counts from the next request. Bringing a backup back, deleting one and saving fewer of them take the owner, who signed in a moment ago, and never a key. A key that saves a smaller number in the section `backups`, or switches a kind of backup on again after `0`, gets `person_required`, and `fields` names each of these numbers. The owner's own account, such as the password, the sessions and the known browsers, takes the owner too. `GET /api/auth/apikeys/self` tells a key what it may do and when it ends, with any right.
 
 # The settings
 
@@ -101,7 +101,7 @@ A new `address` is refused with `address_opened_elsewhere` at its field unless y
 # The backups
 
 - `GET /api/backups/runs`: lists the backups, the newest first, with what is in each, what no backup holds, and in `asks` what you have to agree to before it comes back.
-- `GET /api/backups/state`: says when the last good one was made, what is wrong, and in `change` how the last restore went.
+- `GET /api/backups/state`: says when the last good one was made, what is wrong, in `settings` at which hour one is made and how many stay, and in `change` how the last restore went.
 - `POST /api/backups/make`: begins a backup and answers the name of the attempt. An API key makes one in 5 minutes.
 - `GET /api/backups/attempts/{attempt}`: says whether that backup is made.
 - `POST /api/backups/restore`: brings a backup back.

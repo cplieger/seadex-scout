@@ -19,7 +19,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/health/v2"
@@ -173,7 +172,7 @@ func (s *Server) keyFileFirst(api http.Handler) http.Handler {
 		would := answer{header: http.Header{}, status: http.StatusOK}
 		api.ServeHTTP(&would, r)
 		if would.status < 300 {
-			writeError(w, r, &httpwire.Error{Code: access.CodeTOTPDisabled, Message: wirespec.PutKeyFileBack})
+			writeError(w, r, &httpwire.Error{Code: wire.CodeSecretKeyFileGone, Message: wirespec.PutKeyFileBack})
 			return
 		}
 		maps.Copy(w.Header(), would.header)

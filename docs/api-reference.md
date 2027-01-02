@@ -559,13 +559,13 @@ A request carries one of two credentials, never both\:
 
 The owner may do everything. An API key has the rights ticked for it and no others. Each route asks for one of them, which stands with the route below\:
 
-- `view`\: every read but those of the settings, an override preview and the live lists. Of the settings it reads the section `backups`. A key reads the last-visit mark in `GET /api/bootstrap`, and only a person sets it.
+- `view`\: every read but those of the settings, an override preview and the live lists. Of the backups it reads the state, which also says when one is made and how many stay. A key reads the last-visit mark in `GET /api/bootstrap`, and only a person sets it.
 - `triage`\: starting and cancelling checks, checking an entry again, dismissing, hiding, saving, removing and importing overrides.
-- `settings`\: reading and saving the sections `checks`, `filters`, `display`, `log` and `general`, saving the section `backups`, the history and the file of the settings, the check of the store, the list and the state of the backups, making one, and choosing their folder.
+- `settings`\: reading and saving the sections `checks`, `filters`, `display`, `log`, `general` and `backups`, the history and the file of the settings, the check of the store, the list of the backups, making one, and choosing their folder.
 - `connections`\: reading and saving the sections `sonarr`, `radarr` and `indexer`, their connection tests and the feed keys.
 - `api_keys`\: listing, making, renaming and deleting API keys, and the security log.
 
-A request without the right gets `403` with the code `auth_right_required`, which names the right. A right that is taken away counts from the next request. Bringing a backup back, deleting one and saving fewer of them take the owner, who signed in a moment ago, and never a key. A key needs `view` and `settings` to change the section `backups`, since a save takes the tag of a read. A key that saves a smaller number there, or switches a kind of backup on again after `0`, gets `person_required`, and `fields` names each of these numbers. The owner's own account, such as the password, the sessions and the known browsers, takes the owner too. `GET /api/auth/apikeys/self` tells a key what it may do and when it ends, with any right.
+A request without the right gets `403` with the code `auth_right_required`, which names the right. A right that is taken away counts from the next request. Bringing a backup back, deleting one and saving fewer of them take the owner, who signed in a moment ago, and never a key. A key that saves a smaller number in the section `backups`, or switches a kind of backup on again after `0`, gets `person_required`, and `fields` names each of these numbers. The owner's own account, such as the password, the sessions and the known browsers, takes the owner too. `GET /api/auth/apikeys/self` tells a key what it may do and when it ends, with any right.
 
 ### The settings
 
@@ -641,7 +641,7 @@ A new `address` is refused with `address_opened_elsewhere` at its field unless y
 ### The backups
 
 - `GET /api/backups/runs`\: lists the backups, the newest first, with what is in each, what no backup holds, and in `asks` what you have to agree to before it comes back.
-- `GET /api/backups/state`\: says when the last good one was made, what is wrong, and in `change` how the last restore went.
+- `GET /api/backups/state`\: says when the last good one was made, what is wrong, in `settings` at which hour one is made and how many stay, and in `change` how the last restore went.
 - `POST /api/backups/make`\: begins a backup and answers the name of the attempt. An API key makes one in 5 minutes.
 - `GET /api/backups/attempts/{attempt}`\: says whether that backup is made.
 - `POST /api/backups/restore`\: brings a backup back.
@@ -2835,7 +2835,7 @@ Errors of auth.pending.totp.begin
 | 400 Bad Request | [`auth_mixed_credentials`](#errors), [`bad_body`](#errors), [`invalid_body`](#errors) |
 | 401 Unauthorized | [`auth_token_invalid`](#errors) |
 | 403 Forbidden | [`auth_totp_disabled`](#errors), [`auth_cross_origin`](#errors) |
-| 409 Conflict | [`wire_mismatch`](#errors) |
+| 409 Conflict | [`secret_key_file_gone`](#errors), [`wire_mismatch`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
@@ -3700,7 +3700,7 @@ Errors of auth.totp.begin
 | 400 Bad Request | [`auth_mixed_credentials`](#errors) |
 | 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
 | 403 Forbidden | [`auth_recent_auth_required`](#errors), [`person_required`](#errors), [`auth_forbidden`](#errors), [`auth_totp_disabled`](#errors), [`auth_cross_origin`](#errors), [`auth_sso_only`](#errors) |
-| 409 Conflict | [`account_mismatch`](#errors), [`wire_mismatch`](#errors) |
+| 409 Conflict | [`account_mismatch`](#errors), [`secret_key_file_gone`](#errors), [`wire_mismatch`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 503 Service Unavailable | [`accounts_unavailable`](#errors) |
 
@@ -4459,7 +4459,7 @@ Errors of backups.setup.runs
 
 Read how the backups stand during the setup
 
-Answers when the last good one was made, whether one is being made, what is wrong, how many of each thing there are now, in which time zone the hour of the nightly one is, and how the last way back went.
+Answers when the last good one was made, whether one is being made, what is wrong, how many of each thing there are now, at which hour the nightly one is made, in which time zone and how many of each kind are to stay, and how the last way back went.
 
 Access\: an API key
 
@@ -4492,11 +4492,11 @@ Errors of backups.setup.state
 
 Read how the backups stand
 
-Answers when the last good one was made, whether one is being made, what is wrong, how many of each thing there are now, in which time zone the hour of the nightly one is, and how the last way back went.
+Answers when the last good one was made, whether one is being made, what is wrong, how many of each thing there are now, at which hour the nightly one is made, in which time zone and how many of each kind are to stay, and how the last way back went.
 
-Access\: an API key with scope `settings`
+Access\: an API key with scope `view`
 
-Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `settings` or `key` (HTTP bearer) with scope `settings`
+Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view` or `key` (HTTP bearer) with scope `view`
 
 Adapter\: `backupapi`
 
@@ -6088,9 +6088,9 @@ Read the settings Backups
 
 Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.
 
-Access\: an API key with scope `view`
+Access\: an API key with scope `settings`
 
-Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `view` or `key` (HTTP bearer) with scope `view`
+Credentials\: `session` (cookie `__Host-seadex_scout_session`) with scope `settings` or `key` (HTTP bearer) with scope `settings`
 
 Adapter\: `settingsapi`
 
@@ -6897,7 +6897,7 @@ Errors of settings.import
 | 400 Bad Request | [`invalid_body`](#errors), [`address_host`](#errors), [`address_malformed`](#errors), [`address_path`](#errors), [`address_port`](#errors), [`address_query`](#errors), [`address_scheme`](#errors), [`address_torznab_query`](#errors), [`address_user_info`](#errors), [`bad_body`](#errors), [`bad_query`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors) |
 | 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
 | 403 Forbidden | [`right_missing`](#errors), [`person_required`](#errors), [`auth_right_required`](#errors), [`auth_forbidden`](#errors), [`auth_recent_auth_required`](#errors) |
-| 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
+| 409 Conflict | [`secret_key_file_gone`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 412 Precondition Failed | [`stale_version`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors), [`upload_over_cap`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
@@ -6946,7 +6946,7 @@ Errors of settings.import.check
 | 400 Bad Request | [`invalid_body`](#errors), [`address_host`](#errors), [`address_malformed`](#errors), [`address_path`](#errors), [`address_port`](#errors), [`address_query`](#errors), [`address_scheme`](#errors), [`address_torznab_query`](#errors), [`address_user_info`](#errors), [`bad_body`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors) |
 | 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
 | 403 Forbidden | [`right_missing`](#errors), [`auth_right_required`](#errors), [`auth_forbidden`](#errors) |
-| 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
+| 409 Conflict | [`secret_key_file_gone`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 412 Precondition Failed | [`stale_version`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors), [`upload_over_cap`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
@@ -7026,7 +7026,7 @@ Errors of settings.indexer.save
 | 400 Bad Request | [`invalid_body`](#errors), [`address_host`](#errors), [`address_malformed`](#errors), [`address_path`](#errors), [`address_port`](#errors), [`address_query`](#errors), [`address_scheme`](#errors), [`address_torznab_query`](#errors), [`address_user_info`](#errors), [`bad_body`](#errors), [`if_match_invalid`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors) |
 | 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
 | 403 Forbidden | [`auth_right_required`](#errors), [`auth_forbidden`](#errors) |
-| 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
+| 409 Conflict | [`secret_key_file_gone`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 412 Precondition Failed | [`stale_version`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
@@ -7070,7 +7070,7 @@ Errors of settings.indexer.save.check
 | 400 Bad Request | [`invalid_body`](#errors), [`address_host`](#errors), [`address_malformed`](#errors), [`address_path`](#errors), [`address_port`](#errors), [`address_query`](#errors), [`address_scheme`](#errors), [`address_torznab_query`](#errors), [`address_user_info`](#errors), [`bad_body`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors) |
 | 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
 | 403 Forbidden | [`auth_right_required`](#errors), [`auth_forbidden`](#errors) |
-| 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
+| 409 Conflict | [`secret_key_file_gone`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 412 Precondition Failed | [`stale_version`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
@@ -7313,7 +7313,7 @@ Errors of settings.radarr.save
 | 400 Bad Request | [`invalid_body`](#errors), [`address_host`](#errors), [`address_malformed`](#errors), [`address_path`](#errors), [`address_port`](#errors), [`address_query`](#errors), [`address_scheme`](#errors), [`address_torznab_query`](#errors), [`address_user_info`](#errors), [`bad_body`](#errors), [`if_match_invalid`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors) |
 | 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
 | 403 Forbidden | [`auth_right_required`](#errors), [`auth_forbidden`](#errors) |
-| 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
+| 409 Conflict | [`secret_key_file_gone`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 412 Precondition Failed | [`stale_version`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
@@ -7357,7 +7357,7 @@ Errors of settings.radarr.save.check
 | 400 Bad Request | [`invalid_body`](#errors), [`address_host`](#errors), [`address_malformed`](#errors), [`address_path`](#errors), [`address_port`](#errors), [`address_query`](#errors), [`address_scheme`](#errors), [`address_torznab_query`](#errors), [`address_user_info`](#errors), [`bad_body`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors) |
 | 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
 | 403 Forbidden | [`auth_right_required`](#errors), [`auth_forbidden`](#errors) |
-| 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
+| 409 Conflict | [`secret_key_file_gone`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 412 Precondition Failed | [`stale_version`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
@@ -7511,7 +7511,7 @@ Errors of settings.sonarr.save
 | 400 Bad Request | [`invalid_body`](#errors), [`address_host`](#errors), [`address_malformed`](#errors), [`address_path`](#errors), [`address_port`](#errors), [`address_query`](#errors), [`address_scheme`](#errors), [`address_torznab_query`](#errors), [`address_user_info`](#errors), [`bad_body`](#errors), [`if_match_invalid`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors) |
 | 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
 | 403 Forbidden | [`auth_right_required`](#errors), [`auth_forbidden`](#errors) |
-| 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
+| 409 Conflict | [`secret_key_file_gone`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 412 Precondition Failed | [`stale_version`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
@@ -7555,7 +7555,7 @@ Errors of settings.sonarr.save.check
 | 400 Bad Request | [`invalid_body`](#errors), [`address_host`](#errors), [`address_malformed`](#errors), [`address_path`](#errors), [`address_port`](#errors), [`address_query`](#errors), [`address_scheme`](#errors), [`address_torznab_query`](#errors), [`address_user_info`](#errors), [`bad_body`](#errors), [`idempotency_key_unsupported`](#errors), [`auth_mixed_credentials`](#errors) |
 | 401 Unauthorized | [`auth_required`](#errors), [`auth_session_expired`](#errors), [`auth_invalid_credentials`](#errors), [`auth_key_invalid`](#errors) |
 | 403 Forbidden | [`auth_right_required`](#errors), [`auth_forbidden`](#errors) |
-| 409 Conflict | [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
+| 409 Conflict | [`secret_key_file_gone`](#errors), [`wire_mismatch`](#errors), [`account_mismatch`](#errors) |
 | 412 Precondition Failed | [`stale_version`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
@@ -8452,6 +8452,7 @@ Every error code
 | `right_missing` | 403 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | Use a key that has the right which the message names, or make the call as somebody who has it. An owner can give it. |
 | `sealing_key_unavailable` | 503 | yes | yes | | [the error envelope](#the-error-envelope) | Wait for the server's sealing key to load, then retry. |
 | `secret_in_the_open` | 422 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | Leave this entry out\: its name is that of a secret, and it would stand in every backup as plain text. |
+| `secret_key_file_gone` | 409 | yes | no | | [the error envelope](#the-error-envelope) | Put the key file back first. A restart now would lose the key that the app still has. A change that brings no new password can be saved now. |
 | `secret_without_key` | 503 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | The app runs without a key it can use, so it keeps no password. Put its key file right and start it again, or begin with a new key when the file is lost for good. A change that brings no new password can be saved now. |
 | `settings_file_breaks_rule` | 422 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | Change what breaks the rule in the app that has written the file, and take a new file from there. |
 | `settings_file_foreign` | 422 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | Choose a file of settings that this app has written. |
@@ -8997,6 +8998,7 @@ Members of BackupState
 | `last_good` | string | no | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
 | `restart_note` | string | no | |
 | `running` | string | no | at most `35` characters; pattern `"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z\|[+-][0-9]{2}:[0-9]{2})$"`; format `"date-time"` |
+| `settings` | [`BackupSettings`](#shape-backupsettings) | no | |
 | `time_zone` | string | no | |
 
 ### Shape `Bootstrap`

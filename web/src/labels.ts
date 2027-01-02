@@ -80,6 +80,8 @@ const ERROR_CODE: Labels<ErrorCode> = {
   store_full: "The disk is full, so nothing was saved. Free some space, then try again.",
   secret_without_key:
     "seadex-scout's key file cannot be used, so it keeps no key of another app. Put the file right, then restart seadex-scout. All else can be saved.",
+  secret_key_file_gone:
+    "Put seadex-scout's key file back first. Do not restart seadex-scout before: it still has the key, and a restart would lose it.",
   stale_version: "This changed since you loaded it. Reload to see the current version.",
   if_match_required: "This save did not say which version it changes. Reload and save again.",
   if_match_invalid: "This save named a version seadex-scout cannot read. Reload and save again.",

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="document-digest" content="9c9f4e4b113903b8">
+<meta name="document-digest" content="6646f42b87fbc820">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 1.0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -690,13 +690,13 @@ footer { margin-top: 3rem; color: var(--muted); }
 <h3>Rights</h3>
 <p>The owner may do everything. An API key has the rights ticked for it and no others. Each route asks for one of them, which stands with the route below:</p>
 <ul>
-<li><code>view</code>: every read but those of the settings, an override preview and the live lists. Of the settings it reads the section <code>backups</code>. A key reads the last-visit mark in <code>GET /api/bootstrap</code>, and only a person sets it.</li>
+<li><code>view</code>: every read but those of the settings, an override preview and the live lists. Of the backups it reads the state, which also says when one is made and how many stay. A key reads the last-visit mark in <code>GET /api/bootstrap</code>, and only a person sets it.</li>
 <li><code>triage</code>: starting and cancelling checks, checking an entry again, dismissing, hiding, saving, removing and importing overrides.</li>
-<li><code>settings</code>: reading and saving the sections <code>checks</code>, <code>filters</code>, <code>display</code>, <code>log</code> and <code>general</code>, saving the section <code>backups</code>, the history and the file of the settings, the check of the store, the list and the state of the backups, making one, and choosing their folder.</li>
+<li><code>settings</code>: reading and saving the sections <code>checks</code>, <code>filters</code>, <code>display</code>, <code>log</code>, <code>general</code> and <code>backups</code>, the history and the file of the settings, the check of the store, the list of the backups, making one, and choosing their folder.</li>
 <li><code>connections</code>: reading and saving the sections <code>sonarr</code>, <code>radarr</code> and <code>indexer</code>, their connection tests and the feed keys.</li>
 <li><code>api_keys</code>: listing, making, renaming and deleting API keys, and the security log.</li>
 </ul>
-<p>A request without the right gets <code>403</code> with the code <code>auth_right_required</code>, which names the right. A right that is taken away counts from the next request. Bringing a backup back, deleting one and saving fewer of them take the owner, who signed in a moment ago, and never a key. A key needs <code>view</code> and <code>settings</code> to change the section <code>backups</code>, since a save takes the tag of a read. A key that saves a smaller number there, or switches a kind of backup on again after <code>0</code>, gets <code>person_required</code>, and <code>fields</code> names each of these numbers. The owner&#39;s own account, such as the password, the sessions and the known browsers, takes the owner too. <code>GET /api/auth/apikeys/self</code> tells a key what it may do and when it ends, with any right.</p>
+<p>A request without the right gets <code>403</code> with the code <code>auth_right_required</code>, which names the right. A right that is taken away counts from the next request. Bringing a backup back, deleting one and saving fewer of them take the owner, who signed in a moment ago, and never a key. A key that saves a smaller number in the section <code>backups</code>, or switches a kind of backup on again after <code>0</code>, gets <code>person_required</code>, and <code>fields</code> names each of these numbers. The owner&#39;s own account, such as the password, the sessions and the known browsers, takes the owner too. <code>GET /api/auth/apikeys/self</code> tells a key what it may do and when it ends, with any right.</p>
 <h3>The settings</h3>
 <p>The settings are nine sections: <code>sonarr</code>, <code>radarr</code>, <code>indexer</code>, <code>checks</code>, <code>filters</code>, <code>display</code>, <code>log</code>, <code>general</code> and <code>backups</code>. <a href="https://github.com/cplieger/seadex-scout/blob/main/docs/configuration.md#every-setting">Configuration</a> lists their fields. Each section has calls of its own, which for <code>sonarr</code> are:</p>
 <ul>
@@ -751,7 +751,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <h3>The backups</h3>
 <ul>
 <li><code>GET /api/backups/runs</code>: lists the backups, the newest first, with what is in each, what no backup holds, and in <code>asks</code> what you have to agree to before it comes back.</li>
-<li><code>GET /api/backups/state</code>: says when the last good one was made, what is wrong, and in <code>change</code> how the last restore went.</li>
+<li><code>GET /api/backups/state</code>: says when the last good one was made, what is wrong, in <code>settings</code> at which hour one is made and how many stay, and in <code>change</code> how the last restore went.</li>
 <li><code>POST /api/backups/make</code>: begins a backup and answers the name of the attempt. An API key makes one in 5 minutes.</li>
 <li><code>GET /api/backups/attempts/{attempt}</code>: says whether that backup is made.</li>
 <li><code>POST /api/backups/restore</code>: brings a backup back.</li>
@@ -3145,7 +3145,7 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td>400 Bad Request</td><td><a href="#errors"><code>auth_mixed_credentials</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>invalid_body</code></a></td></tr>
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_token_invalid</code></a></td></tr>
 <tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_totp_disabled</code></a>, <a href="#errors"><code>auth_cross_origin</code></a></td></tr>
-<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>secret_key_file_gone</code></a>, <a href="#errors"><code>wire_mismatch</code></a></td></tr>
 <tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a></td></tr>
 <tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
 <tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
@@ -4160,7 +4160,7 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td>400 Bad Request</td><td><a href="#errors"><code>auth_mixed_credentials</code></a></td></tr>
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
 <tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_recent_auth_required</code></a>, <a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>auth_totp_disabled</code></a>, <a href="#errors"><code>auth_cross_origin</code></a>, <a href="#errors"><code>auth_sso_only</code></a></td></tr>
-<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a>, <a href="#errors"><code>wire_mismatch</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>account_mismatch</code></a>, <a href="#errors"><code>secret_key_file_gone</code></a>, <a href="#errors"><code>wire_mismatch</code></a></td></tr>
 <tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
 <tr><td>503 Service Unavailable</td><td><a href="#errors"><code>accounts_unavailable</code></a></td></tr>
 </tbody>
@@ -5028,7 +5028,7 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 </table>
 <h3 id="opBackupsSetupState"><code>GET /api/backups/setup/state</code> backups.setup.state</h3>
 <p>Read how the backups stand during the setup</p>
-<p>Answers when the last good one was made, whether one is being made, what is wrong, how many of each thing there are now, in which time zone the hour of the nightly one is, and how the last way back went.</p>
+<p>Answers when the last good one was made, whether one is being made, what is wrong, how many of each thing there are now, at which hour the nightly one is made, in which time zone and how many of each kind are to stay, and how the last way back went.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key</dd>
@@ -5066,12 +5066,12 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 </table>
 <h3 id="opBackupsState"><code>GET /api/backups/state</code> backups.state</h3>
 <p>Read how the backups stand</p>
-<p>Answers when the last good one was made, whether one is being made, what is wrong, how many of each thing there are now, in which time zone the hour of the nightly one is, and how the last way back went.</p>
+<p>Answers when the last good one was made, whether one is being made, what is wrong, how many of each thing there are now, at which hour the nightly one is made, in which time zone and how many of each kind are to stay, and how the last way back went.</p>
 <dl>
 <dt>Access</dt>
-<dd>an API key with scope <code>settings</code></dd>
+<dd>an API key with scope <code>view</code></dd>
 <dt>Credentials</dt>
-<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>settings</code> or <code>key</code> (HTTP bearer) with scope <code>settings</code></dd>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>view</code> or <code>key</code> (HTTP bearer) with scope <code>view</code></dd>
 <dt>Adapter</dt>
 <dd><code>backupapi</code></dd>
 <dt>Errors</dt>
@@ -6924,9 +6924,9 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <p>Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.</p>
 <dl>
 <dt>Access</dt>
-<dd>an API key with scope <code>view</code></dd>
+<dd>an API key with scope <code>settings</code></dd>
 <dt>Credentials</dt>
-<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>view</code> or <code>key</code> (HTTP bearer) with scope <code>view</code></dd>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>settings</code> or <code>key</code> (HTTP bearer) with scope <code>settings</code></dd>
 <dt>Adapter</dt>
 <dd><code>settingsapi</code></dd>
 <dt>Errors</dt>
@@ -7849,7 +7849,7 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>address_host</code></a>, <a href="#errors"><code>address_malformed</code></a>, <a href="#errors"><code>address_path</code></a>, <a href="#errors"><code>address_port</code></a>, <a href="#errors"><code>address_query</code></a>, <a href="#errors"><code>address_scheme</code></a>, <a href="#errors"><code>address_torznab_query</code></a>, <a href="#errors"><code>address_user_info</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>bad_query</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a></td></tr>
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
 <tr><td>403 Forbidden</td><td><a href="#errors"><code>right_missing</code></a>, <a href="#errors"><code>person_required</code></a>, <a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a>, <a href="#errors"><code>auth_recent_auth_required</code></a></td></tr>
-<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>secret_key_file_gone</code></a>, <a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
 <tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
 <tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a>, <a href="#errors"><code>upload_over_cap</code></a></td></tr>
 <tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
@@ -7906,7 +7906,7 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>address_host</code></a>, <a href="#errors"><code>address_malformed</code></a>, <a href="#errors"><code>address_path</code></a>, <a href="#errors"><code>address_port</code></a>, <a href="#errors"><code>address_query</code></a>, <a href="#errors"><code>address_scheme</code></a>, <a href="#errors"><code>address_torznab_query</code></a>, <a href="#errors"><code>address_user_info</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a></td></tr>
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
 <tr><td>403 Forbidden</td><td><a href="#errors"><code>right_missing</code></a>, <a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a></td></tr>
-<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>secret_key_file_gone</code></a>, <a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
 <tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
 <tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a>, <a href="#errors"><code>upload_over_cap</code></a></td></tr>
 <tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
@@ -7996,7 +7996,7 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>address_host</code></a>, <a href="#errors"><code>address_malformed</code></a>, <a href="#errors"><code>address_path</code></a>, <a href="#errors"><code>address_port</code></a>, <a href="#errors"><code>address_query</code></a>, <a href="#errors"><code>address_scheme</code></a>, <a href="#errors"><code>address_torznab_query</code></a>, <a href="#errors"><code>address_user_info</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>if_match_invalid</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a></td></tr>
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
 <tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a></td></tr>
-<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>secret_key_file_gone</code></a>, <a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
 <tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
 <tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a></td></tr>
 <tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
@@ -8045,7 +8045,7 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>address_host</code></a>, <a href="#errors"><code>address_malformed</code></a>, <a href="#errors"><code>address_path</code></a>, <a href="#errors"><code>address_port</code></a>, <a href="#errors"><code>address_query</code></a>, <a href="#errors"><code>address_scheme</code></a>, <a href="#errors"><code>address_torznab_query</code></a>, <a href="#errors"><code>address_user_info</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a></td></tr>
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
 <tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a></td></tr>
-<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>secret_key_file_gone</code></a>, <a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
 <tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
 <tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a></td></tr>
 <tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
@@ -8318,7 +8318,7 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>address_host</code></a>, <a href="#errors"><code>address_malformed</code></a>, <a href="#errors"><code>address_path</code></a>, <a href="#errors"><code>address_port</code></a>, <a href="#errors"><code>address_query</code></a>, <a href="#errors"><code>address_scheme</code></a>, <a href="#errors"><code>address_torznab_query</code></a>, <a href="#errors"><code>address_user_info</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>if_match_invalid</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a></td></tr>
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
 <tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a></td></tr>
-<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>secret_key_file_gone</code></a>, <a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
 <tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
 <tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a></td></tr>
 <tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
@@ -8367,7 +8367,7 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>address_host</code></a>, <a href="#errors"><code>address_malformed</code></a>, <a href="#errors"><code>address_path</code></a>, <a href="#errors"><code>address_port</code></a>, <a href="#errors"><code>address_query</code></a>, <a href="#errors"><code>address_scheme</code></a>, <a href="#errors"><code>address_torznab_query</code></a>, <a href="#errors"><code>address_user_info</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a></td></tr>
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
 <tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a></td></tr>
-<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>secret_key_file_gone</code></a>, <a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
 <tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
 <tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a></td></tr>
 <tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
@@ -8541,7 +8541,7 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>address_host</code></a>, <a href="#errors"><code>address_malformed</code></a>, <a href="#errors"><code>address_path</code></a>, <a href="#errors"><code>address_port</code></a>, <a href="#errors"><code>address_query</code></a>, <a href="#errors"><code>address_scheme</code></a>, <a href="#errors"><code>address_torznab_query</code></a>, <a href="#errors"><code>address_user_info</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>if_match_invalid</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a></td></tr>
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
 <tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a></td></tr>
-<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>secret_key_file_gone</code></a>, <a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
 <tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
 <tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a></td></tr>
 <tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
@@ -8590,7 +8590,7 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td>400 Bad Request</td><td><a href="#errors"><code>invalid_body</code></a>, <a href="#errors"><code>address_host</code></a>, <a href="#errors"><code>address_malformed</code></a>, <a href="#errors"><code>address_path</code></a>, <a href="#errors"><code>address_port</code></a>, <a href="#errors"><code>address_query</code></a>, <a href="#errors"><code>address_scheme</code></a>, <a href="#errors"><code>address_torznab_query</code></a>, <a href="#errors"><code>address_user_info</code></a>, <a href="#errors"><code>bad_body</code></a>, <a href="#errors"><code>idempotency_key_unsupported</code></a>, <a href="#errors"><code>auth_mixed_credentials</code></a></td></tr>
 <tr><td>401 Unauthorized</td><td><a href="#errors"><code>auth_required</code></a>, <a href="#errors"><code>auth_session_expired</code></a>, <a href="#errors"><code>auth_invalid_credentials</code></a>, <a href="#errors"><code>auth_key_invalid</code></a></td></tr>
 <tr><td>403 Forbidden</td><td><a href="#errors"><code>auth_right_required</code></a>, <a href="#errors"><code>auth_forbidden</code></a></td></tr>
-<tr><td>409 Conflict</td><td><a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
+<tr><td>409 Conflict</td><td><a href="#errors"><code>secret_key_file_gone</code></a>, <a href="#errors"><code>wire_mismatch</code></a>, <a href="#errors"><code>account_mismatch</code></a></td></tr>
 <tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
 <tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a></td></tr>
 <tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
@@ -9601,6 +9601,7 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td><code>right_missing</code></td><td>403</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Use a key that has the right which the message names, or make the call as somebody who has it. An owner can give it.</td></tr>
 <tr><td><code>sealing_key_unavailable</code></td><td>503</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s sealing key to load, then retry.</td></tr>
 <tr><td><code>secret_in_the_open</code></td><td>422</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Leave this entry out: its name is that of a secret, and it would stand in every backup as plain text.</td></tr>
+<tr><td><code>secret_key_file_gone</code></td><td>409</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Put the key file back first. A restart now would lose the key that the app still has. A change that brings no new password can be saved now.</td></tr>
 <tr><td><code>secret_without_key</code></td><td>503</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The app runs without a key it can use, so it keeps no password. Put its key file right and start it again, or begin with a new key when the file is lost for good. A change that brings no new password can be saved now.</td></tr>
 <tr><td><code>settings_file_breaks_rule</code></td><td>422</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Change what breaks the rule in the app that has written the file, and take a new file from there.</td></tr>
 <tr><td><code>settings_file_foreign</code></td><td>422</td><td>yes</td><td>no</td><td><code>settingsapi</code></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Choose a file of settings that this app has written.</td></tr>
@@ -10163,6 +10164,7 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <tr><td><code>last_good</code></td><td>string</td><td>no</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
 <tr><td><code>restart_note</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>running</code></td><td>string</td><td>no</td><td>at most <code>35</code> characters; pattern <code>&#34;^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[&#43;-][0-9]{2}:[0-9]{2})$&#34;</code>; format <code>&#34;date-time&#34;</code></td></tr>
+<tr><td><code>settings</code></td><td><a href="#shapeBackupSettings"><code>BackupSettings</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>time_zone</code></td><td>string</td><td>no</td><td></td></tr>
 </tbody>
 </table>

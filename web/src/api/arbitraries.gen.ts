@@ -561,6 +561,7 @@ const arbModel = fc.letrec<{
       counts: fc.dictionary(fc.string({ unit: "binary" }), fc.integer({ min: 0, max: 9007199254740991 }), { maxKeys: 2, size: "small", depthIdentifier: "wiregen" }),
       conditions: fc.array(arbBackupCondition, { maxLength: 2, size: "small", depthIdentifier: "wiregen" }),
       restart_note: fc.string({ unit: "binary" }),
+      settings: tie("BackupSettings"),
       time_zone: fc.string({ unit: "binary" }),
     },
     { requiredKeys: ["counts", "conditions"] },

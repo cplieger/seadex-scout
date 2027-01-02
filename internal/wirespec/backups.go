@@ -54,15 +54,25 @@ func Backups(b *BackupsBehind) (*backupapi.Calls, error) {
 	})
 }
 
-// backupsRow is the section of the backups. Whoever may look at the app sees how they are set, and
-// fewer of them take who may bring one back.
+// backupCalls are the library's calls. Whoever may look at the app sees how the backups stand, when
+// one is made and how many stay.
+func backupCalls(c *backupapi.Calls) *httpwire.Adapter {
+	a := c.Adapter()
+	for i := range a.Endpoints {
+		if a.Endpoints[i].Name == "backups.state" {
+			a.Endpoints[i].Access = view
+		}
+	}
+	return a
+}
+
+// backupsRow is the section of the backups. Fewer of them take who may bring one back.
 func (b *SettingsBehind) backupsRow() (settingsapi.Row, error) {
 	row := b.Backups.Row()
 	section, is := row.(*settingsapi.Section[backupapi.Settings, settingsapi.NoSecrets])
 	if !is {
 		return nil, fmt.Errorf("wirespec: the section of the backups is a %T", row)
 	}
-	section.ReadRight = access.RightView
 	section.Saved = func(ctx context.Context, tx *sqlitestore.Tx, st libsettings.Stored[backupapi.Settings]) error {
 		return b.Saved(ctx, tx, settings.SectionBackups, st.Changed, &settings.Follows{})
 	}

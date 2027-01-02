@@ -122,9 +122,9 @@ A program signs in with an API key, sent as `Authorization: Bearer <key>` over H
 
 | Right | What it allows |
 | --- | --- |
-| `view` | See the library, what SeaDex recommends for it, the feed, how seadex-scout is doing and how its backups are set. |
+| `view` | See the library, what SeaDex recommends for it, the feed, how seadex-scout is doing, and how its backups stand, when one is made and how many stay. |
 | `triage` | Start and stop checks, dismiss a finding, hide an entry, and correct which show or film an entry belongs to. |
-| `settings` | Change how often seadex-scout checks, how long it keeps what it checked, what it leaves out, what it shows and what it logs, check its data, make backups, and choose their folder. With `view` as well, choose their hour and that more of them stay. |
+| `settings` | Change how often seadex-scout checks, how long it keeps what it checked, what it leaves out, what it shows and what it logs, check its data, make backups, and choose their hour, their folder and that more of them stay. |
 | `connections` | Set the addresses and API keys of Sonarr, Radarr and Prowlarr, and make the keys that open the feed. |
 | `api_keys` | Make API keys with at most the same rights, and read the security log. |
 
@@ -187,7 +187,7 @@ seadex-scout looks once a minute whether the key file is at its path and still h
 Until the file is back, seadex-scout does nothing that needs a restart or that a restart would lose:
 
 - A backup cannot be brought back, and you cannot go back to an earlier state. The answer is `409` with `backup_key_file_gone`.
-- A new API key of Sonarr, Radarr or Prowlarr, a new AnimeBytes passkey and a new authenticator app are refused. Every other setting can be saved.
+- A new API key of Sonarr, Radarr or Prowlarr, a new AnimeBytes passkey and a new authenticator app are refused with `409` and `secret_key_file_gone`. Every other setting can be saved.
 - `admin new-key` refuses, because the key is not lost yet.
 - No finished check and no old backup is deleted. Every backup stays for one more day after the file is back.
 

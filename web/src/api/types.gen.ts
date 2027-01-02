@@ -582,6 +582,12 @@ export interface BackupState {
   /** RestartNote is the app's own sentence on what a restart cuts now. */
   restart_note?: string;
   /**
+   * Settings are the hour and how many of each kind are to stay, as saved, for whoever may
+   * see the backups and not the settings of the app. They are left out while they cannot
+   * be read.
+   */
+  settings?: BackupSettings;
+  /**
    * TimeZone is the one that the hour in the settings is in, such as Europe/Paris. It is
    * left out where the container's is used and has no name.
    */

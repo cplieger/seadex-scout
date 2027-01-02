@@ -54,7 +54,7 @@ settings.changes                GET    /api/settings/changes                  bo
 settings.general.get            GET    /api/settings/general                  both settings
 settings.general.save           PUT    /api/settings/general                  both settings
 settings.general.save.check     POST   /api/settings/general/check            both settings
-settings.backups.get            GET    /api/settings/backups                  both view
+settings.backups.get            GET    /api/settings/backups                  both settings
 settings.backups.save           PUT    /api/settings/backups                  both settings
 settings.backups.save.check     POST   /api/settings/backups/check            both settings
 settings.confirm                POST   /api/settings/confirm                  both settings
@@ -83,7 +83,7 @@ feed_keys.create         POST   /api/feed/keys                      both connect
 feed_keys.rename         POST   /api/feed/keys/{id}/rename          both connections
 feed_keys.delete         DELETE /api/feed/keys/{id}                 both connections
 backups.runs             GET    /api/backups/runs                   both settings
-backups.state            GET    /api/backups/state                  both settings
+backups.state            GET    /api/backups/state                  both view
 backups.make             POST   /api/backups/make                   both settings
 backups.attempts.get     GET    /api/backups/attempts/{attempt}     both settings
 backups.replaced         GET    /api/backups/replaced               both settings

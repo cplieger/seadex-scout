@@ -288,7 +288,7 @@ func TestAKeySetsTheBackupsUp(t *testing.T) {
 	}
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{place: place})
 	p.owner(t)
-	key := p.ownerKey(t, access.RightView, access.RightSettings)
+	key := p.ownerKey(t, access.RightSettings)
 	save := func(s backupapi.Settings) *httptest.ResponseRecorder {
 		t.Helper()
 		return p.putSection(t, key, settings.SectionBackups, section[backupapi.Settings](t, p, key, settings.SectionBackups).Tag, s)
@@ -312,45 +312,38 @@ func TestAKeySetsTheBackupsUp(t *testing.T) {
 	}
 }
 
-// TestWhoReadsHowTheBackupsAreSet: whoever may look at the app sees when a backup is made and how
-// many stay, and whoever may set it up as well changes them. One right without the other reads
-// or changes nothing, and the answer names the one that is missing.
-func TestWhoReadsHowTheBackupsAreSet(t *testing.T) {
+// TestWhoReadsHowTheBackupsStand: whoever may look at the app sees how the backups stand, when one is
+// made and how many stay, and changes nothing. Whoever may set the app up reads and changes the
+// settings of the backups with that right alone. Each refusal names the right that is missing.
+func TestWhoReadsHowTheBackupsStand(t *testing.T) {
 	t.Parallel()
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	p.owner(t)
 	owner := p.ownerSession(t, time.Now())
-	const path = "/api/settings/" + settings.SectionBackups
+	const set, state = "/api/settings/" + settings.SectionBackups, "/api/backups/state"
 	more := backupapi.Settings{Hour: 2, Nightly: 7, ByHand: 7, ByKey: 3}
 	for who, tt := range map[string]struct {
-		rights       []string
-		reads, saves int
-		missing      string
+		right        string
+		looks, saves bool
 	}{
-		"view":              {[]string{access.RightView}, http.StatusOK, http.StatusForbidden, access.RightSettings},
-		"view and settings": {[]string{access.RightView, access.RightSettings}, http.StatusOK, http.StatusOK, ""},
-		"settings alone":    {[]string{access.RightSettings}, http.StatusForbidden, 0, access.RightView},
+		"view": {access.RightView, true, false}, "settings": {access.RightSettings, false, true}, "neither": {access.RightConnections, false, false},
 	} {
-		key := p.ownerKey(t, tt.rights...)
-		r := p.call(t, key, http.MethodGet, path, nil)
-		if r.Code != tt.reads {
-			t.Errorf("a key with %s reads how the backups are set = %d %s, want %d", who, r.Code, r.Body, tt.reads)
-		}
-		if r.Code == http.StatusOK && !strings.Contains(r.Body.String(), `"hour":2`) {
-			t.Errorf("a key with %s reads %s, want the values", who, r.Body)
-		}
-		refused := r
-		if tt.saves != 0 {
-			more.Nightly++
-			w := p.putSection(t, key, settings.SectionBackups, section[backupapi.Settings](t, p, owner, settings.SectionBackups).Tag, more)
-			if w.Code != tt.saves {
-				t.Errorf("a key with %s has more backups stay = %d %s, want %d", who, w.Code, w.Body, tt.saves)
+		key := p.ownerKey(t, tt.right)
+		answers := func(what string, w *httptest.ResponseRecorder, may bool, right string) {
+			t.Helper()
+			said := envelopeOf(w)
+			if may && w.Code != http.StatusOK || !may && (w.Code != http.StatusForbidden || said.Code != access.CodeRightRequired || !strings.Contains(said.Message, right)) {
+				t.Errorf("a key with %s %s = %d %s, want it allowed: %t, else the right %s named", who, what, w.Code, w.Body, may, right)
 			}
-			refused = w
 		}
-		if said := envelopeOf(refused); tt.missing != "" && (said.Code != "auth_right_required" || !strings.Contains(said.Message, tt.missing)) {
-			t.Errorf("a key with %s is answered %q %q, want auth_right_required and the right %s named", who, said.Code, said.Message, tt.missing)
+		now := p.call(t, key, http.MethodGet, state, nil)
+		answers("reads how they stand", now, tt.looks, access.RightView)
+		if got := `"settings":{"hour":2,`; tt.looks && !strings.Contains(now.Body.String(), got) {
+			t.Errorf("the state is %s, want %s in it", now.Body, got)
 		}
+		answers("reads the settings", p.call(t, key, http.MethodGet, set, nil), tt.saves, access.RightSettings)
+		more.Nightly++
+		answers("has more stay", p.putSection(t, key, settings.SectionBackups, section[backupapi.Settings](t, p, owner, settings.SectionBackups).Tag, more), tt.saves, access.RightSettings)
 	}
 }
 
