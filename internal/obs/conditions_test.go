@@ -134,7 +134,7 @@ func TestConditionsFromFailingStates(t *testing.T) {
 			c: cond(healthstate.KindScout, "", clocked(healthstate.Scout(&healthstate.ScoutFacts{Started: at, Deadline: at.Add(-time.Minute)}, at))),
 		},
 		"a stale full check is the clock series' alone": {
-			c: cond(healthstate.KindScout, "", clocked(healthstate.Scout(&healthstate.ScoutFacts{Started: at.Add(-73 * time.Hour), LastRun: healthstate.RunOK}, at))),
+			c: cond(healthstate.KindScout, "", clocked(healthstate.Scout(&healthstate.ScoutFacts{Started: at.Add(-73 * time.Hour), Deadline: at.Add(time.Hour), LastRun: healthstate.RunOK}, at))),
 		},
 		"a failed walk": {
 			c:    cond(healthstate.KindArr, "sonarr", healthstate.Arr(&healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed})),

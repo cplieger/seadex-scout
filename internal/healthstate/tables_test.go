@@ -255,7 +255,7 @@ func TestTheClockAloneTurnsAComponent(t *testing.T) {
 		"the scout goes 72 hours without a full check": {
 			id: scoutID, limit: t0.Add(healthstate.FullCheckStale),
 			observe: func(h *healthstate.Tables, tx *store.Tx) error {
-				return h.ObserveScout(tx, &healthstate.ScoutFacts{Started: t0.Add(-time.Hour), LastCompletedFull: t0, LastRun: healthstate.RunOK}, t0)
+				return h.ObserveScout(tx, &healthstate.ScoutFacts{Started: t0.Add(-time.Hour), Deadline: t0.AddDate(1, 0, 0), LastCompletedFull: t0, LastRun: healthstate.RunOK}, t0)
 			},
 			before: v(healthstate.OK, ""),
 			after:  v(healthstate.Failing, "full_check_stale"),

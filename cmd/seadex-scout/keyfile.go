@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -153,6 +154,13 @@ func (k *keyFile) look(ctx context.Context) (gone bool) {
 		}
 		return false
 	}
+	k.noteGone(ctx, was, err)
+	return true
+}
+
+// noteGone notes the absence that a look has found after was, and tells the log of it, once for each
+// reason. err is why the key could not be read there.
+func (k *keyFile) noteGone(ctx context.Context, was *absence, err error) {
 	found := &absence{since: k.now(), reason: goneReason(err)}
 	if was != nil {
 		found.since, found.told = was.since, was.told && was.reason == found.reason
@@ -167,7 +175,14 @@ func (k *keyFile) look(ctx context.Context) (gone bool) {
 		}
 		slog.ErrorContext(ctx, "store.key.gone", args...)
 	}
-	return true
+}
+
+// liesIn has gone, which reports that the folder dir of the data is gone, speak for the key file too
+// when that lies in it.
+func (k *keyFile) liesIn(dir string, gone func() bool) {
+	if in, err := filepath.Rel(dir, k.path); err == nil && filepath.IsLocal(in) {
+		k.withData = gone
+	}
 }
 
 func (k *keyFile) goneWithData() bool { return k.withData != nil && k.withData() }

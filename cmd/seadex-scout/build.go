@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -497,9 +496,7 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 		return nil, held, err
 	}
 	key := d.keyOf(ctx, db.db.Files().Set(), kf, kerr)
-	if in, err := filepath.Rel(d.dir, d.keyPath); err == nil && filepath.IsLocal(in) {
-		key.withData = db.db.Gone
-	}
+	key.liesIn(d.dir, db.db.Gone)
 	if err = d.runSeed(ctx, db.db); err != nil {
 		_ = db.Close()
 		return nil, nil, err
