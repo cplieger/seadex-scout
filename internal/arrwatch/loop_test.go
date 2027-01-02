@@ -3,6 +3,7 @@ package arrwatch_test
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -129,49 +130,49 @@ func TestSlowRoundBeatsAfterEveryCall(t *testing.T) {
 func TestRounds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
-		rad, off := &countingArr{}, false
+		rad, off := &countingArr{}, atomic.Bool{}
 		ctx, stop := context.WithCancel(t.Context())
 		defer stop()
-		run := func(arr string, reads arrwatch.Arr, on func() bool) (over func() int) {
-			ticker, rounds, done := time.NewTicker(arrwatch.Interval), 0, make(chan struct{})
+		run := func(arr string, reads arrwatch.Arr, on func() bool) (over func() int64) {
+			ticker, rounds, done := time.NewTicker(arrwatch.Interval), atomic.Int64{}, make(chan struct{})
 			go func() {
 				defer close(done)
 				defer ticker.Stop()
 				f.watch.Run(ctx, arr, arrwatch.Loop{
 					Ticks: ticker.C, Beat: func() {},
 					Target: func() (arrwatch.Target, bool) { return arrwatch.Target{Name: arr, Arr: reads}, on() },
-					After:  func(context.Context, time.Time) { rounds++ },
+					After:  func(context.Context, time.Time) { rounds.Add(1) },
 				})
 			}()
 			t.Cleanup(func() { stop(); <-done })
-			return func() int { synctest.Wait(); return rounds }
+			return func() int64 { synctest.Wait(); return rounds.Load() }
 		}
 		sonarr := run("sonarr", slowArr{119 * time.Second}, func() bool { return true })
-		radarr := run("radarr", rad, func() bool { return !off })
-		if n := radarr(); n != 1 || rad.rounds != 1 || !f.log.Read().Heard("radarr") {
-			t.Errorf("at the start radarr was read %d times in %d rounds, want once", rad.rounds, n)
+		radarr := run("radarr", rad, func() bool { return !off.Load() })
+		if n := radarr(); n != 1 || rad.rounds.Load() != 1 || !f.log.Read().Heard("radarr") {
+			t.Errorf("at the start radarr was read %d times in %d rounds, want once", rad.rounds.Load(), n)
 		}
 		time.Sleep(3*time.Minute + time.Second)
 		if n := sonarr(); n != 0 {
 			t.Errorf("%d rounds of sonarr are over, want none: nothing here is tested else", n)
 		}
-		if n := radarr(); n != 4 || rad.rounds != 4 {
-			t.Errorf("while sonarr does not answer radarr was read %d times in %d rounds, want each minute", rad.rounds, n)
+		if n := radarr(); n != 4 || rad.rounds.Load() != 4 {
+			t.Errorf("while sonarr does not answer radarr was read %d times in %d rounds, want each minute", rad.rounds.Load(), n)
 		}
-		off = true
+		off.Store(true)
 		time.Sleep(time.Minute)
-		if n := radarr(); n != 5 || rad.rounds != 4 || f.log.Read().Heard("radarr") {
-			t.Errorf("turned off, radarr was read %d times in %d rounds and is heard %t; want no read more and nothing heard", rad.rounds, n, f.log.Read().Heard("radarr"))
+		if n := radarr(); n != 5 || rad.rounds.Load() != 4 || f.log.Read().Heard("radarr") {
+			t.Errorf("turned off, radarr was read %d times in %d rounds and is heard %t; want no read more and nothing heard", rad.rounds.Load(), n, f.log.Read().Heard("radarr"))
 		}
 	})
 }
 
 // countingArr answers every read at once with nothing, and counts its
 // rounds.
-type countingArr struct{ rounds int }
+type countingArr struct{ rounds atomic.Int64 }
 
 func (a *countingArr) Queue(context.Context) ([]grablog.QueueItem, error) {
-	a.rounds++
+	a.rounds.Add(1)
 	return nil, nil
 }
 
