@@ -369,7 +369,7 @@ func (f *Files) classifyOpen(err error) error {
 	case errors.Is(err, sqlitestore.ErrRule), errors.Is(err, sqlitestore.ErrNoRoom):
 		return &OpenError{Reason: ReasonUpdateFailed, Err: err, Files: f, At: f.opts.now()}
 	default:
-		return &OpenError{Reason: ReasonUnreadable, Why: whyOf(err), Err: err, Files: f, At: f.opts.now()}
+		return &OpenError{Reason: ReasonUnreadable, Why: whyOf(err, keptFrom(f.conf.Store.Dir)), Err: err, Files: f, At: f.opts.now()}
 	}
 }
 

@@ -39,11 +39,19 @@ var causes = []struct {
 	{fs.ErrPermission, WhyNoAccess},
 }
 
-func whyOf(err error) string {
+// whyOf is the word for err, or for what keeps this user from the files where err has none: SQLite
+// does not say that it may read a file and not write it.
+func whyOf(err, kept error) string {
 	for _, c := range causes {
 		if errors.Is(err, c.is) {
 			return c.why
 		}
+	}
+	switch {
+	case errors.Is(kept, syscall.EROFS):
+		return WhyReadOnly
+	case errors.Is(kept, fs.ErrPermission):
+		return WhyNoAccess
 	}
 	return whyOther
 }
@@ -75,25 +83,27 @@ func Helps(why string) string {
 // MayOpen reports that the cause e.Why of a store below dir is gone, as far as anybody can tell
 // without opening it. It is false for a cause after which the app has to start again, or a person
 // runs a command.
-func (e *OpenError) MayOpen(dir string) bool { return e.Why == WhyNoAccess && mine(LiveDir(dir)) }
+func (e *OpenError) MayOpen(dir string) bool {
+	return e.Why == WhyNoAccess && keptFrom(LiveDir(dir)) == nil
+}
 
-// mine reports that this user may read and write dir and every file in it, and opens none: closing
-// one would end the lock that the process has on it.
-func mine(dir string) bool {
+// keptFrom is what keeps this user from reading and writing dir or a file in it, nil for nothing. It
+// opens no file: closing one would end the lock that the process has on it.
+func keptFrom(dir string) error {
 	const execute, write, read = 1, 2, 4 // as access(2) has them
-	if syscall.Access(dir, read|write|execute) != nil {
-		return false
+	if err := syscall.Access(dir, read|write|execute); err != nil {
+		return err
 	}
 	files, err := os.ReadDir(dir)
 	if err != nil {
-		return false
+		return err
 	}
 	for _, f := range files {
-		if syscall.Access(filepath.Join(dir, f.Name()), read|write) != nil {
-			return false
+		if err := syscall.Access(filepath.Join(dir, f.Name()), read|write); err != nil {
+			return err
 		}
 	}
-	return true
+	return nil
 }
 
 // GiveBack are the commands that give the folder at dir to the user of this process, who may then

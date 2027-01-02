@@ -14,25 +14,31 @@ import (
 )
 
 // TestWhyAStoreDoesNotOpen: a full disk, files of somebody else and a folder that can only be read
-// are told apart from a file that is gone or damaged, which alone needs a backup.
+// are told apart from a file that is gone or damaged, which alone needs a backup. SQLite has no word
+// for a file that this user may read and not write, so what the system says of the files counts beside.
 func TestWhyAStoreDoesNotOpen(t *testing.T) {
 	t.Parallel()
+	refused := errors.New("attempt to write a readonly database (8)")
 	for name, tc := range map[string]struct {
 		err  error
 		want string
+		kept error
 	}{
-		"a full disk":                      {fmt.Errorf("open: %w", sqlitestore.ErrFull), "full"},
-		"a full disk, by the system":       {&fs.PathError{Op: "write", Path: "x", Err: syscall.ENOSPC}, "full"},
-		"a limit of the user":              {&fs.PathError{Op: "write", Path: "x", Err: syscall.EDQUOT}, "full"},
-		"files of somebody else":           {&fs.PathError{Op: "open", Path: "x", Err: syscall.EACCES}, "no_access"},
-		"a folder that can only be read":   {&fs.PathError{Op: "open", Path: "x", Err: syscall.EROFS}, "read_only"},
-		"a damaged file":                   {fmt.Errorf("open: %w", sqlitestore.ErrDamaged), "damaged"},
-		"a file that is gone":              {fmt.Errorf("open: %w", sqlitestore.ErrMissing), "missing"},
-		"a file that is gone, not its log": {errors.Join(sqlitestore.ErrMissing, sqlitestore.ErrLogAlone), "log_alone"},
-		"something else":                   {errors.New("made-up"), "other"},
+		"a file that can only be read":      {err: refused, want: "no_access", kept: syscall.EACCES},
+		"a file on a disk only for reading": {err: refused, want: "read_only", kept: syscall.EROFS},
+		"a damaged file of somebody else":   {err: fmt.Errorf("open: %w", sqlitestore.ErrDamaged), want: "damaged", kept: syscall.EACCES},
+		"a full disk":                       {err: fmt.Errorf("open: %w", sqlitestore.ErrFull), want: "full"},
+		"a full disk, by the system":        {err: &fs.PathError{Op: "write", Path: "x", Err: syscall.ENOSPC}, want: "full"},
+		"a limit of the user":               {err: &fs.PathError{Op: "write", Path: "x", Err: syscall.EDQUOT}, want: "full"},
+		"files of somebody else":            {err: &fs.PathError{Op: "open", Path: "x", Err: syscall.EACCES}, want: "no_access"},
+		"a folder that can only be read":    {err: &fs.PathError{Op: "open", Path: "x", Err: syscall.EROFS}, want: "read_only"},
+		"a damaged file":                    {err: fmt.Errorf("open: %w", sqlitestore.ErrDamaged), want: "damaged"},
+		"a file that is gone":               {err: fmt.Errorf("open: %w", sqlitestore.ErrMissing), want: "missing"},
+		"a file that is gone, not its log":  {err: errors.Join(sqlitestore.ErrMissing, sqlitestore.ErrLogAlone), want: "log_alone"},
+		"something else":                    {err: errors.New("made-up"), want: "other"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := whyOf(tc.err); got != tc.want || !slices.Contains(whyNot(), got) {
+			if got := whyOf(tc.err, tc.kept); got != tc.want || !slices.Contains(whyNot(), got) {
 				t.Errorf("= %q, want %q, one of %q", got, tc.want, whyNot())
 			}
 		})
