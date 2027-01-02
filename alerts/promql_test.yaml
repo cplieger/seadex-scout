@@ -208,8 +208,8 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, instance: "a:29301", code: backup_failed}
             exp_annotations:
-              summary: "seadex-scout could not back up its store for an hour"
-              description: "Every try of the last hour failed, most often because the disk of the backups is full or cannot be written. seadex-scout tries again every 15 minutes, and the alert resolves with the next good backup."
+              summary: "The last backup of seadex-scout has failed"
+              description: "No good one came in the hour since, most often because the disk of the backups is full or cannot be written. A nightly one is tried again every 15 minutes, one by hand is not. The next good backup resolves this."
       - eval_time: 61m
         alertname: SeadexScoutBackupFailed
         exp_alerts: []

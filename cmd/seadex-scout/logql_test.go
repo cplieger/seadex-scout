@@ -49,11 +49,16 @@ var ownWords = map[string]string{
 
 // libraryErrors are the ERROR lines of libraries whose trouble has an alert of its own.
 var libraryErrors = map[string]string{
-	"reach.settings.unreadable":    "accounts_unavailable",
-	"callgate.credential.disabled": "secret_rejected",
-	"sqlitestore.damage.found":     "store_damaged",
-	"backup.failed":                "backup_failed",
-	"backup.remove_failed":         "backup_old_stay",
+	"reach.settings.unreadable":     "accounts_unavailable",
+	"callgate.credential.disabled":  "secret_rejected",
+	"sqlitestore.damage.found":      "store_damaged",
+	"sqlitestore.file.not_in_place": "store_gone",
+	"sqlitestore.save.unknown":      "store_end_unknown",
+	"access.sweep.failures_failed":  "store_saves_failing", // or store_gone, as the two below
+	"callgate.record.write_failed":  "store_saves_failing",
+	"callgate.write.prune_failed":   "store_saves_failing",
+	"backup.failed":                 "backup_failed",
+	"backup.remove_failed":          "backup_old_stay",
 }
 
 // worked are the names of the lines that errorLines has by their function.

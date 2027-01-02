@@ -20,11 +20,11 @@ groups:
             sum by (msg) (count_over_time(
               {service_name="seadex-scout"} |~ `"level"\s*:\s*"ERROR"` | json
                 | msg!~`condition\.state\.began|condition\.state\.changed|condition\.state\.stands`
-                | msg!~`arr\.client\.refused|arr\.gate\.code_unknown|arr\.key\.missing|arr\.key\.unopened|callgate\.credential\.disabled|connection\.address\.unchanged`
+                | msg!~`arr\.client\.refused|arr\.gate\.code_unknown|arr\.key\.missing|arr\.key\.unopened|callgate\.credential\.disabled|callgate\.record\.write_failed|callgate\.write\.prune_failed|connection\.address\.unchanged`
                 | msg!~`feed\.request\.refused|scan\.pass\.finished|scan\.pass\.panicked|settings\.section\.unread|settings\.store\.unread`
-                | msg!~`auth\.accounts\.unavailable|reach\.settings\.unreadable`
+                | msg!~`access\.sweep\.failures_failed|auth\.accounts\.unavailable|reach\.settings\.unreadable`
                 | msg!~`store\.key\.create_failed|store\.key\.foreign|store\.key\.gone|store\.key\.missing|store\.key\.older|store\.key\.unchecked|store\.key\.unread`
-                | msg!~`store\.data\.missing|store\.file\.damaged|store\.file\.open_failed|store\.write\.disk_failed|store\.write\.no_room|sqlitestore\.damage\.found`
+                | msg!~`store\.data\.missing|store\.file\.damaged|store\.file\.open_failed|store\.write\.disk_failed|store\.write\.no_room|sqlitestore\.damage\.found|sqlitestore\.file\.not_in_place|sqlitestore\.save\.unknown`
                 | msg!~`backup\.failed|backup\.list\.unread|backup\.remove_failed`
                 [1h]
             ))
@@ -32,11 +32,11 @@ groups:
             sum by (msg) (count_over_time(
               {service_name="seadex-scout"} |~ `^time=\S+ level=ERROR msg=` | logfmt
                 | msg!~`condition\.state\.began|condition\.state\.changed|condition\.state\.stands`
-                | msg!~`arr\.client\.refused|arr\.gate\.code_unknown|arr\.key\.missing|arr\.key\.unopened|callgate\.credential\.disabled|connection\.address\.unchanged`
+                | msg!~`arr\.client\.refused|arr\.gate\.code_unknown|arr\.key\.missing|arr\.key\.unopened|callgate\.credential\.disabled|callgate\.record\.write_failed|callgate\.write\.prune_failed|connection\.address\.unchanged`
                 | msg!~`feed\.request\.refused|scan\.pass\.finished|scan\.pass\.panicked|settings\.section\.unread|settings\.store\.unread`
-                | msg!~`auth\.accounts\.unavailable|reach\.settings\.unreadable`
+                | msg!~`access\.sweep\.failures_failed|auth\.accounts\.unavailable|reach\.settings\.unreadable`
                 | msg!~`store\.key\.create_failed|store\.key\.foreign|store\.key\.gone|store\.key\.missing|store\.key\.older|store\.key\.unchecked|store\.key\.unread`
-                | msg!~`store\.data\.missing|store\.file\.damaged|store\.file\.open_failed|store\.write\.disk_failed|store\.write\.no_room|sqlitestore\.damage\.found`
+                | msg!~`store\.data\.missing|store\.file\.damaged|store\.file\.open_failed|store\.write\.disk_failed|store\.write\.no_room|sqlitestore\.damage\.found|sqlitestore\.file\.not_in_place|sqlitestore\.save\.unknown`
                 | msg!~`backup\.failed|backup\.list\.unread|backup\.remove_failed`
                 [1h]
             ))
@@ -254,11 +254,12 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "seadex-scout could not back up its store for an hour"
+          summary: "The last backup of seadex-scout has failed"
           description: >-
-            Every try of the last hour failed, most often because the disk of
-            the backups is full or cannot be written. seadex-scout tries again
-            every 15 minutes, and the alert resolves with the next good backup.
+            No good one came in the hour since, most often because the disk of
+            the backups is full or cannot be written. A nightly one is tried
+            again every 15 minutes, one by hand is not. The next good backup
+            resolves this.
 
       # What lets people and programs in: the file of the accounts, the key file, the
       # settings of the sign-in and of the feed, and the names and proxies they come by. The
