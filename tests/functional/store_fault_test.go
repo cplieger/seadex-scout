@@ -37,6 +37,7 @@ func TestShutdownAnswersUnknownCommit(t *testing.T) {
 	tag := is.Tag
 	is.Value.Ignore, is.Value.ExcludeSpecials = settings.Ignored{entryID}, true
 	save := mustJSON(t, map[string]any{"value": is.Value})
+	site.d.logs.wait(t, "end of the first check", 1, withMsg("scan.pass.finished")) // whose own writes could fail first
 	site.d.refuseWrites(t)
 
 	resp, body = owner.send(t, http.MethodPut, "/api/settings/filters", save, http.Header{"If-Match": {strconv.Quote(tag)}})

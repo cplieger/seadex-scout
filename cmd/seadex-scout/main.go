@@ -429,11 +429,7 @@ func run(dir string, before *holds) (err error) {
 	c.tell(ctx) // the health checks go by what it sees
 	marks.Ready()
 	c.sayInForce(ctx)
-	if c.db.db.Lost() {
-		sayLost(ctx, c.db.db, c.reach.key.path)
-	} else {
-		c.reach.sayHowToSetUp(ctx)
-	}
+	c.sayWhatWaits(ctx)
 
 	executorDone := make(chan struct{})
 	go func() {
@@ -459,6 +455,15 @@ func run(dir string, before *holds) (err error) {
 	<-triggerDone
 	normalShutdown = failed == nil
 	return failed
+}
+
+// sayWhatWaits tells the start's log of lost data, or how the first person gets in.
+func (c *composed) sayWhatWaits(ctx context.Context) {
+	if c.db.db.Lost() {
+		sayLost(ctx, c.db.db, c.reach.key.path)
+		return
+	}
+	c.reach.sayHowToSetUp(ctx)
 }
 
 // servingNoted is how long a start and a stop wait for the note of Store.Serving.
