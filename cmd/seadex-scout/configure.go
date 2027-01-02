@@ -765,11 +765,11 @@ func (c *composed) follow(tx *store.Tx, section string, changed []string, f *set
 
 // SettingsSaved is follow in a save that a settings call makes.
 func (c *composed) SettingsSaved(ctx context.Context, sq *sqlitestore.Tx, section string, changed []string, f *settings.Follows) error {
-	// An import saves every section before the first of them comes here, so one judging
-	// has them all.
 	if err := c.refuseSecret(ctx, sq, section, changed); err != nil {
 		return err
 	}
+	// An import saves every section before the first of them comes here, so one judging
+	// has them all.
 	once := *f
 	once.Rejudge = f.Rejudge && c.judged != sq
 	return c.db.db.Join(ctx, sq, store.OpSettings, func(tx *store.Tx) error {

@@ -517,7 +517,7 @@ func (s daemonSockets) close() {
 	}
 }
 
-// longestHold is how many looks of a minute each apart the tries to open a store are at most.
+// longestHold is how many looks, one a minute, lie between two tries to open a store at most.
 const longestHold = 60
 
 // runHold serves the hold state until ctx ends, or until the cause is gone for which held did not
