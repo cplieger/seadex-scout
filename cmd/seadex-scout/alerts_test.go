@@ -114,6 +114,31 @@ func TestTheRulesReadLabelsOfOurFigures(t *testing.T) {
 	}
 }
 
+// TestTheRouteOnThePageReadsLabelsOfOurFindings: whoever copies the route and the test finding from
+// docs/monitoring.md gets one message for each finding, so each label in them is one of a finding.
+func TestTheRouteOnThePageReadsLabelsOfOurFindings(t *testing.T) {
+	t.Parallel()
+	page, err := os.ReadFile(filepath.Join(repoRoot, "docs", "monitoring.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := exportedFamilies(t)[seriesRelease]
+	route := regexp.MustCompile(`group_by: \[([^\]]+)\]`).FindSubmatch(page)
+	added := regexp.MustCompile("amtool alert add ([^`]+) --alertmanager").FindSubmatch(page)
+	if route == nil || added == nil {
+		t.Fatal("docs/monitoring.md shows no group_by or no amtool alert add")
+	}
+	grouped := strings.Split(string(route[1]), ", ")
+	if !slices.Contains(grouped, "finding_id") {
+		t.Errorf("the route groups by %q, want finding_id among them: else several findings come in one message", grouped)
+	}
+	for _, label := range append(grouped, strings.Fields(string(added[1]))...) {
+		if name, _, _ := strings.Cut(label, "="); name != "alertname" && !has[name] {
+			t.Errorf("docs/monitoring.md uses the label %s, which no finding has", name)
+		}
+	}
+}
+
 // scraped are the labels that a scraper puts on each series.
 var scraped = map[string]bool{"job": true, "instance": true}
 

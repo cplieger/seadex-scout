@@ -134,7 +134,7 @@ It belongs to this installation, so an imported file does not change it.
 | `by_hand` | `7` | How many of those stay that you make by hand. |
 | `by_key` | `3` | How many of those stay that a script makes with an API key. |
 
-An API key with the right `settings` may change them too, as long as no backup goes for it: it sets the hour, chooses the folder, switches a kind on and keeps more. Fewer backups, or none, take you, signed in a moment ago. After a save with fewer, all backups stay for one more day. The folder of the backups is no setting: seadex-scout remembers it beside the data, so it still knows it when the store is lost. The README's [Backups](../README.md#backups) shows how to mount one. The section belongs to this installation, so neither an imported file nor a restore changes it.
+An API key with the right `settings` may change them too, as long as no backup goes for it: it sets the hour, chooses the folder and keeps more. Fewer backups, none, or a kind that you switch on again after `0` take you, signed in a moment ago. After a save with fewer, all backups stay for one more day. The folder of the backups is no setting: seadex-scout remembers it beside the data, so it still knows it when the store is lost. The README's [Backups](../README.md#backups) shows how to mount one. The section belongs to this installation, so neither an imported file nor a restore changes it.
 
 ### Sign-in
 
@@ -173,6 +173,8 @@ In this mode each check still runs in the container, so its log lines go to the 
 ## Upgrading from v2
 
 v3 keeps everything in a new folder, `/data`. Mount one there, and leave the old folder, `/config`, where it is: v3 does not read it, and you need it to go back to v2.
+
+The indexer moved from port `9118` to `29302`, so change the port in the address that Sonarr, Radarr or Prowlarr has for it. Publishing `"9118:29302"` keeps the old address for other machines alone. Inside a Docker network the container's own port counts: change the address there, or set `PLAIN_LISTEN_ADDR` to `:9118`.
 
 v3 starts empty. Enter your addresses, keys and choices once in Settings. A match correction from v2's `overrides.json` can be brought over with [Import](fixing-a-mapping.md#importing-and-exporting-overridesjson), which reads the same form. Once you no longer plan to go back to v2, delete the old folder. Its `config.yaml` and `feed.json` can hold keys.
 

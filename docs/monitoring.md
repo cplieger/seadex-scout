@@ -475,7 +475,7 @@ route:
     - matchers:
         - 'alertname=~"SeadexScout(BetterReleaseFound|MixedGroupManual|ReleaseUnverifiable)"'
       receiver: notify-once
-      group_by: [alertname, al_id, arr, season, finding]
+      group_by: [alertname, al_id, arr, season, finding_id]
       repeat_interval: 2160h
 
 receivers:
@@ -489,7 +489,7 @@ receivers:
 - `repeat_interval` reminds you of an open finding every 90 days. Alertmanager remembers what it sent only for its `--data.retention`, 120 hours by default, or `-alertmanager.storage.retention` on Mimir. Once it forgets, it sends the finding again ([prometheus/alertmanager#2890](https://github.com/prometheus/alertmanager/issues/2890)). Set the retention longer than the interval, such as `--data.retention=2200h`, and keep Alertmanager's data on a persistent volume.
 - `send_resolved: false` sends nothing when a finding resolves.
 
-To check the route, run `amtool config routes test --config.file=/etc/alertmanager/alertmanager.yml alertname=SeadexScoutBetterReleaseFound` in the Alertmanager container, which prints `notify-once`. To send a test finding through it, run `amtool alert add alertname=SeadexScoutBetterReleaseFound al_id=1 arr=sonarr finding=test title=Test --alertmanager.url=http://localhost:9093` there.
+To check the route, run `amtool config routes test --config.file=/etc/alertmanager/alertmanager.yml alertname=SeadexScoutBetterReleaseFound` in the Alertmanager container, which prints `notify-once`. To send a test finding through it, run `amtool alert add alertname=SeadexScoutBetterReleaseFound al_id=1 arr=sonarr finding_id=test title=Test --alertmanager.url=http://localhost:9093` there.
 
 The descriptions hold Markdown links. For a plain-text receiver, write a template from the labels.
 
@@ -582,6 +582,8 @@ Sonarr, Radarr, SeaDex, AniList or the anime ID map being unreachable never make
 A port another program holds stops the start. seadex-scout retries it for 5 seconds, then logs `app.start.failed` at `error` and exits with status `1`. The container's restart policy starts it again, so the clash shows as a restart loop with that line. Two of `LISTEN_ADDR`, `PLAIN_LISTEN_ADDR` and `OPS_LISTEN_ADDR` on one port stop the start the same way. `fix` in that line names the variable of the port.
 
 **Docker health.** The image checks itself every 30 seconds with `seadex-scout health`, which asks `/healthz` on the port in `OPS_LISTEN_ADDR`, `127.0.0.1:29301` by default, inside the container and needs no shell. It fails on a `503`, on no answer within 5 seconds, or when nothing listens. Docker marks the container unhealthy after 3 failures, and allows 15 seconds after a start. Docker's health status notifies nobody on its own, and Docker does not restart an unhealthy container.
+
+Traefik's Docker provider sends nobody to a container that is unhealthy. While seadex-scout is red, open it by its own port to see what is wrong.
 
 **Who is told.**
 

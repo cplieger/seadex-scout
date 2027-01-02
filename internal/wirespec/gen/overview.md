@@ -25,7 +25,7 @@ The owner may do everything. An API key has the rights ticked for it and no othe
 - `connections`: reading and saving the sections `sonarr`, `radarr` and `indexer`, their connection tests and the feed keys.
 - `api_keys`: listing, making, renaming and deleting API keys, and the security log.
 
-A request without the right gets `403` with the code `auth_right_required`, which names the right. A right that is taken away counts from the next request. Bringing a backup back, deleting one and saving fewer of them take the owner, who signed in a moment ago, and never a key. A key that saves a smaller number in the section `backups` gets `person_required`, and `fields` names each number that is too small. The owner's own account, such as the password, the sessions and the known browsers, takes the owner too. `GET /api/auth/apikeys/self` tells a key what it may do and when it ends, with any right.
+A request without the right gets `403` with the code `auth_right_required`, which names the right. A right that is taken away counts from the next request. Bringing a backup back, deleting one and saving fewer of them take the owner, who signed in a moment ago, and never a key. A key that saves a smaller number in the section `backups`, or switches a kind of backup on again after `0`, gets `person_required`, and `fields` names each of these numbers. The owner's own account, such as the password, the sessions and the known browsers, takes the owner too. `GET /api/auth/apikeys/self` tells a key what it may do and when it ends, with any right.
 
 # The settings
 
@@ -39,7 +39,7 @@ The settings are nine sections: `sonarr`, `radarr`, `indexer`, `checks`, `filter
 These are for all sections:
 
 - `GET /api/settings/sections`: lists the sections that were saved, and in `missing` what seadex-scout cannot work without: one of `sonarr` and `radarr`. `confirmed` is `false` while somebody has to confirm the settings.
-- `POST /api/settings/confirm`: says that the settings are right, under the `tag` of that list. Only the owner can, signed in a moment ago.
+- `POST /api/settings/confirm`: says that the settings are right, under the `tag` of that list. Only the owner can, signed in a moment ago. An API key gets `person_required`.
 - `GET /api/settings/changes`: answers who changed which fields and when, newest first, the last 1,000 changes. It never has a value.
 - `GET /api/settings/export`: answers all sections as one JSON file, with no secret in it. It asks for both `settings` and `connections`.
 - `POST /api/settings/import/check`: says what such a file would change, and saves nothing. It asks for both rights too.
