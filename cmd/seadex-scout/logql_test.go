@@ -23,7 +23,10 @@ import (
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/seadex-scout/internal/alerting"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
+	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/passes"
+	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/signin"
 	"github.com/cplieger/seadex-scout/internal/status"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
@@ -90,7 +93,9 @@ func linesForTheRules(t *testing.T) []string {
 	p.c.tell(t.Context())
 	var wrong []health.Condition
 	for _, c := range status.Codes() {
-		wrong = append(wrong, health.Condition{Code: c.Name, ID: "sonarr", Level: c.Level})
+		for _, id := range idsOf(t, &c) {
+			wrong = append(wrong, health.Condition{Code: c.Name, ID: id, Level: c.Level})
+		}
 	}
 	newConditionLog().Record(wrong)
 	over, cancel := context.WithCancel(t.Context())
@@ -105,6 +110,110 @@ func linesForTheRules(t *testing.T) []string {
 		t.Error("poll exits 0 though nobody listens")
 	}
 	return slices.Collect(strings.Lines(out.String()))
+}
+
+// idsOf are the ids that conditions of c can have, one of each kind where the owner's own list
+// decides how many there are.
+func idsOf(t *testing.T, c *health.Code) []string {
+	t.Helper()
+	switch c.Subject {
+	case "":
+		return []string{""}
+	case status.SubjectArr:
+		return []string{library.ArrSonarr, library.ArrRadarr}
+	case status.SubjectSecret:
+		var all []string
+		for _, n := range settings.SecretNames() {
+			all = append(all, string(n))
+		}
+		return all
+	case status.SubjectSection:
+		return append(signin.SectionNames(), settings.SectionSonarr, settings.SectionRadarr, settings.SectionIndexer, settings.SectionChecks, settings.SectionFilters,
+			settings.SectionDisplay, settings.SectionLog, settings.SectionGeneral, settings.SectionBackups)
+	case "store_file":
+		return []string{store.FileName, "accounts"}
+	case "trusted_proxy":
+		return []string{"0"}
+	case "host_entry":
+		return []string{"alias.0"}
+	}
+	t.Fatalf("%s names a %s, for which no id stands here", c.Name, c.Subject)
+	return nil
+}
+
+// byClock are the codes that no rule over the conditions reads: the two rules over the times do.
+var byClock = []string{status.DeadlinePassed, status.FullCheckStale}
+
+// TestEachConditionRingsOnce: every condition, by its code and by what it names, rings in one alert,
+// and in the same one from the log and from the metrics. A rule can ask for a part of a code, such as
+// the settings of the sign-in, and leave the rest to another.
+func TestEachConditionRingsOnce(t *testing.T) {
+	var out bytes.Buffer
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	slog.SetDefault(slog.New(linesInBothForms(&out)))
+	codes := status.Codes()
+	log, err := health.NewConditionLog(codes, health.ConditionLogOptions{Detail: meaningOf(codes)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inLog, inFigures := alertrules.Load(t, filepath.Join(alertsDir, "logql.yaml")), alertrules.Load(t, filepath.Join(alertsDir, "promql.yaml"))
+	paths := make([]string, len(inLog))
+	for i := range inLog {
+		paths[i] = ruleAlone(t, &inLog[i])
+	}
+	for i := range codes {
+		c := &codes[i]
+		for _, id := range idsOf(t, c) {
+			out.Reset()
+			log.Record([]health.Condition{{Code: c.Name, ID: id, Level: c.Level}})
+			var figures []string
+			for _, r := range inFigures {
+				if takes(r.Expr, c.Name, id) {
+					figures = append(figures, r.Alert)
+				}
+			}
+			if want := map[bool]int{true: 0, false: 1}[slices.Contains(byClock, c.Name)]; len(figures) != want {
+				t.Errorf("%s of %q rings as %q from the metrics, want %d alerts", c.Name, id, figures, want)
+			}
+			for line := range strings.Lines(out.String()) {
+				if !strings.Contains(line, "condition.state.began") {
+					continue
+				}
+				var said []string
+				for i := range inLog {
+					if alertrules.Matches(t, paths[i], inLog[i].Alert, strings.TrimSpace(line)) {
+						said = append(said, inLog[i].Alert)
+					}
+				}
+				if !slices.Equal(said, figures) {
+					t.Errorf("%s of %q rings as %q from the log and as %q from the metrics, for\n%s", c.Name, id, said, figures, line)
+				}
+			}
+			log.Record(nil)
+		}
+	}
+}
+
+// takes reports that expr of alerts/promql.yaml selects the condition code of id.
+func takes(expr, code, id string) bool {
+	label := map[string]string{"code": code, "id": id}
+	for _, sel := range regexp.MustCompile(`seadex_scout_condition\{([^}]*)\}`).FindAllStringSubmatch(expr, -1) {
+		all := true
+		for _, m := range regexp.MustCompile(`(\w+)(=~|!~|!=|=)"([^"]*)"`).FindAllStringSubmatch(sel[1], -1) {
+			value, is := label[m[1]], m[3]
+			if strings.HasSuffix(m[2], "~") {
+				is = "^(?:" + is + ")$"
+			} else {
+				is = "^" + regexp.QuoteMeta(is) + "$"
+			}
+			all = all && regexp.MustCompile(is).MatchString(value) == (m[2][0] != '!')
+		}
+		if all {
+			return true
+		}
+	}
+	return false
 }
 
 // TestLogRules: alerts/logql.yaml reads lines that the app writes, in both formats, and has the
@@ -133,9 +242,17 @@ func TestLogRules(t *testing.T) {
 			if ownWords[r.Alert] != "" {
 				continue
 			}
-			for _, code := range append(codesIn(r.Expr), "a code of tomorrow") {
-				if said, want := worded(t, got.Annotations[name], code, inTheLog), worded(t, text, code, inALabel); said != want {
-					t.Errorf("the %s of %s for %q is\n%s\nin logql.yaml and\n%s\nin promql.yaml", name, r.Alert, code, said, want)
+			of := map[string][]string{"a code of tomorrow": {"sonarr"}}
+			for _, c := range status.Codes() {
+				if slices.Contains(codesIn(r.Expr), c.Name) {
+					of[c.Name] = idsOf(t, &c)
+				}
+			}
+			for code, ids := range of {
+				for _, id := range ids {
+					if said, want := worded(t, got.Annotations[name], code, id, inTheLog), worded(t, text, code, id, inALabel); said != want {
+						t.Errorf("the %s of %s for %q of %q is\n%s\nin logql.yaml and\n%s\nin promql.yaml", name, r.Alert, code, id, said, want)
+					}
 				}
 			}
 		}
@@ -155,8 +272,8 @@ const (
 	inALabel = "a\\\\b\\`c\\*d\\_e\\[f\\]\\(g\\)\\~h\\|i"
 )
 
-// worded is an annotation as a ruler writes it for a code, with text for what others have named.
-func worded(t *testing.T, annotation, code, text string) string {
+// worded is an annotation as a ruler writes it for a code of id, with text for what others have named.
+func worded(t *testing.T, annotation, code, id, text string) string {
 	t.Helper()
 	tmpl, err := template.New("").Funcs(template.FuncMap{
 		"reReplaceAll": func(pattern, with, in string) string { return regexp.MustCompile(pattern).ReplaceAllString(in, with) },
@@ -166,7 +283,7 @@ func worded(t *testing.T, annotation, code, text string) string {
 	}
 	var out strings.Builder
 	if err := tmpl.Execute(&out, map[string]string{
-		"code": code, "id": "sonarr", "arr": "sonarr", "title": text, "recommended_group": text, "public_tracker": text, "ab_tracker": text,
+		"code": code, "id": id, "arr": "sonarr", "title": text, "recommended_group": text, "public_tracker": text, "ab_tracker": text,
 		"season": "2", "seadex_tags": "best", "cause": "order_no_sonarr_id", "order": "dvd", "finding_id": "0123456789ab",
 		"seadex_url": "https://seadex.moe/1/", "arr_url": "http://sonarr:8989/series/1", "nyaa_url": "https://nyaa.si/view/1",
 		"public_url": "https://animetosho.org/view/1", "ab_url": "https://animebytes.tv/torrents.php?id=1", "entry_url": "https://scout.example/entries/1",
