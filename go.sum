@@ -16,8 +16,8 @@ github.com/cplieger/go/keyenc v1.4.0-dev.4 h1:Wytfw/RLXEnLo5VZhiY2G7NVgeP4My58a4
 github.com/cplieger/go/keyenc v1.4.0-dev.4/go.mod h1:F4G3o+fODH4nV5WoPqz33eXxQYN0DJhpRDQsuWRZL9E=
 github.com/cplieger/go/proxyrule v1.0.0-dev.6 h1:WYjFVRRnuV/HUCqwrf921XESCdUYw0zPFryAEjjekDA=
 github.com/cplieger/go/proxyrule v1.0.0-dev.6/go.mod h1:rcgJsKk+gAduuXZwUAuzQwXDorhfkVJ0XWn1zuNrIT8=
-github.com/cplieger/go/scheduler/v3 v3.0.0-dev.37 h1:5Tmbh9NmWt+Cvj9+MI8ZK2zbaQQH/Ip5jvD8kG3DBzI=
-github.com/cplieger/go/scheduler/v3 v3.0.0-dev.37/go.mod h1:YuI42cswbkKgCOEliuI0uKsKY5loLP7M+arXuHRN/xs=
+github.com/cplieger/go/scheduler/v3 v3.0.0-dev.41 h1:NQRPAv6jOaIzpiRN37pZV1Tf8XQ02ZWavPMCca3akM4=
+github.com/cplieger/go/scheduler/v3 v3.0.0-dev.41/go.mod h1:9bS4okoFa3EUDZ8fCGxfjRmfPEoJLFq8F+o5GcIpY8M=
 github.com/cplieger/go/ssrf/v2 v2.0.0-dev.33 h1:Bq0Tw7YtvwyqMHbxMQBCPcMsPeZxovdvgSGfW+CGUtw=
 github.com/cplieger/go/ssrf/v2 v2.0.0-dev.33/go.mod h1:tKLopaD3cSAOY7QCEaxbHKoJpkuROoj83pXAfndnSeA=
 github.com/cplieger/go/yamlenv v1.2.0-dev.3 h1:vldPj67uiD6Ov7UvV8Q36OksIuLZtob6dw1TTHJAE+M=
