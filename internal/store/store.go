@@ -39,21 +39,6 @@ const (
 // opens and no backup tool copies.
 func LiveDir(dir string) string { return filepath.Join(dir, "sqlite-live") }
 
-// Reason is why the store could not be opened: the class of the daemon's
-// hold state.
-type Reason string
-
-// The open failures' reasons.
-const (
-	// ReasonUnreadable is a file that cannot be opened, for what OpenError.Why says.
-	ReasonUnreadable Reason = "store_unreadable"
-	// ReasonFormat is a file another version of the app wrote.
-	ReasonFormat Reason = "store_format"
-	// ReasonUpdateFailed is an update of the tables that did not go through.
-	// The files are as they were.
-	ReasonUpdateFailed Reason = "store_update_failed"
-)
-
 // OpenError is an Open failure of the app's file the daemon answers with its
 // hold state. The files are left as they were, and their folder stays locked
 // until Release, so a store command run beside the daemon refuses.
@@ -62,19 +47,16 @@ type OpenError struct {
 	// Files are the store's, of which the people's can be open.
 	Files *Files
 	// At is when it was met.
-	At     time.Time
-	Reason Reason
-	// Why is one of the words of whyNot for ReasonUnreadable, else "".
+	At time.Time
+	// Why is the reason of the condition store_unreadable, a word of sqlitestore.
 	Why string
 }
 
 // Conditions are what is wrong, for the health and the figures of the hold state: that the
 // store does not open, and what its backups say by themselves.
 func (e *OpenError) Conditions() []health.Condition {
-	own := health.Condition{Code: string(e.Reason), ID: FileName, Level: health.LevelProblem, Since: e.At.UTC().Truncate(time.Second), Unhealthy: true}
-	if e.Why != "" {
-		own.Facts.SetText(factReason, health.Text(e.Why))
-	}
+	own := sqlitestore.Unreadable(FileName, e.At, e.Err)
+	own.Facts.SetText(factReason, health.Text(e.Why))
 	return append([]health.Condition{own}, e.Files.Backups.State(time.Now()).Conditions...)
 }
 
@@ -86,7 +68,7 @@ func (e *OpenError) People() (*sqlitestore.DB, error) {
 	return e.Files.Set().DB(peopleName)
 }
 
-func (e *OpenError) Error() string { return fmt.Sprintf("store: %s: %v", e.Reason, e.Err) }
+func (e *OpenError) Error() string { return fmt.Sprintf("store: %s: %v", e.Why, e.Err) }
 func (e *OpenError) Unwrap() error { return e.Err }
 
 // Release unlocks the folder.
@@ -363,16 +345,10 @@ func (st *Store) File() (*sqlitestore.DB, error) {
 func (st *Store) People() (*sqlitestore.DB, error) { return st.files.Set().DB(peopleName) }
 
 func (f *Files) classifyOpen(err error) error {
-	switch {
-	case errors.Is(err, sqlitestore.ErrLocked), errors.Is(err, sqlitestore.ErrNotMounted):
+	if errors.Is(err, sqlitestore.ErrLocked) || errors.Is(err, sqlitestore.ErrNotMounted) {
 		return err
-	case errors.Is(err, sqlitestore.ErrNewer), errors.Is(err, sqlitestore.ErrEdited):
-		return &OpenError{Reason: ReasonFormat, Err: err, Files: f, At: f.opts.now()}
-	case errors.Is(err, sqlitestore.ErrRule), errors.Is(err, sqlitestore.ErrNoRoom):
-		return &OpenError{Reason: ReasonUpdateFailed, Err: err, Files: f, At: f.opts.now()}
-	default:
-		return &OpenError{Reason: ReasonUnreadable, Why: whyOf(err, keptFrom(f.conf.Store.Dir)), Err: err, Files: f, At: f.opts.now()}
 	}
+	return &OpenError{Why: whyOf(err, keptFrom(f.conf.Store.Dir)), Err: err, Files: f, At: f.opts.now()}
 }
 
 // Opening is a word of its own for each opening: a place a client read under

@@ -446,24 +446,16 @@ groups:
 
       # seadex_scout_store_open is 0 at the same time.
       - alert: SeadexScoutStoreUnavailable
-        expr: seadex_scout_condition{code=~"store_unreadable|store_format|store_update_failed"} == 1
+        expr: seadex_scout_condition{code="store_unreadable"} == 1
         for: 0m
         labels:
           severity: warning
         annotations:
           summary: "seadex-scout cannot open its store and runs no checks"
           description: >-
-            {{ if eq $labels.code "store_format" -}}
-            Another version wrote it. Start that version, or take a backup of
-            this one back.
-            {{- else if eq $labels.code "store_update_failed" -}}
-            An update of it did not go through, most often because /data is
-            full. Free some space and restart the container.
-            {{- else -}}
-            The web UI and the Torznab feed answer 503. `store.file.open_failed`
-            in the log says why and what helps: room on a full disk, the rights
-            of the files, or a backup where a file is gone or damaged.
-            {{- end }}
+            The web UI and the Torznab feed answer 503, and no check runs. The
+            web page and `store.file.open_failed` in the log say why and what
+            helps.
 
       # The release rules read the last value of the past 12h. A restart or
       # a dead app keeps an open finding firing; the app exports 0 for 12h

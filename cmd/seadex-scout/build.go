@@ -1687,7 +1687,7 @@ func holdServer(d *composeDeps, oerr *store.OpenError, re *reach, said *health.C
 	}
 	c.meet(re)
 	cfg := listenerConfig(d, re)
-	cfg.Hold, cfg.HoldWhy, cfg.Backups, cfg.Deps.Health = oerr.Reason, oerr.Why, c.calls, checksOf(d.marks, said)
+	cfg.Hold, cfg.Backups, cfg.Deps.Health = oerr.Why, c.calls, checksOf(d.marks, said)
 	cfg.Held = heldConditions(oerr, re)
 	cfg.Deps.Metrics = obs.NewHold(d.open.Build, func() []health.Condition { return slices.Concat(cfg.Held(context.Background())) }).Handler()
 	return server.New(&cfg)
@@ -1701,16 +1701,15 @@ func lookAtBackups(ctx context.Context, files *store.Files) {
 
 // holdAdvice is what the log tells somebody to do about oerr of the store below dir.
 func holdAdvice(oerr *store.OpenError, dir string) string {
-	const closed = "the store cannot be opened"
-	switch helps := store.Helps(oerr.Why); {
-	case helps == "":
-		return closed + "; stop the container, then run `docker compose run --rm seadex-scout store restore <backup>` " +
-			"or `docker compose run --rm seadex-scout store reset seadex-scout` and start it again"
+	says := "the store cannot be opened. " + store.Helps(oerr.Why)
+	switch {
 	case oerr.Why == store.WhyNoAccess:
-		return closed + ". " + helps + " For that, " + store.GiveBack(dir)
-	default:
-		return closed + ". " + helps
+		return says + " For that, " + store.GiveBack(dir)
+	case store.Replaceable(oerr.Why):
+		return says + " For a backup, stop the container, run `docker compose run --rm seadex-scout store restore <backup>` and start it again. " +
+			"With `docker compose run --rm seadex-scout store reset seadex-scout` in place of it you begin with nothing"
 	}
+	return says
 }
 
 // serveHold holds the daemon until ctx ends, or until again says, from the second look on, that the
@@ -1722,7 +1721,7 @@ func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError, said 
 	logHold := func() {
 		lookAtBackups(ctx, oerr.Files)
 		slog.Error("store.file.open_failed", "detail", holdAdvice(oerr, d.dir),
-			"reason", string(oerr.Reason), "why", oerr.Why, "error", oerr.Err, "newest_backup", newestBackup(ctx, oerr.Files))
+			"reason", oerr.Why, "error", oerr.Err, "newest_backup", newestBackup(ctx, oerr.Files))
 	}
 	t := time.NewTicker(holdLook)
 	defer t.Stop()

@@ -50,7 +50,7 @@ The two HTTP families count every request to the web UI and the API except the T
 
 If a scrape cannot read the store, `condition`, `info` and `release_finding` repeat the last scrape's values, and the failure is logged once, rather than dropping series a rule reads. What is wrong with the store itself is new at each scrape. When the folder of the store goes away while seadex-scout runs, the sizes and the room on the disk have no series until it is back, and the saves and the backups are counted on.
 
-While the store cannot be opened, the page holds `seadex_scout_store_open` at `0`, `seadex_scout_build_info`, the Go and process families, and `seadex_scout_condition` at `1` for what is wrong: `store_unreadable`, `store_format` or `store_update_failed`, and what is wrong with the accounts and the certificate. Every other condition, the clocks, the release series and the figures of the store and its backups are away, because nobody can judge them. It answers to the same names as before.
+While the store cannot be opened, the page holds `seadex_scout_store_open` at `0`, `seadex_scout_build_info`, the Go and process families, and `seadex_scout_condition` at `1` for what is wrong: `store_unreadable`, and what is wrong with the accounts and the certificate. Every other condition, the clocks, the release series and the figures of the store and its backups are away, because nobody can judge them. It answers to the same names as before.
 
 The page also carries the Go runtime and process families (`go_*`, `process_*`) under the names Go's official Prometheus client uses, so stock Go dashboards work. No rule reads them.
 
@@ -221,7 +221,7 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 
 | Line | Level | What it says |
 | --- | --- | --- |
-| `store.file.open_failed` | error | The store cannot be opened. `reason` and `why` say why, `detail` what helps, and `newest_backup` names the newest backup |
+| `store.file.open_failed` | error | The store cannot be opened. `reason` says why, `detail` what helps, and `newest_backup` names the newest backup |
 | `store.file.retried` | info | The cause in `why` is gone, so seadex-scout opens the store again, without a restart of the container |
 | `store.file.damaged` | error | A read or a save met damage in the store |
 | `store.file.close_failed` | error | The store did not close cleanly at the end |
@@ -553,7 +553,7 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
 | `store_lost: ...` | seadex-scout started without its store, and a backup or the key file of it is still there | You have brought a backup back or set seadex-scout up anew |
 | `store_gone: ...`, `store_saves_failing: ...`, `store_end_unknown: ...` | Nothing can be saved: the data folder is not in its place, the disk is full or refuses each save, or nobody knows whether a save is on the disk | The folder or the room is back. After `store_end_unknown` seadex-scout starts again by itself |
 | `backup_failed: ...`, `backup_folder_gone: ...` | A backup could not be written, or its folder was not there when it was due | The next backup that works |
-| `store_unreadable: ...`, `store_format: ...`, `store_update_failed: ...` | The store cannot be opened | seadex-scout may read and write its files again, or a start finds room on the disk again. Else you have taken a backup back, or reset the store |
+| `store_unreadable: ...` | The store cannot be opened | seadex-scout may read and write its files again, or a start finds room on the disk again. Else you have taken a backup back, or reset the store |
 | `accounts_unavailable: ...` | Nobody can sign in. The checks and the feed go on, and nothing is deleted by its age | The file of the accounts is back |
 | `key_file_missing: ...`, `key_file_foreign: ...`, `key_file_older: ...`, `key_file_unusable: ...` | The key file does not open what is stored | A start that finds the right file, or a new one that `admin new-key` made |
 | `deadline_passed: ...` | No check has finished for three quick-check intervals, and at least 3 hours, or for 27 hours after the last full check when that comes first. With `trigger_only` set in Checks, it is 27 hours after the last full check. It counts anew from each start, and once saves work again after nothing could be saved | A check finishes |
@@ -567,13 +567,18 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
 
 A loop that stopped is in the log too: `health.loop.stalled` at `warn` with `loop_id` set to `passes`, `watch_sonarr`, `watch_radarr`, `feed`, `store_care` or `hold`, and `health.loop.resumed` at `info` when it moves again.
 
-While the store cannot be opened, seadex-scout holds. It runs no checks, keeps the store locked and writes nothing to it, and the web UI and the indexer answer every request with one plain-text `503` naming the cause and the commands that help. It logs `store.file.open_failed` at `error` on start and every 10 minutes, with the cause in `reason` and the newest backup of the settings and findings this version can take back in `newest_backup`, or `none`. `store_unreadable` means the store could not be read. `why` in that line and `reason` in the condition at `GET /api/status` say which of these it is:
+While the store cannot be opened, seadex-scout holds. It runs no checks, keeps the store locked and writes nothing to it, and the web UI and the indexer answer every request with one plain-text `503` naming the cause and the commands that help. It logs `store.file.open_failed` at `error` on start and every 10 minutes, with the newest backup of the settings and findings this version can take back in `newest_backup`, or `none`. `reason` in that line and in the condition `store_unreadable` at `GET /api/status` says why, and `detail` what helps:
 
 - `full` and `read_only`: make room on the disk, or mount the folder so that it can be written, then start the container again.
 - `no_access`: seadex-scout may not read or write its files, such as after root has copied them. The commands in `detail` give them to its user with the rights it needs. seadex-scout looks each minute and goes on by itself, without a restart.
-- `damaged`, `missing`, `log_alone`, `log_missing`, `copied` and `other`: with the container stopped, `docker compose run --rm seadex-scout store check` says what helps. Most often that is a backup.
+- `newer`: a newer version of seadex-scout wrote the store. Start that version again, or go back with `store back`, which sets aside what was saved since the update.
+- `next_start`: the store could not be read for a moment and has missed an update. Start the container again.
+- `log_alone` and `log_missing`: the file of the store or the log beside it is gone. Put back the very one that was there, and never one from an older copy. Without it a backup helps.
+- `copied`: the file is a copy of one that was in use. `store confirm seadex-scout` takes it when its log lies beside it. Else a backup helps.
+- `damaged` and `missing`: a backup helps.
+- `other`: `error_type` says what it is. With the container stopped, `store check` says what helps.
 
- `store_format` means another version wrote it. `store_update_failed` means an update could not change the store to its new form, most often because `/data` is full, and left it as it was. The README's [Backups](../README.md#backups) section has each command as you type it with the container stopped.
+The README's [Backups](../README.md#backups) section has each command as you type it with the container stopped.
 
 A damaged store that still opens, a store near its limit, a late backup and every other condition leave the container healthy.
 

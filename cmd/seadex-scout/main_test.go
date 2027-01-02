@@ -44,7 +44,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
@@ -1037,11 +1036,9 @@ func TestPollExitCode(t *testing.T) {
 // nobody to start the container.
 func TestPollSaysWhyNoCheckRuns(t *testing.T) {
 	for reason, says := range map[string]string{
-		string(store.ReasonUnreadable):   "the store cannot be opened",
-		string(store.ReasonFormat):       "the store cannot be opened",
-		string(store.ReasonUpdateFailed): "the store cannot be opened",
-		passes.LostStore:                 "the data is gone",
-		passes.NotSaving:                 "nothing can be saved",
+		sqlitestore.CondUnreadable: "the store cannot be opened",
+		passes.LostStore:           "the data is gone",
+		passes.NotSaving:           "nothing can be saved",
 	} {
 		t.Run(reason, func(t *testing.T) {
 			rec := capture.Default(t)

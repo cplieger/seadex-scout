@@ -6,78 +6,78 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
+	"time"
 
 	"github.com/cplieger/go/sqlitestore"
 )
 
-// Why the store cannot be opened where something around it is wrong and not the file itself, as far as
-// anybody can tell: once that is put right it opens, and a backup would lose what was saved since.
+// The reasons of store_unreadable, which are words of sqlitestore.
 const (
-	WhyFull     = "full"
-	WhyNoAccess = "no_access"
-	WhyReadOnly = "read_only"
+	whyDamaged    = "damaged"
+	whyMissing    = "missing"
+	whyLogAlone   = "log_alone"
+	whyLogMissing = "log_missing"
+	whyCopied     = "copied"
+	whyNewer      = "newer"
+	whyNextStart  = "next_start"
+	WhyNoAccess   = "no_access"
+	whyFull       = "full"
+	WhyReadOnly   = "read_only"
+	whyOther      = "other"
 )
 
-// whyOther is a cause that has no word.
-const whyOther = "other"
+// factReason is the fact of store_unreadable that has the reason.
+const factReason = "reason"
 
-// causes are the words of OpenError.Why, the first that holds.
-var causes = []struct {
-	is  error
-	why string
-}{
-	{sqlitestore.ErrFull, WhyFull},
-	{syscall.ENOSPC, WhyFull},
-	{syscall.EDQUOT, WhyFull},
-	{syscall.EROFS, WhyReadOnly},
-	{sqlitestore.ErrCopied, "copied"},
-	{sqlitestore.ErrLogMissing, "log_missing"},
-	{sqlitestore.ErrLogAlone, "log_alone"},
-	{sqlitestore.ErrMissing, "missing"},
-	{sqlitestore.ErrDamaged, "damaged"},
-	{fs.ErrPermission, WhyNoAccess},
-}
-
-// whyOf is the word for err, or for what keeps this user from the files where err has none: SQLite
-// does not say that it may read a file and not write it.
+// whyOf is sqlitestore's word for err. SQLite does not say that it may read a file and not write it,
+// so where there is no word what keeps this user from the files counts.
 func whyOf(err, kept error) string {
-	for _, c := range causes {
-		if errors.Is(err, c.is) {
-			return c.why
-		}
-	}
+	c := sqlitestore.Unreadable(FileName, time.Time{}, err)
+	why, _ := c.Facts.Text(factReason)
 	switch {
+	case why != whyOther:
 	case errors.Is(kept, syscall.EROFS):
 		return WhyReadOnly
 	case errors.Is(kept, fs.ErrPermission):
 		return WhyNoAccess
 	}
-	return whyOther
+	return string(why)
 }
 
-// whyNot are all words of OpenError.Why.
-func whyNot() (all []string) {
-	for _, c := range causes {
-		if len(all) == 0 || all[len(all)-1] != c.why {
-			all = append(all, c.why)
-		}
-	}
-	return append(all, whyOther)
-}
-
-// Helps is what somebody does first about a store that cannot be opened for why, "" where only
-// the commands on the stopped app help.
+// Helps is what somebody does first about a store that cannot be opened for why.
 func Helps(why string) string {
+	const command = "`docker compose run --rm seadex-scout store "
 	switch why {
-	case WhyFull:
+	case whyFull:
 		return "The disk of the data folder is full. Make room on it, then start the container again."
 	case WhyNoAccess:
 		return "seadex-scout may not read or write its own files. Give the files to the user that seadex-scout runs as, with the right to read and write them. It looks again each minute and then goes on by itself."
 	case WhyReadOnly:
 		return "The data folder can only be read. Mount it without :ro, or repair its disk, then start the container again."
+	case whyNewer:
+		return "A newer version of seadex-scout wrote the store. Start that version again. Or stop the container and run " + command + "back`, which sets aside what was saved since the update."
+	case whyNextStart:
+		return "The store could not be read for a moment and has missed the update. Start the container again."
+	case whyDamaged:
+		return "The store is damaged. Take a backup back."
+	case whyMissing:
+		return "The file of the store is not in its place. Put it back there, or take a backup back."
+	case whyLogAlone:
+		return "The file of the store is gone, and its log beside it can hold the newest saves. Put the very file back that was there. An older copy or a backup does not fit this log, so if you have no more than that, move the log to another folder first, then take a backup back."
+	case whyLogMissing:
+		return "The log beside the store is gone with its newest saves. If you still have that very log, put it back beside the file. If you have opened the file with another SQLite program, stop the container and run " + command + "confirm seadex-scout --without-log`. Else take a backup back."
+	case whyCopied:
+		return "The store is a copy of a file that was in use. If you have moved or copied it here with its log, stop the container and run " + command + "confirm seadex-scout`. Else take a backup back."
 	}
-	return ""
+	return "`error_type` in the log says what it is. Right after an update, start the version from before again, since nothing was changed. Else stop the container and run " + command + "check`, which says what is wrong and what helps."
+}
+
+// Replaceable reports that a backup, or a new store, is among what helps for why. For the other
+// reasons either would only lose what was saved since.
+func Replaceable(why string) bool {
+	return slices.Contains([]string{whyDamaged, whyMissing, whyLogAlone, whyLogMissing, whyCopied, whyOther}, why)
 }
 
 // MayOpen reports that the cause e.Why of a store below dir is gone, as far as anybody can tell

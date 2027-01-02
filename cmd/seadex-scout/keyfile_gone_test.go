@@ -212,7 +212,7 @@ func TestTheLoopsLookAtTheKeyFile(t *testing.T) {
 	t.Run("while the store does not open", func(t *testing.T) {
 		p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 		p.close(t)
-		held := &store.OpenError{Reason: store.ReasonUnreadable, Err: errors.New("made-up"), Files: p.c.db.db.Files()}
+		held := &store.OpenError{Why: "damaged", Err: errors.New("made-up"), Files: p.c.db.db.Files()}
 		re, kf, err := holdReach(t.Context(), &p.deps, held)
 		if err != nil {
 			t.Fatal(err)

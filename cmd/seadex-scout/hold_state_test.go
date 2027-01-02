@@ -258,12 +258,12 @@ func TestHoldNamesNoBackupOfThePeople(t *testing.T) {
 
 func TestHoldState(t *testing.T) {
 	cases := map[string]struct {
-		file  func(t *testing.T, dir string) string
-		class store.Reason
+		file func(t *testing.T, dir string) string
+		why  string
 	}{
-		"a truncated file":   {truncatedStore, store.ReasonUnreadable},
-		"an unreadable file": {garbageStore, store.ReasonUnreadable},
-		"another build's":    {otherBuildStore, store.ReasonFormat},
+		"a truncated file":   {truncatedStore, "damaged"},
+		"an unreadable file": {garbageStore, "damaged"},
+		"another build's":    {otherBuildStore, "other"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -282,8 +282,8 @@ func TestHoldState(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, held, err := openOrHold(t.Context(), &d)
-			if err != nil || held == nil || held.Reason != tc.class {
-				t.Fatalf("open = hold %v, error %v; want the hold state with %s", held, err, tc.class)
+			if err != nil || held == nil || held.Why != tc.why {
+				t.Fatalf("open = hold %v, error %v; want the hold state with %s", held, err, tc.why)
 			}
 			t.Cleanup(func() { _ = held.Release() })
 			loop, err := marks.Loop(healthmark.LoopHold, holdLease)
@@ -303,7 +303,7 @@ func TestHoldState(t *testing.T) {
 				t.Errorf("GET /library = %d, Retry-After %q, Content-Type %q; want the fixed plain-text 503",
 					w.Code, w.Header().Get("Retry-After"), w.Header().Get("Content-Type"))
 			}
-			for _, want := range append([]string{string(tc.class)}, holdCommands...) {
+			for _, want := range append([]string{"store_unreadable, " + tc.why}, holdCommands...) {
 				if !strings.Contains(w.Body.String(), want) {
 					t.Errorf("the hold text lacks %q:\n%s", want, w.Body.String())
 				}
@@ -326,13 +326,8 @@ func TestHoldState(t *testing.T) {
 					Reasons []string `json:"reasons"`
 				}
 				if err := json.Unmarshal([]byte(body), &got); err != nil || code != http.StatusServiceUnavailable ||
-					got.Status != "unhealthy" || len(got.Reasons) != 1 || !strings.HasPrefix(got.Reasons[0], string(tc.class)+": ") || strings.Contains(body, dir) {
-					t.Errorf("/healthz in the hold state = %d %s, want 503 naming only %s", code, body, tc.class)
-				}
-				for _, cmd := range holdCommands {
-					if len(got.Reasons) == 1 && !strings.Contains(got.Reasons[0], cmd) {
-						t.Errorf("/healthz in the hold state does not name %q: %s", cmd, body)
-					}
+					got.Status != "unhealthy" || len(got.Reasons) != 1 || !strings.HasPrefix(got.Reasons[0], sqlitestore.CondUnreadable+": ") || strings.Contains(body, "restore") || strings.Contains(body, dir) {
+					t.Errorf("/healthz in the hold state = %d %s, want 503 naming only store_unreadable, and no backup, which helps not for each reason", code, body)
 				}
 				errorLine := func(when string, want int) {
 					t.Helper()
@@ -344,8 +339,8 @@ func TestHoldState(t *testing.T) {
 							t.Errorf("the hold ERROR line %s does not name %q: %v", when, cmd, rec.Messages())
 						}
 					}
-					if v, _ := rec.AttrValue("store.file.open_failed", "reason"); v != string(tc.class) {
-						t.Errorf("the hold ERROR line's reason %s = %q, want %s", when, v, tc.class)
+					if v, _ := rec.AttrValue("store.file.open_failed", "reason"); v != tc.why {
+						t.Errorf("the hold ERROR line's reason %s = %q, want %s", when, v, tc.why)
 					}
 					if v, _ := rec.AttrValue("store.file.open_failed", "newest_backup"); v != newest {
 						t.Errorf("the hold ERROR line's newest_backup %s = %q, want %s", when, v, newest)
@@ -355,8 +350,8 @@ func TestHoldState(t *testing.T) {
 				time.Sleep(holdLook*holdLogLooks - 10*time.Second)
 				synctest.Wait()
 				errorLine("after 10 minutes", 2)
-				if n := rec.CountLevel(slog.LevelError, "condition.state.began"); n != 1 || !rec.HasAttr("condition.state.began", "code", string(tc.class)) {
-					t.Errorf("%d lines say that %s began, want one, as over an open store: %v", n, tc.class, rec.Messages())
+				if n := rec.CountLevel(slog.LevelError, "condition.state.began"); n != 1 || !rec.HasAttr("condition.state.began", "code", sqlitestore.CondUnreadable) {
+					t.Errorf("%d lines say that store_unreadable began, want one, as over an open store: %v", n, rec.Messages())
 				}
 				cancel()
 				<-done
@@ -424,7 +419,7 @@ func TestAHoldEndsInTheLog(t *testing.T) {
 	f := skipFixture()
 	f.serve(t, p.up, p.clock.now())
 	p.runExecuted(t, passes.KindFull)
-	held := &store.OpenError{Reason: store.ReasonUnreadable, Why: store.WhyNoAccess, Err: errors.New("made-up"), Files: p.c.db.db.Files(), At: time.Now()}
+	held := &store.OpenError{Why: store.WhyNoAccess, Err: errors.New("made-up"), Files: p.c.db.db.Files(), At: time.Now()}
 	said, rec := newConditionLog(), capture.Default(t)
 	loop, err := healthmark.New().Loop(healthmark.LoopHold, holdLease)
 	if err != nil {
@@ -436,7 +431,7 @@ func TestAHoldEndsInTheLog(t *testing.T) {
 	p.clock.advance(20 * time.Hour)
 	p.reopen(t, harnessOptions{held: said, noSeed: true})
 	p.c.tell(t.Context())
-	const code = string(store.ReasonUnreadable)
+	const code = sqlitestore.CondUnreadable
 	began, ended := rec.AttrValuesExact("condition.state.began", "code"), rec.AttrValuesExact("condition.state.ended", "code")
 	if !slices.Contains(began, code) || !slices.Equal(ended, []string{code}) {
 		t.Errorf("the log says of %q that it began and of %q that it ended, want %s in both, and nothing else over", began, ended, code)
@@ -451,13 +446,13 @@ func TestAHoldEndsInTheLog(t *testing.T) {
 // looked at. The hold ends at the first look at which the store can be opened.
 func TestNoAdviceToReplaceAStoreThatCanOpenAgain(t *testing.T) {
 	for why, step := range map[string]string{
-		store.WhyFull:     "Make room",
+		"full":            "Make room",
 		store.WhyNoAccess: fmt.Sprintf("with the right to read and write them. It looks again each minute and then goes on by itself. For that, run `chown -R %d:%d` and `chmod -R u+rwX` as root", os.Getuid(), os.Getgid()),
 		store.WhyReadOnly: "without :ro",
 	} {
 		t.Run(why, func(t *testing.T) {
 			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
-			held := &store.OpenError{Reason: store.ReasonUnreadable, Why: why, Err: errors.New("made-up"), Files: p.c.db.db.Files(), At: time.Now()}
+			held := &store.OpenError{Why: why, Err: errors.New("made-up"), Files: p.c.db.db.Files(), At: time.Now()}
 			synctest.Test(t, func(t *testing.T) {
 				rec, began := capture.Default(t), time.Now()
 				loop, err := healthmark.New().Loop(healthmark.LoopHold, holdLease)
@@ -472,7 +467,7 @@ func TestNoAdviceToReplaceAStoreThatCanOpenAgain(t *testing.T) {
 				if !opens || !slices.Equal(looks, []int{1, 2, 3}) || time.Since(began) != 3*time.Minute {
 					t.Errorf("the hold ends %t after %v with the looks %v, want it at the third, one a minute", opens, time.Since(began), looks)
 				}
-				if !rec.AttrContains("store.file.open_failed", "detail", step) || !rec.HasAttr("store.file.open_failed", "why", why) {
+				if !rec.AttrContains("store.file.open_failed", "detail", step) || !rec.HasAttr("store.file.open_failed", "reason", why) {
 					t.Errorf("the line does not say %q: %v", step, rec.Messages())
 				}
 				for _, wrong := range append([]string{"whole", "every row"}, holdCommands...) {

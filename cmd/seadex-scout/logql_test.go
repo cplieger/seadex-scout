@@ -100,7 +100,7 @@ func linesForTheRules(t *testing.T) []string {
 	newConditionLog().Record(wrong)
 	over, cancel := context.WithCancel(t.Context())
 	cancel()
-	held := &store.OpenError{Reason: store.ReasonUnreadable, Err: errors.New("made-up"), Files: p.c.db.db.Files()}
+	held := &store.OpenError{Why: "damaged", Err: errors.New("made-up"), Files: p.c.db.db.Files()}
 	loop, err := healthmark.New().Loop(healthmark.LoopHold, holdLease)
 	if err != nil {
 		t.Fatal(err)

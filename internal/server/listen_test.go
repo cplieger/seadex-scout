@@ -194,11 +194,11 @@ func TestThreePorts(t *testing.T) {
 // TestOpsListenerInTheHoldState: with the store unable to open the ops
 // listener still answers, and /healthz names the class.
 func TestOpsListenerInTheHoldState(t *testing.T) {
-	_, _, ops, _ := serveListeners(t, &Config{Hold: store.ReasonFormat, Deps: Deps{Health: failing(store.ReasonFormat)}})
+	_, _, ops, _ := serveListeners(t, &Config{Hold: "damaged", Deps: Deps{Health: failing()}})
 	for _, host := range []string{"127.0.0.1:29301", "192.0.2.10:29301"} {
 		t.Run("healthz for "+host, func(t *testing.T) {
 			a := overTCP(t, ops, host, http.MethodGet, "/healthz")
-			if a.code != http.StatusServiceUnavailable || !strings.Contains(string(a.body), "store_format: made-up") {
+			if a.code != http.StatusServiceUnavailable || !strings.Contains(string(a.body), "store_unreadable: made-up") {
 				t.Errorf("GET /healthz = %d %s, want 503 naming the class", a.code, a.body)
 			}
 			checkPolicy(t, "GET /healthz in the hold state", a.header, wantCSP)

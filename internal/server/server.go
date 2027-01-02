@@ -28,7 +28,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/signin"
-	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
@@ -62,12 +61,10 @@ type Config struct {
 	// KeyGone reports that the key file is not in its place and only the app's memory has its key.
 	// nil is never.
 	KeyGone func(ctx context.Context) bool
-	// Hold, when set, is why the store could not open: the feed and the web
+	// Hold, when set, is store.OpenError.Why of a store that could not open: the feed and the web
 	// UI's paths answer its fixed text, each call that needs the store answers
 	// 503, people still sign in, and /readyz stays 503.
-	Hold store.Reason
-	// HoldWhy is store.OpenError.Why beside it.
-	HoldWhy string
+	Hold string
 	// Held is what is wrong in the hold state: with the store, and with how people reach the
 	// app.
 	Held func(ctx context.Context) (stored, access []health.Condition)
@@ -147,7 +144,7 @@ func (s *Server) routes() (http.Handler, error) {
 	mux.Handle(wirespec.Prefix+"/", api)
 	mux.Handle("/.well-known/", api)
 	if s.cfg.Hold != "" {
-		mux.Handle("/", holdHandler(s.cfg.Hold, s.cfg.HoldWhy))
+		mux.Handle("/", holdHandler(s.cfg.Hold))
 	} else {
 		mux.Handle("/", pages(s.cfg.UI))
 	}
@@ -208,7 +205,7 @@ func isFeed(r *http.Request) bool { return feedscope.For(r.Host, r.URL.Path) != 
 func (s *Server) split(routes http.Handler) http.Handler {
 	torznab := s.cfg.Torznab
 	if s.cfg.Hold != "" {
-		torznab = holdHandler(s.cfg.Hold, s.cfg.HoldWhy)
+		torznab = holdHandler(s.cfg.Hold)
 	}
 	torznab = noStore(torznab)
 	torznabTimeout := s.cfg.TorznabWriteTimeout

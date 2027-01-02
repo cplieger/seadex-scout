@@ -40,11 +40,11 @@ func TestOpen(t *testing.T) {
 		}
 		return st
 	}
-	held := func(t *testing.T, dir string, o store.Options, want store.Reason) *store.OpenError {
+	held := func(t *testing.T, dir string, o store.Options, want string) *store.OpenError {
 		t.Helper()
 		_, err := store.Open(t.Context(), dir, o)
 		oerr, ok := errors.AsType[*store.OpenError](err)
-		if !ok || oerr.Reason != want {
+		if !ok || oerr.Why != want {
 			t.Fatalf("Open = %v, want an OpenError for %s", err, want)
 		}
 		return oerr
@@ -129,7 +129,7 @@ func TestOpen(t *testing.T) {
 		if err := errors.Join(open(t, dir, store.Options{}).Close(), os.Remove(live(dir)), os.RemoveAll(live(dir)+"-wal")); err != nil {
 			t.Fatal(err)
 		}
-		oerr := held(t, dir, store.Options{}, store.ReasonUnreadable)
+		oerr := held(t, dir, store.Options{}, "missing")
 		defer func() { _ = oerr.Release() }()
 		if _, err := oerr.People(); err != nil || !errors.Is(oerr, sqlitestore.ErrMissing) {
 			t.Errorf("Open = %v, and the people's file %v; want ErrMissing and nil", oerr, err)
@@ -156,7 +156,7 @@ func TestOpen(t *testing.T) {
 		if err := os.WriteFile(live(dir), garbage, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_ = held(t, dir, store.Options{}, store.ReasonUnreadable).Release()
+		_ = held(t, dir, store.Options{}, "damaged").Release()
 		if got, err := os.ReadFile(live(dir)); err != nil || !slices.Equal(got, garbage) {
 			t.Errorf("the file after the refused opening: %d bytes, %v", len(got), err)
 		}
@@ -173,14 +173,14 @@ func TestOpen(t *testing.T) {
 		if err := os.WriteFile(live(dir), []byte("damaged"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		oerr := held(t, dir, store.Options{}, store.ReasonUnreadable)
+		oerr := held(t, dir, store.Options{}, "damaged")
 		if _, err := store.Open(t.Context(), dir, store.Options{}); !errors.Is(err, sqlitestore.ErrLocked) {
 			t.Errorf("an opening beside the hold state = %v, want ErrLocked", err)
 		}
 		if err := oerr.Release(); err != nil {
 			t.Fatal(err)
 		}
-		_ = held(t, dir, store.Options{}, store.ReasonUnreadable).Release()
+		_ = held(t, dir, store.Options{}, "damaged").Release()
 	})
 }
 

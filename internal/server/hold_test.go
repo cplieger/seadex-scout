@@ -9,35 +9,34 @@ import (
 	"time"
 
 	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-var holdClasses = []store.Reason{store.ReasonUnreadable, store.ReasonFormat, store.ReasonUpdateFailed}
-
-// holdServer is a server in the hold state for class, over people whose own
+// holdServer is a server in the hold state for why, over people whose own
 // file opened, which answers to the name nas.lan too.
-func holdServer(t *testing.T, class store.Reason) (*Server, *credentials) {
+func holdServer(t *testing.T, why string) (*Server, *credentials) {
 	t.Helper()
 	creds := newCredentials(t, storetest.Open(t))
-	wrong := []health.Condition{{Code: string(class), ID: "seadex-scout", Level: health.LevelProblem, Since: readsT0}}
+	wrong := []health.Condition{{Code: sqlitestore.CondUnreadable, ID: "seadex-scout", Level: health.LevelProblem, Since: readsT0}}
 	s, _ := testServer(t, &Config{
-		Hold: class, Hosts: []string{"nas.lan"}, People: creds.people, Deps: Deps{Health: failing(class)}, Version: "v3.0.0-test",
+		Hold: why, Hosts: []string{"nas.lan"}, People: creds.people, Deps: Deps{Health: failing()}, Version: "v3.0.0-test",
 		Held: func(context.Context) (stored, access []health.Condition) { return wrong, nil },
 	})
 	return s, creds
 }
 
-// failing is a check of /healthz that gives class as its reason.
-func failing(class store.Reason) []health.Check {
-	return []health.Check{{Name: string(class), Reason: string(class) + ": made-up", Signal: health.SignalFunc(func() bool { return false })}}
+// failing is a check of /healthz that says that the store could not be opened.
+func failing() []health.Check {
+	return []health.Check{{Name: sqlitestore.CondUnreadable, Reason: sqlitestore.CondUnreadable + ": made-up", Signal: health.SignalFunc(func() bool { return false })}}
 }
 
 func TestHoldAnswersEveryPageAndTheFeedWithOneText(t *testing.T) {
-	for _, class := range holdClasses {
-		t.Run(string(class), func(t *testing.T) {
-			s, _ := holdServer(t, class)
+	for _, why := range []string{"damaged", "other"} {
+		t.Run(why, func(t *testing.T) {
+			s, _ := holdServer(t, why)
 			var text string
 			for _, tc := range []struct {
 				h            http.Handler
@@ -71,7 +70,7 @@ func TestHoldAnswersEveryPageAndTheFeedWithOneText(t *testing.T) {
 				}
 			}
 			for _, want := range []string{
-				"Stop the container", "seadex-scout store restore <backup>", "seadex-scout store reset seadex-scout", string(class),
+				"Stop the container", "seadex-scout store restore <backup>", "seadex-scout store reset seadex-scout", "store_unreadable, " + why,
 			} {
 				if !strings.Contains(text, want) {
 					t.Errorf("the hold text lacks %q:\n%s", want, text)
@@ -86,32 +85,20 @@ func TestHoldAnswersEveryPageAndTheFeedWithOneText(t *testing.T) {
 	}
 }
 
-func TestHoldTextNamesEachClassRemedy(t *testing.T) {
-	for class, want := range map[store.Reason]string{
-		store.ReasonUnreadable:   "Restore a backup or reset the store",
-		store.ReasonFormat:       "Start the build of seadex-scout that wrote the file",
-		store.ReasonUpdateFailed: "Free space in the data folder and restart",
-	} {
-		s, _ := holdServer(t, class)
-		if body := serve(secure(t, s), http.MethodGet, "192.0.2.10:29300", "/", nil).Body.String(); !strings.Contains(body, want) {
-			t.Errorf("%s: the hold text lacks %q:\n%s", class, want, body)
-		}
-	}
-}
-
-// TestHoldOfAWholeStoreNamesNoCommandThatReplacesIt: for a cause that somebody puts right outside of
-// the store, the page and the calls say that, and neither how to restore nor how to reset.
-func TestHoldOfAWholeStoreNamesNoCommandThatReplacesIt(t *testing.T) {
-	for why, want := range map[string]string{store.WhyFull: "Make room", store.WhyNoAccess: "Give the files to the user", store.WhyReadOnly: "Mount it without :ro"} {
+// TestHoldNamesNoCommandThatReplacesAStoreForNothing: for a cause that somebody puts right outside of
+// the store, and for a store of a newer version, the page and the calls say that, and neither how to
+// restore nor how to reset.
+func TestHoldNamesNoCommandThatReplacesAStoreForNothing(t *testing.T) {
+	for why, want := range map[string]string{"full": "Make room", store.WhyNoAccess: "Give the files to the user", store.WhyReadOnly: "Mount it without :ro", "newer": "Start that version again", "next_start": "Start the container again"} {
 		t.Run(why, func(t *testing.T) {
-			text, call := holdText(store.ReasonUnreadable, why), holdRefusal(store.ReasonUnreadable, why).Message
-			for where, said := range map[string]string{"the page": text, "a call": call} {
+			text, call := holdText(why), holdRefusal(why)
+			for where, said := range map[string]string{"the page": text, "a call": call.Message} {
 				if !strings.Contains(said, want) || strings.Contains(said, "restore") || strings.Contains(said, "reset") {
 					t.Errorf("%s says %q, want %q and nothing that replaces the store", where, said, want)
 				}
 			}
-			if !strings.Contains(text, "store_unreadable, "+why) {
-				t.Errorf("the page does not say why: %q", text)
+			if !strings.Contains(text, "store_unreadable, "+why) || call.Reason != why {
+				t.Errorf("the page does not say why, %q, or a call does not: %q", text, call.Reason)
 			}
 		})
 	}
@@ -121,7 +108,7 @@ func TestHoldOfAWholeStoreNamesNoCommandThatReplacesIt(t *testing.T) {
 // the sign-in answers as ever, and a call that needs the store says so with
 // the command that helps, to those who may make it alone.
 func TestHoldLetsPeopleSignIn(t *testing.T) {
-	s, creds := holdServer(t, store.ReasonFormat)
+	s, creds := holdServer(t, "other")
 	owner := creds.ownerCaller(t)
 	ask := func(method, target string, as caller) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, target, nil)
@@ -147,16 +134,16 @@ func TestHoldLetsPeopleSignIn(t *testing.T) {
 	} {
 		w := ask(row.method, row.target, owner)
 		env := decodeEnvelope(t, w.Body)
-		if w.Code != http.StatusServiceUnavailable || env.Code != wire.CodeStoreUnavailable || env.Reason != string(store.ReasonFormat) ||
+		if w.Code != http.StatusServiceUnavailable || env.Code != wire.CodeStoreUnavailable || env.Reason != "other" ||
 			!strings.Contains(env.Message, "seadex-scout store check") {
-			t.Errorf("%s %s = %d %s %s %q, want 503 store_unavailable naming the class and the command", row.method, row.target, w.Code, env.Code, env.Reason, env.Message)
+			t.Errorf("%s %s = %d %s %s %q, want 503 store_unavailable naming the reason and the command", row.method, row.target, w.Code, env.Code, env.Reason, env.Message)
 		}
 	}
 	reader, _ := creds.bearer(t, time.Time{}, reading...)
 	for who, as := range map[string]caller{"the owner": owner, "a key": reader} {
 		for target, want := range map[string]string{
-			"/api/status":                  `{"id":"store","kind":"store","state":"failing","reason":"store_format"}`,
-			"/api/status/components/store": `"conditions":[{"code":"store_format","id":"seadex-scout","level":"problem","since":"2026-11-09T12:00:00Z"}]`,
+			"/api/status":                  `{"id":"store","kind":"store","state":"failing","reason":"store_unreadable"}`,
+			"/api/status/components/store": `"conditions":[{"code":"store_unreadable","id":"seadex-scout","level":"problem","since":"2026-11-09T12:00:00Z"}]`,
 		} {
 			if w := ask(http.MethodGet, target, as); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
 				t.Errorf("%s of %s = %d %s, want 200 with %s", target, who, w.Code, w.Body, want)
@@ -174,7 +161,7 @@ func TestHoldLetsPeopleSignIn(t *testing.T) {
 // TestHoldKeepsTheHostCheck: in the hold state an unlisted name is refused as
 // ever, by the feed in its own error.
 func TestHoldKeepsTheHostCheck(t *testing.T) {
-	s, _ := holdServer(t, store.ReasonUnreadable)
+	s, _ := holdServer(t, "damaged")
 	for _, h := range []http.Handler{secure(t, s), plainPort(t, s)} {
 		w := serve(h, http.MethodGet, "rebind.example", "/nyaa/api?t=caps&apikey=k", nil)
 		if w.Code != http.StatusOK || w.Body.String() != torznabError(900, feedRefusal(wire.CodeHostNotAllowed)) {

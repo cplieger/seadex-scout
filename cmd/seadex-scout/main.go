@@ -315,11 +315,9 @@ func wrongUser(err error) bool {
 // noPassSays is what somebody does who asked for a check that did not run for reason, "" for one
 // that ran.
 func noPassSays(reason string) string {
-	switch store.Reason(reason) {
-	case store.ReasonUnreadable, store.ReasonFormat, store.ReasonUpdateFailed:
-		return "the store cannot be opened, so no check runs; the line store.file.open_failed in the container's log says what helps"
-	}
 	switch reason {
+	case sqlitestore.CondUnreadable:
+		return "the store cannot be opened, so no check runs; the line store.file.open_failed in the container's log says what helps"
 	case passes.LostStore:
 		return "the data is gone, and no check runs before somebody has brought a backup back or set seadex-scout up anew; the line store.data.missing in the container's log says how"
 	case passes.NotSaving:
@@ -573,7 +571,7 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 		sockets.close()
 		return err
 	}
-	triggerDone := onTrigger(sockets.trigger, func(ln net.Listener) error { return passes.RefuseTrigger(ctx, ln, string(held.Reason)) })
+	triggerDone := onTrigger(sockets.trigger, func(ln net.Listener) error { return passes.RefuseTrigger(ctx, ln, sqlitestore.CondUnreadable) })
 	adminDone := serveAdmin(ctx, sockets.admin, re)
 	stopListener := startListener(ctx, listeners)
 	re.sayHowToSetUp(ctx)
@@ -587,7 +585,7 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 	if !opens {
 		return nil
 	}
-	slog.Info("store.file.retried", "detail", "the cause for which the store could not be opened is gone, so seadex-scout opens it now", "why", held.Why)
+	slog.Info("store.file.retried", "detail", "the cause for which the store could not be opened is gone, so seadex-scout opens it now", "reason", held.Why)
 	return errOpensNow
 }
 

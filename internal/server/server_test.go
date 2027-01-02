@@ -463,7 +463,7 @@ func fixtureSPA(t *testing.T) http.Handler {
 // refusals and the hold state's included, carries the API policy alone.
 func TestAPIPolicy(t *testing.T) {
 	s, _ := testServer(t, &Config{})
-	held, _ := testServer(t, &Config{Hold: store.ReasonFormat})
+	held, _ := testServer(t, &Config{Hold: "damaged"})
 	for _, tc := range []struct {
 		h                          http.Handler
 		name, method, host, target string

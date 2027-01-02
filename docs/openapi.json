@@ -1989,8 +1989,6 @@
           "mapping_stale",
           "secret_rejected",
           "store_unreadable",
-          "store_format",
-          "store_update_failed",
           "store_lost",
           "store_end_unknown",
           "store_gone",

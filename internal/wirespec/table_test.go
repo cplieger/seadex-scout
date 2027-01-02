@@ -203,10 +203,8 @@ func TestNoUnionListsTheOpenReasons(t *testing.T) {
 		unions[ep.Name] = ep.Errors
 	}
 	for name, union := range unions {
-		for _, code := range []errcode.Code{"store_unreadable", "store_format", "store_update_failed"} {
-			if slices.Contains(union, code) {
-				t.Errorf("%s's union lists %s", name, code)
-			}
+		if slices.Contains(union, "store_unreadable") {
+			t.Errorf("%s's union lists store_unreadable", name)
 		}
 	}
 }

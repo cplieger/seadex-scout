@@ -15,25 +15,16 @@ import (
 	"github.com/cplieger/go/storewire/settingsapi"
 )
 
-// holdHelps is what somebody does whose store does not open.
-const holdHelps = " Stop the container, then run `docker compose run --rm seadex-scout store restore <backup>` or `docker compose run --rm seadex-scout store reset seadex-scout`."
-
-// factReason is why the store could not be opened.
-const factReason = "reason"
-
 // ConditionCodes are what can be wrong with the store's files, with their backups and with
 // the settings in them.
 func ConditionCodes() health.Codes {
-	own := func(name, meaning string) health.Code {
-		return health.Code{Name: name, Subject: "store_file", Level: health.LevelProblem, Urgent: true, Meaning: meaning}
+	files := sqlitestore.ConditionCodes()
+	for i := range files {
+		if files[i].Name == sqlitestore.CondUnreadable { // each reason has words of its own (Helps)
+			files[i].Meaning = "The store could not be opened, so no check runs. The web page and the line store.file.open_failed in the log say why and what helps."
+		}
 	}
-	unreadable := own(string(ReasonUnreadable), "The store could not be opened. When the disk is full, make room and start the container again. When seadex-scout may not read or write its files, give them to its user with the right to do both, and it goes on by itself. The log says what it is. Only a file that is gone or damaged needs a backup or a new store."+holdHelps)
-	unreadable.Facts = []health.FactSpec{{Name: factReason, Kind: health.FactText, Values: whyNot(), Meaning: "Why it could not be opened."}}
-	return slices.Concat(health.Codes{
-		unreadable,
-		own(string(ReasonFormat), "The store could not be opened, because another version wrote it."+holdHelps),
-		own(string(ReasonUpdateFailed), "The store could not be opened, because an update of it did not go through."+holdHelps),
-	}, slices.DeleteFunc(sqlitestore.ConditionCodes(), func(c health.Code) bool { return c.Name == unreadable.Name }), backup.ConditionCodes(), settingsCodes())
+	return slices.Concat(files, backup.ConditionCodes(), settingsCodes())
 }
 
 func settingsCodes() health.Codes {
@@ -45,21 +36,23 @@ var notAsked = slogx.NewLimited(time.Hour, 4)
 
 // Conditions are what is wrong now with the files, the backups and the settings. What nobody
 // can tell now, such as the room on a disk that does not answer, is as the last call had it.
-// Damage of the people's file is left out: PeopleLostAt.
+// Of the people's file it leaves out that it did not open or is damaged, which the sign-in tells
+// (PeopleLostAt), and a loss, which is of both files.
 func (st *Store) Conditions(ctx context.Context) []health.Condition {
-	var all []health.Condition
-	var unknown []string
-	for _, name := range []string{FileName, peopleName} {
-		is, unasked := st.ofFile(ctx, name)
-		all, unknown = append(all, is...), append(unknown, unasked...)
+	all, unknown, err := st.files.Set().Conditions(ctx)
+	if err != nil && ctx.Err() == nil {
+		notAsked.Log(ctx, slog.Default(), slog.LevelWarn, "", "store.conditions.unread", "detail", "not all of what can be wrong with the store could be looked at", "unknown", unknown, "error", err)
 	}
+	all = slices.DeleteFunc(all, func(c health.Condition) bool {
+		return c.ID == peopleName && slices.Contains([]string{sqlitestore.CondUnreadable, sqlitestore.CondDamaged, sqlitestore.CondLost}, c.Code)
+	})
 	if at := st.damagedAt.Load(); at != nil && !slices.ContainsFunc(all, isDamage) {
 		all = append(all, health.Condition{Code: sqlitestore.CondDamaged, ID: FileName, Level: health.LevelProblem, Since: at.UTC().Truncate(time.Second)})
 	}
 	all = append(all, st.files.Backups.State(time.Now()).Conditions...)
 	var wait, invalid []health.Condition
 	all = append(all, st.ofSignIn(ctx)...)
-	err := st.View(ctx, func(r *ReadTx) (err error) {
+	err = st.View(ctx, func(r *ReadTx) (err error) {
 		if wait, err = settingsapi.Conditions(r.ctx, r.tx); err != nil {
 			return err
 		}
@@ -97,23 +90,6 @@ func (st *Store) ofSignIn(ctx context.Context) []health.Condition {
 }
 
 func isDamage(c health.Condition) bool { return c.Code == sqlitestore.CondDamaged }
-
-// ofFile are those of the file name, and the codes that nobody can ask it now. One that is not
-// open has none: the sign-in tells that.
-func (st *Store) ofFile(ctx context.Context, name string) (is []health.Condition, unasked []string) {
-	db, err := st.files.Set().DB(name)
-	if err != nil {
-		return nil, nil
-	}
-	s, err := db.State(ctx)
-	if err = errors.Join(s.Why, err); err != nil && ctx.Err() == nil {
-		notAsked.Log(ctx, slog.Default(), slog.LevelWarn, name, "store.conditions.unread", "detail", "not all of what can be wrong with the store could be looked at", "file", name, "unknown", s.Unasked, "error", err)
-	}
-	if name == peopleName { // a loss is of both files, and the app's tells it
-		s.Conditions = slices.DeleteFunc(s.Conditions, func(c health.Condition) bool { return isDamage(c) || c.Code == sqlitestore.CondLost })
-	}
-	return s.Conditions, s.Unasked
-}
 
 // PeopleLostAt is since when the people's file is damaged, or was taken away while the app
 // runs, so that nobody can sign in. It is zero for a sound one, and for one that did not open,

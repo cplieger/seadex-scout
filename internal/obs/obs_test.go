@@ -159,7 +159,7 @@ func TestSeriesTable(t *testing.T) {
 
 func TestHoldRegistry(t *testing.T) {
 	m := obs.NewHold("v3.0.0-test", func() []health.Condition {
-		return []health.Condition{{Code: "store_format", ID: "seadex-scout", Level: health.LevelProblem}}
+		return []health.Condition{{Code: "store_unreadable", ID: "seadex-scout", Level: health.LevelProblem}}
 	})
 	m.WatchConditions(nil, nil)
 	fams := gather(t, m)
@@ -171,7 +171,7 @@ func TestHoldRegistry(t *testing.T) {
 			t.Errorf("the hold state serves %s, want only %s, %s and %s", name, storeOpen, build, condition)
 		}
 	}
-	if v := mustValue(t, fams, condition, conditionLabels(plain("store_format"))); v != 1 {
+	if v := mustValue(t, fams, condition, conditionLabels(plain("store_unreadable"))); v != 1 {
 		t.Errorf("what is wrong with the store = %v, want 1", v)
 	}
 	if v, there := value(fams, condition, conditionLabels(plain("pass_failed"))); there {

@@ -178,7 +178,7 @@ func (p *passHarness) heldFiles(t *testing.T) (files *store.Files, end func()) {
 	t.Helper()
 	p.deps.marks = healthmark.New()
 	_, oerr, err := openOrHold(t.Context(), &p.deps)
-	if err != nil || oerr == nil || oerr.Reason != store.ReasonUnreadable {
+	if err != nil || oerr == nil || oerr.Why != "damaged" {
 		t.Fatalf("open = hold %v, error %v; want the hold state", oerr, err)
 	}
 	re, kf, err := holdReach(t.Context(), &p.deps, oerr)
