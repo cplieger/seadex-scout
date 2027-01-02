@@ -288,7 +288,7 @@ func TestAKeySetsTheBackupsUp(t *testing.T) {
 	}
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{place: place})
 	p.owner(t)
-	key := p.ownerKey(t, access.RightSettings)
+	key := p.ownerKey(t, access.RightView, access.RightSettings)
 	save := func(s backupapi.Settings) *httptest.ResponseRecorder {
 		t.Helper()
 		return p.putSection(t, key, settings.SectionBackups, section[backupapi.Settings](t, p, key, settings.SectionBackups).Tag, s)
@@ -308,6 +308,48 @@ func TestAKeySetsTheBackupsUp(t *testing.T) {
 	for method, call := range map[string]string{http.MethodPost: "restore", http.MethodDelete: "runs/" + p.madeByCall(t, key)} {
 		if w := p.call(t, key, method, "/api/backups/"+call, []byte(`{"run":"x","wish":"made-up-wish-0000000001"}`)); w.Code != http.StatusForbidden || envelopeOf(w).Code != "person_required" {
 			t.Errorf("a key on %s %s = %d %s, want 403 person_required", method, call, w.Code, w.Body)
+		}
+	}
+}
+
+// TestWhoReadsHowTheBackupsAreSet: whoever may look at the app sees when a backup is made and how
+// many stay, and whoever may set it up as well changes them. One right without the other reads
+// or changes nothing, and the answer names the one that is missing.
+func TestWhoReadsHowTheBackupsAreSet(t *testing.T) {
+	t.Parallel()
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	p.owner(t)
+	owner := p.ownerSession(t, time.Now())
+	const path = "/api/settings/" + settings.SectionBackups
+	more := backupapi.Settings{Hour: 2, Nightly: 7, ByHand: 7, ByKey: 3}
+	for who, tt := range map[string]struct {
+		rights       []string
+		reads, saves int
+		missing      string
+	}{
+		"view":              {[]string{access.RightView}, http.StatusOK, http.StatusForbidden, access.RightSettings},
+		"view and settings": {[]string{access.RightView, access.RightSettings}, http.StatusOK, http.StatusOK, ""},
+		"settings alone":    {[]string{access.RightSettings}, http.StatusForbidden, 0, access.RightView},
+	} {
+		key := p.ownerKey(t, tt.rights...)
+		r := p.call(t, key, http.MethodGet, path, nil)
+		if r.Code != tt.reads {
+			t.Errorf("a key with %s reads how the backups are set = %d %s, want %d", who, r.Code, r.Body, tt.reads)
+		}
+		if r.Code == http.StatusOK && !strings.Contains(r.Body.String(), `"hour":2`) {
+			t.Errorf("a key with %s reads %s, want the values", who, r.Body)
+		}
+		refused := r
+		if tt.saves != 0 {
+			more.Nightly++
+			w := p.putSection(t, key, settings.SectionBackups, section[backupapi.Settings](t, p, owner, settings.SectionBackups).Tag, more)
+			if w.Code != tt.saves {
+				t.Errorf("a key with %s has more backups stay = %d %s, want %d", who, w.Code, w.Body, tt.saves)
+			}
+			refused = w
+		}
+		if said := envelopeOf(refused); tt.missing != "" && (said.Code != "auth_right_required" || !strings.Contains(said.Message, tt.missing)) {
+			t.Errorf("a key with %s is answered %q %q, want auth_right_required and the right %s named", who, said.Code, said.Message, tt.missing)
 		}
 	}
 }

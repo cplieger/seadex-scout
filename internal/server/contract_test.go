@@ -232,6 +232,7 @@ func productCases(t *testing.T, f *readsFixture, api *httpwire.API, dropped uint
 	readKey, _ := f.creds.bearer(t, time.Time{}, reading...)
 	workKey, _ := f.creds.bearer(t, time.Time{}, working...)
 	allKey, _ := f.creds.bearer(t, time.Time{}, allOfThe...)
+	blindKey, _ := f.creds.bearer(t, time.Time{}, access.RightSettings)
 	al := strconv.Itoa(frieren)
 	var out []productCase
 	add := func(row string, want errcode.Code, as caller, method, target, ifMatch, body string) {
@@ -299,7 +300,11 @@ func productCases(t *testing.T, f *readsFixture, api *httpwire.API, dropped uint
 	get("status.component.get", wire.CodeNotFound, owner, "/api/status/components/arr:nope")
 	for _, section := range f.rd.Settings.All.Names() {
 		get("settings."+section+".get", "", owner, "/api/settings/"+section)
-		get("settings."+section+".get", access.CodeRightRequired, readKey, "/api/settings/"+section)
+		lacks := readKey
+		if section == settings.SectionBackups { // whoever may look reads it
+			lacks = blindKey
+		}
+		get("settings."+section+".get", access.CodeRightRequired, lacks, "/api/settings/"+section)
 	}
 	for _, whole := range []string{"sections", "changes", "export"} {
 		get("settings."+whole, "", owner, "/api/settings/"+whole)

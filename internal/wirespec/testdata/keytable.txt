@@ -54,7 +54,7 @@ settings.changes                GET    /api/settings/changes                  bo
 settings.general.get            GET    /api/settings/general                  both settings
 settings.general.save           PUT    /api/settings/general                  both settings
 settings.general.save.check     POST   /api/settings/general/check            both settings
-settings.backups.get            GET    /api/settings/backups                  both settings
+settings.backups.get            GET    /api/settings/backups                  both view
 settings.backups.save           PUT    /api/settings/backups                  both settings
 settings.backups.save.check     POST   /api/settings/backups/check            both settings
 settings.confirm                POST   /api/settings/confirm                  both settings

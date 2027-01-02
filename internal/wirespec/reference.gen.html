@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="document-digest" content="949ec3ffd045e610">
+<meta name="document-digest" content="7bfb9b65668235a2">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 1.0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -688,13 +688,13 @@ footer { margin-top: 3rem; color: var(--muted); }
 <h3>Rights</h3>
 <p>The owner may do everything. An API key has the rights ticked for it and no others. Each route asks for one of them, which stands with the route below:</p>
 <ul>
-<li><code>view</code>: every read but those of the settings, an override preview and the live lists. A key reads the last-visit mark in <code>GET /api/bootstrap</code>, and only a person sets it.</li>
+<li><code>view</code>: every read but those of the settings, an override preview and the live lists. Of the settings it reads the section <code>backups</code>. A key reads the last-visit mark in <code>GET /api/bootstrap</code>, and only a person sets it.</li>
 <li><code>triage</code>: starting and cancelling checks, checking an entry again, dismissing, hiding, saving, removing and importing overrides.</li>
-<li><code>settings</code>: reading and saving the sections <code>checks</code>, <code>filters</code>, <code>display</code>, <code>log</code>, <code>general</code> and <code>backups</code>, the history and the file of the settings, the check of the store, the list and the state of the backups, making one, and choosing their folder.</li>
+<li><code>settings</code>: reading and saving the sections <code>checks</code>, <code>filters</code>, <code>display</code>, <code>log</code> and <code>general</code>, saving the section <code>backups</code>, the history and the file of the settings, the check of the store, the list and the state of the backups, making one, and choosing their folder.</li>
 <li><code>connections</code>: reading and saving the sections <code>sonarr</code>, <code>radarr</code> and <code>indexer</code>, their connection tests and the feed keys.</li>
 <li><code>api_keys</code>: listing, making, renaming and deleting API keys, and the security log.</li>
 </ul>
-<p>A request without the right gets <code>403</code> with the code <code>auth_right_required</code>, which names the right. A right that is taken away counts from the next request. Bringing a backup back, deleting one and saving fewer of them take the owner, who signed in a moment ago, and never a key. A key that saves a smaller number in the section <code>backups</code>, or switches a kind of backup on again after <code>0</code>, gets <code>person_required</code>, and <code>fields</code> names each of these numbers. The owner&#39;s own account, such as the password, the sessions and the known browsers, takes the owner too. <code>GET /api/auth/apikeys/self</code> tells a key what it may do and when it ends, with any right.</p>
+<p>A request without the right gets <code>403</code> with the code <code>auth_right_required</code>, which names the right. A right that is taken away counts from the next request. Bringing a backup back, deleting one and saving fewer of them take the owner, who signed in a moment ago, and never a key. A key needs <code>view</code> and <code>settings</code> to change the section <code>backups</code>, since a save takes the tag of a read. A key that saves a smaller number there, or switches a kind of backup on again after <code>0</code>, gets <code>person_required</code>, and <code>fields</code> names each of these numbers. The owner&#39;s own account, such as the password, the sessions and the known browsers, takes the owner too. <code>GET /api/auth/apikeys/self</code> tells a key what it may do and when it ends, with any right.</p>
 <h3>The settings</h3>
 <p>The settings are nine sections: <code>sonarr</code>, <code>radarr</code>, <code>indexer</code>, <code>checks</code>, <code>filters</code>, <code>display</code>, <code>log</code>, <code>general</code> and <code>backups</code>. <a href="https://github.com/cplieger/seadex-scout/blob/main/docs/configuration.md#every-setting">Configuration</a> lists their fields. Each section has calls of its own, which for <code>sonarr</code> are:</p>
 <ul>
@@ -7377,9 +7377,9 @@ setup -d &#39;{&#34;ticket&#34;:&#34;&lt;ticket&gt;&#34;,&#34;code&#34;:&#34;&lt
 <p>Answers the section as it is, with the tag for its next save. Of each secret it says how it is, never what it is.</p>
 <dl>
 <dt>Access</dt>
-<dd>an API key with scope <code>settings</code></dd>
+<dd>an API key with scope <code>view</code></dd>
 <dt>Credentials</dt>
-<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>settings</code> or <code>key</code> (HTTP bearer) with scope <code>settings</code></dd>
+<dd><code>session</code> (cookie <code>__Host-seadex_scout_session</code>) with scope <code>view</code> or <code>key</code> (HTTP bearer) with scope <code>view</code></dd>
 <dt>Adapter</dt>
 <dd><code>settingsapi</code></dd>
 </dl>

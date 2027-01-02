@@ -41,8 +41,8 @@ func TestReadsNameListsThatMove(t *testing.T) {
 
 // Each section of the settings is a list of its own, which whoever may read it hears of.
 // Whoever may only look hears of what the settings change by the lists of those reads,
-// and of no section.
-func TestAViewerHearsOfNoSection(t *testing.T) {
+// and of no section but that of the backups, which they may read.
+func TestAViewerHearsOfNoOtherSection(t *testing.T) {
 	sections := map[string]bool{store.TopicSettings: true}
 	for _, ep := range derived(t).Endpoints {
 		if section, is := strings.CutPrefix(ep.Name, "settings."); is && strings.HasSuffix(section, ".get") {
@@ -56,6 +56,12 @@ func TestAViewerHearsOfNoSection(t *testing.T) {
 		t.Fatalf("the settings have the lists %v, want one for each of 9 sections and one for all", sections)
 	}
 	for _, ep := range derived(t).Endpoints {
+		if ep.Name == "settings.backups.get" {
+			if ep.Access.Scope != access.RightView {
+				t.Errorf("%s needs %s, want view", ep.Name, ep.Access.Scope)
+			}
+			continue
+		}
 		if ep.Access.Scope == access.RightView && slices.ContainsFunc(ep.Changes, func(l string) bool { return sections[l] }) {
 			t.Errorf("%s needs only view and tells of %v", ep.Name, ep.Changes)
 		}
