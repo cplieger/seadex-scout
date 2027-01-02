@@ -359,7 +359,7 @@ func productCases(t *testing.T, f *readsFixture, api *httpwire.API, dropped uint
 		"checks":  checksBody(60),
 		"filters": `{"value":{"exclude_tags":{},"arr_tags_include":[],"arr_tags_exclude":[],"ignore":[],"exclude_remux":false,"require_dual_audio":false,"exclude_specials":false,"animebytes":false}}`,
 		"display": `{"value":{"columns":[],"include_alt_upgrades":false,"shortcuts_off":false}}`,
-		"log":     `{"value":{"level":"info"}}`,
+		"log":     `{"value":{"level":"info","format":"json"}}`,
 		"general": `{"value":{"time_zone":"Europe/Paris"}}`,
 		"backups": `{"value":{"hour":4,"nightly":7,"by_hand":7,"by_key":3}}`,
 	}

@@ -109,7 +109,7 @@ func TestASaveBringsAboutWhatFollows(t *testing.T) {
 		{"filters", filtersBody("true"), []string{"exclude_remux"}, settings.Follows{Rejudge: true}},
 		{"filters", filtersBody("true"), nil, settings.Follows{}},
 		{"display", `{"value":{"columns":["title"],"include_alt_upgrades":false,"shortcuts_off":false}}`, []string{"columns"}, settings.Follows{}},
-		{"log", `{"value":{"level":"debug"}}`, []string{"level"}, settings.Follows{}},
+		{"log", `{"value":{"level":"debug","format":"json"}}`, []string{"level"}, settings.Follows{}},
 	} {
 		f.saves, f.landed = nil, 0
 		f.save(t, step.section, step.body)
@@ -166,7 +166,7 @@ func TestSettingsRefusals(t *testing.T) {
 		{"an empty label", "filters", filters(`"arr_tags_include":["keep"," "]`), []string{"value.arr_tags_include[1] required"}},
 		{"no entry", "filters", filters(`"ignore":[0]`), []string{"value.ignore[0] range"}},
 		{"a column that is none", "display", `{"value":{"columns":["price"],"include_alt_upgrades":false,"shortcuts_off":false}}`, []string{"value.columns[0] enum"}},
-		{"a level that is none", "log", `{"value":{"level":"loud"}}`, []string{"value.level enum"}},
+		{"a level that is none", "log", `{"value":{"level":"loud","format":"json"}}`, []string{"value.level enum"}},
 		{"a key with a line ending", "sonarr", arrBody("http://sonarr", `,"secrets":{"api_key":"made-up-key\n"}`), []string{"secrets.api_key malformed"}},
 		{"a key with spaces", "sonarr", arrBody("http://sonarr", `,"secrets":{"api_key":" made-up-key"}`), []string{"secrets.api_key malformed"}},
 		{"a secret there is not", "sonarr", arrBody("http://sonarr", `,"clear":["probe7f3a"]`), []string{"clear[0] unknown"}},
