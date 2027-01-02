@@ -23,4 +23,4 @@ require (
 	pgregory.net/rapid v1.3.0
 )
 
-require github.com/cplieger/go/jsonx v1.1.0 // indirect
+require github.com/cplieger/go/jsonx v1.1.1 // indirect
