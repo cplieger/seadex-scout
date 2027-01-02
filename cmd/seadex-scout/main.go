@@ -278,9 +278,7 @@ func runPollClient(ctx context.Context, flags []string, socket string) int {
 			attrs = append(attrs, "detail", says)
 		}
 		slog.Warn("poll.pass.failed", attrs...)
-	// Submit wraps the dial error, and an owner-only socket refuses another
-	// uid with EACCES under the same ErrUnreachable a missing daemon gives.
-	case errors.Is(err, syscall.EACCES):
+	case wrongUser(err): // under the same ErrUnreachable that a missing daemon gives
 		slog.Error("poll.socket.refused", "detail", "the trigger socket refused this user: run `docker exec --user <PUID>:<PGID> <container> /seadex-scout poll`; with Ofelia, set the job's `user` (`ofelia.job-exec.<job>.user`)", "socket", socket, //nolint:gosec,nolintlint // G706: socket is the operator's own setting
 			"error", err)
 	case errors.Is(err, trigger.ErrUnreachable):
@@ -295,6 +293,13 @@ func runPollClient(ctx context.Context, flags []string, socket string) int {
 		slog.Error("poll.request.unsent", "error", err)
 	}
 	return 1
+}
+
+// wrongUser reports that err of a dial comes from running as another user than the daemon: its
+// folder keeps that user out, or for root the daemon at the socket is not root's own.
+func wrongUser(err error) bool {
+	of, is := errors.AsType[*ownersock.Error](err)
+	return errors.Is(err, syscall.EACCES) || is && of.Code == ownersock.CodePeerRefused
 }
 
 // noPassSays is what somebody does who asked for a check that did not run for reason, "" for one

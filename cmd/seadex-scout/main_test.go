@@ -33,6 +33,8 @@ import (
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/go/ownersock"
+	"github.com/cplieger/go/scheduler/v3/trigger"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/seadex-scout/internal/again"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
@@ -1060,6 +1062,24 @@ func TestPollSaysWhyNoCheckRuns(t *testing.T) {
 				t.Errorf("%d lines for two polls, want both with %s and %q: %v", n, reason, says, rec.Records())
 			}
 		})
+	}
+}
+
+// TestPollTellsTheWrongUserFromAMissingDaemon: root passes the rights of the folder and is refused by
+// the daemon of another user, as a schedule outside runs poll that names no user.
+func TestPollTellsTheWrongUserFromAMissingDaemon(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"a folder that keeps the user out": {fmt.Errorf("dial: %w", syscall.EACCES), true},
+		"a daemon of another user":         {fmt.Errorf("dial: %w", &ownersock.Error{Code: ownersock.CodePeerRefused}), true},
+		"no daemon":                        {fmt.Errorf("dial: %w", &ownersock.Error{Code: ownersock.CodeUnavailable}), false},
+	} {
+		if got := wrongUser(fmt.Errorf("%w: %w", trigger.ErrUnreachable, tc.err)); got != tc.want {
+			t.Errorf("%s: wrongUser = %t, want %t", name, got, tc.want)
+		}
 	}
 }
 

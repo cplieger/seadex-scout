@@ -27,7 +27,7 @@ func ConditionCodes() health.Codes {
 	own := func(name, meaning string) health.Code {
 		return health.Code{Name: name, Subject: "store_file", Level: health.LevelProblem, Urgent: true, Meaning: meaning}
 	}
-	unreadable := own(string(ReasonUnreadable), "The store could not be opened. When the disk is full, make room and start the container again. When seadex-scout may not read or write its files, give them to its user, and it goes on by itself. The log says what it is. Only for a file that is gone or damaged:"+holdHelps)
+	unreadable := own(string(ReasonUnreadable), "The store could not be opened. When the disk is full, make room and start the container again. When seadex-scout may not read or write its files, give them to its user, and it goes on by itself. The log says what it is. Only a file that is gone or damaged needs a backup or a new store."+holdHelps)
 	unreadable.Facts = []health.FactSpec{{Name: factReason, Kind: health.FactText, Values: whyNot(), Meaning: "Why it could not be opened."}}
 	return slices.Concat(health.Codes{
 		unreadable,

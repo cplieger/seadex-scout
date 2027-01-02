@@ -143,7 +143,11 @@ func (k *keyFile) look(ctx context.Context) (gone bool) {
 		return false
 	}
 	if at := k.now(); was == nil && k.gone.CompareAndSwap(nil, &at) {
-		slog.ErrorContext(ctx, "store.key.gone", "detail", "the key file is no longer in its place, and seadex-scout alone still has its key. "+wirespec.PutKeyFileBack, "path", k.path, "reason", goneReason(err), "error", err)
+		args := []any{"detail", "the key file is no longer in its place, and seadex-scout alone still has its key. " + wirespec.PutKeyFileBack, "path", k.path, "reason", goneReason(err)}
+		if err != nil {
+			args = append(args, "error", err)
+		}
+		slog.ErrorContext(ctx, "store.key.gone", args...)
 	}
 	return true
 }
