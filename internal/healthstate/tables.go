@@ -26,17 +26,17 @@ type Condition struct {
 type Tables struct {
 	// redact is the arr text rule every stored failure goes through.
 	redact arrwalk.Redact
-	// due is the scout's stored deadline at this moment, nil for as it is stored.
-	due func(stored time.Time) time.Time
+	// now sets what of the scout's stored facts is otherwise at this moment, nil for nothing.
+	now func(stored *ScoutFacts)
 }
 
 // New returns the health tables, which store every arr failure with its arr
 // text through redact.
 func New(redact arrwalk.Redact) *Tables { return &Tables{redact: redact} }
 
-// GoBy lets the scout's rule ask due what its stored deadline is at the moment. Call it before
-// anything reads a condition.
-func (t *Tables) GoBy(due func(stored time.Time) time.Time) { t.due = due }
+// GoBy lets the scout's rule ask now what of its stored facts is otherwise at the moment. Call it
+// before anything reads a condition.
+func (t *Tables) GoBy(now func(stored *ScoutFacts)) { t.now = now }
 
 // row is one component as stored: since is when its facts first gave the
 // state they give, and toldAt since when it is degraded as a log line has told, zero for none.
@@ -74,8 +74,8 @@ func factsOf[F any](r *store.ReadTx, id string) (F, error) {
 
 // condition is what w's facts give at now.
 func (t *Tables) condition(w *row, now time.Time) Condition {
-	if f, is := w.facts.(*ScoutFacts); is && t.due != nil {
-		f.Deadline = t.due(f.Deadline)
+	if f, is := w.facts.(*ScoutFacts); is && t.now != nil {
+		t.now(f)
 	}
 	j := w.facts.judge(now)
 	c := Condition{Since: w.since, ID: w.id, Verdict: j.Verdict, Arr: arrOf(w.id), Call: j.call}

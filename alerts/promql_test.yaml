@@ -153,7 +153,7 @@ tests:
           - exp_labels: {severity: warning, instance: "a:29301", code: store_gone}
             exp_annotations:
               summary: "seadex-scout's data folder is gone, so nothing is saved"
-              description: "The store's file was deleted or replaced while seadex-scout runs, or its disk is gone. Put the folder back, and saves go on by themselves. If it is lost, restart the container and take a backup back."
+              description: "Nothing is saved, and maybe nobody can sign in. Bring the disk or the folder back before you restart seadex-scout. The key file usually lies there too: without it the saved passwords cannot be read any more, not even those in your backups."
           - exp_labels: {severity: warning, instance: "b:29301", code: store_damaged}
             exp_annotations:
               summary: "seadex-scout's store is damaged"
@@ -509,6 +509,8 @@ tests:
       # The last full check finished at 1h.
       - series: 'seadex_scout_last_full_check_timestamp_seconds{job="seadex-scout",instance="a:29301"}'
         values: "3600x4560"
+      - series: 'seadex_scout_scan_deadline_timestamp_seconds{job="seadex-scout",instance="a:29301"}'
+        values: "400000x4560"
       - series: 'process_start_time_seconds{job="seadex-scout",instance="a:29301"}'
         values: "0x4560"
     alert_rule_test:
@@ -523,6 +525,28 @@ tests:
               summary: "seadex-scout has not completed a full check in 72h"
               description: "No full check completed in 72h, so the daily full check is failing or not running. Removed or edited SeaDex releases are missed, and a release you already upgraded keeps being reported. The Checks status block names the failures."
 
+  - name: SeadexScoutReconcileStalled stays quiet while checks are held back by what has its own alert
+    interval: 1m
+    input_series:
+      # The last full check finished at 1h. The disk is full from 2h to 82h, for
+      # which there is no deadline, and the next full check finished at 82h20m.
+      - series: 'seadex_scout_last_full_check_timestamp_seconds{job="seadex-scout",instance="a:29301"}'
+        values: "3600x4939 296400x120"
+      - series: 'seadex_scout_scan_deadline_timestamp_seconds{job="seadex-scout",instance="a:29301"}'
+        values: "14400x119 0x4799 306000x140"
+      - series: 'process_start_time_seconds{job="seadex-scout",instance="a:29301"}'
+        values: "0x5060"
+    alert_rule_test:
+      - eval_time: 80h
+        alertname: SeadexScoutReconcileStalled
+        exp_alerts: []
+      - eval_time: 82h15m
+        alertname: SeadexScoutReconcileStalled
+        exp_alerts: []
+      - eval_time: 84h
+        alertname: SeadexScoutReconcileStalled
+        exp_alerts: []
+
   - name: SeadexScoutReconcileStalled counts from the process start while no full check ever completed
     interval: 1m
     input_series:
@@ -530,6 +554,8 @@ tests:
       # completes, and the process started at 10h.
       - series: 'seadex_scout_last_full_check_timestamp_seconds{job="seadex-scout",instance="a:29301"}'
         values: "0x5400"
+      - series: 'seadex_scout_scan_deadline_timestamp_seconds{job="seadex-scout",instance="a:29301"}'
+        values: "400000x5400"
       - series: 'process_start_time_seconds{job="seadex-scout",instance="a:29301"}'
         values: "36000x5400"
     alert_rule_test:

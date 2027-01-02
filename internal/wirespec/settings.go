@@ -31,12 +31,25 @@ type SettingsBehind struct {
 	Who func(ctx context.Context) string
 	// Saved saves in tx what follows from a save of section.
 	Saved func(ctx context.Context, tx *sqlitestore.Tx, section string, changed []string, f *settings.Follows) error
+	// KeyGone looks whether the key file is away, before the turn of a save that can bring a
+	// secret: its folder can hang, and no other save waits for it. Saved goes by what it found.
+	KeyGone func(ctx context.Context) bool
 	// Losses counts the finished checks that go once each stays for kept.
 	Losses func(ctx context.Context, q sqlitestore.Queryer, kept time.Duration) (settingsapi.Loss, error)
 	// Landed puts in force what is stored.
 	Landed func(ctx context.Context) error
 	// Backups are the calls over the backups, whose settings are a section.
 	Backups *backupapi.Calls
+}
+
+// lookFirst is KeyGone as the Look of a section with secrets.
+func lookFirst[T any](b *SettingsBehind) func(context.Context, T) (any, error) {
+	return func(ctx context.Context, _ T) (any, error) {
+		if b.KeyGone != nil {
+			b.KeyGone(ctx)
+		}
+		return nil, nil
+	}
 }
 
 // addressCodes are the codes of an address that is refused.
@@ -61,7 +74,7 @@ func SettingsSet(b *SettingsBehind) (settingsapi.Set, error) {
 			b.arr(s.Sonarr, "Sonarr"),
 			b.arr(s.Radarr, "Radarr"),
 			&settingsapi.Section[settings.Indexer, settings.IndexerSecrets]{
-				Section: s.Indexer, Title: "Indexer", ReadRight: mayConnect, SaveRight: mayConnect, Codes: addressCodes(),
+				Section: s.Indexer, Title: "Indexer", ReadRight: mayConnect, SaveRight: mayConnect, Codes: addressCodes(), Look: lookFirst[settings.Indexer](b),
 				Saved: func(ctx context.Context, tx *sqlitestore.Tx, st libsettings.Stored[settings.Indexer]) error {
 					f := st.Value.Follows(st.Changed)
 					return b.Saved(ctx, tx, settings.SectionIndexer, st.Changed, &f)
@@ -139,7 +152,7 @@ func settingsCalls(b *SettingsBehind) (*httpwire.Adapter, error) {
 // arr is the row of Sonarr's or Radarr's section.
 func (b *SettingsBehind) arr(s *libsettings.Section[settings.ArrConnection], title string) settingsapi.Row {
 	return &settingsapi.Section[settings.ArrConnection, settings.ArrSecrets]{
-		Section: s, Title: title, ReadRight: access.RightConnections, SaveRight: access.RightConnections, Codes: addressCodes(),
+		Section: s, Title: title, ReadRight: access.RightConnections, SaveRight: access.RightConnections, Codes: addressCodes(), Look: lookFirst[settings.ArrConnection](b),
 		Saved: func(ctx context.Context, tx *sqlitestore.Tx, st libsettings.Stored[settings.ArrConnection]) error {
 			f := st.Value.Follows(s.Name, st.Changed)
 			return b.Saved(ctx, tx, s.Name, st.Changed, &f)

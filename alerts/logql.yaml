@@ -198,10 +198,10 @@ groups:
             still there. Bring a backup back with `docker compose run --rm
             seadex-scout store restore <backup>`, or set seadex-scout up anew.
             {{- else if eq $labels.code "store_gone" -}}
-            The store's file was deleted or replaced while seadex-scout runs, or
-            its disk is gone. Put the folder back, and saves go on by
-            themselves. If it is lost, restart the container and take a backup
-            back.
+            Nothing is saved, and maybe nobody can sign in. Bring the disk or the
+            folder back before you restart seadex-scout. The key file usually
+            lies there too: without it the saved passwords cannot be read any
+            more, not even those in your backups.
             {{- else if eq $labels.code "store_damaged" -}}
             A file of the store is damaged. Stop the container and take a
             backup back with `docker compose run --rm seadex-scout store
@@ -534,12 +534,18 @@ groups:
             log still reaches Loki. If both are so, restart the container.
 
       # Quick checks keep the rule above quiet, so this watches the full check
-      # alone. The window is three of them.
+      # alone. The window is three of them. What holds the checks back, such as a
+      # full disk, says so once an hour, and has an alert of its own.
       - alert: SeadexScoutReconcileStalled
         expr: |
           absent_over_time(
             {service_name="seadex-scout"} |~ `("msg"\s*:\s*"|^time=\S+ level=[A-Z]+ msg=)scan\.pass\.finished[" ]`
               |~ `("kind"\s*:\s*"?full\b|^time=.*\bkind=full\b)` |~ `("outcome"\s*:\s*"?(ok|degraded)\b|^time=.*\boutcome=(ok|degraded)\b)` |~ `("judged"\s*:\s*"?[0-9]|^time=.*\bjudged=[0-9])` [72h]
+          )
+          and
+          absent_over_time(
+            {service_name="seadex-scout"} |~ `("msg"\s*:\s*"|^time=\S+ level=[A-Z]+ msg=)(scan\.pass\.finished|store\.file\.open_failed)[" ]`
+              |~ `store_not_saving|store_lost|store\.file\.open_failed` [72h]
           )
         for: 1h
         labels:

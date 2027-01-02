@@ -49,6 +49,9 @@ type keyFile struct {
 	// nil while it is (look), and turn is held by the one look that runs.
 	gone atomic.Pointer[absence]
 	turn chan struct{}
+	// withData reports that the folder of the data is gone now and the key file was in it, for
+	// which the condition store_gone speaks. nil is never.
+	withData func() bool
 }
 
 // useless is what each reason of health.KeyFileUnusable means and what helps.
@@ -123,11 +126,12 @@ func (k *keyFile) create(ctx context.Context, kf *sealed.KeyFile) {
 	}
 }
 
-// absence is that the key file is not in its place: since when, and goneReason's word for what lies
-// there.
+// absence is that the key file is not in its place: since when, goneReason's word for what lies
+// there, and whether the log has a line of it.
 type absence struct {
 	since  time.Time
 	reason string
+	told   bool
 }
 
 // look finds out whether the key file is no longer in its place, or another one lies there, while
@@ -144,17 +148,19 @@ func (k *keyFile) look(ctx context.Context) (gone bool) {
 	case ctx.Err() != nil:
 		return was != nil
 	case is == want:
-		if was != nil && k.gone.CompareAndSwap(was, nil) {
+		if was != nil && k.gone.CompareAndSwap(was, nil) && was.told {
 			slog.InfoContext(ctx, "store.key.back", "detail", "the key file is in its place again", "path", k.path)
 		}
 		return false
 	}
 	found := &absence{since: k.now(), reason: goneReason(err)}
 	if was != nil {
-		found.since = was.since
+		found.since, found.told = was.since, was.told && was.reason == found.reason
 	}
 	// Whoever has put a file back that is not the right one learns it from the next line.
-	if (was == nil || was.reason != found.reason) && k.gone.CompareAndSwap(was, found) {
+	tell := !found.told && !k.goneWithData()
+	found.told = found.told || tell
+	if (was == nil || *was != *found) && k.gone.CompareAndSwap(was, found) && tell {
 		args := []any{"detail", goneWords(found.reason) + ", and seadex-scout alone still has its key. " + wirespec.PutKeyFileBack, "path", k.path, "reason", found.reason}
 		if err != nil {
 			args = append(args, "error", err)
@@ -163,6 +169,8 @@ func (k *keyFile) look(ctx context.Context) (gone bool) {
 	}
 	return true
 }
+
+func (k *keyFile) goneWithData() bool { return k.withData != nil && k.withData() }
 
 // goneReason is one word for what lies in the place of the key file, from the error of inFile.
 func goneReason(err error) string {
@@ -315,9 +323,14 @@ func (k *keyFile) cursors() *sealed.Sealer {
 }
 
 // conditions say that the key file is missing, another one, from before, of no use or taken away.
-func (k *keyFile) conditions() []health.Condition {
+func (k *keyFile) conditions(ctx context.Context) []health.Condition {
 	code, since := k.lost, k.since
-	if at := k.gone.Load(); at != nil {
+	at := k.gone.Load()
+	if at != nil && !at.told && !k.goneWithData() { // the data is back, and nobody has looked since
+		k.look(ctx)
+		at = k.gone.Load()
+	}
+	if at != nil && at.told {
 		code, since = health.KeyFileGone().Name, at.since
 	}
 	if code == "" {

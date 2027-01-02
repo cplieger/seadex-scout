@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -496,6 +497,9 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 		return nil, held, err
 	}
 	key := d.keyOf(ctx, db.db.Files().Set(), kf, kerr)
+	if in, err := filepath.Rel(d.dir, d.keyPath); err == nil && filepath.IsLocal(in) {
+		key.withData = db.db.Gone
+	}
 	if err = d.runSeed(ctx, db.db); err != nil {
 		_ = db.Close()
 		return nil, nil, err
@@ -563,7 +567,9 @@ func compose(ctx context.Context, d *composeDeps) (*composed, *store.OpenError, 
 	}
 	ex := newPassExecutor(c, cadence, open.on(wirespec.ListRunProgress), anew...)
 	c.ex = ex
-	d.schema.health.GoBy(func(stored time.Time) time.Time { return ex.Due(stored, cadence) })
+	d.schema.health.GoBy(func(f *healthstate.ScoutFacts) {
+		f.Deadline, f.LastCompletedFull = ex.Due(f.Deadline, cadence), ex.FullSince(f.LastCompletedFull)
+	})
 	c.observeSchedule()
 	c.watch = arrwatch.New(db.db, arrwatch.Sources{
 		Grabs: d.schema.grabs, Copies: d.schema.view, Health: d.schema.health, FeedItem: grabItem(d.schema.feed),
@@ -1669,7 +1675,7 @@ func holdReach(ctx context.Context, d *composeDeps, oerr *store.OpenError) (*rea
 	kf, kerr := sealed.OpenKeyFile(kctx, d.keyPath)
 	people, perr := oerr.People()
 	re, err := openReach(ctx, d, &reachInputs{
-		db: people, err: perr, key: d.keyOf(ctx, oerr.Files.Set(), kf, kerr), copy: func(context.Context) bool { return true },
+		db: people, err: perr, key: d.keyOf(ctx, oerr.Files.Set(), kf, kerr), held: true, copy: func(context.Context) bool { return true },
 	})
 	return re, kf, err
 }

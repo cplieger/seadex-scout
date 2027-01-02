@@ -53,7 +53,8 @@ type ScoutFacts struct {
 }
 
 // Scout is the scout and scheduler component's rule at now. The time it
-// returns is when a clock gave its verdict, zero for any other verdict.
+// returns is when a clock gave its verdict, zero for any other verdict. No check is late
+// while there is no deadline, since something that has an alert of its own holds them back.
 func Scout(f *ScoutFacts, now time.Time) (Verdict, time.Time) {
 	stale := f.Started
 	if !f.LastCompletedFull.IsZero() {
@@ -63,7 +64,7 @@ func Scout(f *ScoutFacts, now time.Time) (Verdict, time.Time) {
 	switch {
 	case !f.Deadline.IsZero() && now.After(f.Deadline):
 		return Verdict{State: Failing, Reason: "deadline_passed"}, f.Deadline
-	case now.After(stale):
+	case !f.Deadline.IsZero() && now.After(stale):
 		return Verdict{State: Failing, Reason: "full_check_stale"}, stale
 	}
 	switch f.LastRun {

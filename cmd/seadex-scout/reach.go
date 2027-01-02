@@ -40,8 +40,8 @@ type reach struct {
 	// people is nil while its file or its key does not open, which since says.
 	people *signin.Service
 	since  time.Time
-	// lost is since when its file is damaged or gone, zero for a sound one.
-	lost    func() time.Time
+	// lost is since when its file is damaged or gone, and which of both, zero for a sound one.
+	lost    func() (at time.Time, gone bool)
 	certs   *httpserver.Certs
 	trusted *httpserver.TrustedProxies
 	names   httpserver.AuthorityRefusals
@@ -67,11 +67,13 @@ type reachInputs struct {
 	db  *sqlitestore.DB
 	err error
 	key *keyFile
+	// held is that the app's store did not open, so that nothing runs.
+	held bool
 	// copy reports that the app or a backup in its folder holds what people
 	// made, so that a first setup asks everybody for the code.
 	copy func(context.Context) bool
 	// lost is reach's, nil in the hold state, which checks no file.
-	lost func() time.Time
+	lost func() (at time.Time, gone bool)
 }
 
 // openReach opens reach. A sign-in that does not open is one ERROR, and the
@@ -128,7 +130,11 @@ func (r *reach) openPeople(ctx context.Context, d *composeDeps, in *reachInputs)
 		return
 	}
 	r.people, r.since = nil, d.clock.Now()
-	slog.Error("auth.accounts.unavailable", "detail", "nobody can sign in and no API key works until this is repaired and the container restarts; the checks and the Torznab feed go on", "error", err)
+	says := "nobody can sign in and no API key works until this is repaired and the container restarts; the checks and the Torznab feed go on"
+	if in.held {
+		says = "nobody can sign in, no API key works and no check runs until the files of the store can be opened; the line store.file.open_failed says what helps, and whether seadex-scout then goes on by itself"
+	}
+	slog.Error("auth.accounts.unavailable", "detail", says, "error", err)
 }
 
 // authorities are the names the app answers to: those of ALLOWED_HOSTS and of the settings.
@@ -187,9 +193,11 @@ func (r *reach) accounts() *account.Service {
 func (r *reach) conditions(ctx context.Context) []health.Condition {
 	certs, since := r.certs.Facts(), r.since
 	if since.IsZero() && r.lost != nil {
-		since = r.lost()
+		if at, gone := r.lost(); !gone { // for a file that went away store_gone speaks
+			since = at
+		}
 	}
-	return (&healthstate.AccessFacts{AccountsSince: since, Certs: &certs, Proxies: r.trusted.Refused(), Names: r.names, SignIn: slices.Concat(r.key.conditions(), r.open.conditions(), r.ofSignIn(ctx))}).Conditions()
+	return (&healthstate.AccessFacts{AccountsSince: since, Certs: &certs, Proxies: r.trusted.Refused(), Names: r.names, SignIn: slices.Concat(r.key.conditions(ctx), r.open.conditions(), r.ofSignIn(ctx))}).Conditions()
 }
 
 func (r *reach) ofSignIn(ctx context.Context) []health.Condition {
@@ -205,7 +213,11 @@ func (r *reach) ofSignIn(ctx context.Context) []health.Condition {
 
 // accountsLost reports that the people's file cannot be read, is damaged or is gone.
 func (r *reach) accountsLost() bool {
-	return r.people == nil || r.lost != nil && !r.lost().IsZero()
+	if r.people == nil || r.lost == nil {
+		return r.people == nil
+	}
+	at, _ := r.lost()
+	return !at.IsZero()
 }
 
 // lockedOut reports that the owner may not be able to sign in, now or after a restart: the

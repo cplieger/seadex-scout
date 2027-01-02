@@ -75,6 +75,8 @@ const ERROR_CODE: Labels<ErrorCode> = {
   store_unavailable:
     "seadex-scout cannot reach its data right now. Try again in a moment. If it lasts, the status says why.",
   store_damaged: "seadex-scout's store is damaged",
+  store_saves_failing:
+    "The disk below the data folder refuses what seadex-scout writes, so nothing was saved",
   store_full: "The disk is full, so nothing was saved. Free some space, then try again.",
   secret_without_key:
     "seadex-scout's key file cannot be used, so it keeps no key of another app. Put the file right, then restart seadex-scout. All else can be saved.",

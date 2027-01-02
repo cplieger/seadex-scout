@@ -55,7 +55,7 @@ func TestWhatTurnsTheContainerUnhealthy(t *testing.T) {
 		"Sonarr does not answer":               {begins: answers(http.StatusBadGateway), code: "arr_unavailable", rule: "SeadexScoutArrUnavailable"},
 		"Sonarr refuses the key":               {begins: answers(http.StatusUnauthorized), code: "walk_failed", rule: "SeadexScoutFault"},
 		"the key file is taken away":           {begins: keyAway, ends: keyBack, code: "key_file_gone", rule: "SeadexScoutAccessFault"}, // the app still has its key
-		"the folder of the data is taken away": {begins: dataAway, ends: dataBack, code: "store_gone", rule: "SeadexScoutStoreFault", red: []string{"store_gone", "accounts_unavailable"}},
+		"the folder of the data is taken away": {begins: dataAway, ends: dataBack, code: "store_gone", rule: "SeadexScoutStoreFault", red: []string{"store_gone"}},
 		"the folder of the backups is asleep":  {begins: nasAway},
 		"a backup finds its folder taken away": {
 			begins: func(t *testing.T, p *passHarness) { nasAway(t, p); backUp(t, p) },

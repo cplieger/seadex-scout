@@ -44,6 +44,8 @@ var opHarness = store.Op{Name: "test.write"}
 // harnessOptions shapes one harness store.
 type harnessOptions struct {
 	beforeLines func(ctx context.Context)
+	// keyPath is where the key file lies, "" for the folder keys of the data.
+	keyPath string
 	// trustedProxies are the listener's trusted proxies.
 	trustedProxies []string
 	// hosts are the names the app answers to.
@@ -492,7 +494,7 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 		clock:    clock,
 		schema:   s,
 		dir:      p.dir,
-		keyPath:  filepath.Join(p.dir, "keys", "seadex-scout.key"),
+		keyPath:  cmp.Or(o.keyPath, filepath.Join(p.dir, "keys", "seadex-scout.key")),
 		open:     o.storeOptions(p.armed),
 		again:    func() { p.again.Add(1) },
 		upstream: up,

@@ -66,7 +66,7 @@ func settingsBehind(cfg *Config) *wirespec.SettingsBehind {
 	if cfg.Hold != "" {
 		return b
 	}
-	b.File, b.Landed, b.Losses = cfg.File, cfg.Deps.Settings.TakeOver, cfg.Deps.Settings.SettingsLosses
+	b.File, b.Landed, b.Losses, b.KeyGone = cfg.File, cfg.Deps.Settings.TakeOver, cfg.Deps.Settings.SettingsLosses, cfg.KeyGone
 	b.Saved = func(ctx context.Context, tx *sqlitestore.Tx, section string, changed []string, f *settings.Follows) error {
 		return cfg.Deps.Settings.SettingsSaved(store.WithActor(ctx, Who(ctx)), tx, section, changed, f)
 	}

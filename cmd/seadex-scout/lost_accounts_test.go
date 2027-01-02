@@ -90,7 +90,9 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 				p.compose(t, harnessOptions{noSeed: true})
 			}
 
-			reason := func(r string) bool { return strings.HasPrefix(r, "accounts_unavailable: ") }
+			reason := func(r string) bool { // for what was taken away one code speaks
+				return strings.HasPrefix(r, "accounts_unavailable: ") && !how.running || strings.HasPrefix(r, "store_gone: ") && how.running
+			}
 			if got := p.unhealthy(); slices.ContainsFunc(got, reason) != lost {
 				t.Errorf("/healthz says %q, want the accounts among it: %t", got, lost)
 			}

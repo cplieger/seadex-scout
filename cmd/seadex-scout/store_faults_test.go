@@ -376,6 +376,29 @@ func TestDamagedStoreWhileServing(t *testing.T) {
 	wantAPIStore(t, p.c.reads, "over the damaged file", wire.HealthFailing, "store_damaged")
 }
 
+// TestNoCheckIsLateAfterASaveWithAnUnknownEnd: the app waits with its exit for the key file, and
+// until then it takes no save. The condition store_end_unknown tells that, and nothing beside it.
+func TestNoCheckIsLateAfterASaveWithAnUnknownEnd(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	finding, _, _, keys := triageFixture(t, p)
+	p.runComposedExecutor(t)
+	sqltest.LoseTrack(t, p.armed.db, sqltest.Lost)
+	p.dismiss(t, p.ownerSession(t, time.Now()), finding, keys[finding])
+	if out := submit(t, p.c.ex, passes.KindQuick); out.OK {
+		t.Errorf("a check after it = %+v, want none begun", out)
+	}
+	p.clock.advance(4 * time.Hour)
+	p.c.tell(t.Context())
+	wrong, _ := p.c.reads.Wrong(t.Context())
+	var got []string
+	for i := range wrong {
+		got = append(got, wrong[i].Code)
+	}
+	if !slices.Contains(got, sqlitestore.CondUnknown) || slices.Contains(got, status.DeadlinePassed) {
+		t.Errorf("four hours later the conditions are %q, want store_end_unknown and no late check", got)
+	}
+}
+
 // TestTheStoreFolderGoesAway: the folder of the store goes away while the app runs. What is
 // there is still read, each save is refused, no check begins, and no new, empty store is made.
 // The condition stands at GET /api/status, in the metrics and once in the log, and nothing says
@@ -417,7 +440,9 @@ func TestTheStoreFolderGoesAway(t *testing.T) {
 	gone("before", false)
 	late := func(when string, want time.Time) {
 		t.Helper()
-		if slices.ContainsFunc(apiStatus(t, p.c.reads).Conditions.Conditions, func(c httpwire.Condition[status.ConditionCode]) bool { return c.Code == status.DeadlinePassed }) {
+		if slices.ContainsFunc(apiStatus(t, p.c.reads).Conditions.Conditions, func(c httpwire.Condition[status.ConditionCode]) bool {
+			return c.Code == status.DeadlinePassed || c.Code == status.FullCheckStale
+		}) {
 			t.Errorf("%s: GET /api/status says that a check is late", when)
 		}
 		got, _ := p.scrape(t).value(seriesDeadline, nil)
@@ -440,6 +465,8 @@ func TestTheStoreFolderGoesAway(t *testing.T) {
 	gone("without the folder", true)
 	p.clock.advance(20 * time.Hour)
 	late("20 hours without the folder", time.Time{})
+	p.clock.advance(60 * time.Hour)
+	late("80 hours without the folder", time.Time{})
 	if !rec.HasAttr("condition.state.began", "code", sqlitestore.CondGone) || rec.CountLevel(slog.LevelError, "condition.state.began") == 0 {
 		t.Errorf("no ERROR line says that the folder is gone: %v", rec.Messages())
 	}

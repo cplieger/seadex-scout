@@ -69,6 +69,7 @@ func TestScoutRule(t *testing.T) {
 		"failing after a failed pass":                            {fresh(healthstate.RunFailed), v(healthstate.Failing, "pass_failed")},
 		"failing once the deadline passed":                       {deadline, v(healthstate.Failing, "deadline_passed")},
 		"failing once the last full check is over 72 h":          {stale, v(healthstate.Failing, "full_check_stale")},
+		"none is late while checks are held back":                {func() healthstate.ScoutFacts { f := stale; f.Deadline = time.Time{}; return f }(), v(healthstate.OK, "")},
 		"ok at exactly 72 h":                                     {atStale, v(healthstate.OK, "")},
 		"failing with no full check 72 h after the start":        {neverSinceStart, v(healthstate.Failing, "full_check_stale")},
 		"the deadline outranks a failed pass":                    {func() healthstate.ScoutFacts { f := deadline; f.LastRun = healthstate.RunFailed; return f }(), v(healthstate.Failing, "deadline_passed")},

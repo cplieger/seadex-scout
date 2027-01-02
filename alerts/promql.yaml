@@ -149,10 +149,10 @@ groups:
             still there. Bring a backup back with `docker compose run --rm
             seadex-scout store restore <backup>`, or set seadex-scout up anew.
             {{- else if eq $labels.code "store_gone" -}}
-            The store's file was deleted or replaced while seadex-scout runs, or
-            its disk is gone. Put the folder back, and saves go on by
-            themselves. If it is lost, restart the container and take a backup
-            back.
+            Nothing is saved, and maybe nobody can sign in. Bring the disk or the
+            folder back before you restart seadex-scout. The key file usually
+            lies there too: without it the saved passwords cannot be read any
+            more, not even those in your backups.
             {{- else if eq $labels.code "store_damaged" -}}
             A file of the store is damaged. Stop the container and take a
             backup back with `docker compose run --rm seadex-scout store
@@ -456,13 +456,16 @@ groups:
       # A store with no completed full check exports 0, so the clock then
       # counts from the process start rather than from 1970. The `and on`
       # keeps that fallback to targets that export the full-check series, so
-      # another app's process_start_time_seconds never fires this rule.
+      # another app's process_start_time_seconds never fires this rule. There is no
+      # deadline while a full disk or lost data holds the checks back, which has an
+      # alert of its own.
       - alert: SeadexScoutReconcileStalled
         expr: >-
           time() - (seadex_scout_last_full_check_timestamp_seconds > 0
           or (process_start_time_seconds
           and on (job, instance) seadex_scout_last_full_check_timestamp_seconds))
           > 72 * 3600
+          and on (job, instance) seadex_scout_scan_deadline_timestamp_seconds > 0
         for: 1h
         labels:
           severity: warning

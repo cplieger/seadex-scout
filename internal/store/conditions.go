@@ -20,8 +20,12 @@ import (
 func ConditionCodes() health.Codes {
 	files := sqlitestore.ConditionCodes()
 	for i := range files {
-		if files[i].Name == sqlitestore.CondUnreadable { // each reason has words of its own (Helps)
+		switch files[i].Name {
+		case sqlitestore.CondUnreadable: // each reason has words of its own (Helps)
 			files[i].Meaning = "The store could not be opened, so no check runs. The web page and the line store.file.open_failed in the log say why and what helps."
+		case sqlitestore.CondGone: // the one message for the key file in the same folder, too
+			files[i].Meaning = "A file of the store is no longer in its place, so nothing can be saved, and without the file of the accounts nobody can sign in. Bring the disk or the folder back before you restart seadex-scout. " +
+				"The key file usually lies there too: after a restart without it, the saved passwords cannot be read any more, not even those in your backups."
 		}
 	}
 	return slices.Concat(files, backup.ConditionCodes(), settingsCodes())
@@ -91,19 +95,31 @@ func (st *Store) ofSignIn(ctx context.Context) []health.Condition {
 
 func isDamage(c health.Condition) bool { return c.Code == sqlitestore.CondDamaged }
 
+func isGone(c health.Condition) bool { return c.Code == sqlitestore.CondGone }
+
 // PeopleLostAt is since when the people's file is damaged, or was taken away while the app
-// runs, so that nobody can sign in. It is zero for a sound one, and for one that did not open,
-// which the start has told.
-func (st *Store) PeopleLostAt() time.Time {
+// runs, so that nobody can sign in, and gone that it was taken away. It is zero for a sound one,
+// and for one that did not open, which the start has told.
+func (st *Store) PeopleLostAt() (at time.Time, gone bool) {
 	db, err := st.People()
 	if err != nil {
-		return time.Time{}
+		return time.Time{}, false
 	}
 	s, _ := db.State(context.Background()) // what is known stands beside the error
-	if i := slices.IndexFunc(s.Conditions, func(c health.Condition) bool { return isDamage(c) || c.Code == sqlitestore.CondGone }); i >= 0 {
-		return s.Conditions[i].Since
+	if i := slices.IndexFunc(s.Conditions, func(c health.Condition) bool { return isDamage(c) || isGone(c) }); i >= 0 {
+		return s.Conditions[i].Since, isGone(s.Conditions[i])
 	}
-	return time.Time{}
+	return time.Time{}, false
+}
+
+// Gone reports that the app's file was taken away while the app runs, for which store_gone stands.
+func (st *Store) Gone() bool {
+	db, err := st.files.Set().DB(FileName)
+	if err != nil {
+		return false
+	}
+	s, _ := db.State(context.Background())
+	return slices.ContainsFunc(s.Conditions, isGone)
 }
 
 // Check reads both files whole and answers each fault found, which the library logs.

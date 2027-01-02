@@ -794,7 +794,7 @@ func (c *composed) refuseSecret(ctx context.Context, sq *sqlitestore.Tx, section
 		if err != nil {
 			return err
 		}
-		if stored[n].State == libsettings.Usable && c.reach.key.look(ctx) {
+		if stored[n].State == libsettings.Usable && c.reach.key.gone.Load() != nil { // as the look before the save found it
 			return &httpwire.Error{Code: settingsapi.CodeNoKey, Message: wirespec.PutKeyFileBack}
 		}
 	}

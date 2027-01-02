@@ -452,6 +452,14 @@ func (e *Executor) Due(stored time.Time, src *CadenceSource) time.Time {
 	return latest(stored, now)
 }
 
+// FullSince is last, the end of the last full check as the store has it, or the end of the last hold
+// when that is later: from then on a full check counts as late.
+func (e *Executor) FullSince(last time.Time) time.Time {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return latest(last, e.resumed)
+}
+
 // Overdue reports that no pass has finished by its deadline at now. A start counts it anew,
 // since the server can have been off.
 func (e *Executor) Overdue(src *CadenceSource, now time.Time) bool {
@@ -669,9 +677,10 @@ func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request], req Re
 		return e.notRun(ctx, req, rec.Started, LostStore)
 	}
 	err := e.write(rec.ID, OpRunStart, func(tx *store.Tx) error { return e.runs.Begin(tx, &rec) })
-	if errors.Is(err, store.ErrStopping) {
+	if errors.Is(err, store.ErrStopping) && (ctx.Err() != nil || !e.rings(ctx)) {
 		// The process is exiting after an unknown commit: the pass would fetch
-		// only to have its publish refused, so it ends as a shutdown ends it.
+		// only to have its publish refused, so it ends as a shutdown ends it. One that
+		// waits with its exit for the key file holds its passes back below.
 		e.ended(ctx, req)
 		e.changed()
 		e.finish(req, &Finish{At: e.clock.Now(), Result: ResultInterrupted})

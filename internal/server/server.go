@@ -7,10 +7,12 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -139,7 +141,7 @@ func (s *Server) routes() (http.Handler, error) {
 		if err != nil {
 			return nil, err
 		}
-		api, s.api, s.names, s.errors = s.waitsForKeyFile(a), a, names, httpwire.ListenerResponder(wirespec.Catalog, a)
+		api, s.api, s.names, s.errors = s.keyFileFirst(a), a, names, httpwire.ListenerResponder(wirespec.Catalog, a)
 	}
 	s.names.QueryParams = append(s.names.QueryParams, indexer.KeyParam)
 	mux.Handle(wirespec.Prefix+"/", api)
@@ -152,24 +154,44 @@ func (s *Server) routes() (http.Handler, error) {
 	return mux, nil
 }
 
-// needKeyFile are the calls that wait for the key file: they keep a new authenticator app, which
-// the next start could not open.
-var needKeyFile = []string{"/auth/totp/begin", "/auth/totp/finish", "/auth/pending/totp/begin", "/auth/pending/totp/finish"}
+// newApps are the calls that begin a new authenticator app, which the next start could not open
+// while only the app's memory has the key of the key file.
+var newApps = []string{"/auth/totp/begin", "/auth/pending/totp/begin"}
 
-// waitsForKeyFile has api refuse the calls of needKeyFile while KeyGone.
-func (s *Server) waitsForKeyFile(api http.Handler) http.Handler {
+// keyFileFirst has api begin no new authenticator app while KeyGone, and say why. Whoever may not
+// begin one hears only that.
+func (s *Server) keyFileFirst(api http.Handler) http.Handler {
 	if s.cfg.KeyGone == nil {
 		return api
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path, _ := strings.CutPrefix(r.URL.Path, wirespec.Prefix)
-		if slices.Contains(needKeyFile, path) && s.cfg.KeyGone(r.Context()) {
+		if !slices.Contains(newApps, path) || !s.cfg.KeyGone(r.Context()) {
+			api.ServeHTTP(w, r)
+			return
+		}
+		would := answer{header: http.Header{}, status: http.StatusOK}
+		api.ServeHTTP(&would, r)
+		if would.status < 300 {
 			writeError(w, r, &httpwire.Error{Code: access.CodeTOTPDisabled, Message: wirespec.PutKeyFileBack})
 			return
 		}
-		api.ServeHTTP(w, r)
+		maps.Copy(w.Header(), would.header)
+		w.WriteHeader(would.status)
+		_, _ = w.Write(would.body.Bytes()) // whoever asked may be gone
 	})
 }
+
+// answer is an answer that nobody has got yet.
+type answer struct {
+	header http.Header
+	body   bytes.Buffer
+	status int
+}
+
+func (a *answer) Header() http.Header         { return a.header }
+func (a *answer) Write(b []byte) (int, error) { return a.body.Write(b) }
+func (a *answer) WriteHeader(status int)      { a.status = status }
 
 // Moved says that part has changed, a topic of the store or one of wirespec's
 // lists, so that each open page reads again what shows it. persons are who

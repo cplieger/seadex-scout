@@ -191,6 +191,8 @@ Until the file is back, seadex-scout does nothing that needs a restart or that a
 - `admin new-key` refuses, because the key is not lost yet.
 - No finished check and no old backup is deleted. Every backup stays for one more day after the file is back.
 
+When the whole data folder goes away, the key file goes with it. `SeadexScoutStoreFault` with the code `store_gone` tells both then. Bring the folder back before you restart.
+
 One case needs the restart: the folder that you mount was itself deleted on the server and made anew. The running container still sees the deleted folder, and nobody can put a file into that one, `docker cp` included. So the alert stays with the reason `missing` although your copy is in the new folder. Make sure that the copy is there, is the right one and has its owner, then restart.
 
 If you have no copy, nothing is lost as long as seadex-scout runs. After a restart, [make a new key file](#when-the-key-file-is-gone) and type the keys again.

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -161,6 +162,15 @@ func TestTheKeyFileGoesAway(t *testing.T) {
 			}
 			w = b.ask(t, http.MethodPost, "/api/auth/totp/begin", `{}`)
 			refused("a new authenticator app", w, http.StatusForbidden, "auth_totp_disabled")
+			for _, path := range []string{"/api/auth/totp/begin", "/api/auth/pending/totp/begin", "/api/backups/restore", "/api/settings/sonarr"} { // nobody else learns of it
+				method, body := http.MethodPost, `{"ticket":"made-up"}`
+				if strings.HasSuffix(path, "sonarr") {
+					method = http.MethodPut
+				}
+				if w := p.atHomeBrowser().ask(t, method, path, body); w.Code != http.StatusUnauthorized || strings.Contains(w.Body.String(), first) {
+					t.Errorf("without a sign-in %s = %d %s, want 401", path, w.Code, w.Body)
+				}
+			}
 			if n := p.again.Load(); n != 0 {
 				t.Fatalf("the app has begun to start again %d times", n)
 			}
@@ -183,6 +193,101 @@ func TestTheKeyFileGoesAway(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAKeyFolderThatHangsHoldsNoOtherSave: the look at the key file for a new secret comes before
+// the turn of its save.
+func TestAKeyFolderThatHangsHoldsNoOtherSave(t *testing.T) {
+	t.Parallel()
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	owner := p.ownerSession(t, time.Now())
+	key := p.c.reach.key
+	key.turn <- struct{}{} // a look that has no answer
+	defer func() { <-key.turn }()
+	is := section[settings.ArrConnection](t, p, owner, settings.SectionSonarr)
+	filters := section[settings.Filters](t, p, owner, settings.SectionFilters)
+	ctx, giveUp := context.WithCancel(t.Context())
+	defer giveUp()
+	waits := make(chan struct{})
+	go func() {
+		defer close(waits)
+		r := p.request(t, owner, http.MethodPut, "/api/settings/"+settings.SectionSonarr, sectionBody(t, is.Value, "api_key", "made-up-new-key")).WithContext(ctx)
+		r.Header.Set("If-Match", strconv.Quote(is.Tag))
+		p.serveDaemon(t, r)
+	}()
+	time.Sleep(300 * time.Millisecond) // the save of the secret waits by now
+	if w := p.putSection(t, owner, settings.SectionFilters, filters.Tag, wholeFilters(&settings.Filters{RequireDualAudio: true})); w.Code != http.StatusOK {
+		t.Errorf("another save = %d %s, want 200", w.Code, w.Body)
+	}
+	select {
+	case <-waits:
+		t.Error("another save waited for the look at the key file")
+	default:
+	}
+	giveUp()
+	<-waits
+}
+
+// TestTheDataGoesAwayWithItsKeyFile: one message tells both, since whoever follows it brings both
+// back. The key file has its own one once the data is back without it, and at all times where it
+// lies elsewhere.
+func TestTheDataGoesAwayWithItsKeyFile(t *testing.T) {
+	rec := capture.Default(t)
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	p.owner(t)
+	away := filepath.Join(t.TempDir(), "away")
+	if err := os.Mkdir(away, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	live, keys := store.LiveDir(p.deps.dir), filepath.Dir(p.deps.keyPath)
+	take := func(dir string) { moveFile(t, dir, filepath.Join(away, filepath.Base(dir))) }
+	back := func(dir string) { moveFile(t, filepath.Join(away, filepath.Base(dir)), dir) }
+	want := func(when string, lines int, codes ...string) {
+		t.Helper()
+		var got []string
+		wrong, _ := p.c.reads.Wrong(t.Context())
+		for i := range wrong {
+			got = append(got, strings.TrimSuffix(wrong[i].Code+" "+wrong[i].ID, " "))
+		}
+		if slices.Sort(got); !slices.Equal(got, codes) {
+			t.Errorf("%s the conditions are %q, want %q", when, got, codes)
+		}
+		if n := rec.CountLevel(slog.LevelError, "store.key.gone"); n != lines {
+			t.Errorf("%s %d lines tell of the key file, want %d", when, n, lines)
+		}
+	}
+	want("before it", 0)
+	for range 2 {
+		take(live)
+		take(keys)
+		p.c.reach.key.look(t.Context())
+		want("with all of it away", 0, "store_gone accounts", "store_gone seadex-scout")
+		if !p.c.reach.lockedOut() {
+			t.Error("something may go by its age though a restart would lose the key")
+		}
+		back(live)
+		back(keys)
+		want("with all of it back", 0)
+	}
+	take(live)
+	take(keys)
+	p.c.reach.key.look(t.Context())
+	back(live)
+	want("with the data back alone", 1, "key_file_gone")
+	back(keys)
+	p.c.reach.key.look(t.Context())
+	want("with the key file back", 1)
+
+	p.close(t)
+	p.deps.keyPath = filepath.Join(t.TempDir(), "elsewhere", "seadex-scout.key")
+	moveFile(t, keys, filepath.Dir(p.deps.keyPath))
+	p.compose(t, harnessOptions{noSeed: true, keyPath: p.deps.keyPath})
+	take(live)
+	if err := os.Remove(p.deps.keyPath); err != nil {
+		t.Fatal(err)
+	}
+	p.c.reach.key.look(t.Context())
+	want("with a key file that lay elsewhere", 2, "key_file_gone", "store_gone accounts", "store_gone seadex-scout")
 }
 
 // TestTheLogSaysWhatIsWrongWithAFileThatWasPutBack: whoever put a file back that is not the right one has
