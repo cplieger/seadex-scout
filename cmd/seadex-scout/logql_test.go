@@ -57,8 +57,8 @@ var worked = map[string]string{"func sayUnread": "settings.section.unread", "fun
 
 // linesInBothForms writes each line into out as JSON and as text, as the app would.
 func linesInBothForms(out *bytes.Buffer) slog.Handler {
-	asJSON, _ := slogx.NewHandler(slogx.Options{Format: slogx.JSON, Output: out})
-	asText, _ := slogx.NewHandler(slogx.Options{Format: slogx.Text, Output: out})
+	asJSON, _, _ := slogx.NewHandler(slogx.Options{Format: slogx.JSON, Output: out})
+	asText, _, _ := slogx.NewHandler(slogx.Options{Format: slogx.Text, Output: out})
 	return errorKindHandler{slog.NewMultiHandler(asJSON, asText)}
 }
 

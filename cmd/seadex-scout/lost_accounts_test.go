@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -129,6 +130,7 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 			}
 			care := func() (runs, files int) {
 				t.Helper()
+				lookAtBackups(t.Context(), p.c.db.db.Files()) // as the nights do each minute
 				time.Sleep(1100 * time.Millisecond)
 				if _, err := p.c.db.db.Files().Backups.Run(t.Context(), backup.ByHand, "anna"); err != nil {
 					t.Errorf("a backup once it is over: %v", err)
@@ -148,6 +150,15 @@ func TestNothingGoesWhileTheAccountsAreLost(t *testing.T) {
 			p.reopen(t, harnessOptions{noSeed: true})
 			stay("23 hours and a restart later")
 			p.clock.advance(2 * time.Hour)
+			p.close(t)
+			over, err := json.Marshal(map[string]time.Time{"over": time.Now().Add(-25 * time.Hour)})
+			if err == nil { // the library counts the day by the clock of the system
+				err = os.WriteFile(filepath.Join(store.LiveDir(p.dir), "keep-all.json"), over, 0o600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.compose(t, harnessOptions{noSeed: true})
 			if checks, files := care(); checks != 0 || files != 2 {
 				t.Errorf("a day after it was over %d finished checks and %d backup files are left, want none and one of each file", checks, files)
 			}

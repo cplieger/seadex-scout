@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/httpclient/v2"
@@ -29,8 +30,33 @@ import (
 	"github.com/cplieger/go/ownersock"
 	"github.com/cplieger/go/sqlitestore"
 	libsettings "github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/go/storewire/settingsapi"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
+
+// TestASecretInsideAnotherValueStaysHidden: in JSON a struct or a list shows its fields, so each type
+// that holds a secret hides it by itself, in both forms of the log.
+func TestASecretInsideAnotherValueStaysHidden(t *testing.T) {
+	const made = "made-up-sentinel"
+	var key settings.Key
+	if err := json.Unmarshal([]byte(`"`+made+`"`), &key); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	l := slog.New(linesInBothForms(&out))
+	for name, v := range map[string]any{
+		"a stored secret": settings.Secret{Value: masked.NewSecret(made)}, "the key of an arr": settings.ArrSecrets{APIKey: key},
+		"those of the indexer": settings.IndexerSecrets{ProwlarrKey: key, ABPasskey: key}, "a key": key,
+		"a save": settingsapi.Save[settings.ArrConnection, settings.ArrSecrets]{Secrets: settings.ArrSecrets{APIKey: key}},
+	} {
+		out.Reset()
+		l.Info("probe", "value", v, "inside", struct{ In any }{v}, "list", []any{v}, slog.Group("group", "value", v))
+		if strings.Contains(out.String(), made) {
+			t.Errorf("%s is in the log: %s", name, out.String())
+		}
+	}
+}
 
 // TestErrorAttrIsKind: through the composition root's
 // handler, an error-valued attribute names its kind and none of the error's

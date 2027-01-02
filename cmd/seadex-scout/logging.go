@@ -44,7 +44,7 @@ func installLogger() {
 // logger; every logger v3 builds or hands a library derives from it. Both formats
 // render the record time in UTC (slogx.UTCTime).
 func setLogger(opts slogx.Options) {
-	h, level := slogx.NewHandler(opts)
+	h, level, _ := slogx.NewHandler(opts)
 	logLevel = level
 	slog.SetDefault(slog.New(errorKindHandler{h}))
 }
@@ -53,7 +53,7 @@ func setLogger(opts slogx.Options) {
 // is unset or unrecognized, and writes the first line of a start. An unrecognized value is
 // warned of, through the installed handler, by the variable's name only.
 func setupLogging(out io.Writer) {
-	format, formatOK := slogx.ParseFormat(envx.String(envLogFormat), slogx.JSON)
+	format, formatOK := slogx.ParseFormat(envx.String(envLogFormat))
 	setLogger(slogx.Options{Format: format, Output: out})
 	lifecycle.Begin(nil, program, buildName())
 	if !formatOK {

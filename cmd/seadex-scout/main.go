@@ -481,7 +481,6 @@ func onTrigger(ln net.Listener, serve func(net.Listener) error) <-chan struct{} 
 		if ln == nil {
 			return
 		}
-		defer func() { _ = ln.Close() }() // waits for the one of serve, which still removes the socket
 		if err := serve(ln); err != nil {
 			slog.Warn("poll.socket.stopped", "detail", "poll does not work until the next start", "error", err)
 		}

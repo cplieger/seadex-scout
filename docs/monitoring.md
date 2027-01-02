@@ -130,7 +130,7 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 
 ### Every line
 
-`msg` is the name of a line and never changes with the case, so search for it. `detail` says more where the name does not. These are the lines of seadex-scout itself. A name that is not here comes from one of [the libraries it is built on](https://github.com/cplieger/go), such as `httpserver.request.answered`.
+`msg` is the name of a line and never changes with the case, so search for it. `detail` says more where the name does not. These are the lines of seadex-scout itself. A name that is not here comes from one of [the libraries it is built on](https://github.com/cplieger/go), such as `httpserver.request.answered`. Each line about a request names the address it came from, in `client_ip`.
 
 #### Parts that are degraded
 

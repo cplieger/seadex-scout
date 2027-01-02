@@ -33,7 +33,7 @@ func ConditionCodes() health.Codes {
 		unreadable,
 		own(string(ReasonFormat), "The store could not be opened, because another version wrote it."+holdHelps),
 		own(string(ReasonUpdateFailed), "The store could not be opened, because an update of it did not go through."+holdHelps),
-	}, sqlitestore.ConditionCodes(), backup.ConditionCodes(), settingsCodes())
+	}, slices.DeleteFunc(sqlitestore.ConditionCodes(), func(c health.Code) bool { return c.Name == unreadable.Name }), backup.ConditionCodes(), settingsCodes())
 }
 
 func settingsCodes() health.Codes {
