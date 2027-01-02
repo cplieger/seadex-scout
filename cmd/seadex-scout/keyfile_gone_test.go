@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -255,6 +256,31 @@ func TestTheLoopsLookAtTheKeyFile(t *testing.T) {
 		if _, access := heldLook(held, re)(t.Context()); !gone(slices.DeleteFunc(access, func(c health.Condition) bool { return c.Code == "accounts_unavailable" })) {
 			t.Errorf("the conditions = %+v, want key_file_gone", access)
 		}
+	})
+	t.Run("the running app, each minute", func(t *testing.T) {
+		up := newUpstreamFakes(t)
+		synctest.Test(t, func(t *testing.T) {
+			p := newPassHarness(t, up, harnessOptions{inBubble: true})
+			ctx, stop := context.WithCancel(t.Context())
+			var loops sync.WaitGroup
+			loops.Go(func() { _ = p.deps.marks.Run(ctx) })
+			loops.Go(func() { runFeedWatch(ctx, p.c) })
+			defer func() { stop(); loops.Wait() }()
+			aside := filepath.Join(p.dir, "aside.key")
+			for range 3 {
+				time.Sleep(10*time.Minute + 20*time.Second)
+				moveFile(t, p.deps.keyPath, aside)
+				time.Sleep(61 * time.Second)
+				if got := p.c.reach.conditions(t.Context()); !gone(got) {
+					t.Errorf("a minute after the file went the conditions = %+v, want key_file_gone", got)
+				}
+				moveFile(t, aside, p.deps.keyPath)
+				time.Sleep(61 * time.Second)
+				if got := p.c.reach.conditions(t.Context()); len(got) != 0 {
+					t.Errorf("a minute after it is back the conditions = %+v, want none", got)
+				}
+			}
+		})
 	})
 	t.Run("the running app", func(t *testing.T) {
 		p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})

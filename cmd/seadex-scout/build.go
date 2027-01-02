@@ -848,8 +848,8 @@ func observeFinish(h *healthstate.Tables, sc *scout.Scout, st *scout.StoreState,
 			return err
 		}
 		if f.Standing == nil && f.Result != passes.ResultInterrupted && !l.CompletedFull.IsZero() {
-			if f.Standing, err = st.Standing(tx); err != nil {
-				return err
+			if f.Standing, err = st.Standing(tx); err != nil { // settings that cannot be read, for which the check has failed
+				slog.Debug("scan.standing.unread", "detail", "the last line of the check has no numbers of what there is to do", "error", err)
 			}
 		}
 		return h.ObserveSeaDex(tx, sc.SeaDexLatches(stored), f.At)
@@ -1291,13 +1291,13 @@ var opObserveFeed = store.Op{Name: "feed.observe"}
 // again goes into the log.
 func runFeedWatch(ctx context.Context, c *composed) {
 	lp := c.loops.feed
-	var looked time.Time
+	minute := true // at the start, and then on each tick of the loop
 	for {
 		c.takeOwed(ctx)
-		if now := c.clock.Now(); now.Sub(looked) >= keyLookEvery {
-			looked = now
+		if minute {
 			c.reach.key.look(ctx)
 		}
+		minute = false
 		c.copies.noteSignIn(ctx)
 		c.tell(ctx)
 		lp.Beat()
@@ -1307,6 +1307,7 @@ func runFeedWatch(ctx context.Context, c *composed) {
 		case <-ctx.Done():
 			return
 		case <-lp.C():
+			minute = true
 		case <-c.indexer.facts.News():
 		case <-c.news:
 		}
