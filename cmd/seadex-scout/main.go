@@ -273,7 +273,11 @@ func runPollClient(ctx context.Context, flags []string, socket string) int {
 		slog.Info("poll.pass.finished", "kind", kind, "reason", final.Reason, "duration_ms", final.DurationMs)
 		return 0
 	case err == nil:
-		slog.Warn("poll.pass.failed", "kind", kind, "reason", final.Reason, "duration_ms", final.DurationMs)
+		attrs := []any{"kind", kind, "reason", final.Reason, "duration_ms", final.DurationMs}
+		if says := noPassSays(final.Reason); says != "" {
+			attrs = append(attrs, "detail", says)
+		}
+		slog.Warn("poll.pass.failed", attrs...)
 	// Submit wraps the dial error, and an owner-only socket refuses another
 	// uid with EACCES under the same ErrUnreachable a missing daemon gives.
 	case errors.Is(err, syscall.EACCES):
@@ -291,6 +295,22 @@ func runPollClient(ctx context.Context, flags []string, socket string) int {
 		slog.Error("poll.request.unsent", "error", err)
 	}
 	return 1
+}
+
+// noPassSays is what somebody does who asked for a check that did not run for reason, "" for one
+// that ran.
+func noPassSays(reason string) string {
+	switch store.Reason(reason) {
+	case store.ReasonUnreadable, store.ReasonFormat, store.ReasonUpdateFailed:
+		return "the store cannot be opened, so no check runs; the line store.file.open_failed in the container's log says what helps"
+	}
+	switch reason {
+	case passes.LostStore:
+		return "the data is gone, and no check runs before somebody has brought a backup back or set seadex-scout up anew; the line store.data.missing in the container's log says how"
+	case passes.NotSaving:
+		return "nothing can be saved, so no check runs; the container's log says why"
+	}
+	return ""
 }
 
 // --- Daemon mode: passes, the trigger socket and the listener ---
@@ -384,7 +404,7 @@ func run(dir string, held int) (err error) {
 
 	cadence, ex := c.cadence, c.ex
 	defer startTestControl(ctx, ex)()
-	triggerDone := serveTrigger(ctx, ex, triggerLn)
+	triggerDone := onTrigger(triggerLn, func(ln net.Listener) error { return ex.Serve(ctx, ln) })
 	first := c.firstPass(ctx, deps.open.Build)
 
 	// Healthy on boot: the first pass runs as the timer's first wake, so a slow
@@ -437,16 +457,16 @@ func (c *composed) serving(ctx context.Context, serves bool) {
 	}
 }
 
-// serveTrigger runs ex.Serve on ln in a goroutine; the returned channel closes
+// onTrigger runs serve on ln in a goroutine; the returned channel closes
 // when it returns, at once when ln is nil.
-func serveTrigger(ctx context.Context, ex *passes.Executor, ln net.Listener) <-chan struct{} {
+func onTrigger(ln net.Listener, serve func(net.Listener) error) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		if ln == nil {
 			return
 		}
-		if err := ex.Serve(ctx, ln); err != nil {
+		if err := serve(ln); err != nil {
 			slog.Warn("poll.socket.stopped", "detail", "poll does not work until the next start", "error", err)
 		}
 	}()
@@ -504,8 +524,7 @@ const longestHold = 60
 // open: then it answers errOpensNow, one minute after the start at the earliest and after twice as
 // many as the last time where that did not help, before times. People still sign in and the
 // admin commands work, and what needs the store answers that it cannot be
-// opened. No pass runs, so the trigger socket closes at once. It releases
-// held's lock when it returns.
+// opened, each request for a pass too. It releases held's lock when it returns.
 func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sockets daemonSockets, before int) error {
 	defer func() { _ = held.Release() }()
 	ctx, end := context.WithCancel(ctx)
@@ -534,14 +553,12 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 		sockets.close()
 		return err
 	}
-	if sockets.trigger != nil {
-		_ = sockets.trigger.Close()
-	}
 	listeners, err := srv.Listen(ctx)
 	if err != nil {
 		sockets.close()
 		return err
 	}
+	triggerDone := onTrigger(sockets.trigger, func(ln net.Listener) error { return passes.RefuseTrigger(ctx, ln, string(held.Reason)) })
 	adminDone := serveAdmin(ctx, sockets.admin, re)
 	stopListener := startListener(ctx, listeners)
 	re.sayHowToSetUp(ctx)
@@ -551,6 +568,7 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 	end()
 	stopListener()
 	<-adminDone
+	<-triggerDone
 	if !opens {
 		return nil
 	}

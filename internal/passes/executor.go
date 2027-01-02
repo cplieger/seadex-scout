@@ -598,7 +598,7 @@ func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request], req Re
 	rec, pass := e.record(req, nil), ref.pass
 	e.mu.Unlock()
 	if e.db.Lost() { // a check of nothing would look as if all were well, and begin the feed anew
-		return e.notRun(ctx, req, rec.Started, lostStore)
+		return e.notRun(ctx, req, rec.Started, LostStore)
 	}
 	err := e.write(rec.ID, OpRunStart, func(tx *store.Tx) error { return e.runs.Begin(tx, &rec) })
 	if errors.Is(err, store.ErrStopping) {
@@ -613,7 +613,7 @@ func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request], req Re
 		if !store.NoSaves(err) {
 			e.notBegun.Log(ctx, slog.Default(), slog.LevelWarn, "", "scan.pass.not_begun", "detail", "no check begins while its start cannot be saved", "kind", req.Kind, "error", err)
 		}
-		return e.notRun(ctx, req, rec.Started, notSaving)
+		return e.notRun(ctx, req, rec.Started, NotSaving)
 	}
 	out := guarded(req.Kind, func() Outcome { return e.run(runContext(pass, rec.ID), req) })
 	finished, took := e.clock.Now(), time.Since(ran)
@@ -638,8 +638,8 @@ func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request], req Re
 // Why a pass that was asked for did not run: the store takes no saves, or it is in the place of
 // one that is gone and nobody has chosen yet how to go on.
 const (
-	notSaving = "store_not_saving"
-	lostStore = "store_lost"
+	NotSaving = "store_not_saving"
+	LostStore = "store_lost"
 )
 
 // notRun ends req, whose pass would be for nothing. Nobody can expect one then, so the deadline

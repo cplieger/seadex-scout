@@ -132,6 +132,9 @@ func TestADamagedStoreHoldsTheProgram(t *testing.T) {
 			t.Fatalf("GET /healthz = %d %s 15 seconds after the start, want 503 for store_unreadable alone; output:\n%s", code, body, d.logs.output())
 		}
 	}
+	if code, out := run(t, binary, u.env(dir), nil, "poll"); code != 1 || !strings.Contains(out, "the store cannot be opened") {
+		t.Errorf("poll: exit %d, want 1 and that the store cannot be opened; output:\n%s", code, out)
+	}
 	if !d.running() {
 		t.Fatalf("the program has ended; output:\n%s", d.logs.output())
 	}

@@ -63,7 +63,7 @@ The feed runs its checks in the order of this table, and the first check that fa
 | Plain HTTP | A caller on port `29302` that is not another machine of your home network | `900` | says that the feed answers there only to the home network | `200` |
 | Path | A path with a doubled slash or a `.` or `..` segment, such as `/nyaa//api` | `900` | `request path is not canonical` | `200` |
 | Store | Any request while the store cannot be opened | none: plain text, not a Torznab answer | names the fault | `503` |
-| Setup | Any request while no Prowlarr Torznab URL is set | `910` | `API Disabled:` and the step to take | `200` |
+| Setup | Any request while no Prowlarr Torznab URL is set | `910` | `API Disabled:` and the step to take. While seadex-scout's data is gone it says that, because the settings of the feed went with it | `200` |
 | Key | A request without a key past the first 10 in a burst | `900` | `Request limit reached` | `429`, with `Retry-After` |
 | Key | Any request with a key, the right one too, from an address that sent [ten wrong keys](hardening.md#wrong-feed-keys) within 15 minutes | `900` | `Request limit reached` | `429`, with `Retry-After` |
 | Key | Any request while no feed key exists | `910` | `API Disabled:` and the step to take | `200` |

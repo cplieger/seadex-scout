@@ -168,6 +168,9 @@ type Config struct {
 	// TrustedProxies answers the reverse proxies whose X-Forwarded-For names the
 	// caller, the set the UI tree resolves its callers over.
 	TrustedProxies func() []netip.Prefix
+	// Lost reports that the app's data is gone, and with it the settings of the feed, until
+	// somebody has chosen how to go on. nil is never.
+	Lost func() bool
 }
 
 // wiring builds the upstreams one captured configuration queries, for the
@@ -236,6 +239,8 @@ type Indexer struct {
 	keys KeyVerifier
 	// wire builds each request's upstream from its captured configuration.
 	wire *wiring
+	// lost is Config.Lost.
+	lost func() bool
 	// trusted is Config.TrustedProxies (clientIP).
 	trusted func() []netip.Prefix
 }
@@ -256,6 +261,7 @@ func New(cfg *Config, log *slog.Logger, client *http.Client) *Indexer {
 		keys:    cfg.Keys,
 		feed:    cfg.Feed,
 		trusted: cfg.TrustedProxies,
+		lost:    cfg.Lost,
 	}
 	if ix.now == nil {
 		ix.now = time.Now

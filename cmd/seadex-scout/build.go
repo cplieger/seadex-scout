@@ -1076,6 +1076,7 @@ func buildIndexer(db *openedStore, s *storeSchema, ups *indexer.Upstreams, prowl
 		Keys:           s.feedKeys.Verifier(db.db),
 		Feed:           feed,
 		TrustedProxies: trusted,
+		Lost:           db.db.Lost,
 		Now:            now,
 		Upstreams:      *ups,
 	}, indexerLogger(slog.Default()), prowlarr)

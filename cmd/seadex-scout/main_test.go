@@ -42,6 +42,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
@@ -1025,6 +1026,38 @@ func TestPollExitCode(t *testing.T) {
 			}
 			if tc.outcome.Reason != "" && !rec.AttrContains("", "reason", tc.outcome.Reason) {
 				t.Errorf("no line names the failed pass's reason %q: %v", tc.outcome.Reason, rec.Records())
+			}
+		})
+	}
+}
+
+// TestPollSaysWhyNoCheckRuns: an app that cannot run a check is there and says why, so poll sends
+// nobody to start the container.
+func TestPollSaysWhyNoCheckRuns(t *testing.T) {
+	for reason, says := range map[string]string{
+		string(store.ReasonUnreadable):   "the store cannot be opened",
+		string(store.ReasonFormat):       "the store cannot be opened",
+		string(store.ReasonUpdateFailed): "the store cannot be opened",
+		passes.LostStore:                 "the data is gone",
+		passes.NotSaving:                 "nothing can be saved",
+	} {
+		t.Run(reason, func(t *testing.T) {
+			rec := capture.Default(t)
+			sock := filepath.Join(t.TempDir(), "run", "trigger.sock")
+			ln, err := passes.ListenTrigger(sock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, stop := context.WithCancel(t.Context())
+			done := onTrigger(ln, func(ln net.Listener) error { return passes.RefuseTrigger(ctx, ln, reason) })
+			defer func() { stop(); <-done }()
+			for range 2 {
+				if code := runPollClient(t.Context(), nil, sock); code != 1 {
+					t.Errorf("exit = %d, want 1", code)
+				}
+			}
+			if n := rec.CountLevel(slog.LevelWarn, "poll.pass.failed"); n != 2 || !rec.HasAttr("poll.pass.failed", "reason", reason) || !rec.AttrContains("poll.pass.failed", "detail", says) {
+				t.Errorf("%d lines for two polls, want both with %s and %q: %v", n, reason, says, rec.Records())
 			}
 		})
 	}

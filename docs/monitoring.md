@@ -194,7 +194,7 @@ seadex-scout writes its log to standard output, as JSON by default or as text wi
 | `poll.socket.stopped` | warn | `poll` does not work until the next start |
 | `poll.pass.progressed` | info | Written by `poll` itself: `event` is `queued`, `started` or `done` |
 | `poll.pass.finished` | info | Written by `poll` itself: the check ended well |
-| `poll.pass.failed` | warn | Written by `poll` itself: the check failed, and `reason` says why |
+| `poll.pass.failed` | warn | Written by `poll` itself: the check failed or could not run, and `reason` says why. For one that could not run, `detail` says what keeps it |
 | `poll.socket.refused` | error | Written by `poll` itself: another user than that of the container ran it |
 | `poll.socket.unanswered` | error | Written by `poll` itself: seadex-scout does not run |
 | `poll.connection.lost` | error | Written by `poll` itself: the connection ended before the check did |

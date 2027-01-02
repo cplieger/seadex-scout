@@ -35,6 +35,9 @@ const feedKeyNotSet = "no feed key set: create one in Settings → Indexer"
 // notSetUp is the API Disabled reason while no Prowlarr Torznab URL is set.
 const notSetUp = "the Torznab feed is not set up; set a Prowlarr Torznab URL in Settings → Indexer"
 
+// dataLost is the API Disabled reason while the data is gone, and the feed's settings with it.
+const dataLost = "seadex-scout's data is gone, so it serves no feed; bring a backup back or set it up anew, as its log says"
+
 // unusableABPasskey reports whether ab_passkey cannot build a grabbable
 // AnimeBytes link, which takes the documented empty-passkey path and leaves
 // the ab scope not configured. Only emptiness is checked: a save refuses a
@@ -117,7 +120,11 @@ func (ix *Indexer) admit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a := &admission{cfg: ix.wire.ups.Live()}
 		if !a.cfg.Configured() {
-			writeDisabled(w, notSetUp)
+			why := notSetUp
+			if ix.lost != nil && ix.lost() {
+				why = dataLost
+			}
+			writeDisabled(w, why)
 			return
 		}
 		a.key, a.err = ix.verifyKey(r.Context(), r.URL.Query().Get(KeyParam))

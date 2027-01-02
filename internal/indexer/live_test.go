@@ -109,6 +109,21 @@ func TestNotSetUpAnswersBeforeTheKey(t *testing.T) {
 	}
 }
 
+// TestTheFeedSaysThatItsDataIsGone: the settings of the feed went with the data, so "not set up"
+// would send somebody to a page that has lost them.
+func TestTheFeedSaysThatItsDataIsGone(t *testing.T) {
+	var lost atomic.Bool
+	lost.Store(true)
+	h := New(&Config{Keys: &countedKeys{}, Feed: servedEmpty(), Upstreams: on(UpstreamConfig{}), Lost: lost.Load}, nil, nil).Handler()
+	if body := serveHandler(h, "/nyaa/api?t=caps&apikey=k").Body.String(); !strings.Contains(body, `code="910"`) || !strings.Contains(body, "data is gone") || strings.Contains(body, "not set up") {
+		t.Errorf("while the data is gone the feed answers %q, want 910 that says so", body)
+	}
+	lost.Store(false)
+	if body := serveHandler(h, "/nyaa/api?t=caps&apikey=k").Body.String(); !strings.Contains(body, "not set up") {
+		t.Errorf("after the choice the feed answers %q, want that it is not set up", body)
+	}
+}
+
 // TestOneKeyVerificationPerRequest: the failed-key limiter and the
 // authorization read one verification of the presented key.
 func TestOneKeyVerificationPerRequest(t *testing.T) {

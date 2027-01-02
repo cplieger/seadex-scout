@@ -173,6 +173,9 @@ func TestALostStoreIsNoFirstStart(t *testing.T) {
 				}
 			}
 			deadline("before anybody has chosen", false)
+			if says := p.torznabAnswer(t, "/nyaa/api?t=caps", "k").Body.String(); !strings.Contains(says, "data is gone") {
+				t.Errorf("before anybody has chosen the feed says %q, want that the data is gone", says)
+			}
 			if got := p.asked(t); got.OK || got.Reason != "store_lost" || len(p.runRows(t)) != 0 {
 				t.Errorf("a check before anybody has chosen = %+v with %d rows, want it refused without one", got, len(p.runRows(t)))
 			}
