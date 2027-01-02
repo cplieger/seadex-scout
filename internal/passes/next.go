@@ -247,19 +247,18 @@ func (f *Facts) again(m Missing, ended []Record) (at time.Time, ok bool) {
 	return at, ok
 }
 
-// FirstPass is the first pass after a start at now: a full check, unless one ended less than
-// MinInterval ago or was cut short and NextFull does not ask for one yet, so that a container
-// that restarts in a loop does not fetch all of SeaDex each time. Then it is a quick check,
-// or a re-evaluate when anotherBuild judged the copies.
+// FirstPass is the first pass after a start at now: a full check, since somebody can have restarted
+// to have everything read anew. Only where the end of the process cut more than cutRepeats in a row
+// short, and NextFull does not ask for one yet, is it a quick check, or a re-evaluate when
+// anotherBuild judged the copies: a container that ends in each of them would fetch all of SeaDex
+// each time.
 func FirstPass(f *Facts, now time.Time, anotherBuild bool) Request {
-	ended, cut := f.standing()
-	next := NextFull(f, true)
-	first := Request{Kind: KindQuick, Source: SourceTimer}
+	_, cut := f.standing()
+	next, first := NextFull(f, true), Request{Kind: KindQuick, Source: SourceTimer}
+	due := !now.Before(next.At)
 	switch {
-	case next.Owed, !now.Before(next.At):
-		first.Kind, first.Repeat = KindFull, next.Repeat && !now.Before(next.At)
-	case cut == 0 && (f.NoCatalogue || len(ended) == 0 || now.Sub(ended[0].At) >= MinInterval):
-		first.Kind = KindFull
+	case cut <= cutRepeats || next.Owed || due:
+		first.Kind, first.Repeat = KindFull, next.Repeat && due
 	case anotherBuild:
 		first.Kind = KindReevaluate
 	}

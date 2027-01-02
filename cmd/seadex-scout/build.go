@@ -771,9 +771,7 @@ func (c *composed) firstPass(ctx context.Context, build string) passes.Request {
 		if first = passes.FirstPass(&f, now, m.Build != "" && m.Build != build); first.Kind == passes.KindFull {
 			return nil
 		}
-		if next := passes.NextFull(&f, true); f.Fulls[0].Result == passes.ResultInterrupted {
-			slog.Warn("scan.full_check.postponed", "detail", "the end of seadex-scout cut the last full checks short; the next one waits, and anybody can start one before", "until", next.At)
-		}
+		slog.Warn("scan.full_check.postponed", "detail", "the end of seadex-scout cut the last full checks short; the next one waits, and anybody can start one before", "until", passes.NextFull(&f, true).At)
 		return nil
 	})
 	if err != nil {

@@ -153,43 +153,6 @@ func TestComposedDeadlineBeforeAnyPass(t *testing.T) {
 	}
 }
 
-// TestFirstPassAfterAStart reopens a store after an executed full check and
-// reads the start's choice of pass: a quick check on the same build, and a
-// re-evaluate when the last publish was another build's, which fetches
-// nothing. TestRestoreNotice has the full check after a restore.
-func TestFirstPassAfterAStart(t *testing.T) {
-	t.Parallel()
-	up := newUpstreamFakes(t)
-	p := newPassHarness(t, up, harnessOptions{})
-	f := skipFixture()
-	f.serve(t, up, p.clock.now())
-	p.runExecuted(t, passes.KindFull)
-
-	first := func(t *testing.T, o harnessOptions) passes.Kind {
-		t.Helper()
-		o.noSeed = true // a save of the connections since asks for a full check
-		p.reopen(t, o)
-		return p.c.firstPass(t.Context(), p.deps.open.Build).Kind
-	}
-	t.Run("same build", func(t *testing.T) {
-		if got := first(t, harnessOptions{}); got != passes.KindQuick {
-			t.Errorf("first pass = %q, want quick", got)
-		}
-	})
-	t.Run("another build", func(t *testing.T) {
-		if got := first(t, harnessOptions{build: "next"}); got != passes.KindReevaluate {
-			t.Fatalf("first pass = %q, want reevaluate", got)
-		}
-		before := up.networkCalls()
-		if rec := p.runExecuted(t, passes.KindReevaluate); rec.Result != passes.ResultOK {
-			t.Errorf("re-evaluate = %q, want ok", rec.Result)
-		}
-		if n := up.networkCalls() - before; n != 0 {
-			t.Errorf("the re-evaluate made %d upstream calls, want 0", n)
-		}
-	})
-}
-
 // latest reads the last runs that ended.
 func (p *passHarness) latest(t *testing.T) (l passes.Latest) {
 	t.Helper()
@@ -625,8 +588,8 @@ func (h *passHarness) dueAfter(t *testing.T) func(what string, wait time.Duratio
 }
 
 // TestASeriesNeverReadAsksForOneRepeat: a series that Sonarr never gives is tried once more
-// soon and then daily, also by a container that restarts all the time. SeaDex away beside it
-// is read again once a quick check reaches it.
+// soon and then daily while the container runs, also when it began anew in between. SeaDex away
+// beside it is read again once a quick check reaches it.
 func TestASeriesNeverReadAsksForOneRepeat(t *testing.T) {
 	t.Parallel()
 	up := newUpstreamFakes(t)
@@ -641,9 +604,6 @@ func TestASeriesNeverReadAsksForOneRepeat(t *testing.T) {
 			t.Fatalf("%s: the check ended %s, want degraded", what, run.Result)
 		}
 		p.reopen(t, harnessOptions{noSeed: true})
-		if first := p.c.firstPass(t.Context(), p.deps.open.Build).Kind; first != passes.KindQuick {
-			t.Errorf("%s: a start right after it begins with a %s check, want a quick one", what, first)
-		}
 		due(what, wait)
 	}
 	const quarter, day = 15 * time.Minute, 24 * time.Hour
@@ -666,25 +626,24 @@ func TestASeriesNeverReadAsksForOneRepeat(t *testing.T) {
 	check("SeaDex is back", day)
 }
 
-// TestASecondStartReadsNothingAnew starts the daemon twice within 15 minutes and counts what
-// the second start asks. It asks SeaDex for what changed and Sonarr for no list, also after a
-// full check that could not read everything, whose repeat has a time of its own. Once a save
-// changed what only a full check reads, it reads all of it again.
-func TestASecondStartReadsNothingAnew(t *testing.T) {
+// TestEachStartReadsEverythingAnew: somebody puts a season right in Sonarr and restarts. However short
+// ago the last full check ended, and whether it was whole, the start begins with one that asks Sonarr
+// for its library and SeaDex for its list, also after an update and after a save.
+func TestEachStartReadsEverythingAnew(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		before func(p *passHarness)
 		after  func(t *testing.T, p *passHarness)
 		build  string
-		first  passes.Kind
-		lists  int
 	}{
-		"a whole check": {first: passes.KindQuick},
-		"another build": {build: "next", before: func(p *passHarness) { p.up.failLists(0, 0, http.StatusInternalServerError) }, first: passes.KindReevaluate},
+		"a whole check": {},
+		"another build": {build: "next", before: func(p *passHarness) { p.up.failLists(0, 0, http.StatusInternalServerError) }},
 		"one series could not be read": {
 			before: func(p *passHarness) { p.up.failEpisodes(http.StatusInternalServerError, 2) },
-			after:  func(_ *testing.T, p *passHarness) { p.up.failEpisodes(0, 2) }, first: passes.KindQuick,
+			after:  func(_ *testing.T, p *passHarness) { p.up.failEpisodes(0, 2) },
 		},
+		"SeaDex did not answer it": {before: func(p *passHarness) { p.up.failLists(http.StatusForbidden, 0, 0) }},
+		"Radarr did not answer it": {before: func(p *passHarness) { p.up.failLists(0, 0, http.StatusInternalServerError) }},
 		"another arr tag counts since": {
 			after: func(t *testing.T, p *passHarness) {
 				p.clock.advance(time.Minute)
@@ -692,7 +651,7 @@ func TestASecondStartReadsNothingAnew(t *testing.T) {
 				if !p.c.fetch.fullAskedAt().After(p.clock.now().Add(-time.Second)) {
 					t.Error("without a restart the next check is no full one")
 				}
-			}, first: passes.KindFull, lists: 1,
+			},
 		},
 		"another filter since": {
 			after: func(t *testing.T, p *passHarness) {
@@ -701,13 +660,7 @@ func TestASecondStartReadsNothingAnew(t *testing.T) {
 				if p.c.fetch.fullAskedAt().After(p.clock.now().Add(-time.Second)) {
 					t.Error("an ignored entry owes a full check")
 				}
-			}, first: passes.KindQuick,
-		},
-		"SeaDex did not answer it": {
-			before: func(p *passHarness) { p.up.failLists(http.StatusForbidden, 0, 0) }, first: passes.KindQuick,
-		},
-		"Radarr did not answer it": {
-			before: func(p *passHarness) { p.up.failLists(0, 0, http.StatusInternalServerError) }, first: passes.KindQuick,
+			},
 		},
 		"Sonarr has another address since": {
 			after: func(t *testing.T, p *passHarness) {
@@ -716,7 +669,7 @@ func TestASecondStartReadsNothingAnew(t *testing.T) {
 					Sonarr: settings.ArrConnection{Enabled: true, URL: settings.Address(strings.Replace(p.up.sonarr.URL, "127.0.0.1", "localhost", 1))},
 					Radarr: settings.ArrConnection{Enabled: true, URL: settings.Address(p.up.radarr.URL)},
 				})
-			}, first: passes.KindFull, lists: 1,
+			},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -735,17 +688,16 @@ func TestASecondStartReadsNothingAnew(t *testing.T) {
 				tc.after(t, p)
 			}
 
-			p.clock.advance(5 * time.Minute)
+			p.clock.advance(time.Second)
 			p.reopen(t, harnessOptions{noSeed: true, build: tc.build})
-			first := p.c.firstPass(t.Context(), p.deps.open.Build).Kind
+			first := p.c.firstPass(t.Context(), p.deps.open.Build)
 			sonarr, seadex := up.fakeCalls(fakeSonarr), up.fakeCalls(fakeSeaDex)
-			run := p.runExecuted(t, first)
-			if first != tc.first || run.Kind != tc.first || run.Result != passes.ResultOK {
-				t.Errorf("the second start began with a %s check, which ran as %s and ended %s %v; want %s, ok", first, run.Kind, run.Result, run.Reasons, tc.first)
+			run := p.runExecuted(t, first.Kind)
+			if first.Kind != passes.KindFull || first.Repeat || run.Result != passes.ResultOK {
+				t.Errorf("the second start began with %+v, which ended %s %v; want a full check of its own, ok", first, run.Result, run.Reasons)
 			}
-			sonarr, seadex = up.fakeCalls(fakeSonarr)-sonarr, up.fakeCalls(fakeSeaDex)-seadex
-			if (sonarr > 0) != (tc.lists > 0) || (seadex == 0) != (tc.first == passes.KindReevaluate) || seadex > 2 {
-				t.Errorf("it asked Sonarr %d and SeaDex %d times, want Sonarr's library read: %t, and SeaDex once or twice unless it only judges again", sonarr, seadex, tc.lists > 0)
+			if n, m := up.fakeCalls(fakeSonarr)-sonarr, up.fakeCalls(fakeSeaDex)-seadex; n == 0 || m == 0 {
+				t.Errorf("it asked Sonarr %d and SeaDex %d times, want both read anew", n, m)
 			}
 		})
 	}

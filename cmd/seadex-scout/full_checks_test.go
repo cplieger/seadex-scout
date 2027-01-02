@@ -211,7 +211,7 @@ func TestHowOftenSeaDexIsAsked(t *testing.T) {
 				}
 				l.minutes(5*hour, nil)
 			},
-			fulls: []time.Duration{0, at(2, 1)},
+			fulls: []time.Duration{0, at(2, 1), at(2, 2)},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

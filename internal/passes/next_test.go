@@ -347,7 +347,9 @@ func TestFullChecksInThreeDays(t *testing.T) {
 	}
 }
 
-// TestFirstPass: the newest check ended at t0 and began five minutes before.
+// TestFirstPass: whoever restarts has everything read anew, however short ago and however well the
+// last check ended, but in a loop that cuts each one short. The newest check ended at t0 and began
+// five minutes before.
 func TestFirstPass(t *testing.T) {
 	full, quick, judge := passes.KindFull, passes.KindQuick, passes.KindReevaluate
 	whole := []passes.Record{fullAt(t0, passes.ResultOK)}
@@ -360,16 +362,16 @@ func TestFirstPass(t *testing.T) {
 		repeat             bool
 	}{
 		"a new file":                            {noCatalogue: true, want: full},
-		"right after a whole one":               {fulls: whole, after: quarter - time.Millisecond, want: quick},
+		"right after a whole one":               {fulls: whole, after: time.Second, want: full},
 		"a quarter of an hour after it":         {fulls: whole, after: quarter, want: full},
 		"no catalogue right after one":          {fulls: whole, after: time.Minute, noCatalogue: true, want: full},
-		"another build right after one":         {fulls: whole, after: time.Minute, build: true, want: judge},
-		"another build later":                   {fulls: whole, after: time.Hour, build: true, want: full},
+		"another build right after one":         {fulls: whole, after: time.Minute, build: true, want: full},
+		"another build after three cut short":   {fulls: ending(3, cutShort), after: time.Minute, build: true, want: judge},
 		"right after a save that owes one":      {fulls: whole, after: 2 * time.Minute, saved: t0.Add(time.Minute), want: full},
-		"right after one that lacks a series":   {fulls: []passes.Record{lacks(t0, series7)}, after: time.Minute, want: quick},
+		"right after one that lacks a series":   {fulls: []passes.Record{lacks(t0, series7)}, after: time.Minute, want: full},
 		"while a repeat for the map is due":     {fulls: []passes.Record{lacks(t0, passes.MissingMap)}, after: quarter, want: full, repeat: true},
 		"while the second one is not due yet":   {fulls: turns(1, passes.MissingMap, passes.MissingMap), after: 20 * time.Minute, want: full},
-		"right after one that lacks SeaDex":     {fulls: []passes.Record{lacks(t0, passes.MissingSeaDex)}, after: time.Minute, want: quick},
+		"right after one that lacks SeaDex":     {fulls: []passes.Record{lacks(t0, passes.MissingSeaDex)}, after: time.Minute, want: full},
 		"after one cut short":                   {fulls: ending(1, cutShort), after: time.Minute, want: full},
 		"after three cut short":                 {fulls: ending(3, cutShort), after: time.Minute, want: quick},
 		"after three cut short and no list yet": {fulls: ending(3, cutShort), after: time.Minute, noCatalogue: true, want: quick},
