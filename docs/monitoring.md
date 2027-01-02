@@ -554,7 +554,7 @@ The descriptions hold Markdown links. For a plain-text receiver, write a templat
 | `store_lost: ...` | seadex-scout started without its store, and a backup or the key file of it is still there | You have brought a backup back or set seadex-scout up anew |
 | `store_gone: ...`, `store_saves_failing: ...`, `store_end_unknown: ...` | Nothing can be saved: the data folder is not in its place, the disk is full or refuses each save, or nobody knows whether a save is on the disk | The folder or the room is back. After `store_end_unknown` seadex-scout starts again by itself |
 | `backup_failed: ...`, `backup_folder_gone: ...` | A backup could not be written, or its folder was not there when it was due | The next backup that works |
-| `store_unreadable: ...`, `store_format: ...`, `store_update_failed: ...` | The store cannot be opened | The files belong to seadex-scout's user again, or a start finds room on the disk again. Else you have taken a backup back, or reset the store |
+| `store_unreadable: ...`, `store_format: ...`, `store_update_failed: ...` | The store cannot be opened | seadex-scout may read and write its files again, or a start finds room on the disk again. Else you have taken a backup back, or reset the store |
 | `accounts_unavailable: ...` | Nobody can sign in. The checks and the feed go on, and nothing is deleted by its age | The file of the accounts is back |
 | `key_file_missing: ...`, `key_file_foreign: ...`, `key_file_older: ...`, `key_file_unusable: ...` | The key file does not open what is stored | A start that finds the right file, or a new one that `admin new-key` made |
 | `deadline_passed: ...` | No check has finished for three quick-check intervals, and at least 3 hours, or for 27 hours after the last full check when that comes first. With `trigger_only` set in Checks, it is 27 hours after the last full check. It counts anew from each start, and once saves work again after nothing could be saved | A check finishes |
@@ -570,8 +570,8 @@ A loop that stopped is in the log too: `health.loop.stalled` at `warn` with `loo
 
 While the store cannot be opened, seadex-scout holds. It runs no checks, keeps the store locked and writes nothing to it, and the web UI and the indexer answer every request with one plain-text `503` naming the cause and the commands that help. It logs `store.file.open_failed` at `error` on start and every 10 minutes, with the cause in `reason` and the newest backup of the settings and findings this version can take back in `newest_backup`, or `none`. `store_unreadable` means the store could not be read. `why` in that line and `reason` in the condition at `GET /api/status` say which of these it is:
 
-- `full` and `read_only`: every row of the store is still there. Make room on the disk, or mount the folder so that it can be written, then start the container again.
-- `no_access`: every row is still there, and the files belong to another user, such as after root has copied them. Give them back with the `chown` in `detail`. seadex-scout looks each minute and goes on by itself, without a restart.
+- `full` and `read_only`: make room on the disk, or mount the folder so that it can be written, then start the container again.
+- `no_access`: seadex-scout may not read or write its files, such as after root has copied them. The commands in `detail` give them to its user with the rights it needs. seadex-scout looks each minute and goes on by itself, without a restart.
 - `damaged`, `missing`, `log_alone`, `log_missing`, `copied` and `other`: with the container stopped, `docker compose run --rm seadex-scout store check` says what helps. Most often that is a backup.
 
  `store_format` means another version wrote it. `store_update_failed` means an update could not change the store to its new form, most often because `/data` is full, and left it as it was. The README's [Backups](../README.md#backups) section has each command as you type it with the container stopped.

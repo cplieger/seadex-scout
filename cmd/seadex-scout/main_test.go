@@ -1273,7 +1273,7 @@ func TestAFailedStartSaysWhatHelps(t *testing.T) {
 	at := func(err error) error {
 		return fmt.Errorf("the certificate: %w", &fs.PathError{Op: "mkdirat", Path: "tls", Err: err})
 	}
-	chown := fmt.Sprintf("user %[1]d may not write in /data: run `chown -R %[1]d:%[2]d` as root", os.Getuid(), os.Getgid())
+	chown := fmt.Sprintf("user %[1]d may not write in /data: run `chown -R %[1]d:%[2]d` and `chmod -R u+rwX` as root", os.Getuid(), os.Getgid())
 	for name, tc := range map[string]struct {
 		err  error
 		want string

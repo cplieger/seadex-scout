@@ -446,13 +446,13 @@ func TestAHoldEndsInTheLog(t *testing.T) {
 	}
 }
 
-// TestAStoreThatIsWholeGetsNoAdviceToReplaceIt: where the disk is full or the files belong to somebody
-// else, the log says how to put that right, with no word of a backup, and the hold ends at the first
-// look at which the store can be opened.
-func TestAStoreThatIsWholeGetsNoAdviceToReplaceIt(t *testing.T) {
+// TestNoAdviceToReplaceAStoreThatCanOpenAgain: where the disk is full or the files are kept from the app,
+// the log says how to put that right, with no word of a backup, nor on how the data is, which nobody has
+// looked at. The hold ends at the first look at which the store can be opened.
+func TestNoAdviceToReplaceAStoreThatCanOpenAgain(t *testing.T) {
 	for why, step := range map[string]string{
 		store.WhyFull:     "Make room",
-		store.WhyNoAccess: fmt.Sprintf("chown -R %d:%d", os.Getuid(), os.Getgid()),
+		store.WhyNoAccess: fmt.Sprintf("with the right to read and write them. It looks again each minute and then goes on by itself. For that, run `chown -R %d:%d` and `chmod -R u+rwX` as root", os.Getuid(), os.Getgid()),
 		store.WhyReadOnly: "without :ro",
 	} {
 		t.Run(why, func(t *testing.T) {
@@ -475,9 +475,9 @@ func TestAStoreThatIsWholeGetsNoAdviceToReplaceIt(t *testing.T) {
 				if !rec.AttrContains("store.file.open_failed", "detail", step) || !rec.HasAttr("store.file.open_failed", "why", why) {
 					t.Errorf("the line does not say %q: %v", step, rec.Messages())
 				}
-				for _, cmd := range holdCommands {
-					if rec.AttrContains("store.file.open_failed", "detail", cmd) {
-						t.Errorf("the line names %q, which would replace a whole store", cmd)
+				for _, wrong := range append([]string{"whole", "every row"}, holdCommands...) {
+					if rec.AttrContains("store.file.open_failed", "detail", wrong) {
+						t.Errorf("the line says %q of a store that nobody has looked into", wrong)
 					}
 				}
 			})

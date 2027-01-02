@@ -11,8 +11,8 @@ import (
 	"github.com/cplieger/go/sqlitestore"
 )
 
-// Why the store cannot be opened though every row of it is still there: once the cause is gone it
-// opens, and a backup would only lose what was saved since.
+// Why the store cannot be opened where something around it is wrong and not the file itself, as far as
+// anybody can tell: once that is put right it opens, and a backup would lose what was saved since.
 const (
 	WhyFull     = "full"
 	WhyNoAccess = "no_access"
@@ -63,9 +63,9 @@ func whyNot() (all []string) {
 func Helps(why string) string {
 	switch why {
 	case WhyFull:
-		return "The disk of the data folder is full, and the store is whole. Make room on it, then start the container again."
+		return "The disk of the data folder is full. Make room on it, then start the container again."
 	case WhyNoAccess:
-		return "seadex-scout may not read or write its own files, and the store is whole. Give the files to the user that seadex-scout runs as. It looks again each minute and then goes on by itself."
+		return "seadex-scout may not read or write its own files. Give the files to the user that seadex-scout runs as, with the right to read and write them. It looks again each minute and then goes on by itself."
 	case WhyReadOnly:
 		return "The data folder can only be read. Mount it without :ro, or repair its disk, then start the container again."
 	}
@@ -96,7 +96,8 @@ func mine(dir string) bool {
 	return true
 }
 
-// GiveBack is the command that gives the folder at dir back to the user of this process.
+// GiveBack are the commands that give the folder at dir to the user of this process, who may then
+// read and write in it.
 func GiveBack(dir string) string {
-	return fmt.Sprintf("run `chown -R %d:%d` as root on the folder of the server that is mounted at %s", os.Getuid(), os.Getgid(), dir)
+	return fmt.Sprintf("run `chown -R %d:%d` and `chmod -R u+rwX` as root on the folder of the server that is mounted at %s", os.Getuid(), os.Getgid(), dir)
 }

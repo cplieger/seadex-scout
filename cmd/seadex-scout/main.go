@@ -192,8 +192,7 @@ func folderFix(err error, dir string) []slog.Attr {
 	case errors.Is(err, syscall.EROFS):
 		return []slog.Attr{slog.String("fix", dir+" can only be read: mount it without :ro, or repair the disk, then start seadex-scout again")}
 	case errors.Is(err, fs.ErrPermission):
-		return []slog.Attr{slog.String("fix", fmt.Sprintf("user %[1]d may not write in %[3]s: run `chown -R %[1]d:%[2]d` as root on the folder of the server that is mounted there, then start seadex-scout again",
-			os.Getuid(), os.Getgid(), dir))}
+		return []slog.Attr{slog.String("fix", fmt.Sprintf("user %d may not write in %s: %s, then start seadex-scout again", os.Getuid(), dir, store.GiveBack(dir)))}
 	}
 	return nil
 }
