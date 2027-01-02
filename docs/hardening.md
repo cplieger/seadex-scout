@@ -94,7 +94,7 @@ seadex-scout has one account, that of its owner, with a mail address as the user
 
 ### The first account
 
-A new seadex-scout has no account, and whoever sets it up owns it. Somebody in your home network who opens the IP address, such as `https://192.0.2.10:29300`, sets it up at once. Everybody else is asked for a setup code: through a reverse proxy, by a name, from outside, and on Docker setups that hide where a caller comes from, such as Docker Desktop. seadex-scout also asks for the code when it finds a backup in its folder or in one below `/backups`. The code proves that you run the server. This command prints one, which works for a day:
+A new seadex-scout has no account, and whoever sets it up owns it. Somebody in your home network who opens the IP address, such as `https://192.0.2.10:29300`, sets it up at once. Everybody else is asked for a setup code: through a reverse proxy, by [a name](#the-address-of-seadex-scout), from outside, and on Docker setups that hide where a caller comes from, such as Docker Desktop. seadex-scout also asks for the code when it finds a backup in its folder or in one below `/backups`. The code proves that you run the server. This command prints one, which works for a day:
 
 ```sh
 docker exec seadex-scout /seadex-scout admin setup-token
@@ -102,9 +102,9 @@ docker exec seadex-scout /seadex-scout admin setup-token
 
 ### The address of seadex-scout
 
-The address is the name you open seadex-scout by, such as `https://scout.example.com`. Passkeys belong to it. If you open a new seadex-scout by its name when you set it up, that name is saved as the address. If you set it up by its IP address, it has none, and works with a password and an authenticator app.
+The address is the name you open seadex-scout by, such as `https://scout.example.com`. Passkeys belong to it. A new seadex-scout answers to its IP address alone. Set up by that, it has no address, and works with a password and an authenticator app. To set it up by a name, such as through your reverse proxy, save the name on the server first, with the command below.
 
-To change the address, seadex-scout first has to answer to the new name. Add it to [the other names](#the-names-of-seadex-scout). Then open seadex-scout by the new name and save it there as the address. Passkeys of the old address stop working, and the check before the save says how many. The old name still works until you remove it from the other names. If you cannot open seadex-scout by its name at all, save the address on the server:
+To change the address, seadex-scout first has to answer to the new name. Add it to [the other names](#the-names-of-seadex-scout). Then open seadex-scout by the new name and save it there as the address. Passkeys of the old address stop working, and the check before the save says how many. The old name still works until you remove it from the other names. If nothing but your proxy reaches seadex-scout, or you cannot open it by its name, save the address on the server:
 
 ```sh
 docker exec seadex-scout /seadex-scout admin set-address https://scout.example.com
